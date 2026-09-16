@@ -37,10 +37,10 @@ jobs:
       - name: Run stdlib tests
         run: python scripts/run_tests.py -v
 
-      - name: Run silomap verify
+      - name: Run silos verify
         run: |
-          python -m silomap check-air-gap
-          python -m silomap verify --out-dir out
+          python -m silos check-air-gap
+          python -m silos verify --out-dir out
           ls -la out/
           cat out/artefacts.sha256
 
@@ -51,6 +51,6 @@ jobs:
       - name: Upload artefacts
         uses: actions/upload-artifact@v4
         with:
-          name: silomap-out-${{ matrix.python-version }}
+          name: silos-out-${{ matrix.python-version }}
           path: out/
           if-no-files-found: error

@@ -1,3 +1,3 @@
-# silomap project
+# silos project
 
-Run `silomap fixtures` then `silomap verify`.
+Run `silos fixtures` then `silos verify`.

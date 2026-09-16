@@ -1,6 +1,6 @@
-# silomap — User Guide (Sprint 1)
+# silos — User Guide (Sprint 1)
 
-## What `silomap` does
+## What `silos` does
 
 It reads your silos (read-only), decides which columns mean the
 same thing across silos (by content, not by header), and produces a
@@ -22,19 +22,19 @@ custody.
 ## CLI
 
 ```
-silomap init                    # create a project (silomap/silos.json)
-silomap silo add <uri>         # register a silo (path or URI)
-silomap inspect <uri>          # show assets + columns of a silo
-silomap weave                  # run the orchestrator
-silomap export                 # CSV + Parquet + JSON from weave.json
-silomap map                    # render map.html
-silomap fixtures               # build the synthetic bank fixture
-silomap check-air-gap          # verify outbound sockets are blocked
-silomap verify                 # end-to-end check
+silos init                    # create a project (silos/silos.json)
+silos silo add <uri>         # register a silo (path or URI)
+silos inspect <uri>          # show assets + columns of a silo
+silos weave                  # run the orchestrator
+silos export                 # CSV + Parquet + JSON from weave.json
+silos map                    # render map.html
+silos fixtures               # build the synthetic bank fixture
+silos check-air-gap          # verify outbound sockets are blocked
+silos verify                 # end-to-end check
 ```
 
-`silomap` refuses outbound network connections by default.
-Set `SILOMAP_ALLOW_NETWORK=1` in your own tooling (not in silomap)
+`silos` refuses outbound network connections by default.
+Set `Silos_ALLOW_NETWORK=1` in your own tooling (not in silos)
 if you really need to disable the guard for testing.
 
 ## Outputs
@@ -46,7 +46,7 @@ if you really need to disable the guard for testing.
 
 ## Payroll / GDPR Art. 9
 
-`silomap` refuses payroll data. If a column header matches the
+`silos` refuses payroll data. If a column header matches the
 `EXCLUDED_PATTERNS` catalogue, the orchestrator emits an `EXCLUSION`
 evidence and the pair is `EXCLUDED`. GDPR Art. 9 columns are reduced
 to pseudonymised statistics.

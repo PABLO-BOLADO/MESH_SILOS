@@ -9,7 +9,7 @@ assignees: ""
 ## What I ran
 
 ```bash
-silomap verify --out-dir out
+silos verify --out-dir out
 ```
 
 (Or paste the command that misbehaved.)
@@ -24,7 +24,7 @@ silomap verify --out-dir out
 
 ## Environment
 
-* silomap version: `silomap --version`
+* silos version: `silos --version`
 * Python: `python --version`
 * OS: `<distribution + version>`
 

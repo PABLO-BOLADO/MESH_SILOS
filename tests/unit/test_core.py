@@ -1,10 +1,10 @@
-"""Unit tests for :mod:`silomap.core`."""
+"""Unit tests for :mod:`silos.core`."""
 
 from __future__ import annotations
 
 import unittest
 
-from silomap.core import (
+from silos.core import (
     CType,
     EXCLUDED_PATTERNS,
     Evidence,

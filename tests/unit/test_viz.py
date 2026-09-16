@@ -6,8 +6,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from silomap.core import CandidatePair, ColumnRef, Evidence, EvidenceType
-from silomap.viz import write_map_html
+from silos.core import CandidatePair, ColumnRef, Evidence, EvidenceType
+from silos.viz import write_map_html
 
 
 def _pair(left_col: str, right_col: str) -> CandidatePair:

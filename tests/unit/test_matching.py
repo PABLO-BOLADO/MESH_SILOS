@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import unittest
 
-from silomap.connectors.base import SiloAsset
-from silomap.core import (
+from silos.connectors.base import SiloAsset
+from silos.core import (
     CType,
     ColumnRef,
     DistSignature,
@@ -13,9 +13,9 @@ from silomap.core import (
     EvidenceType,
     PII,
 )
-from silomap.matching.evidence_graph import EvidenceGraph
-from silomap.matching.workers.base import ColumnMeta
-from silomap.matching.workers.identifier_worker import IdentifierWorker
+from silos.matching.evidence_graph import EvidenceGraph
+from silos.matching.workers.base import ColumnMeta
+from silos.matching.workers.identifier_worker import IdentifierWorker
 
 
 def _sig(ctype: CType, pii: PII = PII.NONE) -> DistSignature:

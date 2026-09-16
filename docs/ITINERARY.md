@@ -1,4 +1,4 @@
-# silomap — Itinerary
+# silos — Itinerary
 
 ## Sprint 1 (this release)
 

@@ -1,4 +1,4 @@
-# silomap — Loose ends
+# silos — Loose ends
 
 > Tasks that the master prompt implies but that are not in scope
 > for Sprint 1. Anything that the next contributor might wonder

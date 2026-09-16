@@ -16,12 +16,12 @@ class TestCLI(unittest.TestCase):
 
     def _run(self, *args: str, env_extra: dict[str, str] | None = None) -> subprocess.CompletedProcess:
         env = os.environ.copy()
-        env["SILOMAP_ALLOW_NETWORK"] = "1"
+        env["Silos_ALLOW_NETWORK"] = "1"
         env["PYTHONPATH"] = str(ROOT)
         if env_extra:
             env.update(env_extra)
         return subprocess.run(
-            [sys.executable, "-m", "silomap", *args],
+            [sys.executable, "-m", "silos", *args],
             capture_output=True,
             text=True,
             cwd=str(ROOT),
@@ -32,7 +32,7 @@ class TestCLI(unittest.TestCase):
     def test_help(self):
         cp = self._run("--help")
         self.assertEqual(cp.returncode, 0, cp.stderr)
-        self.assertIn("silomap", cp.stdout.lower())
+        self.assertIn("silos", cp.stdout.lower())
 
     def test_version(self):
         cp = self._run("--version")

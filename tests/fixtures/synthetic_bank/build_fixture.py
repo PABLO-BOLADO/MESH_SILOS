@@ -1,4 +1,4 @@
-"""Synthetic bank fixture for silomap Sprint 1.
+"""Synthetic bank fixture for silos Sprint 1.
 
 Six silos, all referring to the same fictional retail customers across
 ES + PT:

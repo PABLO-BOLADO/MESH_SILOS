@@ -1,4 +1,4 @@
-"""silomap tests.
+"""silos tests.
 
 Run with ``python scripts/run_tests.py`` (stdlib) or ``pytest``
 (developer-only).

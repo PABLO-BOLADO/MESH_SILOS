@@ -1,11 +1,11 @@
-# silomap — Design (Sprint 1)
+# silos — Design (Sprint 1)
 
 > Stub. Full design notes ship with Sprint 2.
 
 ## Module layout
 
 ```
-silomap/
+silos/
 ├── core.py                # CType, PII, Evidence, CandidatePair
 ├── cli.py                 # argparse-based CLI
 ├── connectors/            # SQLite, CSV, JSON, Parquet
@@ -27,7 +27,7 @@ silomap/
 
 See [`docs/CONVERSATION_LOG.md`](CONVERSATION_LOG.md) for the
 rationale. The implementation is `CandidatePair.promotion()` in
-`silomap/core.py`:
+`silos/core.py`:
 
 1. Any `EXCLUSION` evidence ⇒ `EXCLUDED`.
 2. Any `SPECIAL` evidence ⇒ `REDUCED`.

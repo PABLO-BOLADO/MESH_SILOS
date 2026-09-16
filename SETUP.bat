@@ -1,5 +1,5 @@
 @echo off
-REM silomap — Windows bootstrap.
+REM silos — Windows bootstrap.
 REM
 REM Usage: from the repo root, run ``SETUP.bat``.
 REM
@@ -56,9 +56,9 @@ if errorlevel 1 (
     echo [SETUP] NOTE: GNU make not on PATH. Falling back to direct Python.
     call .venv\Scripts\python.exe scripts\run_tests.py
     if errorlevel 1 exit /b 1
-    call .venv\Scripts\python.exe -m silomap check-air-gap
+    call .venv\Scripts\python.exe -m silos check-air-gap
     if errorlevel 1 exit /b 1
-    call .venv\Scripts\python.exe -m silomap verify --out-dir out
+    call .venv\Scripts\python.exe -m silos verify --out-dir out
     if errorlevel 1 exit /b 1
 ) else (
     make verify

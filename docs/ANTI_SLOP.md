@@ -1,4 +1,4 @@
-# silomap — Anti-AI-slop rules
+# silos — Anti-AI-slop rules
 
 > These are binding for every PR. If you cannot satisfy them, the
 > PR is rejected. The master prompt §13 has the long version.

@@ -1,13 +1,13 @@
 # Contributing
 
-Thanks for taking an interest in `silomap`. The full contributor
+Thanks for taking an interest in `silos`. The full contributor
 guide lives in `docs/CONVERSATION_LOG.md` and
 `docs/ANTI_SLOP.md`. The TL;DR:
 
 1. The non-negotiables in master prompt §2 are *not* aspirational.
    If a PR violates one, it's rejected.
 2. Match by content, not by header. See
-   `silomap/matching/workers/identifier_worker.py` for the rule.
+   `silos/matching/workers/identifier_worker.py` for the rule.
 3. Every PR must keep `make verify` green.
 4. No undocumented feature claim. `README`, docs, `--help` must
    match what ships.

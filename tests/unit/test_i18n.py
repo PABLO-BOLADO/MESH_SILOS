@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unittest
 
-from silomap.i18n import t
+from silos.i18n import t
 
 
 class TestI18N(unittest.TestCase):

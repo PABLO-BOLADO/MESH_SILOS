@@ -1,11 +1,11 @@
-"""Unit tests for :mod:`silomap.profilers.pii`."""
+"""Unit tests for :mod:`silos.profilers.pii`."""
 
 from __future__ import annotations
 
 import unittest
 
-from silomap.core import CType, PII
-from silomap.profilers.pii import pii_for
+from silos.core import CType, PII
+from silos.profilers.pii import pii_for
 
 
 class TestPIIFor(unittest.TestCase):

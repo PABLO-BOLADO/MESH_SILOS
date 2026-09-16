@@ -1,11 +1,11 @@
-"""Unit tests for :mod:`silomap.profilers.schema`."""
+"""Unit tests for :mod:`silos.profilers.schema`."""
 
 from __future__ import annotations
 
 import unittest
 
-from silomap.core import CType
-from silomap.profilers.schema import profile_column, pii_level
+from silos.core import CType
+from silos.profilers.schema import profile_column, pii_level
 
 
 class TestProfileColumn(unittest.TestCase):
@@ -157,7 +157,7 @@ class TestPIILevel(unittest.TestCase):
 
 
 # Import PII lazily so the test file still compiles if the enum renames.
-from silomap.core import PII  # noqa: E402
+from silos.core import PII  # noqa: E402
 
 
 if __name__ == "__main__":

@@ -1,11 +1,11 @@
 [project]
-name = "silomap"
+name = "silos"
 version = "0.1.0"
 description = "Local-first, offline-only virtual mapping of reporting silos into crosswalks, golden records, code tables, and BI/SQL/dbt artefacts."
 readme = "README.md"
 license = { text = "EUPL-1.2" }
 authors = [
-    { name = "silomap maintainers" },
+    { name = "silos maintainers" },
 ]
 requires-python = ">=3.11"
 keywords = [
@@ -46,13 +46,13 @@ all = [
 ]
 
 [project.scripts]
-silomap = "silomap.cli:main"
+silos = "silos.cli:main"
 
 [project.urls]
-Homepage = "https://example.invalid/silomap"
-Documentation = "https://example.invalid/silomap/docs"
-Issues = "https://example.invalid/silomap/issues"
-Source = "https://example.invalid/silomap"
+Homepage = "https://example.invalid/silos"
+Documentation = "https://example.invalid/silos/docs"
+Issues = "https://example.invalid/silos/issues"
+Source = "https://example.invalid/silos"
 
 [build-system]
 requires = ["setuptools>=68", "wheel"]
@@ -60,23 +60,23 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
 packages = [
-    "silomap",
-    "silomap.connectors",
-    "silomap.profilers",
-    "silomap.matching",
-    "silomap.matching.workers",
-    "silomap.outputs",
-    "silomap.compliance",
-    "silomap.security",
-    "silomap.slm",
-    "silomap.embeddings",
-    "silomap.viz",
-    "silomap.extractors",
-    "silomap.fabric",
-    "silomap.translation",
-    "silomap.i18n",
+    "silos",
+    "silos.connectors",
+    "silos.profilers",
+    "silos.matching",
+    "silos.matching.workers",
+    "silos.outputs",
+    "silos.compliance",
+    "silos.security",
+    "silos.slm",
+    "silos.embeddings",
+    "silos.viz",
+    "silos.extractors",
+    "silos.fabric",
+    "silos.translation",
+    "silos.i18n",
 ]
 
 [tool.setuptools.package-data]
-"silomap.i18n" = ["en/*.json", "es/*.json"]
-"silomap" = ["viz/templates/*.html"]
+"silos.i18n" = ["en/*.json", "es/*.json"]
+"silos" = ["viz/templates/*.html"]

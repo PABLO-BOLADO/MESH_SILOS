@@ -13,12 +13,12 @@ from pathlib import Path
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from silomap.connectors import open_silo, register
-from silomap.connectors.base import ReadOnlyError
-from silomap.connectors.csv_connector import CSVConnector
-from silomap.connectors.json_connector import JSONConnector
-from silomap.connectors.parquet_connector import ParquetConnector
-from silomap.connectors.sqlite_connector import SQLiteConnector
+from silos.connectors import open_silo, register
+from silos.connectors.base import ReadOnlyError
+from silos.connectors.csv_connector import CSVConnector
+from silos.connectors.json_connector import JSONConnector
+from silos.connectors.parquet_connector import ParquetConnector
+from silos.connectors.sqlite_connector import SQLiteConnector
 
 
 def _write_csv(rows: list[dict]) -> Path:
@@ -212,10 +212,10 @@ class TestRegistry(unittest.TestCase):
 
     def test_known_schemes_include_core(self):
         # Importing any connector registers its scheme.
-        from silomap.connectors import (  # noqa
+        from silos.connectors import (  # noqa
             csv_connector, json_connector, parquet_connector, sqlite_connector,
         )
-        from silomap.connectors.registry import known_schemes
+        from silos.connectors.registry import known_schemes
         schemes = set(known_schemes())
         self.assertIn("sqlite", schemes)
         self.assertIn("csv", schemes)
@@ -254,7 +254,7 @@ class TestReadOnlyContract(unittest.TestCase):
     """The connector protocol must not expose write methods."""
 
     def test_no_write_methods(self):
-        from silomap.connectors.base import Connector
+        from silos.connectors.base import Connector
         forbidden = {"write", "insert", "update", "delete", "execute", "commit"}
         for name in forbidden:
             self.assertFalse(

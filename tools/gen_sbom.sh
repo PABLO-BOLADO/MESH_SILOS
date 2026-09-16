@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# silomap — SBOM generator (CycloneDX-lite, JSON).
+# silos — SBOM generator (CycloneDX-lite, JSON).
 #
 # Sprint 2 will swap this for an officially supported tool (e.g.
 # ``cyclonedx-py``). For now we emit a deterministic JSON listing
@@ -16,7 +16,7 @@ import json
 import importlib
 import sys
 
-from silomap import __version__
+from silos import __version__
 
 runtime_deps = ("pyarrow", "yaml", "PyYAML")
 
@@ -35,10 +35,10 @@ sbom = {
     "version": 1,
     "metadata": {
         "timestamp": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
-        "tools": [{"name": "silomap-gen-sbom", "version": __version__}],
+        "tools": [{"name": "silos-gen-sbom", "version": __version__}],
         "component": {
             "type": "application",
-            "name": "silomap",
+            "name": "silos",
             "version": __version__,
             "licence": "EUPL-1.2",
         },

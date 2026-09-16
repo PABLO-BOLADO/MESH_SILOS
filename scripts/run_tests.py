@@ -1,4 +1,4 @@
-"""Stdlib-only test runner for silomap.
+"""Stdlib-only test runner for silos.
 
 Why no pytest? ``MASTER_PROMPT.md`` §16 says ``make verify`` must pass
 with a Python 3.11+ interpreter and no ``pip install``. So our
@@ -25,13 +25,13 @@ from pathlib import Path
 # Tests run with network access permitted for the test process itself
 # (pyarrow / sqlite drivers may touch sockets internally). The CLI's
 # air-gap guard is re-applied in the dedicated test for it.
-os.environ.setdefault("SILOMAP_ALLOW_NETWORK", "1")
+os.environ.setdefault("Silos_ALLOW_NETWORK", "1")
 
 
 ROOT = Path(__file__).resolve().parent.parent
 TESTS = ROOT / "tests"
 
-# Ensure project root is on sys.path so ``import silomap`` and
+# Ensure project root is on sys.path so ``import silos`` and
 # ``import tests.unit.test_core`` resolve cleanly during discovery.
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# silomap — POSIX bootstrap.
+# silos — POSIX bootstrap.
 #
 # Usage: from the repo root, run ``./setup.sh``.
 #
@@ -43,8 +43,8 @@ if command -v make >/dev/null 2>&1; then
 else
     echo "[setup] NOTE: GNU make not on PATH; running steps manually."
     python scripts/run_tests.py
-    python -m silomap check-air-gap
-    python -m silomap verify --out-dir out
+    python -m silos check-air-gap
+    python -m silos verify --out-dir out
 fi
 
 echo "[setup] Done. Outputs are under ./out/"

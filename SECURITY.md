@@ -1,20 +1,20 @@
-# Security — silomap
+# Security — silos
 
 ## Local-first
 
-`silomap` never makes outbound network connections. The
-`silomap.cli` module installs a guard at import time that replaces
+`silos` never makes outbound network connections. The
+`silos.cli` module installs a guard at import time that replaces
 `socket.socket` with a hardened version that raises `OSError` on
 any attempt to open a TCP or UDP socket. To verify:
 
 ```
-silomap check-air-gap
+silos check-air-gap
 ```
 
 or programmatically:
 
 ```python
-from silomap.security.air_gap import probe
+from silos.security.air_gap import probe
 report = probe()
 assert report.ok
 ```
@@ -24,12 +24,12 @@ assert report.ok
 Connectors are read-only by construction. The SQLite connector opens
 files with `mode=ro`; the CSV / JSON / Parquet connectors open
 files only for the duration of one `iter_rows` / `values` call.
-The connector `Protocol` (`silomap/connectors/base.py`) deliberately
+The connector `Protocol` (`silos/connectors/base.py`) deliberately
 omits any write method.
 
 To opt out of the network guard for tests, set
-`SILOMAP_ALLOW_NETWORK=1` in the environment **before** importing
-`silomap.cli`.
+`Silos_ALLOW_NETWORK=1` in the environment **before** importing
+`silos.cli`.
 
 ## Compliance posture (designed for, not certified to)
 
@@ -46,7 +46,7 @@ To opt out of the network guard for tests, set
 ## Payroll hard-exclusion
 
 Payroll data is **always** refused. The `EXCLUDED_PATTERNS`
-catalogue in `silomap/core.py` covers:
+catalogue in `silos/core.py` covers:
 
 ```
 nomina, nomina_, salario, salary, sueldo, wage,
@@ -60,7 +60,7 @@ trabajador, empleado_rrhh
 ```
 
 Any column whose header matches a pattern is flagged `PAYROLL`. The
-`promotion()` rule in `silomap/core.py` returns `EXCLUDED` for any
+`promotion()` rule in `silos/core.py` returns `EXCLUDED` for any
 pair containing `EXCLUSION` evidence.
 
 ## GDPR Art. 9 reduction
@@ -68,12 +68,12 @@ pair containing `EXCLUSION` evidence.
 Health, ideology, sexual orientation, biometric, criminal records,
 racial / ethnic origin — detected by combined header + content
 heuristics and reduced to pseudonymised statistics. The
-`SPECIAL_PATTERNS` catalogue in `silomap/core.py` lists the keywords;
-the `pii_for()` function in `silomap/profilers/pii.py` decides when
+`SPECIAL_PATTERNS` catalogue in `silos/core.py` lists the keywords;
+the `pii_for()` function in `silos/profilers/pii.py` decides when
 they fire.
 
 ## Reporting a vulnerability
 
-Email `security@silomap.example.invalid` (placeholder) with the
+Email `security@silos.example.invalid` (placeholder) with the
 affected version, a reproducible PoC, and the impact. We aim to
 acknowledge within 3 business days.

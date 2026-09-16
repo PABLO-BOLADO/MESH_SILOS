@@ -1,4 +1,4 @@
-# silomap Makefile
+# silos Makefile
 #
 # This is the canonical "is this release solid?" entry point.
 # ``make verify`` runs:
@@ -33,7 +33,7 @@ VENV ?= .venv
 
 .PHONY: help
 help:
-	@echo "silomap Makefile"
+	@echo "silos Makefile"
 	@echo ""
 	@echo "Targets:"
 	@echo "  verify   - run the canonical release check"
@@ -64,17 +64,17 @@ fixtures:
 
 .PHONY: demo
 demo: fixtures
-	@$(PYTEST) -m silomap verify --out-dir $(OUT)
+	@$(PYTEST) -m silos verify --out-dir $(OUT)
 
 .PHONY: verify
 verify: test
-	@$(PYTEST) -m silomap check-air-gap
-	@$(PYTEST) -m silomap verify --out-dir $(OUT)
+	@$(PYTEST) -m silos check-air-gap
+	@$(PYTEST) -m silos verify --out-dir $(OUT)
 	@echo "[make verify] all green."
 
 .PHONY: air-gap
 air-gap:
-	@$(PYTEST) -m silomap check-air-gap
+	@$(PYTEST) -m silos check-air-gap
 
 .PHONY: clean
 clean:
