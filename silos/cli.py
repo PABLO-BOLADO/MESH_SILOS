@@ -122,6 +122,16 @@ def build_parser() -> argparse.ArgumentParser:
     vf.add_argument("--expect-matches", type=int, default=6,
                     help="Minimum MATCH pairs required to pass.")
 
+    # ``silos train ...`` is a forwarder to ``silos.slm.train.cli.main``
+    # so the dataset / qlora / merge subcommands live next to the
+    # inference code. We register it as a single ``train`` subcommand
+    # that re-runs argparse inside the SLM module.
+    tr = sub.add_parser("train", help="SLM training pipeline (QLoRA + slim + merge).")
+    tr.add_argument("subcmd", choices=["dataset", "qlora", "merge"],
+                    help="Pipeline stage to run.")
+    tr.add_argument("rest", nargs=argparse.REMAINDER,
+                    help="Arguments forwarded to the chosen subcommand.")
+
     return p
 
 
@@ -427,6 +437,9 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_check_air_gap(args)
     if cmd == "verify":
         return cmd_verify(args)
+    if cmd == "train":
+        from .slm.train.cli import main as train_main
+        return train_main([args.subcmd, *args.rest])
     parser.error(f"unknown command: {cmd}")
     return 2
 

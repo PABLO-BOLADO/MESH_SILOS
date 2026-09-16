@@ -23,16 +23,14 @@ from pathlib import Path
 
 
 def _cmd_dataset(args) -> int:
-    from silos.matching.evidence_graph import EvidenceGraph
-    from silos.slm.train.dataset import build_dataset
+    from silos.slm.train.dataset import build_dataset_from_weave
 
     weave_path = Path(args.weave)
     if not weave_path.exists():
         print(f"[train] weave.json not found at {weave_path}", file=sys.stderr)
         return 2
-    graph = EvidenceGraph.from_json_file(weave_path)
     out = Path(args.out)
-    stats = build_dataset(graph, out, target_per_label=args.per_label)
+    stats = build_dataset_from_weave(weave_path, out, target_per_label=args.per_label)
     print(f"[train] wrote {stats.total} SFT examples to {out}/dataset.jsonl")
     print(f"[train] class distribution: {stats.per_label}")
     return 0

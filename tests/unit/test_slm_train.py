@@ -23,9 +23,8 @@ import silos.connectors.sqlite_connector  # noqa: F401
 
 from silos.matching import weave
 from silos.slm.train.dataset import (
-    PROMOTION_TO_VERDICT, _evidence_summary, _meta_to_ctx,
-    _promotion_to_score, balance_dataset, build_dataset,
-    graph_to_examples, write_dataset,
+    PROMOTION_TO_VERDICT, _promotion_to_score, balance_dataset,
+    build_dataset_from_weave, weave_json_to_examples, write_dataset,
 )
 
 
@@ -64,6 +63,20 @@ def _tmpdir(prefix: str) -> Path:
     return Path(tempfile.mkdtemp(prefix=prefix))
 
 
+def _serialize_weave(graph, path: Path) -> Path:
+    """Mimic the on-disk shape of write_candidates_json()."""
+    out = {
+        "pair_count": sum(1 for _ in graph.all_pairs()),
+        "by_promotion": {
+            k: [p.to_dict() for p in v]
+            for k, v in graph.by_promotion().items()
+        },
+        "audit_size": len(graph.audit_log()),
+    }
+    path.write_text(json.dumps(out, ensure_ascii=False), encoding="utf-8")
+    return path
+
+
 class TestPromotionMapping(unittest.TestCase):
 
     def test_known_promotions_have_verdict(self):
@@ -80,13 +93,15 @@ class TestPromotionMapping(unittest.TestCase):
             self.assertLessEqual(s, 1.0)
 
 
-class TestGraphToExamples(unittest.TestCase):
+class TestWeaveJsonToExamples(unittest.TestCase):
 
     def test_yields_one_example_per_pair(self):
         td = _tmpdir("slos_test_mv_")
         try:
             graph = _build_mini_graph(td)
-            examples = list(graph_to_examples(graph))
+            weave_path = td / "weave.json"
+            _serialize_weave(graph, weave_path)
+            examples = list(weave_json_to_examples(weave_path))
             self.assertGreaterEqual(len(examples), 1)
         finally:
             import shutil; shutil.rmtree(td, ignore_errors=True)
@@ -95,7 +110,9 @@ class TestGraphToExamples(unittest.TestCase):
         td = _tmpdir("slos_test_mv_")
         try:
             graph = _build_mini_graph(td)
-            for ex in list(graph_to_examples(graph))[:3]:
+            weave_path = td / "weave.json"
+            _serialize_weave(graph, weave_path)
+            for ex in list(weave_json_to_examples(weave_path))[:3]:
                 self.assertIn("messages", ex)
                 roles = [m["role"] for m in ex["messages"]]
                 self.assertEqual(roles, ["system", "user", "assistant"])
@@ -104,9 +121,6 @@ class TestGraphToExamples(unittest.TestCase):
                 self.assertIn("RATIONALE:", ex["messages"][-1]["content"])
         finally:
             import shutil; shutil.rmtree(td, ignore_errors=True)
-
-    def test_evidence_summary_handles_empty(self):
-        self.assertEqual(_evidence_summary(_EmptyPair()), "sin evidencia algorítmica")
 
 
 class TestBalanceDataset(unittest.TestCase):
@@ -157,7 +171,7 @@ class TestWriteDataset(unittest.TestCase):
             import shutil; shutil.rmtree(td, ignore_errors=True)
 
 
-class TestBuildDataset(unittest.TestCase):
+class TestBuildDatasetFromWeave(unittest.TestCase):
 
     def test_end_to_end_from_real_weave(self):
         """Smoke test: build a real weave.json on a mini fixture,
@@ -169,26 +183,17 @@ class TestBuildDataset(unittest.TestCase):
             fx = td / "fx"
             fx.mkdir()
             graph = _build_mini_graph(fx)
+            weave_path = td / "weave.json"
+            _serialize_weave(graph, weave_path)
             out = td / "train"
-            stats = build_dataset(graph, out, target_per_label=50)
+            stats = build_dataset_from_weave(weave_path, out, target_per_label=50)
             self.assertGreater(stats.total, 0)
             self.assertTrue((out / "dataset.jsonl").exists())
-            # First line is valid JSON
             with (out / "dataset.jsonl").open(encoding="utf-8") as f:
                 first = json.loads(f.readline())
             self.assertEqual(len(first["messages"]), 3)
         finally:
             import shutil; shutil.rmtree(td, ignore_errors=True)
-
-
-# ---------------------------------------------------------------------------
-# Helpers.
-# ---------------------------------------------------------------------------
-
-
-class _EmptyPair:
-    """Stand-in for a CandidatePair with no evidence."""
-    evidences = []
 
 
 if __name__ == "__main__":

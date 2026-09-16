@@ -1,8 +1,9 @@
-"""Generate the SFT dataset from the multi-vertical fixture.
+"""Generate the SFT dataset from a weave.json produced by `silos verify`.
 
-The orchestrator already produces a ``weave.json`` with promotion
-labels for every pair. We turn those pairs into chat-format
-training examples for the SLM:
+We don't need the full EvidenceGraph to build the dataset — the
+weave.json already carries the per-pair promotion. We read it
+directly and turn each promoted pair into a chat-format training
+example for the SLM:
 
   system:  <the reasoner's system prompt>
   user:    <build_reasoning_prompt(left, right)>
@@ -27,7 +28,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable
 
-from ...matching.evidence_graph import EvidenceGraph
 from ...slm.reasoner import build_reasoning_prompt
 
 
@@ -52,67 +52,56 @@ def _promotion_to_score(promotion: str) -> float:
     }.get(promotion, 0.5)
 
 
-def _evidence_summary(pair) -> str:
-    """One-line rationale summarising the algorithmic evidence."""
-    evidences = getattr(pair, "evidence", None) or []
-    if not evidences:
-        return "sin evidencia algorítmica"
-    bits = []
-    for ev in evidences[:3]:
-        bits.append(f"{ev.evidence_type.value}={ev.score:.2f}")
-    return "; ".join(bits)
+def _rationale_for(raw: dict) -> str:
+    extras = raw.get("extras") or {}
+    worker = extras.get("worker", "algorithmic")
+    score = raw.get("score", 0.5)
+    return f"{worker} scored {float(score):.2f}"
 
 
-def _meta_to_ctx(meta) -> dict:
-    """Build the reasoner-context dict from either a ColumnMeta or a ColumnRef.
-
-    ``EvidenceGraph.all_pairs()`` returns :class:`ColumnRef` (no
-    signature). The orchestrator itself passes :class:`ColumnMeta`
-    with the full distribution signature. We handle both shapes
-    so the dataset builder works regardless of which one the caller
-    holds.
-    """
-    if hasattr(meta, "asset") and hasattr(meta.asset, "silo"):
-        # ColumnMeta path
-        asset_name = meta.asset.name
-        silo = meta.asset.silo
-        header = meta.header
-        ctype = meta.signature.ctype.value
-        samples = tuple(meta.signature.sample_redacted or ())
-    else:
-        # ColumnRef path (from EvidenceGraph)
-        asset_name = meta.asset
-        silo = meta.silo
-        header = meta.column  # no header info available; use column name
-        ctype = "unknown"
-        samples = ()
-    return {
-        "silo": silo,
-        "asset": asset_name,
-        "column": meta.column,
-        "header": header,
-        "ctype": ctype,
-        "samples": samples,
-    }
+def _pair_to_ctx(raw_left: dict, raw_right: dict) -> tuple[dict, dict]:
+    """Build the reasoner context dicts from the serialised weave pair."""
+    return (
+        {
+            "silo": raw_left["silo"],
+            "asset": raw_left["asset"],
+            "column": raw_left["column"],
+            "header": raw_left.get("header", raw_left["column"]),
+            "ctype": raw_left.get("ctype", "unknown"),
+            "samples": tuple(raw_left.get("samples") or ()),
+        },
+        {
+            "silo": raw_right["silo"],
+            "asset": raw_right["asset"],
+            "column": raw_right["column"],
+            "header": raw_right.get("header", raw_right["column"]),
+            "ctype": raw_right.get("ctype", "unknown"),
+            "samples": tuple(raw_right.get("samples") or ()),
+        },
+    )
 
 
-def graph_to_examples(graph: EvidenceGraph) -> Iterable[dict]:
-    """Yield SFT examples from an evidence graph."""
-    for pair in graph.all_pairs():
-        verdict = PROMOTION_TO_VERDICT.get(pair.promotion, "UNCERTAIN")
-        msgs = build_reasoning_prompt(_meta_to_ctx(pair.left), _meta_to_ctx(pair.right))
-        assistant = (
-            f"VERDICT: {verdict}\n"
-            f"CONFIDENCE: {_promotion_to_score(pair.promotion):.2f}\n"
-            f"RATIONALE: {_evidence_summary(pair)}"
-        )
-        yield {
-            "messages": msgs + [{"role": "assistant", "content": assistant}],
-            "label": verdict,
-            "left_silo": pair.left.silo,
-            "right_silo": pair.right.silo,
-            "promotion": pair.promotion,
-        }
+def weave_json_to_examples(weave_path: Path) -> Iterable[dict]:
+    """Yield SFT examples from a weave.json file."""
+    data = json.loads(Path(weave_path).read_text(encoding="utf-8"))
+    for promo_pairs in data.get("by_promotion", {}).values():
+        for raw in promo_pairs:
+            promotion = raw.get("promotion", "NO")
+            verdict = PROMOTION_TO_VERDICT.get(promotion, "UNCERTAIN")
+            left_ctx, right_ctx = _pair_to_ctx(raw["left"], raw["right"])
+            msgs = build_reasoning_prompt(left_ctx, right_ctx)
+            assistant = (
+                f"VERDICT: {verdict}\n"
+                f"CONFIDENCE: {_promotion_to_score(promotion):.2f}\n"
+                f"RATIONALE: {_rationale_for(raw)}"
+            )
+            yield {
+                "messages": msgs + [{"role": "assistant", "content": assistant}],
+                "label": verdict,
+                "left_silo": raw["left"]["silo"],
+                "right_silo": raw["right"]["silo"],
+                "promotion": promotion,
+            }
 
 
 @dataclass
@@ -141,7 +130,6 @@ def balance_dataset(examples: list[dict], *, target_per_label: int = 1000,
         if len(items) >= target_per_label:
             out.extend(rng.sample(items, target_per_label))
         else:
-            # Oversample with replacement (round-robin).
             copies = target_per_label // len(items)
             remainder = target_per_label - copies * len(items)
             out.extend(items * copies)
@@ -169,11 +157,11 @@ def write_dataset(examples: list[dict], out_dir: Path) -> DatasetStats:
     return stats
 
 
-def build_dataset(graph: EvidenceGraph, out_dir: Path, *,
-                  target_per_label: int = 1000,
-                  balance: bool = True) -> DatasetStats:
-    """High-level entry point: graph -> balanced SFT dataset on disk."""
-    examples = list(graph_to_examples(graph))
+def build_dataset_from_weave(weave_path: Path, out_dir: Path, *,
+                             target_per_label: int = 1000,
+                             balance: bool = True) -> DatasetStats:
+    """High-level entry point: weave.json -> balanced SFT dataset on disk."""
+    examples = list(weave_json_to_examples(weave_path))
     if balance:
         examples = balance_dataset(examples, target_per_label=target_per_label)
     return write_dataset(examples, out_dir)
