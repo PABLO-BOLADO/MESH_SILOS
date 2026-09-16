@@ -1,0 +1,118 @@
+"""In-memory project state — replaced by SQLite in production deployments.
+
+For Sprint 2 we keep everything in memory because we want the FastAPI
+backend to run with zero external dependencies. The state object is
+thread-safe; all mutations go through the ``RWLock``.
+"""
+
+from __future__ import annotations
+
+import json
+import threading
+import time
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from .errors import SilosError, make_error, E104_NO_SILOS
+
+
+@dataclass
+class JobRecord:
+    id: str
+    status: str  # queued | running | succeeded | failed | cancelled
+    started_at: float
+    finished_at: float | None = None
+    promotion_counts: dict[str, int] | None = None
+    pair_count: int | None = None
+    error_code: str | None = None
+    error_message: str | None = None
+    out_dir: str | None = None
+
+
+@dataclass
+class ProjectState:
+    name: str
+    silos: list[dict[str, Any]] = field(default_factory=list)
+    last_run_at: float | None = None
+    version: str = "0.1.0"
+    audit_entries: list[dict[str, Any]] = field(default_factory=list)
+    jobs: list[JobRecord] = field(default_factory=list)
+    weave_json_path: Path | None = None
+    candidates_json_path: Path | None = None
+
+    def register_silo(self, uri: str, name: str, assets: list[dict[str, Any]]) -> None:
+        self.silos.append({"name": name, "uri": uri, "assets": assets})
+
+    def total_columns(self) -> int:
+        return sum(len(a.get("columns", [])) for s in self.silos for a in s.get("assets", []))
+
+    def total_rows(self) -> int:
+        return sum(max(0, a.get("row_count", 0)) for s in self.silos for a in s.get("assets", []))
+
+    def promotion_counts(self) -> dict[str, int]:
+        counts = {"MATCH": 0, "CANDIDATE_LIKELY": 0, "NO": 0, "EXCLUDED": 0, "REDUCED": 0}
+        for j in self.jobs:
+            if j.promotion_counts:
+                for k, v in j.promotion_counts.items():
+                    counts[k] = counts.get(k, 0) + v
+        return counts
+
+    def append_audit(self, kind: str, payload: dict[str, Any]) -> None:
+        self.audit_entries.append({
+            "ts": time.time(),
+            "kind": kind,
+            "payload": payload,
+            "id": uuid.uuid4().hex,
+        })
+
+    def append_job(self, j: JobRecord) -> None:
+        self.jobs.insert(0, j)
+
+    def latest_job(self) -> JobRecord | None:
+        return self.jobs[0] if self.jobs else None
+
+    def require_silos(self) -> None:
+        if not self.silos:
+            raise make_error(E104_NO_SILOS, "No silos registered", http_status=404)
+
+
+class StateManager:
+    """Thread-safe single-project state holder.
+
+    For multi-project deployments, key instances per project. Sprint 2
+    ships a single-project REST API per worker process; that's the
+    on-prem deployment shape.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.RLock()
+        self._project = ProjectState(name="default")
+        self._inflight: dict[str, threading.Event] = {}
+
+    @property
+    def project(self) -> ProjectState:
+        return self._project
+
+    def reset(self, name: str = "default") -> None:
+        with self._lock:
+            self._project = ProjectState(name=name)
+            self._inflight.clear()
+
+    def lock_project(self) -> threading.RLock:
+        return self._lock
+
+    def mark_running(self, job_id: str) -> threading.Event:
+        ev = threading.Event()
+        with self._lock:
+            self._inflight[job_id] = ev
+        return ev
+
+    def mark_done(self, job_id: str) -> None:
+        with self._lock:
+            self._inflight.pop(job_id, None)
+
+    def is_busy(self) -> bool:
+        with self._lock:
+            return any(not ev.is_set() for ev in self._inflight.values())
