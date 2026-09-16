@@ -28,6 +28,7 @@ models/
 
 # User data — never commit
 fixtures_local/
+data/
 user_data/
 secrets/
 *.sqlite

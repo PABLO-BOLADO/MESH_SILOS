@@ -6,7 +6,8 @@ import { Progress } from "@/components/ui/progress";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { getCompliance, getOverview } from "@/lib/api";
-import { CheckCircle2, FileDown, FileText, ShieldAlert, ShieldCheck } from "lucide-react";
+import { CheckCircle2, FileText, ShieldAlert, ShieldCheck } from "lucide-react";
+import { ComplianceDownloadButton } from "@/components/compliance-download-button";
 
 export default async function CompliancePage() {
   const [compliance, overview] = await Promise.all([getCompliance(), getOverview()]);
@@ -85,8 +86,8 @@ export default async function CompliancePage() {
                   <CardDescription>Article 35 RGPD · LOPDGDD §77. Pre-filled from the latest run.</CardDescription>
                 </div>
                 <div className="flex gap-2">
-                  <Button variant="outline" size="sm"><FileDown className="h-3.5 w-3.5" /> DPIA.md</Button>
-                  <Button variant="outline" size="sm"><FileDown className="h-3.5 w-3.5" /> DPA.md</Button>
+                  <ComplianceDownloadButton kind="dpia" label="DPIA.md" />
+                  <ComplianceDownloadButton kind="dpa" label="DPA.md" />
                 </div>
               </CardHeader>
               <CardContent>

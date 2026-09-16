@@ -1,37 +1,25 @@
+"use client";
+
+import * as React from "react";
+import { usePathname } from "next/navigation";
+import { motion } from "framer-motion";
 import { Topbar } from "@/components/topbar";
+import { PageTransition } from "@/components/page-transition";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Download, FileSpreadsheet, FileCode2, FileJson, FileImage, FileText, Hash } from "lucide-react";
+import { downloadArtifact, getArtifacts } from "@/lib/api";
+import { Download, FileSpreadsheet, FileCode2, FileJson, FileImage, FileText, RefreshCw } from "lucide-react";
+import { toast } from "sonner";
 
 interface Artifact {
   name: string;
+  size: number;
   description: string;
-  size: string;
-  kind: "csv" | "parquet" | "json" | "html" | "yaml" | "txt" | "sql";
-  sprint: "0.1" | "0.2" | "0.3" | "0.4";
+  kind: "csv" | "parquet" | "json" | "html" | "yaml" | "txt" | "sql" | "md" | "xlsx";
+  sprint: string;
   signed: boolean;
 }
-
-const ARTIFACTS: Artifact[] = [
-  { name: "id_crosswalk.csv", description: "Promoted crosswalk, ready for BI tools.", size: "2.9 KB", kind: "csv", sprint: "0.1", signed: false },
-  { name: "id_crosswalk.parquet", description: "Same crosswalk, columnar format.", size: "3.6 KB", kind: "parquet", sprint: "0.1", signed: false },
-  { name: "candidates.json", description: "Full evidence graph (all promotions).", size: "24 KB", kind: "json", sprint: "0.1", signed: false },
-  { name: "map.html", description: "Self-contained interactive evidence map.", size: "20 KB", kind: "html", sprint: "0.1", signed: false },
-  { name: "weave.json", description: "Orchestrator intermediate output.", size: "24 KB", kind: "json", sprint: "0.1", signed: false },
-  { name: "artefacts.sha256", description: "Chain of custody for the four artefacts above.", size: "326 B", kind: "txt", sprint: "0.1", signed: true },
-
-  { name: "golden_records.csv", description: "Multi-silo entity provenance — one row per entity.", size: "TBD", kind: "csv", sprint: "0.2", signed: false },
-  { name: "translation_tables/", description: "Code mappings per concept (one CSV per concept).", size: "TBD", kind: "csv", sprint: "0.2", signed: false },
-  { name: "validation_rules.yaml", description: "Great-Expectations-style expectations.", size: "TBD", kind: "yaml", sprint: "0.2", signed: false },
-  { name: "temporal_windows.csv", description: "Propagation-lag histograms per column.", size: "TBD", kind: "csv", sprint: "0.2", signed: false },
-  { name: "fk_candidates.csv", description: "Foreign-key candidates via shared identifiers.", size: "TBD", kind: "csv", sprint: "0.2", signed: false },
-
-  { name: "dbt_project/", description: "Full dbt project (sources · models · tests · docs).", size: "TBD", kind: "sql", sprint: "0.4", signed: false },
-  { name: "federated_postgres.sql", description: "Federated view definitions for Postgres.", size: "TBD", kind: "sql", sprint: "0.4", signed: false },
-  { name: "federated_snowflake.sql", description: "Federated view definitions for Snowflake.", size: "TBD", kind: "sql", sprint: "0.4", signed: false },
-  { name: "neo4j.cypher", description: "Knowledge graph: :Entity, :SiloAsset, :Match, :Route.", size: "TBD", kind: "sql", sprint: "0.4", signed: false },
-];
 
 const ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   csv: FileSpreadsheet,
@@ -41,59 +29,181 @@ const ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   yaml: FileText,
   txt: FileText,
   sql: FileCode2,
+  md: FileText,
 };
 
+function describe(name: string): { description: string; kind: Artifact["kind"]; signed: boolean } {
+  if (name === "id_crosswalk.csv") return { description: "Promoted crosswalk, ready for BI tools.", kind: "csv", signed: false };
+  if (name === "id_crosswalk.parquet") return { description: "Same crosswalk, columnar format.", kind: "parquet", signed: false };
+  if (name === "candidates.json") return { description: "Full evidence graph (all promotions).", kind: "json", signed: false };
+  if (name === "map.html") return { description: "Self-contained interactive evidence map.", kind: "html", signed: false };
+  if (name === "weave.json") return { description: "Orchestrator intermediate output.", kind: "json", signed: false };
+  if (name === "artefacts.sha256") return { description: "Chain of custody for the artefacts above.", kind: "txt", signed: true };
+  if (name === "audit_log.jsonl") return { description: "Append-only audit log (one JSON object per line).", kind: "json", signed: true };
+  if (name === "audit_log.sig") return { description: "Ed25519 signature of the audit log.", kind: "txt", signed: true };
+  if (name.endsWith(".csv")) return { description: "Comma-separated table artefact.", kind: "csv", signed: false };
+  if (name.endsWith(".parquet")) return { description: "Columnar binary artefact.", kind: "parquet", signed: false };
+  if (name.endsWith(".json")) return { description: "JSON artefact.", kind: "json", signed: false };
+  if (name.endsWith(".md")) return { description: "Markdown document.", kind: "md", signed: false };
+  if (name.endsWith(".yaml") || name.endsWith(".yml")) return { description: "YAML configuration.", kind: "yaml", signed: false };
+  if (name.endsWith(".html")) return { description: "Self-contained HTML report.", kind: "html", signed: false };
+  if (name.endsWith(".sql")) return { description: "SQL script (federated views / dbt models).", kind: "sql", signed: false };
+  return { description: "Output artefact.", kind: "txt", signed: false };
+}
+
+function sprintFor(name: string): string {
+  if (["id_crosswalk.csv", "id_crosswalk.parquet", "candidates.json",
+       "map.html", "weave.json", "artefacts.sha256"].includes(name)) return "0.1";
+  if (name.startsWith("golden_") || name.startsWith("translation_") ||
+      name.startsWith("validation_") || name.startsWith("temporal_") ||
+      name.startsWith("fk_")) return "0.2";
+  if (name.startsWith("dbt_") || name.startsWith("federated_") ||
+      name.startsWith("neo4j_")) return "0.4";
+  if (name.includes("audit") || name.endsWith(".sig")) return "0.5";
+  return "0.1";
+}
+
+function fmtSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 export default function ArtifactsPage() {
+  const pathname = usePathname();
+  const [items, setItems] = React.useState<Artifact[] | null>(null);
+  const [downloading, setDownloading] = React.useState<string | null>(null);
+
+  const reload = React.useCallback(async () => {
+    const raw = await getArtifacts();
+    setItems(
+      raw.map((r) => {
+        const d = describe(r.name);
+        return {
+          name: r.name, size: r.size,
+          description: d.description, kind: d.kind,
+          sprint: sprintFor(r.name), signed: d.signed,
+        };
+      }),
+    );
+  }, []);
+
+  React.useEffect(() => { reload(); }, [reload]);
+
+  const onDownload = React.useCallback(async (name: string) => {
+    setDownloading(name);
+    try {
+      await downloadArtifact(name);
+      toast.success(`Downloaded ${name}`);
+    } catch (e) {
+      toast.error("Download failed", {
+        description: e instanceof Error ? e.message : String(e),
+      });
+    } finally {
+      setDownloading(null);
+    }
+  }, []);
+
+  const grouped = React.useMemo(() => {
+    if (!items) return [] as Array<{ sprint: string; items: Artifact[] }>;
+    const map = new Map<string, Artifact[]>();
+    for (const a of items) {
+      const list = map.get(a.sprint) ?? [];
+      list.push(a);
+      map.set(a.sprint, list);
+    }
+    return [...map.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([sprint, list]) => ({ sprint, items: list }));
+  }, [items]);
+
   return (
-    <>
+    <PageTransition routeKey={pathname}>
       <Topbar
         title="Artefacts"
         subtitle="Downloadable outputs the orchestrator produces. Each release pins a SHA-256 manifest."
-        status={{ label: `${ARTIFACTS.length} artefacts`, tone: "match" }}
+        status={{ label: items === null ? "loading" : `${items.length} artefacts`, tone: "match" }}
       />
       <div className="flex-1 p-6 space-y-6">
-        {["0.1", "0.2", "0.3", "0.4"].map((sprint) => {
-          const items = ARTIFACTS.filter((a) => a.sprint === sprint);
-          if (items.length === 0) return null;
-          return (
-            <Card key={sprint}>
+        <div className="flex justify-end">
+          <Button variant="outline" size="sm" onClick={reload}>
+            <RefreshCw className="h-3.5 w-3.5" /> Refresh
+          </Button>
+        </div>
+
+        {items === null && (
+          <Card>
+            <CardContent className="p-12 text-center text-muted-foreground text-sm">
+              Loading artefacts…
+            </CardContent>
+          </Card>
+        )}
+
+        {items !== null && items.length === 0 && (
+          <Card>
+            <CardContent className="p-12 text-center text-muted-foreground text-sm space-y-2">
+              <p>No artefacts yet.</p>
+              <p className="text-xs">Click <strong>Run weave</strong> in the topbar to generate the orchestrator output.</p>
+            </CardContent>
+          </Card>
+        )}
+
+        {grouped.map(({ sprint, items: list }) => (
+          <motion.div
+            key={sprint}
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+          >
+            <Card>
               <CardHeader>
-                <CardTitle className="text-base">Sprint {sprint}</CardTitle>
+                <CardTitle className="text-base">Sprint {sprint} outputs</CardTitle>
                 <CardDescription>
-                  {sprint === "0.1" ? "Currently shipped. 5 output artefacts + chain of custody." : "Roadmap — see master prompt §14."}
+                  {sprint === "0.1" ? "Currently shipped. Crosswalk + evidence graph + chain of custody." : "Live orchestrator output."}
                 </CardDescription>
               </CardHeader>
               <CardContent>
                 <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
-                  {items.map((a) => {
-                    const Icon = ICONS[a.kind];
+                  {list.map((a) => {
+                    const Icon = ICONS[a.kind] ?? FileText;
                     return (
-                      <div key={a.name} className="rounded-lg border p-3 flex items-start gap-3 hover:bg-accent/30 transition-colors">
+                      <motion.div
+                        key={a.name}
+                        whileHover={{ y: -2 }}
+                        transition={{ type: "spring", stiffness: 280, damping: 22 }}
+                        className="rounded-lg border p-3 flex items-start gap-3 hover:bg-accent/30 transition-colors"
+                      >
                         <div className="h-9 w-9 rounded-md bg-primary/10 text-primary grid place-items-center shrink-0">
                           <Icon className="h-4 w-4" />
                         </div>
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1.5">
                             <code className="text-xs font-mono truncate">{a.name}</code>
-                            {a.signed && <Hash className="h-3 w-3 text-[var(--match)]" />}
+                            {a.signed && <Badge variant="match" className="text-[9px]">signed</Badge>}
                           </div>
                           <p className="text-[11px] text-muted-foreground mt-0.5 line-clamp-2">{a.description}</p>
                           <div className="flex items-center justify-between mt-1.5">
-                            <Badge variant="outline" className="text-[9px]">{a.size}</Badge>
-                            <Button variant="ghost" size="sm" disabled={sprint !== "0.1"} className="h-6 px-2">
-                              <Download className="h-3 w-3" />
+                            <Badge variant="outline" className="text-[9px]">{fmtSize(a.size)}</Badge>
+                            <Button
+                              variant="ghost" size="sm"
+                              className="h-6 px-2"
+                              onClick={() => onDownload(a.name)}
+                              disabled={downloading === a.name}
+                            >
+                              <Download className="h-3 w-3 mr-1" />
+                              {downloading === a.name ? "…" : "Download"}
                             </Button>
                           </div>
                         </div>
-                      </div>
+                      </motion.div>
                     );
                   })}
                 </div>
               </CardContent>
             </Card>
-          );
-        })}
+          </motion.div>
+        ))}
       </div>
-    </>
+    </PageTransition>
   );
 }

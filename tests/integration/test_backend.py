@@ -250,5 +250,124 @@ class TestAuth(unittest.TestCase):
         self.assertEqual(getattr(ctx.exception, "code", None), E004_UNAUTHORIZED)
 
 
+class TestNewEndpoints(unittest.TestCase):
+    """Covers the 0.3 wiring: artefacts download, DPIA/DPA, review, intake."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.client = TestClient(fastapi_app)
+        # Make sure we have a registered silo (the synthetic bank).
+        from tests.fixtures.synthetic_bank.build_fixture import build
+        cls.fx_dir = Path(tempfile.mkdtemp(prefix="silos_new_"))
+        build(cls.fx_dir)
+        # Seed the same users as TestBackend — they're idempotent on a
+        # live _user_store, so we can run this class standalone.
+        store = _user_store()
+        existing = {u["username"] for u in store.list_users()}
+        if "alice" not in existing:
+            store.create_user("alice", "alice-passphrase-1", "engineer")
+        if "bob" not in existing:
+            store.create_user("bob", "bob-passphrase-1", "reviewer")
+        if "carol" not in existing:
+            store.create_user("carol", "carol-passphrase-1", "steward")
+
+    def _token(self, user: str, pw: str) -> str:
+        r = self.client.post("/auth/token", json={"username": user, "password": pw})
+        self.assertEqual(r.status_code, 200, msg=f"auth failed for {user}: {r.text}")
+        return r.json()["access_token"]
+
+    def test_artifact_download_traversal_blocked(self):
+        token = self._token("carol", "carol-passphrase-1")
+        for evil in ("../etc/passwd", "..\\windows\\system32", "subdir/file.csv", "abs.csv"):
+            r = self.client.get(
+                f"/artifacts/{evil}",
+                headers={"Authorization": f"Bearer {token}"},
+            )
+            self.assertIn(r.status_code, (400, 404), msg=f"{evil} returned {r.status_code}")
+
+    def test_artifact_download_missing_returns_404(self):
+        token = self._token("carol", "carol-passphrase-1")
+        r = self.client.get(
+            "/artifacts/no_such_artefact.csv",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        self.assertEqual(r.status_code, 404)
+
+    def test_review_endpoint_audit_logged(self):
+        token = self._token("bob", "bob-passphrase-1")
+        r = self.client.post(
+            "/review",
+            json={"pair_key": "left.col<->right.col", "decision": "accept",
+                  "rationale": "validated by reviewer"},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        self.assertEqual(r.status_code, 201, msg=r.text)
+        self.assertTrue(r.json()["ok"])
+        self.assertEqual(r.json()["reviewer"], "bob")
+        # Verify the audit log captured it.
+        r2 = self.client.get(
+            "/audit",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        kinds = [e["kind"] for e in r2.json()]
+        self.assertIn("review.decision", kinds)
+
+    def test_review_invalid_decision_rejected(self):
+        token = self._token("bob", "bob-passphrase-1")
+        r = self.client.post(
+            "/review",
+            json={"pair_key": "x", "decision": "totally-not-allowed"},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        self.assertEqual(r.status_code, 422)
+
+    def test_intake_save_writes_file_and_audits(self):
+        token = self._token("alice", "alice-passphrase-1")
+        yaml = (
+            "empresa:\n  nombre: Test Co\n"
+            "procesos_negocio: []\nentidades_criticas: {}\n"
+        )
+        r = self.client.post(
+            "/intake/save",
+            json={"framework_yaml": yaml},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        self.assertEqual(r.status_code, 200, msg=r.text)
+        body = r.json()
+        self.assertTrue(body["ok"])
+        self.assertEqual(body["bytes"], len(yaml.encode()))
+        self.assertEqual(len(body["sha256"]), 64)
+        # Confirm on disk.
+        from pathlib import Path as _P
+        target = _P(body["path"])
+        self.assertTrue(target.exists())
+        self.assertEqual(target.read_text(encoding="utf-8"), yaml)
+
+    def test_compliance_md_downloads(self):
+        from pathlib import Path as _P
+        token = self._token("carol", "carol-passphrase-1")
+        # Create stub files so we can test the happy path.
+        comp_dir = _P("./out/compliance").resolve()
+        comp_dir.mkdir(parents=True, exist_ok=True)
+        dpia = comp_dir / "DPIA.md"
+        dpa = comp_dir / "DPA.md"
+        dpia.write_text("# DPIA test\n", encoding="utf-8")
+        dpa.write_text("# DPA test\n", encoding="utf-8")
+        try:
+            for f in ("DPIA.md", "DPA.md"):
+                r = self.client.get(
+                    f"/compliance/{f}",
+                    headers={"Authorization": f"Bearer {token}"},
+                )
+                self.assertEqual(r.status_code, 200, msg=f"{f}: {r.status_code} {r.text}")
+                self.assertIn("attachment", r.headers.get("content-disposition", ""))
+        finally:
+            # Clean up so other tests see the real generated files.
+            if dpia.exists() and "test" in dpia.read_text(encoding="utf-8"):
+                dpia.unlink()
+            if dpa.exists() and "test" in dpa.read_text(encoding="utf-8"):
+                dpa.unlink()
+
+
 if __name__ == "__main__":
     unittest.main()

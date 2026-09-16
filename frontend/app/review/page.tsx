@@ -9,11 +9,34 @@ import { Button } from "@/components/ui/button";
 import { getPairs } from "@/lib/api";
 import type { CandidatePair } from "@/lib/types";
 import { CheckCircle2, XCircle, MessageSquareWarning, Sparkles } from "lucide-react";
+import { submitReview } from "@/lib/api";
+import { toast } from "sonner";
 
 export default function ReviewPage() {
   const [pairs, setPairs] = React.useState<CandidatePair[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [reviewed, setReviewed] = React.useState<Record<number, "accept" | "reject" | "unsure">>({});
+  const [submitting, setSubmitting] = React.useState<number | null>(null);
+
+  const decide = React.useCallback(async (i: number, pair: CandidatePair, decision: "accept" | "reject" | "unsure") => {
+    setSubmitting(i);
+    setReviewed((r) => ({ ...r, [i]: decision }));
+    try {
+      await submitReview(
+        `${pair.left.silo}.${pair.left.asset}.${pair.left.column}<->${pair.right.silo}.${pair.right.asset}.${pair.right.column}`,
+        decision,
+      );
+      toast.success(`Pair ${decision}ed`, {
+        description: `${pair.left.column} ↔ ${pair.right.column}`,
+      });
+    } catch (e) {
+      toast.error("Review not submitted", {
+        description: e instanceof Error ? e.message : String(e),
+      });
+    } finally {
+      setSubmitting(null);
+    }
+  }, []);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -89,13 +112,19 @@ export default function ReviewPage() {
                       </TableCell>
                       <TableCell className="text-right">
                         <div className="inline-flex gap-1">
-                          <Button size="sm" variant="outline" onClick={() => setReviewed((r) => ({ ...r, [i]: "accept" }))} disabled={!!reviewed[i]}>
+                          <Button size="sm" variant="outline"
+                                  disabled={!!reviewed[i] || submitting === i}
+                                  onClick={() => decide(i, p, "accept")}>
                             <CheckCircle2 className="h-3.5 w-3.5 text-[var(--match)]" /> Accept
                           </Button>
-                          <Button size="sm" variant="outline" onClick={() => setReviewed((r) => ({ ...r, [i]: "reject" }))} disabled={!!reviewed[i]}>
+                          <Button size="sm" variant="outline"
+                                  disabled={!!reviewed[i] || submitting === i}
+                                  onClick={() => decide(i, p, "reject")}>
                             <XCircle className="h-3.5 w-3.5 text-[var(--excluded)]" /> Reject
                           </Button>
-                          <Button size="sm" variant="ghost" onClick={() => setReviewed((r) => ({ ...r, [i]: "unsure" }))} disabled={!!reviewed[i]}>
+                          <Button size="sm" variant="ghost"
+                                  disabled={!!reviewed[i] || submitting === i}
+                                  onClick={() => decide(i, p, "unsure")}>
                             <MessageSquareWarning className="h-3.5 w-3.5" /> Unsure
                           </Button>
                         </div>

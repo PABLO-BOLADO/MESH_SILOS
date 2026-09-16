@@ -32,16 +32,56 @@ interface EvidenceMapProps {
   height?: number | string;
 }
 
+export interface EvidenceMapHandle {
+  fit(): void;
+  search(query: string): number;  // returns count of matching nodes
+  clearSearch(): void;
+}
+
 interface NodeKey { silo: string; asset: string; column: string }
 
 function nodeId(k: NodeKey): string {
   return `${k.silo}::${k.asset}::${k.column}`;
 }
 
-export function EvidenceMap({ pairs, highlightSilo, onSelect, height = 600 }: EvidenceMapProps) {
+export const EvidenceMap = React.forwardRef<EvidenceMapHandle, EvidenceMapProps>(
+  function EvidenceMap({ pairs, highlightSilo, onSelect, height = 600 }: EvidenceMapProps, ref) {
   const containerRef = React.useRef<HTMLDivElement>(null);
   const cyRef = React.useRef<Core | null>(null);
   const [stats, setStats] = React.useState<{ nodes: number; edges: number }>({ nodes: 0, edges: 0 });
+
+  // Expose imperative API to parent (Fit / Search).
+  React.useImperativeHandle(ref, () => ({
+    fit() {
+      const cy = cyRef.current;
+      if (!cy) return;
+      cy.animate({ fit: { eles: cy.elements(), padding: 30 } }, { duration: 320, easing: "ease-out" });
+    },
+    search(query: string) {
+      const cy = cyRef.current;
+      if (!cy) return 0;
+      const q = query.trim().toLowerCase();
+      cy.nodes().removeClass("highlight dim");
+      if (!q) return 0;
+      const matches = cy.nodes().filter((n) => {
+        const data: { label?: string; silo?: string } = n.data();
+        return ((data.label ?? "").toLowerCase().includes(q) ||
+                (data.silo ?? "").toLowerCase().includes(q));
+      });
+      const others = cy.nodes().difference(matches);
+      others.addClass("dim");
+      matches.addClass("highlight");
+      if (matches.length > 0) {
+        cy.animate({ fit: { eles: matches, padding: 50 } }, { duration: 280, easing: "ease-out" });
+      }
+      return matches.length;
+    },
+    clearSearch() {
+      const cy = cyRef.current;
+      if (!cy) return;
+      cy.nodes().removeClass("highlight dim");
+    },
+  }), []);
 
   // Mount Cytoscape once.
   React.useEffect(() => {
@@ -228,4 +268,4 @@ export function EvidenceMap({ pairs, highlightSilo, onSelect, height = 600 }: Ev
       </div>
     </div>
   );
-}
+});

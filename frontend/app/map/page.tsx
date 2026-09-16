@@ -7,15 +7,20 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { EvidenceMap } from "@/components/evidence-map";
-import { getPairs } from "@/lib/api";
+import type { EvidenceMapHandle } from "@/components/evidence-map";
+import { getPairs, submitReview } from "@/lib/api";
 import type { CandidatePair } from "@/lib/types";
 import { RefreshCcw, Search, Maximize2 } from "lucide-react";
+import { Input } from "@/components/ui/input";
+import { toast } from "sonner";
 
 export default function MapPage() {
   const [pairs, setPairs] = React.useState<CandidatePair[]>([]);
   const [silo, setSilo] = React.useState<string>("__all__");
   const [selected, setSelected] = React.useState<{ silo: string; asset: string; column: string } | null>(null);
   const [loading, setLoading] = React.useState(true);
+  const [search, setSearch] = React.useState("");
+  const mapRef = React.useRef<EvidenceMapHandle>(null);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -50,6 +55,24 @@ export default function MapPage() {
     );
   }, [pairs, selected]);
 
+  const onDecide = React.useCallback(async (decision: "accept" | "reject" | "unsure") => {
+    if (relatedPairs.length === 0) return;
+    const p = relatedPairs[0];
+    try {
+      await submitReview(
+        `${p.left.silo}.${p.left.asset}.${p.left.column}<->${p.right.silo}.${p.right.asset}.${p.right.column}`,
+        decision,
+      );
+      toast.success(`Pair ${decision}ed`, {
+        description: `${p.left.column} ↔ ${p.right.column}`,
+      });
+    } catch (e) {
+      toast.error("Review not submitted", {
+        description: e instanceof Error ? e.message : String(e),
+      });
+    }
+  }, [relatedPairs]);
+
   return (
     <>
       <Topbar
@@ -71,8 +94,20 @@ export default function MapPage() {
                 </SelectContent>
               </Select>
               <div className="flex-1" />
-              <Button variant="outline" size="sm"><Maximize2 className="h-3.5 w-3.5" /> Fit</Button>
-              <Button variant="outline" size="sm"><Search className="h-3.5 w-3.5" /> Search</Button>
+              <Input
+                value={search}
+                onChange={(e) => { setSearch(e.target.value); mapRef.current?.search(e.target.value); }}
+                placeholder="Search nodes…"
+                className="h-8 w-[180px] text-xs"
+              />
+              <Button variant="outline" size="sm"
+                      onClick={() => mapRef.current?.search(search)}
+                      disabled={!search.trim()}>
+                <Search className="h-3.5 w-3.5" /> Search
+              </Button>
+              <Button variant="outline" size="sm" onClick={() => mapRef.current?.fit()}>
+                <Maximize2 className="h-3.5 w-3.5" /> Fit
+              </Button>
               <Button variant="outline" size="sm" onClick={() => location.reload()}><RefreshCcw className="h-3.5 w-3.5" /> Refresh</Button>
             </div>
             <div className="flex-1 min-h-0">
@@ -81,7 +116,7 @@ export default function MapPage() {
                   Loading evidence graph…
                 </div>
               ) : (
-                <EvidenceMap pairs={visiblePairs} highlightSilo={silo === "__all__" ? undefined : silo} onSelect={setSelected} />
+                <EvidenceMap ref={mapRef} pairs={visiblePairs} highlightSilo={silo === "__all__" ? undefined : silo} onSelect={setSelected} />
               )}
             </div>
           </div>
@@ -130,11 +165,20 @@ export default function MapPage() {
                 <CardDescription>Reviewer actions are written to the signed audit log.</CardDescription>
               </CardHeader>
               <CardContent className="space-y-2">
-                <Button className="w-full" size="sm" disabled={!selected}>Accept selected</Button>
-                <Button variant="outline" className="w-full" size="sm" disabled={!selected}>Reject selected</Button>
-                <Button variant="ghost" className="w-full" size="sm" disabled={!selected}>Mark needs-review</Button>
+                <Button className="w-full" size="sm" disabled={!selected || relatedPairs.length === 0}
+                        onClick={() => onDecide("accept")}>
+                  Accept selected
+                </Button>
+                <Button variant="outline" className="w-full" size="sm" disabled={!selected || relatedPairs.length === 0}
+                        onClick={() => onDecide("reject")}>
+                  Reject selected
+                </Button>
+                <Button variant="ghost" className="w-full" size="sm" disabled={!selected || relatedPairs.length === 0}
+                        onClick={() => onDecide("unsure")}>
+                  Mark needs-review
+                </Button>
                 <p className="text-[10px] text-muted-foreground pt-1">
-                  Disabled until you sign in with a reviewer role.
+                  Decisions are written to the signed audit log.
                 </p>
               </CardContent>
             </Card>

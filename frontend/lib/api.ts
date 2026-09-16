@@ -85,6 +85,66 @@ export async function getArtifacts(): Promise<Array<{ name: string; size: number
   return tryFetch<Array<{ name: string; size: number }>>("/artifacts", []);
 }
 
+export async function downloadArtifact(name: string): Promise<void> {
+  const token = typeof window !== "undefined" ? window.localStorage.getItem("silos_token") : null;
+  const headers: Record<string, string> = {};
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const r = await fetch(`${BACKEND_BASE}/artifacts/${encodeURIComponent(name)}`, { headers });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  const blob = await r.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+export async function downloadComplianceDoc(kind: "dpia" | "dpa"): Promise<void> {
+  const token = typeof window !== "undefined" ? window.localStorage.getItem("silos_token") : null;
+  const headers: Record<string, string> = {};
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const filename = kind === "dpia" ? "DPIA.md" : "DPA.md";
+  const r = await fetch(`${BACKEND_BASE}/compliance/${filename}`, { headers });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  const blob = await r.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+export async function submitReview(pairKey: string, decision: "accept" | "reject" | "unsure",
+                                    rationale = ""): Promise<void> {
+  const token = typeof window !== "undefined" ? window.localStorage.getItem("silos_token") : null;
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const r = await fetch(`${BACKEND_BASE}/review`, {
+    method: "POST", headers,
+    body: JSON.stringify({ pair_key: pairKey, decision, rationale }),
+  });
+  if (!r.ok) {
+    const err = await r.json().catch(() => ({ message: `HTTP ${r.status}` }));
+    throw new Error(err.message ?? `HTTP ${r.status}`);
+  }
+}
+
+export async function saveIntake(frameworkYaml: string): Promise<void> {
+  const token = typeof window !== "undefined" ? window.localStorage.getItem("silos_token") : null;
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const r = await fetch(`${BACKEND_BASE}/intake/save`, {
+    method: "POST", headers,
+    body: JSON.stringify({ framework_yaml: frameworkYaml }),
+  });
+  if (!r.ok) {
+    const err = await r.json().catch(() => ({ message: `HTTP ${r.status}` }));
+    throw new Error(err.message ?? `HTTP ${r.status}`);
+  }
+}
+
 export function aggregateByPromotion(pairs: CandidatePair[]): PromotionCounts {
   const out: PromotionCounts = { MATCH: 0, CANDIDATE_LIKELY: 0, NO: 0, EXCLUDED: 0, REDUCED: 0 };
   for (const p of pairs) out[p.promotion] = (out[p.promotion] || 0) + 1;

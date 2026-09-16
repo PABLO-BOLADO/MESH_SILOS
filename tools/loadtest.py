@@ -33,8 +33,9 @@ REPO = Path(__file__).resolve().parents[1]
 def _rss_mb() -> float:
     """Process resident-set size in MB.
 
-    Uses ``psutil`` if installed, else ``resource`` (POSIX-only) and
-    falls back to -1 on Windows where neither is available.
+    Uses ``psutil`` if installed, ``resource`` on POSIX, and falls
+    back to ``ctypes`` + Win32 ``GetProcessMemoryInfo`` on Windows.
+    Returns ``-1.0`` only when every option is exhausted.
     """
     try:
         import psutil
@@ -46,8 +47,38 @@ def _rss_mb() -> float:
         # Linux/macOS: ru_maxrss is in KB on Linux, bytes on macOS.
         rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
         return rss / 1024 if sys.platform != "darwin" else rss / (1024 * 1024)
-    except ImportError:
-        return -1.0
+    except (ImportError, OSError):
+        pass
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            from ctypes import wintypes
+            PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            psapi = ctypes.WinDLL("psapi", use_last_error=True)
+
+            class PROCESS_MEMORY_COUNTERS(ctypes.Structure):
+                _fields_ = [
+                    ("cb", wintypes.DWORD),
+                    ("PageFaultCount", wintypes.DWORD),
+                    ("PeakWorkingSetSize", ctypes.c_size_t),
+                    ("WorkingSetSize", ctypes.c_size_t),
+                    ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+                    ("PagefileUsage", ctypes.c_size_t),
+                    ("PeakPagefileUsage", ctypes.c_size_t),
+                ]
+
+            counters = PROCESS_MEMORY_COUNTERS()
+            counters.cb = ctypes.sizeof(PROCESS_MEMORY_COUNTERS)
+            handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, os.getpid())
+            if handle and psapi.GetProcessMemoryInfo(handle, ctypes.byref(counters), counters.cb):
+                return counters.WorkingSetSize / (1024 * 1024)
+        except Exception:
+            pass
+    return -1.0
 
 
 def _time(callable_):
@@ -82,8 +113,10 @@ def main(argv: list[str] | None = None) -> int:
         ("bank_a",     f"csv:{args.fixture_dir / 'bank_a.csv'}"),
         ("bank_b",     f"csv:{args.fixture_dir / 'bank_b.csv'}"),
         ("insurance",  f"csv:{args.fixture_dir / 'insurance.csv'}"),
-        ("customers",  f"xlsx:{args.fixture_dir / 'customers.xlsx'}"),
     ]
+    xlsx_path = args.fixture_dir / "customers.xlsx"
+    if xlsx_path.exists():
+        silo_paths.append(("customers", f"xlsx:{xlsx_path}"))
     for _, uri in silo_paths:
         if not Path(uri.split(":", 1)[1]).exists():
             print(f"[loadtest] missing fixture: {uri}", file=sys.stderr)

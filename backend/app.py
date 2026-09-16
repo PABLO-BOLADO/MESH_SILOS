@@ -34,7 +34,7 @@ from typing import Any
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, FileResponse
 from pydantic import BaseModel, Field
 
 # Air-gap guard: same hook the CLI uses. Tests set
@@ -476,6 +476,102 @@ def artifacts(_: Principal = Depends(get_principal)) -> list[dict[str, Any]]:
         if f.is_file():
             items.append({"name": f.name, "size": f.stat().st_size})
     return items
+
+
+def _safe_artifact_path(name: str) -> Path:
+    """Resolve an artefact name to an on-disk path under the project's
+    ``out/`` directory. Blocks ``..`` and absolute paths. Used by the
+    per-artefact download endpoint below.
+    """
+    if not name or ".." in name or "/" in name or "\\" in name:
+        raise SilosError("SILOS_E001",
+            f"Invalid artefact name: {name!r}", http_status=400)
+    base = _state.project.weave_json_path
+    if not base:
+        raise SilosError("SILOS_E001", "No artefacts yet — run a weave first", http_status=404)
+    out_dir = base.parent.resolve()
+    target = (out_dir / name).resolve()
+    try:
+        target.relative_to(out_dir)
+    except ValueError:
+        raise SilosError("SILOS_E001",
+            f"Path traversal blocked: {name!r}", http_status=400)
+    if not target.is_file():
+        raise SilosError("SILOS_E007", f"Artefact not found: {name}", http_status=404)
+    return target
+
+
+@app.get("/artifacts/{name}")
+def download_artifact(name: str, _: Principal = Depends(get_principal)) -> FileResponse:
+    target = _safe_artifact_path(name)
+    media = "text/markdown" if name.endswith(".md") else (
+        "text/csv" if name.endswith(".csv") else (
+        "application/json" if name.endswith(".json") else (
+        "application/octet-stream")))
+    return FileResponse(target, filename=name, media_type=media)
+
+
+@app.get("/compliance/{doc_name}")
+def download_compliance_doc(doc_name: str, _: Principal = Depends(get_principal)) -> FileResponse:
+    if doc_name.upper() not in {"DPIA.MD", "DPA.MD"}:
+        raise SilosError("SILOS_E001", f"Unknown compliance doc: {doc_name!r}", http_status=400)
+    target = (Path("./out/compliance") / doc_name).resolve()
+    if not target.is_file():
+        raise SilosError("SILOS_E007", f"{doc_name} not generated yet", http_status=404)
+    return FileResponse(target, filename=doc_name, media_type="text/markdown")
+
+
+class ReviewRequest(BaseModel):
+    pair_key: str = Field(..., min_length=1, max_length=512)
+    decision: str = Field(..., pattern=r"^(accept|reject|unsure)$")
+    rationale: str = Field("", max_length=2000)
+
+
+@app.post("/review", status_code=201)
+def submit_review(req: ReviewRequest, principal: Principal = Depends(get_principal)) -> dict[str, Any]:
+    """Persist a reviewer decision. Writes to the audit log with the
+    reviewer's identity (so the chain of custody records who, not
+    just that something happened)."""
+    require_role(principal, "reviewer", "engineer", "steward")
+    _state.project.append_audit("review.decision", {
+        "pair_key": req.pair_key,
+        "decision": req.decision,
+        "rationale": req.rationale,
+        "reviewer": principal.sub,
+    })
+    return {"ok": True, "reviewer": principal.sub, "decision": req.decision}
+
+
+class IntakeSaveRequest(BaseModel):
+    framework_yaml: str = Field(..., min_length=0, max_length=200_000)
+
+
+_INTAKE_DIR = Path(os.environ.get("SILOS_INTAKE_DIR", "./data/intake")).resolve()
+
+
+@app.post("/intake/save", status_code=200)
+def save_intake(req: IntakeSaveRequest,
+                principal: Principal = Depends(get_principal)) -> dict[str, Any]:
+    """Persist the analyst's framework draft.
+
+    Lives under ``$SILOS_INTAKE_DIR`` (default ``./data/intake``),
+    never reaches the silo data the orchestrator already holds.
+    The audit log captures the file size + content sha256 so the
+    draft is reproducible.
+    """
+    require_role(principal, "engineer", "steward")
+    _INTAKE_DIR.mkdir(parents=True, exist_ok=True)
+    target = _INTAKE_DIR / "framework.yml"
+    target.write_text(req.framework_yaml, encoding="utf-8")
+    import hashlib
+    digest = hashlib.sha256(req.framework_yaml.encode("utf-8")).hexdigest()
+    _state.project.append_audit("intake.save", {
+        "path": str(target),
+        "bytes": len(req.framework_yaml.encode("utf-8")),
+        "sha256": digest,
+        "author": principal.sub,
+    })
+    return {"ok": True, "path": str(target), "sha256": digest, "bytes": len(req.framework_yaml)}
 
 
 @app.get("/air-gap")
