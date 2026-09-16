@@ -126,6 +126,7 @@ class EvidenceType(str, Enum):
     PATTERN = "PATTERN"
     SPECIAL = "SPECIAL"          # GDPR Art. 9 hit
     EXCLUSION = "EXCLUSION"      # payroll hit
+    SEMANTIC = "SEMANTIC"        # local-LLM reasoner verdict
 
 
 #: Per the matching algorithm in MASTER_PROMPT §6.

@@ -29,6 +29,7 @@ from .workers.distribution_worker import DistributionWorker
 from .workers.embedding_worker import EmbeddingWorker
 from .workers.identifier_worker import IdentifierWorker
 from .workers.lateral_worker import LateralWorker
+from .workers.semantic_worker import SemanticWorker
 from .workers.structural_worker import StructuralWorker
 from .workers.temporal_worker import TemporalWorker
 
@@ -40,6 +41,7 @@ DEFAULT_WORKERS: tuple[type[Worker], ...] = (
     LateralWorker,
     StructuralWorker,
     EmbeddingWorker,
+    SemanticWorker,
 )
 
 
