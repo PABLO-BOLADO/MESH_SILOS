@@ -32,3 +32,16 @@ user_data/
 secrets/
 *.sqlite
 *.sqlite-journal
+
+# Frontend build artefacts
+frontend/.next/
+frontend/node_modules/
+frontend/out/
+frontend/.turbo/
+next-env.d.ts.bak
+
+# Misc
+silos.json
+.cache/
+.coverage
+htmlcov/
