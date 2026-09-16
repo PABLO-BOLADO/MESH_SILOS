@@ -1,0 +1,127 @@
+"""One-click launcher — start the FastAPI backend + open the UI in a browser.
+
+``python -m silos.launcher`` is the entry point for the single-binary
+installer produced by ``tools/build_installer.sh``. It:
+
+  1. Starts ``backend.app:app`` on a free port via uvicorn.
+  2. Mounts the prebuilt ``frontend/out/`` (or the Next.js ``.next/``)
+     under ``/`` so the UI loads from the same origin as the API.
+  3. Opens the default browser to the launcher URL.
+  4. Stops cleanly on Ctrl+C (SIGINT).
+
+The build script copies the Next.js ``out/`` directory next to the
+binary so PyInstaller's ``--add-data`` picks it up. In dev mode
+the launcher falls back to ``http://localhost:3000`` and tells the
+user to run ``npm run dev`` themselves.
+
+Why this exists
+---------------
+The master-prompt §10 deployment shape is "single-binary, double-click
+to run". ``silos.launcher`` is the smallest Python module that
+delivers that on top of the existing FastAPI app without rewriting
+the backend.
+"""
+
+from __future__ import annotations
+
+import http.server
+import os
+import socket
+import socketserver
+import sys
+import threading
+import time
+import webbrowser
+from pathlib import Path
+
+import uvicorn  # type: ignore[import-untyped]
+
+from backend.app import app
+
+
+def _find_free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def _resolve_static_dir() -> Path | None:
+    """Find the prebuilt Next.js ``out/`` directory.
+
+    The installer copies it next to the executable. In dev mode
+    it lives at ``<repo>/frontend/out``.
+    """
+    candidates = [
+        Path(__file__).resolve().parent.parent / "frontend" / "out",
+        Path(__file__).resolve().parent / "frontend" / "out",
+        Path(os.environ.get("SILOS_FRONTEND_OUT", "")) if os.environ.get("SILOS_FRONTEND_OUT") else None,
+    ]
+    for c in candidates:
+        if c and c.exists() and (c / "index.html").exists():
+            return c
+    return None
+
+
+def _mount_static(static_dir: Path) -> None:
+    """Mount the static frontend at / so SPA + API share origin."""
+    from fastapi.staticfiles import StaticFiles  # type: ignore
+
+    # Next.js export emits assets under _next/static and the HTML at
+    # index.html. The ``html=True`` flag makes StaticFiles serve
+    # index.html as the fallback for unknown paths.
+    app.mount("/_next/static", StaticFiles(directory=str(static_dir / "_next" / "static")), name="next-static")
+    app.mount("/", StaticFiles(directory=str(static_dir), html=True), name="frontend")
+
+
+def _open_browser_when_ready(url: str) -> None:
+    def _worker():
+        for _ in range(50):  # wait up to 5 s for the server to come up
+            time.sleep(0.1)
+            try:
+                with socket.create_connection(("127.0.0.1", _PORT), timeout=0.5):
+                    break
+            except OSError:
+                continue
+        try:
+            webbrowser.open(url, new=2, autoraise=True)
+        except Exception:  # pragma: no cover - browser not available
+            pass
+    threading.Thread(target=_worker, daemon=True).start()
+
+
+def main() -> int:
+    global _PORT
+    _PORT = int(os.environ.get("SILOS_PORT", "0")) or _find_free_port()
+    static_dir = _resolve_static_dir()
+    if static_dir:
+        _mount_static(static_dir)
+        url = f"http://127.0.0.1:{_PORT}/"
+        print(f"[silos] UI mounted from {static_dir}")
+    else:
+        url = "http://127.0.0.1:3000"
+        print(
+            f"[silos] No built frontend found. API only on :{_PORT}.\n"
+            f"      To see the UI, run `cd frontend && npm run dev` in another shell\n"
+            f"      and open {url}"
+        )
+    print(f"[silos] Backend listening on {url}")
+    print(f"[silos] Auth:  POST /auth/token  (set $SILOS_BOOTSTRAP_USER + $SILOS_BOOTSTRAP_PASSWORD first)")
+    print("[silos] Press Ctrl+C to stop.")
+
+    _open_browser_when_ready(url)
+
+    uvicorn.run(
+        app,
+        host="127.0.0.1",
+        port=_PORT,
+        log_level="info",
+        access_log=False,
+    )
+    return 0
+
+
+if __name__ == "__main__":  # pragma: no cover
+    raise SystemExit(main())
+
+
+_PORT: int = 0
