@@ -95,12 +95,47 @@ class SemanticVerdict:
 # ---------------------------------------------------------------------------
 
 _SYSTEM_PROMPT = (
-    "Eres un analista de datos estricto. "
-    "Tu única tarea: decir si dos columnas son el mismo concepto del mundo real. "
-    "Responde de forma concisa en español. Si son lo mismo, di 'MATCH' y explica por qué. "
-    "Si no son lo mismo, di 'NO' y explica por qué. "
-    "Si no estás seguro, di 'UNCERTAIN' y explica por qué. "
-    "No escribas más de tres líneas."
+    "Eres un analista de datos estricto. Tu única tarea es decidir si dos columnas "
+    "representan el mismo concepto del mundo real (ej. dos formatos del mismo DNI).\n\n"
+    "Responde EXACTAMENTE con este formato de tres líneas, sin texto antes ni después:\n"
+    "VERDICT: MATCH\n"
+    "CONFIDENCE: 0.85\n"
+    "RATIONALE: ambas son el DNI del titular\n\n"
+    "Donde:\n"
+    "  - VERDICT es MATCH si son el mismo concepto, NO si no lo son, "
+    "UNCERTAIN si no estás seguro.\n"
+    "  - CONFIDENCE es un número entre 0.0 y 1.0.\n"
+    "  - RATIONALE es una frase corta en español justificando el veredicto.\n\n"
+    "A continuación dos ejemplos completos:\n\n"
+    "EJEMPLO 1:\n"
+    "Columna A: banco_es.clientes.dni (nif_es) muestras [12345678A, 23456789B]\n"
+    "Columna B: polizas.polizas.nif_titular (nif_es) "
+    "muestras [12.345.678-A, 23.456.789-B]\n"
+    "¿Son el mismo concepto?\n"
+    "VERDICT: MATCH\n"
+    "CONFIDENCE: 0.9\n"
+    "RATIONALE: ambas son el NIF español del titular\n\n"
+    "EJEMPLO 2:\n"
+    "Columna A: banco_es.clientes.iban (iban_es) "
+    "muestras [ES7621000418401234560123]\n"
+    "Columna B: polizas.polizas.prima_anual_eur (money_eur) "
+    "muestras [1500.00, 2300.00]\n"
+    "¿Son el mismo concepto?\n"
+    "VERDICT: NO\n"
+    "CONFIDENCE: 0.95\n"
+    "RATIONALE: IBAN es cuenta bancaria, prima es importe monetario de la póliza\n\n"
+    "EJEMPLO 3:\n"
+    "Columna A: salud_publica.pacientes.cip (sip_es) "
+    "muestras [SIP-A12345678]\n"
+    "Columna B: banco_es.clientes.dni (nif_es) "
+    "muestras [12345678A]\n"
+    "¿Son el mismo concepto?\n"
+    "VERDICT: NO\n"
+    "CONFIDENCE: 0.9\n"
+    "RATIONALE: SIP es código de identificación sanitaria, "
+    "DNI es documento nacional de identidad, son identificadores distintos\n\n"
+    "Ahora tu turno. Responde solo con las tres líneas del formato, "
+    "sin explicaciones adicionales."
 )
 
 
@@ -202,36 +237,44 @@ def parse_reasoner_output(raw: str) -> SemanticVerdict:
 
     Three layers of fallback (most → least preferred):
 
-    1. Sentence-level Spanish-natural-language heuristic: split the
-       body into sentences, pick the first one with a clear yes/no
-       cue, and decide from there. (Robust to small-model rambling.)
-    2. Strict ``VERDICT: MATCH|NO|UNCERTAIN`` (or SÍ/YES) — only
-       used when the heuristic is ambiguous.
+    1. **First-paragraph heuristic**: small models emit a status token
+       then a long contradictory explanation. We extract only the
+       first paragraph (the part the model "intended") and apply
+       sentence-level Spanish natural-language heuristics. For a
+       1.7 B model the natural language is *far* more reliable than
+       the strict format token.
+    2. Strict ``VERDICT: MATCH|NO|UNCERTAIN`` token from the first
+       paragraph.
     3. ``UNCERTAIN`` so the orchestrator keeps the pair as
        CANDIDATE_LIKELY (no silent promotion to MATCH).
     """
     body = raw.strip()
     body = re.sub(r"<[^>]+>", "", body)  # strip <|...|>
 
-    verdict_m = _VERDICT_RE.search(body)
-    conf_m = _CONF_RE.search(body)
-    rat_m = _RATIONALE_RE.search(body)
+    # Truncate to the first paragraph — anything after the first blank
+    # line (or after 280 chars) is almost always a confused restatement.
+    paragraphs = re.split(r"\n\s*\n", body, maxsplit=1)
+    first = paragraphs[0].strip()
+    first = first[:280]
 
-    # Sentence-level heuristic: split on . ! ? \n and pick the first
-    # sentence that contains a clear NO/NO-SON/NO-COINCIDEN or
-    # SI/SON-LO-MISMO/ES-EL-MISMO/COINCIDEN marker.
-    sentences = re.split(r"(?<=[.!?\n])\s+", body)
+    conf_m = _CONF_RE.search(first)
+    rat_m = _RATIONALE_RE.search(first)
+
+    # Sentence-level heuristic on the first paragraph.
+    sentences = re.split(r"(?<=[.!?\n])\s+", first)
     verdict = VERDICT_UNCERTAIN
     for sent in sentences:
         if not sent:
             continue
+        s = sent.lower()
         yes = bool(_YES_RE.search(sent))
         no = bool(_NO_RE.search(sent))
         # If a sentence starts with "No, ..." or contains "no son",
         # it's a NO even if "mismo" appears later.
-        if no and (sent.lower().lstrip().startswith(("no,", "no.", "no "))
-                   or "no son" in sent.lower() or "no coincide" in sent.lower()
-                   or "no es lo mismo" in sent.lower() or "diferente" in sent.lower()):
+        starts_no = s.lstrip().startswith(("no,", "no.", "no "))
+        if no and (starts_no or "no son" in s or "no coincide" in s
+                   or "no es lo mismo" in s or "diferente" in s
+                   or "no son iguales" in s):
             verdict = VERDICT_NO
             break
         if yes and not no:
@@ -241,12 +284,18 @@ def parse_reasoner_output(raw: str) -> SemanticVerdict:
             verdict = VERDICT_NO
             break
 
-    if verdict == VERDICT_UNCERTAIN and verdict_m:
-        verdict_raw = verdict_m.group(2).upper()
-        verdict_map = {"SI": VERDICT_MATCH, "YES": VERDICT_MATCH}
-        verdict = verdict_map.get(verdict_raw, verdict_raw)
-        if verdict not in VALID_VERDICTS:
-            verdict = VERDICT_UNCERTAIN
+    # Only consult the strict VERDICT token if the heuristic was
+    # ambiguous — small models echo a MATCH token before explaining
+    # "No, they are not..." so the heuristic should win when it
+    # finds a clear cue.
+    if verdict == VERDICT_UNCERTAIN:
+        verdict_m = _VERDICT_RE.search(first)
+        if verdict_m:
+            verdict_raw = verdict_m.group(2).upper()
+            verdict_map = {"SI": VERDICT_MATCH, "YES": VERDICT_MATCH}
+            verdict = verdict_map.get(verdict_raw, verdict_raw)
+            if verdict not in VALID_VERDICTS:
+                verdict = VERDICT_UNCERTAIN
 
     try:
         confidence = float(conf_m.group(2)) if conf_m else 0.7
@@ -262,7 +311,8 @@ def parse_reasoner_output(raw: str) -> SemanticVerdict:
             rationale = rat_m.group(1).strip()
         rationale = re.split(r"\bVERDICT\s*:", rationale, maxsplit=1)[0].strip()
     if not rationale:
-        rationale = body[:240].strip()
+        # Fall back to the first sentence of the first paragraph.
+        rationale = sentences[0][:240].strip() if sentences else first[:240]
     return SemanticVerdict(
         verdict=verdict,
         confidence=confidence,
@@ -453,9 +503,14 @@ class SemanticReasoner:
                     prompt=prompt,
                     temperature=self.temperature,
                     max_tokens=self.max_tokens,
-                    stop=["user\n", "system\n", "\nuser", "\nsystem"],
-                    repeat_penalty=1.2,
+                    # Cut at the first blank line OR any sign the
+                    # model is restarting the conversation. The
+                    # rationale alone is enough for the parser.
+                    stop=["\n\n", "user\n", "system\n", "\nuser",
+                          "\nsystem"],
+                    repeat_penalty=1.3,
                     top_p=0.9,
+                    frequency_penalty=0.5,
                 )
             except Exception as e:
                 raise ReasonerError(f"inference failed: {e}") from e

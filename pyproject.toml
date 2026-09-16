@@ -1,6 +1,6 @@
 [project]
 name = "silos"
-version = "0.5.0"
+version = "0.5.1"
 description = "Local-first, offline-only virtual mapping of reporting silos into crosswalks, golden records, code tables, and BI/SQL/dbt artefacts."
 readme = "README.md"
 license = { text = "EUPL-1.2" }

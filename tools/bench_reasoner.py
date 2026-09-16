@@ -36,7 +36,14 @@ def _run_weave(label: str, fixture_dir: Path) -> dict:
 
     env = os.environ.copy()
     env["SILOS_OUT_DIR"] = str(out_root)
-    env["PYTHONPATH"] = os.environ.get("PYTHONPATH", "")
+    # Make sure the subprocess can `import silos`. The bench runs in a
+    # temp project_root; we add the original repo (parent of tools/) so
+    # `python -m silos ...` resolves the in-tree source.
+    silos_root = Path(__file__).resolve().parent.parent
+    existing_pp = env.get("PYTHONPATH", "")
+    env["PYTHONPATH"] = (
+        str(silos_root) + (os.pathsep + existing_pp if existing_pp else "")
+    )
     if label == "off":
         env["SILOS_LLM_DISABLED"] = "1"
     else:
@@ -96,8 +103,8 @@ def _run_weave(label: str, fixture_dir: Path) -> dict:
     semantic_latencies: list[float] = []
     for p in pairs:
         promotion_dist[p.get("promotion", "?")] = promotion_dist.get(p.get("promotion", "?"), 0) + 1
-        for ev in p.get("evidences", []):
-            if ev.get("type") == "SEMANTIC":
+        for ev in p.get("evidence", []):
+            if ev.get("evidence_type") == "SEMANTIC":
                 sem_lat = ev.get("extras", {}).get("elapsed_seconds", 0)
                 if sem_lat > 0:
                     semantic_latencies.append(sem_lat)
@@ -116,6 +123,10 @@ def _run_weave(label: str, fixture_dir: Path) -> dict:
             if semantic_latencies else None
         ),
     }
+    # Copy the weave.json to out/bench/ for debugging.
+    debug_dir = Path("./out/bench")
+    debug_dir.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(weave_path, debug_dir / f"weave-{label}.json")
     shutil.rmtree(project_root, ignore_errors=True)
     return summary
 

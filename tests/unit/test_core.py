@@ -88,6 +88,88 @@ class TestCorePromotion(unittest.TestCase):
         self.assertNotIn(EvidenceType.IDENTIFIER, MEDIUM_EVIDENCE)
 
 
+class TestSemanticTieBreaker(unittest.TestCase):
+    """LLM tie-breaker rule (v0.5.1).
+
+    The local 1.7B reasoner can nudge an under-supported pair to MATCH
+    when (a) it votes MATCH with confidence ≥ 0.8 and (b) the algorithm
+    has corroborated with at least one medium. Without an algorithmic
+    corroboration the LLM votes alone and is ignored — the model is
+    too noisy for solo promotion.
+    """
+
+    def setUp(self) -> None:
+        from silos.core import VERDICT_MATCH, VERDICT_NO
+        self.left = ColumnRef(silo="A", asset="t1", column="c")
+        self.right = ColumnRef(silo="B", asset="t2", column="d")
+        self.VERDICT_MATCH = VERDICT_MATCH
+        self.VERDICT_NO = VERDICT_NO
+
+    def _sem(self, verdict: str, conf: float) -> Evidence:
+        return Evidence(
+            worker_id="semantic_worker_v1",
+            score=conf if verdict == "MATCH" else 1 - conf,
+            rationale=f"LLM said {verdict}",
+            evidence_type=EvidenceType.SEMANTIC,
+            extras={"verdict": verdict, "confidence": conf},
+        )
+
+    def test_semantic_match_with_one_medium_promotes_to_match(self):
+        p = CandidatePair(
+            self.left, self.right,
+            (_ev(EvidenceType.DISTRIBUTION), self._sem(self.VERDICT_MATCH, 0.85)),
+        )
+        self.assertEqual(p.promotion, "MATCH")
+
+    def test_semantic_match_below_threshold_does_not_promote(self):
+        p = CandidatePair(
+            self.left, self.right,
+            (_ev(EvidenceType.DISTRIBUTION), self._sem(self.VERDICT_MATCH, 0.6)),
+        )
+        # Conf < 0.8 → tie-breaker ignored → falls back to NO.
+        self.assertEqual(p.promotion, "NO")
+
+    def test_semantic_match_alone_does_not_promote(self):
+        """The LLM voting alone (no algorithmic corroboration) is ignored."""
+        p = CandidatePair(
+            self.left, self.right,
+            (self._sem(self.VERDICT_MATCH, 0.95),),
+        )
+        self.assertEqual(p.promotion, "NO")
+
+    def test_semantic_match_alongside_strong_still_match(self):
+        p = CandidatePair(
+            self.left, self.right,
+            (_ev(EvidenceType.IDENTIFIER), self._sem(self.VERDICT_MATCH, 0.7)),
+        )
+        # Strong already promotes; LLM is informational only.
+        self.assertEqual(p.promotion, "MATCH")
+
+    def test_semantic_no_with_one_medium_demotes_to_no(self):
+        """LLM NO + single algorithmic medium → demote to NO."""
+        p = CandidatePair(
+            self.left, self.right,
+            (_ev(EvidenceType.DISTRIBUTION), self._sem(self.VERDICT_NO, 0.9)),
+        )
+        self.assertEqual(p.promotion, "NO")
+
+    def test_semantic_no_does_not_demote_a_strong_match(self):
+        """LLM NO contradicts STRONG but algorithm wins (auditor-visible)."""
+        p = CandidatePair(
+            self.left, self.right,
+            (_ev(EvidenceType.IDENTIFIER), self._sem(self.VERDICT_NO, 0.95)),
+        )
+        self.assertEqual(p.promotion, "MATCH")
+
+    def test_two_mediums_promote_even_without_llm(self):
+        """Existing rule unaffected when the LLM doesn't vote."""
+        p = CandidatePair(
+            self.left, self.right,
+            (_ev(EvidenceType.DISTRIBUTION), _ev(EvidenceType.PATTERN)),
+        )
+        self.assertEqual(p.promotion, "CANDIDATE_LIKELY")
+
+
 class TestCandidatePairSerialisation(unittest.TestCase):
     """Round-trip evidence + pair dicts."""
 

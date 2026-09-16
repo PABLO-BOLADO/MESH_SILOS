@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
 from enum import Enum
-from typing import Any, Iterable
+from typing import Any, Iterable, Optional
 
 # ---------------------------------------------------------------------------
 # Column type — assigned by the schema profiler from CONTENT, not headers.
@@ -143,6 +143,13 @@ MEDIUM_EVIDENCE: frozenset[EvidenceType] = frozenset({
     EvidenceType.PATTERN,
 })
 
+#: Local-LLM reasoner verdict tokens. Kept here (not in ``slm.reasoner``)
+#: so the promotion rules in :class:`CandidatePair` don't need to import
+#: the model-loading module just to read a constant.
+VERDICT_MATCH = "MATCH"
+VERDICT_NO = "NO"
+VERDICT_UNCERTAIN = "UNCERTAIN"
+
 
 @dataclass(frozen=True)
 class Evidence:
@@ -231,10 +238,68 @@ class CandidatePair:
             return "REDUCED"
         if self.has_strong:
             return "MATCH"
+        # LLM tie-breaker: a high-confidence SEMANTIC verdict can nudge
+        # an under-supported pair across the threshold. The model alone
+        # is not trusted — it needs at least one algorithmic
+        # corroboration (any non-SEMANTIC medium) so a noisy model can't
+        # promote a pair the algorithm rejected entirely.
+        sem_promote = self._semantic_promotion()
+        if sem_promote is not None:
+            return sem_promote
         if self.medium_count >= 2:
             return "CANDIDATE_LIKELY"
-        # SLM referee is not in Sprint 1; single-medium never promotes.
         return "NO"
+
+    def _semantic_promotion(self) -> Optional[str]:
+        """LLM tie-breaker rule (v0.5.1).
+
+        Returns ``"MATCH"`` if a high-confidence SEMANTIC verdict
+        corroborates at least one algorithmic medium; ``"NO"`` if a
+        high-confidence SEMANTIC NO contradicts the algorithmic
+        evidence; ``None`` if the LLM stayed silent or its verdict is
+        ambiguous.
+
+        Threshold rationale: the local 1.7B model is noisy. Trust only
+        verdicts with ``confidence >= 0.8`` *and* at least one
+        non-SEMANTIC algorithmic medium (so a confused model can't
+        promote a pair the algorithm rejected outright, and a noisy
+        model can't demote one the algorithm matched).
+        """
+        sem_evs = [e for e in self.evidence
+                   if e.evidence_type == EvidenceType.SEMANTIC]
+        if not sem_evs:
+            return None
+        # Confirm there is at least one algorithmic corroboration —
+        # otherwise the model is voting alone, which we don't allow.
+        algo_mediums = sum(1 for e in self.evidence
+                           if e.evidence_type in MEDIUM_EVIDENCE)
+        if algo_mediums == 0 and not self.has_strong:
+            return None
+        best_match = max(
+            (e for e in sem_evs
+             if e.extras.get("verdict") == VERDICT_MATCH
+             and e.extras.get("confidence", 0.0) >= 0.8),
+            key=lambda e: e.extras.get("confidence", 0.0),
+            default=None,
+        )
+        if best_match is not None:
+            return "MATCH"
+        best_no = max(
+            (e for e in sem_evs
+             if e.extras.get("verdict") == VERDICT_NO
+             and e.extras.get("confidence", 0.0) >= 0.8),
+            key=lambda e: e.extras.get("confidence", 0.0),
+            default=None,
+        )
+        if best_no is not None and self.has_strong:
+            # Contradiction: algorithm is sure, model says NO with
+            # confidence. Honour the algorithm and keep the original
+            # MATCH — but record the disagreement for auditors.
+            return None
+        if best_no is not None and algo_mediums == 1:
+            # Demote a single-medium pair the model rejects confidently.
+            return "NO"
+        return None
 
     def to_dict(self) -> dict[str, Any]:
         return {

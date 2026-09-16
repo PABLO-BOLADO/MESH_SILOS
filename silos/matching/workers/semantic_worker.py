@@ -79,25 +79,22 @@ class SemanticWorker:
         return SemanticReasoner()
 
     def candidates(self, metas: list[ColumnMeta]) -> Iterable[tuple[int, int]]:
-        """All (i, j) pairs where i < j.
+        """Enumerate *all* (i, j) pairs where i < j.
 
-        The orchestrator then asks each worker for evidence on those
-        pairs — including us, the semantic tie-breaker. We cap the
-        enumeration at ``max_candidates`` to avoid O(n²) blow-up on
-        large column sets (the actual LLM call rate is bounded by
-        ``max_calls_per_run`` in :meth:`evidence`).
+        The orchestrator invokes :meth:`evidence` for every pair this
+        iterator yields. The reasoner is only invoked when the call
+        budget allows it (:attr:`_max_calls`); the rest of the pairs
+        are short-circuited inside :meth:`evidence`. This means the
+        actual LLM call distribution is no longer artificially biased
+        toward the first few columns — bumping ``max_calls`` now lets
+        the reasoner reach algorithmic-ambiguous pairs in the middle of
+        the column set.
+
+        Returned as a deterministic list (not a generator) so the
+        orchestrator can :func:`list` it once and reuse it.
         """
-        # Local import so this module stays importable without numpy.
         from itertools import combinations
-        # ``max_candidates`` defaults to 4× max_calls_per_run so we
-        # never run out of pairs to consider.
-        cap = max(self._max_calls * 4, 256)
-        out = []
-        for i, j in combinations(range(len(metas)), 2):
-            out.append((i, j))
-            if len(out) >= cap:
-                break
-        return iter(out)
+        return [(i, j) for i, j in combinations(range(len(metas)), 2)]
 
     def evidence(self, left: ColumnMeta, right: ColumnMeta) -> Iterable[Evidence]:
         """Ask the reasoner for a verdict; yield 0 or 1 evidence records."""
