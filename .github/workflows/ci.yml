@@ -38,7 +38,7 @@ jobs:
           SILOS_ALLOW_NETWORK: "1"
           PYTHONPATH: ${{ github.workspace }}
         run: |
-          python -m coverage run --source=silos -m unittest discover -s tests -v
+          python -m coverage run --source=silos,backend -m unittest discover -s tests -v
           python -m coverage report --fail-under=85
           python -m coverage xml -o coverage.xml
 
