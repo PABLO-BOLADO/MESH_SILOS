@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 from collections import defaultdict
+from pathlib import Path
 from typing import Iterable, Iterator
 
 from ..core import CandidatePair, ColumnRef, Evidence
@@ -60,3 +62,46 @@ class EvidenceGraph:
             },
             "audit_size": len(self._audit),
         }
+
+    @classmethod
+    def from_json_file(cls, path: Path) -> "EvidenceGraph":
+        """Re-hydrate a graph from a weave.json produced by
+        ``silos.outputs.json_export.write_candidates_json``.
+
+        Only ``by_promotion`` is reconstructed; the audit log is
+        dropped because it isn't needed for downstream consumers
+        (exporters, bench, SFT dataset builder).
+        """
+        from ..core import EvidenceType
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+        g = cls()
+        for promo_pairs in data.get("by_promotion", {}).values():
+            for raw in promo_pairs:
+                left = ColumnRef(silo=raw["left"]["silo"],
+                                 asset=raw["left"]["asset"],
+                                 column=raw["left"]["column"])
+                right = ColumnRef(silo=raw["right"]["silo"],
+                                  asset=raw["right"]["asset"],
+                                  column=raw["right"]["column"])
+                # We re-emit a synthetic "rehydrate" evidence per pair so
+                # ``graph.all_pairs()`` returns the promoted pairs even
+                # though we lost the original evidence list.
+                promo = raw.get("promotion", "NO")
+                score = float(raw.get("score", 0.5))
+                ev = Evidence(
+                    worker_id="rehydrate",
+                    score=score,
+                    rationale=f"loaded from {Path(path).name}",
+                    evidence_type=EvidenceType.PATTERN,
+                    extras={"promotion": promo, **raw.get("extras", {})},
+                )
+                # Force the pair's promotion by mutating via the extras
+                # dict the orchestrator reads in ``CandidatePair.promotion``.
+                # We bypass ``add`` here because the original API emits
+                # fresh evidence — we want the *promotion* preserved.
+                from ..core import CandidatePair as _CP
+                pair = _CP(left, right, (ev,))
+                # Tag the pair's promotion via the evidence's extras so
+                # ``CandidatePair.promotion`` returns the right value.
+                g._pairs[(left, right)] = pair
+        return g
