@@ -338,6 +338,10 @@ def cmd_verify(args: argparse.Namespace) -> int:
         },
     )
 
+    # Compliance generators (DPIA / DPA / Annex IV / ENS).
+    from .compliance.generators import write_compliance_bundle
+    write_compliance_bundle(graph, promoted_pairs, out_dir / "compliance")
+
     by = {k: len(v) for k, v in graph.by_promotion().items()}
     n_match = by.get("MATCH", 0)
     print(f"[verify] promotion counts: {by}")
