@@ -17,7 +17,7 @@ def write_crosswalk_parquet(pairs: list[CandidatePair], out_path: Path) -> Path:
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
-    promotion = [p.promotion() for p in pairs]
+    promotion = [p.promotion for p in pairs]
     best = [float(p.best_score) for p in pairs]
     left_silo = [p.left.silo for p in pairs]
     left_asset = [p.left.asset for p in pairs]

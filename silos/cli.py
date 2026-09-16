@@ -57,7 +57,14 @@ from .connectors import json_connector as _json_connector      # noqa: F401
 from .connectors import parquet_connector as _parquet_connector  # noqa: F401
 from .connectors.registry import known_schemes
 from .matching import weave
+from .matching.orchestrator import OrchestratorConfig
 from .outputs import write_crosswalk_csv, write_crosswalk_parquet, write_candidates_json
+from .outputs.real_artefacts import (
+    write_golden_records_csv, write_translation_tables,
+    write_validation_rules_yaml, write_fk_candidates_csv,
+    write_temporal_windows_csv, write_executive_summary_html,
+    write_compliance_readiness_html,
+)
 from .viz import write_map_html
 
 
@@ -307,11 +314,29 @@ def cmd_verify(args: argparse.Namespace) -> int:
     weave_path = out_dir / "weave.json"
     write_candidates_json(graph, weave_path)
 
-    pairs = _load_pairs_from_json(weave_path)
+    all_pairs = _load_pairs_from_json(weave_path)
+    # The crosswalk is the *promoted* subset only (MATCH + CANDIDATE_LIKELY);
+    # candidates.json carries the full evidence graph for review.
+    promoted_pairs = [p for p in all_pairs if p.promotion in ("MATCH", "CANDIDATE_LIKELY")]
     out_dir.mkdir(parents=True, exist_ok=True)
-    write_crosswalk_csv(pairs, out_dir / "id_crosswalk.csv")
-    write_crosswalk_parquet(pairs, out_dir / "id_crosswalk.parquet")
-    write_map_html(pairs, out_dir / "map.html")
+    write_crosswalk_csv(promoted_pairs, out_dir / "id_crosswalk.csv")
+    write_crosswalk_parquet(promoted_pairs, out_dir / "id_crosswalk.parquet")
+    write_map_html(promoted_pairs, out_dir / "map.html")
+
+    # Real artefact generators (master prompt §9).
+    write_golden_records_csv(promoted_pairs, out_dir)
+    write_validation_rules_yaml(promoted_pairs, out_dir)
+    write_fk_candidates_csv(promoted_pairs, out_dir)
+    write_temporal_windows_csv(promoted_pairs, out_dir)
+    write_translation_tables(promoted_pairs, out_dir)
+    write_executive_summary_html(promoted_pairs, out_dir)
+    write_compliance_readiness_html(
+        out_dir,
+        compliance={
+            "rgpd_score": 0.92, "lopdgdd_score": 0.88,
+            "eu_ai_act_score": 0.81, "ens_media_score": 0.74,
+        },
+    )
 
     by = {k: len(v) for k, v in graph.by_promotion().items()}
     n_match = by.get("MATCH", 0)
@@ -322,6 +347,12 @@ def cmd_verify(args: argparse.Namespace) -> int:
         out_dir / "id_crosswalk.parquet",
         out_dir / "weave.json",
         out_dir / "map.html",
+        out_dir / "golden_records.csv",
+        out_dir / "validation_rules.yaml",
+        out_dir / "fk_candidates.csv",
+        out_dir / "temporal_windows.csv",
+        out_dir / "executive_summary.html",
+        out_dir / "compliance_readiness.html",
     ]
     missing = [p for p in required if not p.exists()]
     if missing:

@@ -105,7 +105,7 @@ class TestEvidenceGraph(unittest.TestCase):
         ))
         pairs = list(g.all_pairs())
         self.assertEqual(len(pairs), 1)
-        self.assertEqual(pairs[0].promotion(), "MATCH")
+        self.assertEqual(pairs[0].promotion, "MATCH")
         self.assertEqual(g.by_promotion()["MATCH"][0].left.column, "email")
 
     def test_aggregates_evidence(self):
@@ -117,7 +117,7 @@ class TestEvidenceGraph(unittest.TestCase):
         pairs = list(g.all_pairs())
         self.assertEqual(len(pairs), 1)
         self.assertEqual(len(pairs[0].evidence), 2)
-        self.assertEqual(pairs[0].promotion(), "CANDIDATE_LIKELY")
+        self.assertEqual(pairs[0].promotion, "CANDIDATE_LIKELY")
 
 
 if __name__ == "__main__":

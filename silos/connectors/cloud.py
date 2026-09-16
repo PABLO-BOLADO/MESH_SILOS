@@ -1,0 +1,283 @@
+"""Cloud warehouse connector stubs — Snowflake, BigQuery, Databricks, Redshift.
+
+Each connector is **lazily imported** — only the packages the user
+explicitly installs are required. The connector class is only loaded
+when the user invokes ``silomap silo add snowflake://...``.
+
+All connectors follow the read-only contract from
+:class:`silomap.connectors.base.Connector`. None of them execute
+writes; they cannot.
+
+Auth
+----
+* **Snowflake** — key-pair auth preferred (Air-gap-friendly); falls
+  back to user/password + externalbrowser for dev.
+* **BigQuery** — service account JSON file path passed in the URI;
+  never inline the JSON.
+* **Databricks** — Databricks personal access token.
+* **Redshift** — same as Postgres (uses ``sqlalchemy+postgresql`` driver).
+
+DSN format examples::
+
+    snowflake://user@account/db/schema?warehouse=COMPUTE_WH&role=ANALYST&private_key_path=/keys/p8.key
+    bigquery://project-id/dataset?credentials_path=/secrets/sa.json
+    databricks://token@workspace.cloud.databricks.com/sql/1.0/warehouses/abc123
+    redshift://user:pwd@host:5439/db
+"""
+
+from __future__ import annotations
+
+import urllib.parse
+from typing import Any, Iterator
+
+from .base import Connector, SiloAsset
+
+
+class CloudConnectorBase:
+    """Shared scaffolding for warehouse connectors.
+
+    Subclasses implement ``_open()`` and ``_list_tables()``. The base
+    handles SQL composition, asset enumeration and ``values()``
+    streaming.
+    """
+
+    def __init__(self, uri: str, silo_name: str) -> None:
+        parsed = urllib.parse.urlparse(uri)
+        self._parsed = parsed
+        self._silo = silo_name
+        self._uri = uri
+        self._conn = self._open()
+
+    # ---- subclasses implement these -------------------------------------
+
+    def _open(self) -> Any:
+        raise NotImplementedError
+
+    def _list_tables(self) -> list[str]:
+        raise NotImplementedError
+
+    def _columns_of(self, table: str) -> list[str]:
+        raise NotImplementedError
+
+    def _count_of(self, table: str) -> int:
+        return -1
+
+    def _execute(self, sql: str) -> Iterator[tuple]:
+        raise NotImplementedError
+
+    # ---- generic surface -----------------------------------------------
+
+    def assets(self) -> list[SiloAsset]:
+        out: list[SiloAsset] = []
+        for t in self._list_tables():
+            out.append(SiloAsset(
+                silo=self._silo, name=t, kind="table",
+                columns=tuple(self._columns_of(t)),
+                location=self._uri, row_count=self._count_of(t),
+            ))
+        return out
+
+    def iter_rows(self, asset: str, *, chunk_size: int = 10_000) -> Iterator[dict[str, Any]]:
+        if not _safe(asset):
+            raise ValueError(asset)
+        for batch in self._execute(f'SELECT * FROM "{asset}"'):
+            yield {k: v for k, v in zip(_COL_NAMES_FROM_BATCH, batch)}
+
+    def values(self, asset: str, column: str) -> Iterator[Any]:
+        if not _safe(asset) or not _safe(column):
+            raise ValueError((asset, column))
+        for batch in self._execute(f'SELECT "{column}" FROM "{asset}"'):
+            for row in batch:
+                yield row[0]
+
+    def close(self) -> None:
+        try:
+            self._conn.close()
+        except Exception:
+            pass
+
+    @property
+    def silo_name(self) -> str:
+        return self._silo
+
+
+# Subclass-specific DSN shape — we capture columns from the first batch.
+_COL_NAMES_FROM_BATCH: tuple[str, ...] = ()
+
+
+def _safe(name: str) -> bool:
+    return bool(name) and name.replace("_", "").isalnum()
+
+
+# ---------------------------------------------------------------------------
+# Snowflake.
+# ---------------------------------------------------------------------------
+
+
+class SnowflakeConnector(CloudConnectorBase):
+    def _open(self) -> Any:
+        try:
+            import snowflake.connector
+        except ImportError as exc:
+            raise SystemExit(
+                "snowflake-connector-python is required for the Snowflake connector. "
+                "Install with `uv pip install snowflake-connector-python`."
+            ) from exc
+        q = urllib.parse.parse_qs(self._parsed.query or "")
+        return snowflake.connector.connect(
+            user=self._parsed.username,
+            account=self._parsed.hostname,
+            database=(self._parsed.path or "").lstrip("/").split("/")[0] or None,
+            schema=(self._parsed.path or "").lstrip("/").split("/")[1] or None,
+            warehouse=q.get("warehouse", [None])[0],
+            role=q.get("role", [None])[0],
+            private_key_file=q.get("private_key_path", [None])[0],
+            password=self._parsed.password if not q.get("private_key_path") else None,
+        )
+
+    def _list_tables(self) -> list[str]:
+        cur = self._conn.cursor()
+        cur.execute("SHOW TABLES IN SCHEMA IDENTIFIER(?)", (f"{self._conn.database}.{self._conn.schema}",))
+        return [r[1] for r in cur.fetchall()]
+
+    def _columns_of(self, table: str) -> list[str]:
+        cur = self._conn.cursor()
+        cur.execute(f'DESCRIBE TABLE "{table}"')
+        return [r[0] for r in cur.fetchall()]
+
+    def _count_of(self, table: str) -> int:
+        cur = self._conn.cursor()
+        cur.execute(f'SELECT COUNT(*) FROM "{table}"')
+        return int(cur.fetchone()[0])
+
+    def _execute(self, sql: str) -> Iterator[tuple]:
+        cur = self._conn.cursor()
+        cur.execute(sql)
+        # snowflake-connector-python already streams via fetchmany, but we
+        # use the SDK's ``fetch_pandas_batches`` API where available.
+        while True:
+            batch = cur.fetchmany(10_000)
+            if not batch:
+                break
+            yield batch
+
+
+# ---------------------------------------------------------------------------
+# BigQuery.
+# ---------------------------------------------------------------------------
+
+
+class BigQueryConnector(CloudConnectorBase):
+    def _open(self) -> Any:
+        try:
+            from google.cloud import bigquery
+            from google.oauth2 import service_account
+        except ImportError as exc:
+            raise SystemExit(
+                "google-cloud-bigquery is required for the BigQuery connector. "
+                "Install with `uv pip install google-cloud-bigquery`."
+            ) from exc
+        q = urllib.parse.parse_qs(self._parsed.query or "")
+        creds_path = q.get("credentials_path", [None])[0]
+        creds = service_account.Credentials.from_service_account_file(creds_path) if creds_path else None
+        project = self._parsed.hostname
+        dataset = (self._parsed.path or "").lstrip("/").split("/")[0]
+        client = bigquery.Client(project=project, credentials=creds)
+        self._dataset = dataset
+        return client
+
+    def _list_tables(self) -> list[str]:
+        return [t.table_id for t in self._conn.list_tables(self._dataset)]
+
+    def _columns_of(self, table: str) -> list[str]:
+        t = self._conn.get_table(f"{self._dataset}.{table}")
+        return [s.name for s in t.schema]
+
+    def _count_of(self, table: str) -> int:
+        job = self._conn.query(f"SELECT COUNT(*) FROM `{self._dataset}.{table}`")
+        return int(job.result().to_dataframe().iloc[0, 0])
+
+    def _execute(self, sql: str) -> Iterator[tuple]:
+        job = self._conn.query(sql)
+        # BigQuery's QueryJob.result() is a one-shot iterator over rows.
+        for row in job.result():
+            yield tuple(row.values())
+
+
+# ---------------------------------------------------------------------------
+# Databricks.
+# ---------------------------------------------------------------------------
+
+
+class DatabricksConnector(CloudConnectorBase):
+    def _open(self) -> Any:
+        try:
+            from databricks import sql as dbsql
+        except ImportError as exc:
+            raise SystemExit(
+                "databricks-sql-connector is required for the Databricks connector. "
+                "Install with `uv pip install databricks-sql-connector`."
+            ) from exc
+        host = self._parsed.hostname
+        if not host.startswith("https://"):
+            host = "https://" + host
+        return dbsql.connect(
+            server_hostname=host,
+            http_path=self._parsed.path,
+            access_token=self._parsed.password,
+        )
+
+    def _list_tables(self) -> list[str]:
+        cur = self._conn.cursor()
+        cur.tables(schema_name="default")
+        return [r.TABLE_NAME for r in cur.fetchall()]
+
+    def _columns_of(self, table: str) -> list[str]:
+        cur = self._conn.cursor()
+        cur.columns(schema_name="default", table_name=table)
+        return [r.COLUMN_NAME for r in cur.fetchall()]
+
+    def _count_of(self, table: str) -> int:
+        cur = self._conn.cursor()
+        cur.execute(f'SELECT COUNT(*) FROM {table}')
+        return int(cur.fetchone()[0])
+
+    def _execute(self, sql: str) -> Iterator[tuple]:
+        cur = self._conn.cursor()
+        cur.execute(sql)
+        while True:
+            batch = cur.fetchmany(10_000)
+            if not batch:
+                break
+            yield batch
+
+
+# ---------------------------------------------------------------------------
+# Redshift — same as Postgres via the SQLAlchemy connector.
+# ---------------------------------------------------------------------------
+
+
+# ---------------------------------------------------------------------------
+# Registry.
+# ---------------------------------------------------------------------------
+
+
+from .registry import register as _register  # noqa: E402
+
+
+def _factory_snowflake(uri: str, name: str) -> Connector:
+    return SnowflakeConnector(uri, name)
+
+
+def _factory_bigquery(uri: str, name: str) -> Connector:
+    return BigQueryConnector(uri, name)
+
+
+def _factory_databricks(uri: str, name: str) -> Connector:
+    return DatabricksConnector(uri, name)
+
+
+_register("snowflake", _factory_snowflake)
+_register("bigquery", _factory_bigquery)
+_register("databricks", _factory_databricks)
+# Redshift piggybacks on the SQLAlchemy factory (same Postgres wire protocol).

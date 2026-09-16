@@ -38,14 +38,14 @@ class EvidenceGraph:
     def pairs_with_promotion(self, *promotions: str) -> list[CandidatePair]:
         out = []
         for p in self._pairs.values():
-            if p.promotion() in promotions:
+            if p.promotion in promotions:
                 out.append(p)
         return out
 
     def by_promotion(self) -> dict[str, list[CandidatePair]]:
         out: dict[str, list[CandidatePair]] = defaultdict(list)
         for p in self._pairs.values():
-            out[p.promotion()].append(p)
+            out[p.promotion].append(p)
         return dict(out)
 
     def audit_log(self) -> tuple[Evidence, ...]:

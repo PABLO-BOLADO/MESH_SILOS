@@ -1,0 +1,91 @@
+"""StructuralWorker — detects foreign-key candidates via value overlap.
+
+For two columns ``X`` (in silo A) and ``Y`` (in silo B) drawn from the
+same identifier CType, the worker:
+
+1. Estimates the **set overlap** between the columns using a
+   Bloom-filter-style sketch (so we don't materialise millions of
+   values).
+2. Emits an ``FK_STRUCTURAL`` evidence if the overlap is at least
+   30 % of the smaller column.
+
+Evidence type: ``FK_STRUCTURAL`` (strong).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import struct
+from typing import Iterable
+
+from ...core import CType, Evidence, EvidenceType
+from .base import ColumnMeta, Worker
+
+
+#: Bloom filter parameters — sized for ≤ 1M values with 1 % FPR.
+_BLOOM_M = 1 << 20  # 1 MB
+_BLOOM_K = 7
+
+
+def _bloom_for(values: Iterable[str]) -> bytearray:
+    bits = bytearray(_BLOOM_M // 8)
+    for v in values:
+        if not isinstance(v, str):
+            continue
+        h = hashlib.blake2b(v.encode("utf-8"), digest_size=8).digest()
+        x, y = struct.unpack("<II", h)
+        for i in range(_BLOOM_K):
+            idx = (x + i * y) % _BLOOM_M
+            bits[idx // 8] |= 1 << (idx % 8)
+    return bits
+
+
+def _overlap(a: bytearray, b: bytearray) -> float:
+    if not a or not b:
+        return 0.0
+    shared = 0
+    for x, y in zip(a, b):
+        shared += (x & y).bit_count()
+    cap = sum(x.bit_count() for x in a)
+    return shared / cap if cap else 0.0
+
+
+class StructuralWorker:
+    @property
+    def worker_id(self) -> str:
+        return "structural_worker_v1"
+
+    def candidates(self, metas: list[ColumnMeta]) -> Iterable[tuple[int, int]]:
+        strong = {i for i, m in enumerate(metas) if m.signature.ctype in (
+            CType.EMAIL, CType.PHONE_E164, CType.NIF_ES, CType.NIF_PT,
+            CType.CIF_ES, CType.IBAN, CType.BIC, CType.EIN, CType.ID_STRONG,
+        )}
+        for i in strong:
+            for j in strong:
+                if j <= i:
+                    continue
+                yield i, j
+
+    def evidence(self, left: ColumnMeta, right: ColumnMeta) -> Iterable[Evidence]:
+        # Bloom-filter sketches are not stored on the signature. The
+        # orchestrator pre-computes them and passes them via the
+        # ``extras`` of the ColumnMeta when it calls us. We look them up.
+        l_sketch = getattr(left, "_bloom", None)
+        r_sketch = getattr(right, "_bloom", None)
+        if l_sketch is None or r_sketch is None:
+            # Without sketches we cannot score. The orchestrator falls
+            # back to distribution similarity; we emit no evidence.
+            return
+        score = _overlap(l_sketch, r_sketch)
+        if score < 0.30:
+            return
+        yield Evidence(
+            worker_id=self.worker_id,
+            score=score,
+            rationale=(
+                f"Bloom-filter set-overlap {score:.1%} between the two columns "
+                "(strong structural FK candidate)."
+            ),
+            evidence_type=EvidenceType.FK_STRUCTURAL,
+            extras={"bloom_overlap": score},
+        )

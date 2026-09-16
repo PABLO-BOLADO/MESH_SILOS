@@ -33,16 +33,28 @@ classifiers = [
 dependencies = [
     "pyarrow>=14.0",
     "PyYAML>=6.0",
+    "SQLAlchemy>=2.0",
 ]
 
 [project.optional-dependencies]
-dev = [
-    "pytest>=8.0",
+cloud = [
+    "snowflake-connector-python>=3.0",
+    "google-cloud-bigquery>=3.0",
+    "databricks-sql-connector>=3.0",
+]
+embeddings = [
+    "llama-cpp-python>=0.2",
 ]
 all = [
     "pyarrow>=14.0",
     "PyYAML>=6.0",
+    "SQLAlchemy>=2.0",
     "pytest>=8.0",
+    "coverage>=7.0",
+]
+dev = [
+    "pytest>=8.0",
+    "coverage>=7.0",
 ]
 
 [project.scripts]

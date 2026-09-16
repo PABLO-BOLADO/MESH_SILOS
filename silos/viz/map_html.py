@@ -73,7 +73,7 @@ def write_map_html(
         x1, y1 = silo_pos[a]
         x2, y2 = silo_pos[b]
         n = len(ps)
-        match_n = sum(1 for p in ps if p.promotion() == "MATCH")
+        match_n = sum(1 for p in ps if p.promotion == "MATCH")
         color = "#0a7d33" if match_n else "#c98700"
         width = 1.0 + min(6.0, match_n)
         svg_parts.append(
@@ -90,7 +90,7 @@ def write_map_html(
 
     # Per-pair edges (MATCH only, to keep it readable)
     for p in pairs:
-        if p.promotion() != "MATCH":
+        if p.promotion != "MATCH":
             continue
         n1 = (p.left.silo, p.left.asset, p.left.column)
         n2 = (p.right.silo, p.right.asset, p.right.column)
@@ -98,7 +98,7 @@ def write_map_html(
             continue
         x1, y1 = column_nodes[n1]
         x2, y2 = column_nodes[n2]
-        style = _PROMOTION_STYLE[p.promotion()]
+        style = _PROMOTION_STYLE[p.promotion]
         rationale = "; ".join(e.rationale for e in p.evidence[:2])
         svg_parts.append(
             f'<line x1="{x1:.1f}" y1="{y1:.1f}" x2="{x2:.1f}" y2="{y2:.1f}" '
@@ -218,7 +218,7 @@ def _legend() -> str:
 def _summary(pairs: list[CandidatePair]) -> str:
     by: dict[str, int] = defaultdict(int)
     for p in pairs:
-        by[p.promotion()] += 1
+        by[p.promotion] += 1
     rows = "".join(
         f"<li><b>{k}</b>: {v}</li>" for k, v in sorted(by.items())
     )

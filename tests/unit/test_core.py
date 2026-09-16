@@ -39,7 +39,7 @@ class TestCorePromotion(unittest.TestCase):
             self.left, self.right,
             (_ev(EvidenceType.IDENTIFIER),),
         )
-        self.assertEqual(p.promotion(), "MATCH")
+        self.assertEqual(p.promotion, "MATCH")
         self.assertTrue(p.has_strong)
         self.assertEqual(p.medium_count, 0)
 
@@ -48,7 +48,7 @@ class TestCorePromotion(unittest.TestCase):
             self.left, self.right,
             (_ev(EvidenceType.DISTRIBUTION), _ev(EvidenceType.PATTERN)),
         )
-        self.assertEqual(p.promotion(), "CANDIDATE_LIKELY")
+        self.assertEqual(p.promotion, "CANDIDATE_LIKELY")
         self.assertEqual(p.medium_count, 2)
 
     def test_one_medium_does_not_promote(self):
@@ -56,11 +56,11 @@ class TestCorePromotion(unittest.TestCase):
             self.left, self.right,
             (_ev(EvidenceType.DISTRIBUTION),),
         )
-        self.assertEqual(p.promotion(), "NO")
+        self.assertEqual(p.promotion, "NO")
 
     def test_no_evidence_does_not_promote(self):
         p = CandidatePair(self.left, self.right)
-        self.assertEqual(p.promotion(), "NO")
+        self.assertEqual(p.promotion, "NO")
         self.assertEqual(p.best_score, 0.0)
 
     def test_payroll_evidence_short_circuits_to_excluded(self):
@@ -68,14 +68,14 @@ class TestCorePromotion(unittest.TestCase):
             self.left, self.right,
             (_ev(EvidenceType.IDENTIFIER), _ev(EvidenceType.EXCLUSION)),
         )
-        self.assertEqual(p.promotion(), "EXCLUDED")
+        self.assertEqual(p.promotion, "EXCLUDED")
 
     def test_special_evidence_short_circuits_to_reduced(self):
         p = CandidatePair(
             self.left, self.right,
             (_ev(EvidenceType.SPECIAL),),
         )
-        self.assertEqual(p.promotion(), "REDUCED")
+        self.assertEqual(p.promotion, "REDUCED")
 
     def test_strong_set_contains_expected(self):
         self.assertIn(EvidenceType.IDENTIFIER, STRONG_EVIDENCE)
@@ -110,7 +110,7 @@ class TestCandidatePairSerialisation(unittest.TestCase):
         )
         again = CandidatePair.from_dict(p.to_dict())
         self.assertEqual(p, again)
-        self.assertEqual(again.promotion(), p.promotion())
+        self.assertEqual(again.promotion, p.promotion)
 
     def test_best_score(self):
         p = CandidatePair(self.left, self.right, (

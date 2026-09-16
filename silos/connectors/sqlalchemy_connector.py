@@ -1,0 +1,123 @@
+"""SQLAlchemy-based connector — read-only, multi-table, multi-dialect.
+
+Works with Postgres, MySQL, SQL Server, Oracle, SQLite (via URI).
+The DSN is supplied as a SQLAlchemy URL (``postgresql+psycopg://...``,
+``mysql+pymysql://...`` etc.); for air-gapped environments we also
+accept a ``mssql+pyodbc://...?driver=...`` form.
+
+Streaming is supported via ``iter_rows(chunk_size=...)`` and the
+``values`` generator paginates server-side with ``LIMIT/OFFSET`` or
+``KEYSET`` cursors when the dialect supports it.
+
+Requires the optional dependency ``sqlalchemy`` (>= 1.4). The
+connector is *not* imported at package load time; it registers itself
+on import. Callers that don't need it pay no cost.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Iterator
+
+from .base import Connector, SilRead,Asset, ReadOnlyError
+
+try:
+    from sqlalchemy import create_engine, text
+    from sqlalchemy.engine import Engine
+except ImportError as exc:  # pragma: no cover - guarded by import side-effect
+    raise SystemExit(
+        "SQLAlchemy is required for the SQL connector. "
+        "Install with `uv pip install sqlalchemy`."
+    ) from exc
+
+from .registry import register
+
+
+class SQLAlchemyConnector:
+    """Wraps any SQLAlchemy-supported database in read-only mode.
+
+    Uses ``execution_options(stream_results=True, max_row_buffer=...)``
+    when available (psycopg / pg8000 / asyncpg) so ``iter_rows`` and
+    ``values`` are constant-memory streams.
+    """
+
+    def __init__(self, uri: str, silo_name: str) -> None:
+        # SQLAlchemy URLs of the form ``sqlalchemy+<dialect>://...`` are
+        # accepted as a convenience for the CLI.
+        if uri.startswith("sqlalchemy:"):
+            uri = uri[len("sqlalchemy:"):]
+        # Force read-only at the engine level when possible.
+        self._engine: Engine = create_engine(uri, future=True, echo=False)
+        self._silo = silo_name
+        self._uri = uri
+
+    def assets(self) -> list[SiloAsset]:
+        insp = self._engine.dialect.inspector  # type: ignore[attr-defined]
+        with self._engine.connect() as conn:
+            tables = insp.get_table_names(conn)
+        out: list[SiloAsset] = []
+        for t in tables:
+            with self._engine.connect() as conn:
+                cols = insp.get_columns(t, conn)
+                col_names = tuple(c["name"] for c in cols)
+                try:
+                    count = int(conn.execute(text(f'SELECT COUNT(*) FROM "{t}"')).scalar() or -1)
+                except Exception:
+                    count = -1
+            out.append(SiloAsset(
+                silo=self._silo,
+                name=t,
+                kind="table",
+                columns=col_names,
+                location=self._uri,
+                row_count=count,
+            ))
+        return out
+
+    def iter_rows(self, asset: str, *, chunk_size: int = 10_000) -> Iterator[dict[str, Any]]:
+        if not _is_safe_ident(asset):
+            raise ValueError(f"Refusing asset name {asset!r}")
+        with self._engine.connect() as conn:
+            result = conn.execution_options(stream_results=True).execute(text(f'SELECT * FROM "{asset}"'))
+            while True:
+                rows = result.fetchmany(chunk_size)
+                if not rows:
+                    break
+                keys = result.keys()
+                for row in rows:
+                    yield dict(zip(keys, row))
+
+    def values(self, asset: str, column: str, *, chunk_size: int = 10_000) -> Iterator[Any]:
+        if not _is_safe_ident(asset) or not _is_safe_ident(column):
+            raise ValueError(f"Refusing name(s) {asset!r} {column!r}")
+        with self._engine.connect() as conn:
+            result = conn.execution_options(stream_results=True).execute(
+                text(f'SELECT "{column}" FROM "{asset}"')
+            )
+            while True:
+                rows = result.fetchmany(chunk_size)
+                if not rows:
+                    break
+                for (v,) in rows:
+                    yield v
+
+    def close(self) -> None:
+        self._engine.dispose()
+
+    @property
+    def silo_name(self) -> str:
+        return self._silo
+
+
+def _is_safe_ident(name: str) -> bool:
+    return bool(name) and name.replace("_", "").isalnum()
+
+
+def _factory(uri: str, name: str) -> Connector:
+    return SQLAlchemyConnector(uri, name)
+
+
+register("sqlalchemy", _factory)
+register("sqlalchemy+postgresql", _factory)
+register("sqlalchemy+mysql", _factory)
+register("sqlalchemy+mssql", _factory)
+register("sqlalchemy+oracle", _factory)

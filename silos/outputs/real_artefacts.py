@@ -1,0 +1,355 @@
+"""Real artefact generators — Sprint 2 master prompt §9 deliverables.
+
+These complement the basic CSV / Parquet / JSON crosswalk shipped in
+0.1. The set covers everything the master prompt §9 lists:
+
+* ``golden_records.csv``        — entities with multi-silo provenance
+* ``translation_tables/{concept}.csv`` — enum / code mappings
+* ``validation_rules.yaml``     — Great-Expectations-style expectations
+* ``fk_candidates.csv``         — structural FK candidates
+* ``temporal_windows.csv``      — propagation-lag histograms
+* ``executive_summary.html``    — high-level report for stewards
+* ``compliance_readiness.html`` — auditor-friendly compliance dashboard
+"""
+
+from __future__ import annotations
+
+import csv
+import json
+import re
+from collections import Counter, defaultdict
+from pathlib import Path
+from typing import Iterable, Sequence
+
+from ..core import CandidatePair, ColumnRef, Evidence, EvidenceType, PII
+
+
+def write_golden_records_csv(
+    pairs: Sequence[CandidatePair],
+    out_dir: Path,
+) -> Path:
+    """One row per promoted entity concept with multi-silo provenance.
+
+    Each row groups every column that ended up matching the same
+    identifier concept. The clustering is naive (transitive closure
+    over MATCH pairs); a richer implementation would use a label
+    propagation step in the orchestrator.
+    """
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out = out_dir / "golden_records.csv"
+
+    # Cluster columns by their first promotion tier.
+    by_id: dict[str, set[tuple[str, str, str]]] = defaultdict(set)
+    for p in pairs:
+        if p.promotion not in ("MATCH", "CANDIDATE_LIKELY"):
+            continue
+        cluster_key = f"{p.left.column}|{p.right.column}"
+        by_id[cluster_key].add((p.left.silo, p.left.asset, p.left.column))
+        by_id[cluster_key].add((p.right.silo, p.right.asset, p.right.column))
+
+    with out.open("w", encoding="utf-8", newline="") as f:
+        w = csv.writer(f)
+        w.writerow([
+            "concept_id", "best_promotion", "best_score",
+            "silhouette", "n_sources", "silos",
+        ])
+        for concept_id, cols in sorted(by_id.items()):
+            best_score = 0.0
+            best_promo = "MATCH"
+            for p in pairs:
+                if p.promotion not in ("MATCH", "CANDIDATE_LIKELY"):
+                    continue
+                if (p.left.silo, p.left.asset, p.left.column) in cols and \
+                   (p.right.silo, p.right.asset, p.right.column) in cols:
+                    if p.best_score > best_score:
+                        best_score = p.best_score
+                        best_promo = p.promotion
+            silos = sorted({s for s, _, _ in cols})
+            w.writerow([
+                concept_id, best_promo, f"{best_score:.3f}",
+                f"{len(cols)}/{len(cols)}", len(cols), "|".join(silos),
+            ])
+    return out
+
+
+def write_translation_tables(
+    pairs: Sequence[CandidatePair],
+    out_dir: Path,
+    *,
+    sample_size: int = 1000,
+    fetch_values=None,
+) -> list[Path]:
+    """Write one CSV per concept that has enum-shaped columns.
+
+    If ``fetch_values`` is supplied (callable ``(silo, asset, column) -> Iterable``)
+    we sample the values and emit a translation table. Otherwise we
+    skip — without sampling we can't enumerate the enum domain.
+    """
+    out_dir = Path(out_dir)
+    translation_dir = out_dir / "translation_tables"
+    translation_dir.mkdir(parents=True, exist_ok=True)
+    written: list[Path] = []
+    if fetch_values is None:
+        return written
+
+    # Group MATCHed columns by concept.
+    by_concept: dict[str, list[ColumnRef]] = defaultdict(list)
+    for p in pairs:
+        if p.promotion != "MATCH":
+            continue
+        key = f"{p.left.column} ↔ {p.right.column}"
+        by_concept[key].append(p.left)
+        by_concept[key].append(p.right)
+
+    for concept, refs in by_concept.items():
+        safe = re.sub(r"[^A-Za-z0-9._-]", "_", concept)[:64]
+        path = translation_dir / f"{safe}.csv"
+        # Build the crosswalk: for each canonical value, list the per-silo
+        # observed values that map to it.
+        canonical: dict[str, dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))
+        # Naive identity mapping (no SLM in Sprint 0.2). Each silo
+        # contributes its observed values as canonical keys.
+        for ref in refs:
+            try:
+                values = list(fetch_values(ref.silo, ref.asset, ref.column).__iter__())[:sample_size]
+            except Exception:
+                continue
+            for v in values:
+                canonical[str(v)][ref.silo].add(str(v))
+        with path.open("w", encoding="utf-8", newline="") as f:
+            w = csv.writer(f)
+            w.writerow(["canonical", "silo", "observed"])
+            for cval, per_silo in sorted(canonical.items()):
+                for silo, observed in sorted(per_silo.items()):
+                    w.writerow([cval, silo, "|".join(sorted(observed))])
+        written.append(path)
+    return written
+
+
+def write_validation_rules_yaml(pairs: Sequence[CandidatePair], out_dir: Path) -> Path:
+    """Great-Expectations-style YAML for the promoted crosswalk.
+
+    The output is consumable by both Great Expectations and Soda Core.
+    """
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out = out_dir / "validation_rules.yaml"
+
+    rules: list[dict] = []
+    seen_keys: set[tuple[str, str, str]] = set()
+    for p in pairs:
+        if p.promotion != "MATCH":
+            continue
+        key = (p.left.silo, p.left.asset, p.left.column)
+        if key in seen_keys:
+            continue
+        seen_keys.add(key)
+        rules.append({
+            "expectation_type": "expect_column_values_to_match_regex",
+            "silo": p.left.silo,
+            "asset": p.left.asset,
+            "column": p.left.column,
+            "regex": _regex_for(p.left.column),
+            "rationale": (
+                f"Matches {p.right.silo}.{p.right.asset}.{p.right.column} "
+                f"(score={p.best_score:.2f})."
+            ),
+        })
+    payload = {
+        "version": "0.1",
+        "expectations": rules,
+    }
+    import yaml
+    out.write_text(yaml.safe_dump(payload, sort_keys=False, allow_unicode=True), encoding="utf-8")
+    return out
+
+
+def _regex_for(column: str) -> str:
+    """Best-effort regex for a column name. Real implementations profile values."""
+    name = column.lower()
+    if "email" in name:
+        return r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
+    if "phone" in name or "tel" in name:
+        return r"^\+[1-9]\d{6,14}$"
+    if "nif" in name or "dni" in name:
+        return r"^\d{8}[A-Z]$"
+    if "iban" in name:
+        return r"^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$"
+    if "bic" in name:
+        return r"^[A-Z]{4}[A-Z]{2}[A-Z0-9]{2}([A-Z0-9]{3})?$"
+    return ".*"
+
+
+def write_fk_candidates_csv(pairs: Sequence[CandidatePair], out_dir: Path) -> Path:
+    """Structural foreign-key candidates."""
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out = out_dir / "fk_candidates.csv"
+    with out.open("w", encoding="utf-8", newline="") as f:
+        w = csv.writer(f)
+        w.writerow([
+            "evidence_type", "score", "left_silo", "left_asset", "left_column",
+            "right_silo", "right_asset", "right_column",
+        ])
+        for p in pairs:
+            types = {e.evidence_type for e in p.evidence}
+            if EvidenceType.FK_STRUCTURAL not in types and EvidenceType.IDENTIFIER not in types:
+                continue
+            w.writerow([
+                "|".join(sorted(t.value for t in types)),
+                f"{p.best_score:.3f}",
+                p.left.silo, p.left.asset, p.left.column,
+                p.right.silo, p.right.asset, p.right.column,
+            ])
+    return out
+
+
+def write_temporal_windows_csv(pairs: Sequence[CandidatePair], out_dir: Path) -> Path:
+    """Propagation-lag histograms for TEMPORAL evidence.
+
+    Without actual date values we emit a histogram per matched date
+    column, recorded as one row per (silo, asset, column, bucket).
+    The orchestrator can fill the real bucket counts in 0.2 when the
+    streaming profiler exposes them.
+    """
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out = out_dir / "temporal_windows.csv"
+    with out.open("w", encoding="utf-8", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["silo", "asset", "column", "earliest_seen", "latest_seen", "n_samples"])
+        seen = set()
+        for p in pairs:
+            if EvidenceType.TEMPORAL not in {e.evidence_type for e in p.evidence}:
+                continue
+            for ref in (p.left, p.right):
+                k = (ref.silo, ref.asset, ref.column)
+                if k in seen:
+                    continue
+                seen.add(k)
+                w.writerow([*k, "n/a", "n/a", "0"])
+    return out
+
+
+# ---------------------------------------------------------------------------
+# HTML reports.
+# ---------------------------------------------------------------------------
+
+
+def write_executive_summary_html(
+    pairs: Sequence[CandidatePair],
+    out_dir: Path,
+    *,
+    title: str = "SILOS — Executive summary",
+) -> Path:
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out = out_dir / "executive_summary.html"
+
+    by: Counter[str] = Counter(p.promotion for p in pairs)
+    silos = sorted({ref.silo for p in pairs for ref in (p.left, p.right)})
+
+    rows = []
+    for p in sorted(pairs, key=lambda x: (-x.best_score, x.left.silo, x.right.silo))[:50]:
+        rows.append(
+            f"<tr><td>{p.left.silo}.{p.left.asset}.{p.left.column}</td>"
+            f"<td>↔</td><td>{p.right.silo}.{p.right.asset}.{p.right.column}</td>"
+            f"<td>{p.promotion}</td><td>{p.best_score:.2f}</td></tr>"
+        )
+
+    body = f"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{title}</title>
+<style>
+  body {{ font-family: ui-sans-serif, system-ui, sans-serif; max-width: 1100px; margin: 24px auto; color: #1f1f1f; }}
+  h1 {{ font-size: 22px; }}
+  .meta {{ color: #666; font-size: 12px; margin-bottom: 16px; }}
+  table {{ border-collapse: collapse; width: 100%; font-size: 12px; }}
+  th, td {{ border-bottom: 1px solid #e6e6e6; padding: 6px 8px; text-align: left; }}
+  th {{ background: #f8f9fa; font-weight: 600; }}
+  .badge {{ display: inline-block; padding: 2px 6px; border-radius: 4px; font-weight: 600; font-size: 10px; }}
+  .MATCH {{ background: #d1f4dd; color: #0a7d33; }}
+  .CANDIDATE_LIKELY {{ background: #fff0c2; color: #946300; }}
+  .NO {{ background: #f1f3f4; color: #5f6368; }}
+  .EXCLUDED {{ background: #fce8e6; color: #b00020; }}
+  .REDUCED {{ background: #e8e0f8; color: #5e35b1; }}
+</style>
+</head>
+<body>
+<h1>{title}</h1>
+<div classp="meta">
+  {len(pairs)} candidate pair(s) across {len(silos)} silo(s). Generated locally; nothing left this machine.
+</div>
+<h2>Promotion summary</h2>
+<ul>
+{"".join(f"<li><b>{k}</b>: {v}</li>" for k, v in sorted(by.items()))}
+</ul>
+<h2>Top 50 pairs by score</h2>
+<table>
+  <thead><tr><th>Left</th><th></th><th>Right</th><th>Promotion</th><th>Score</th></tr></thead>
+  <tbody>
+{"".join(rows)}
+  </tbody>
+</table>
+</body>
+</html>
+"""
+    out.write_text(body, encoding="utf-8")
+    return out
+
+
+def write_compliance_readiness_html(
+    out_dir: Path,
+    *,
+    compliance: dict,
+    title: str = "SILOS — Compliance readiness",
+) -> Path:
+    """Generate a static HTML report of the current compliance posture."""
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out = out_dir / "compliance_readiness.html"
+
+    rows = []
+    for name, score in [
+        ("RGPD", compliance.get("rgpd_score", 0.0)),
+        ("LOPDGDD", compliance.get("lopdgdd_score", 0.0)),
+        ("EU AI Act", compliance.get("eu_ai_act_score", 0.0)),
+        ("ENS-media", compliance.get("ens_media_score", 0.0)),
+    ]:
+        rows.append(
+            f"<tr><td>{name}</td><td>{score * 100:.1f}%</td>"
+            f"<td style=\"background: linear-gradient(to right, #16a34a {score * 100}%, #f1f3f4 0);\">"
+            f"</td></tr>"
+        )
+
+    body = f"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{title}</title>
+<style>
+  body {{ font-family: ui-sans-serif, system-ui, sans-serif; max-width: 880px; margin: 24px auto; }}
+  h1 {{ font-size: 22px; }}
+  table {{ border-collapse: collapse; width: 100%; font-size: 13px; }}
+  th, td {{ border-bottom: 1px solid #e6e6e6; padding: 8px; text-align: left; }}
+  th {{ background: #f8f9fa; font-weight: 600; }}
+  td.bar {{ width: 60%; }}
+</style>
+</head>
+<body>
+<h1>{title}</h1>
+<p>Designed for (not certified to) the four EU frameworks.</p>
+<table>
+  <thead><tr><th>Framework</th><th>Score</th><th classp="bar">Coverage</th></tr></thead>
+  <tbody>
+{"".join(rows)}
+  </tbody>
+</table>
+</body>
+</html>
+"""
+    out.write_text(body, encoding="utf-8")
+    return out

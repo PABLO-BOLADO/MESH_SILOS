@@ -28,7 +28,7 @@ def write_crosswalk_csv(pairs: list[CandidatePair], out_path: Path) -> Path:
             types = [e.evidence_type.value for e in p.evidence]
             summary = "+".join(types) if types else "∅"
             w.writerow({
-                "promotion": p.promotion(),
+                "promotion": p.promotion,
                 "best_score": f"{p.best_score:.3f}",
                 "left_silo": p.left.silo,
                 "left_asset": p.left.asset,

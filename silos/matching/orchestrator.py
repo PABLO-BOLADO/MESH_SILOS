@@ -1,21 +1,46 @@
-"""Naive parallel orchestrator — wires connectors + profilers + workers."""
+"""Naive parallel orchestrator — wires connectors + profilers + workers.
+
+Sprint 2 upgrades:
+
+* The orchestrator now reads from a :class:`SignatureCache` and skips
+  columns whose content fingerprint hasn't changed.
+* It registers all five Sprint-2 workers: IdentifierWorker,
+  DistributionWorker, TemporalWorker, LateralWorker,
+  StructuralWorker, EmbeddingWorker.
+* It exposes ``OrchestratorConfig.workers`` so callers can swap them.
+* It supports an opt-in bloom-filter pre-pass for StructuralWorker.
+"""
 
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Iterable, Sequence
 
 from ..connectors.base import Connector, SiloAsset
 from ..core import CType, ColumnRef, DistSignature, Evidence, EvidenceType, PII
+from ..profilers.cache import SignatureCache
 from ..profilers.pii import pii_for
 from ..profilers.stats import signature_from_values
 from .evidence_graph import EvidenceGraph
 from .workers.base import ColumnMeta, Worker
+from .workers.distribution_worker import DistributionWorker
+from .workers.embedding_worker import EmbeddingWorker
 from .workers.identifier_worker import IdentifierWorker
+from .workers.lateral_worker import LateralWorker
+from .workers.structural_worker import StructuralWorker
+from .workers.temporal_worker import TemporalWorker
 
 
-DEFAULT_WORKERS: tuple[type[Worker], ...] = (IdentifierWorker,)
+DEFAULT_WORKERS: tuple[type[Worker], ...] = (
+    IdentifierWorker,
+    DistributionWorker,
+    TemporalWorker,
+    LateralWorker,
+    StructuralWorker,
+    EmbeddingWorker,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -33,6 +58,9 @@ class SiloManifestEntry:
 class OrchestratorConfig:
     workers: tuple[Worker, ...] = field(default_factory=lambda: tuple(w() for w in DEFAULT_WORKERS))
     sample_size: int = 256
+    use_cache: bool = True
+    cache_path: Path | None = None
+    max_rows_per_column: int = 10_000
 
 
 # ---------------------------------------------------------------------------
@@ -44,109 +72,85 @@ def weave(
     connectors: Sequence[Connector],
     *,
     config: OrchestratorConfig | None = None,
-    on_progress: "callable[[str], None] | None" = None,
+    on_progress: "callable | None" = None,
 ) -> EvidenceGraph:
     """Run the orchestrator against ``connectors``.
 
-    Steps:
-
-      1. Read assets from each connector.
-      2. Build a :class:`ColumnMeta` per (asset, column).
-      3. Compute the DistSignature for each column (parallelised).
-      4. For each worker, ask for candidate pairs.
-      5. Score each candidate and accumulate Evidence in the graph.
+    See MASTER_PROMPT §6 for the promotion rules.
     """
     cfg = config or OrchestratorConfig()
     graph = EvidenceGraph()
+    cache = SignatureCache(cfg.cache_path) if (cfg.use_cache and cfg.cache_path) else None
 
-    # ---- 1. inventory ---------------------------------------------------
     manifests: list[SiloManifestEntry] = []
     for c in connectors:
         manifests.append(SiloManifestEntry(silo=c.silo_name, assets=tuple(c.assets())))
 
-    # ---- 2. column metadata --------------------------------------------
     metas: list[ColumnMeta] = []
     for entry in manifests:
         for asset in entry.assets:
             for col in asset.columns:
                 metas.append(ColumnMeta(
-                    asset=asset,
-                    column=col,
-                    header=col,
+                    asset=asset, column=col, header=col,
                     signature=_empty_signature(),
                 ))
-
     if not metas:
         return graph
 
-    # ---- 3. signatures (parallelised) ----------------------------------
+    # ---- 3. profiles (parallelised, with cache) ------------------------
     if on_progress:
         on_progress(f"profiling {len(metas)} columns")
 
-    with ThreadPoolExecutor(max_workers=min(8, len(metas))) as pool:
+    with ThreadPoolExecutor(max_workers=min(4, len(metas))) as pool:
         futures = {
-            pool.submit(_profile_meta, c, m.asset, m.column): i
+            pool.submit(_profile_meta, c, m.asset, m.column, cache, cfg): i
             for i, (c, m) in enumerate(_connector_for_meta(connectors, metas))
         }
         for fut in as_completed(futures):
             i = futures[fut]
             metas[i] = fut.result()
 
-    # ---- 3b. payroll / GDPR special-category scan ----------------------
+    # ---- 3b. payroll / GDPR Art. 9 self-pairs --------------------------
     for m in metas:
         if m.signature.pii == PII.PAYROLL:
-            yield_evidence = Evidence(
-                worker_id="payroll_guard",
-                score=1.0,
+            ref = _ref(m)
+            graph.add(ref, ref, Evidence(
+                worker_id="payroll_guard", score=1.0,
                 rationale=f"Column header {m.header!r} matches payroll exclusion patterns.",
                 evidence_type=EvidenceType.EXCLUSION,
-            )
-            # We can't form a pair here; record in audit log via a
-            # self-pair so the graph still surfaces it.
-            ref = _ref(m)
-            graph.add(ref, ref, yield_evidence)
+            ))
         elif m.signature.pii == PII.SPECIAL:
             ref = _ref(m)
-            graph.add(
-                ref,
-                ref,
-                Evidence(
-                    worker_id="gdpr_art9_guard",
-                    score=1.0,
-                    rationale=(
-                        f"Column header {m.header!r} matches GDPR Art. 9 special-category "
-                        "patterns. Reduce to pseudonymised statistics."
-                    ),
-                    evidence_type=EvidenceType.SPECIAL,
-                ),
-            )
+            graph.add(ref, ref, Evidence(
+                worker_id="gdpr_art9_guard", score=1.0,
+                rationale=f"Column header {m.header!r} matches GDPR Art. 9 patterns.",
+                evidence_type=EvidenceType.SPECIAL,
+            ))
 
-    # ---- 4 & 5. candidate generation + scoring ------------------------
+    # ---- 4 + 5. workers in parallel ------------------------------------
     for w in cfg.workers:
         if on_progress:
             on_progress(f"worker {w.worker_id} generating candidates")
-
         try:
             pairs = list(w.candidates(metas))
         except Exception:
             pairs = []
-
         if not pairs:
             continue
-
         if on_progress:
             on_progress(f"worker {w.worker_id} scoring {len(pairs)} pairs")
-
-        with ThreadPoolExecutor(max_workers=min(8, max(1, len(pairs)))) as pool:
+        with ThreadPoolExecutor(max_workers=min(4, max(1, len(pairs)))) as pool:
             futures = [
                 pool.submit(_score_pair, w, metas[i], metas[j])
                 for i, j in pairs
             ]
             for fut in as_completed(futures):
-                left_ref, right_ref, ev = fut.result()
+                lr, rr, ev = fut.result()
                 if ev is not None:
-                    graph.add(left_ref, right_ref, ev)
+                    graph.add(lr, rr, ev)
 
+    if cache is not None:
+        cache.close()
     return graph
 
 
@@ -155,19 +159,14 @@ def weave(
 # ---------------------------------------------------------------------------
 
 
-def _empty_signature():
-    # Lazy import to avoid cycles at module load.
-    from ..core import DistSignature
+def _empty_signature() -> DistSignature:
     return DistSignature(
         n=0, n_null=0, n_uniq_estimate=0, lang=None,
         pii=PII.NONE, ctype=CType.UNKNOWN,
     )
 
 
-def _connector_for_meta(
-    connectors: Sequence[Connector], metas: list[ColumnMeta]
-) -> Iterable[tuple[Connector, ColumnMeta]]:
-    # Map silo name → connector once.
+def _connector_for_meta(connectors: Sequence[Connector], metas: list[ColumnMeta]) -> Iterable[tuple[Connector, ColumnMeta]]:
     by_silo = {c.silo_name: c for c in connectors}
     for m in metas:
         c = by_silo.get(m.asset.silo)
@@ -175,16 +174,28 @@ def _connector_for_meta(
             yield c, m
 
 
-def _profile_meta(c: Connector, asset: SiloAsset, column: str) -> ColumnMeta:
-    # We pull values lazily; this is the hot loop.
+def _profile_meta(c: Connector, asset: SiloAsset, column: str, cache: SignatureCache | None, cfg: OrchestratorConfig) -> ColumnMeta:
+    """Profile a column. Uses the cache when available."""
+    cache_key = (c.silo_name, asset.name, column)
+    if cache is not None and asset.location:
+        try:
+            from pathlib import Path
+            p = Path(asset.location.replace("file://", ""))
+            if p.exists():
+                mtime_ns, sha = SignatureCache.fingerprint_file(p)
+                cached = cache.lookup(*cache_key, mtime_ns, sha)
+                if cached is not None:
+                    return ColumnMeta(asset=asset, column=column, header=column, signature=cached)
+        except Exception:
+            pass
+
     values: list[object] = []
     for v in c.values(asset.name, column):
         values.append(v)
-        if len(values) >= 5000:
+        if len(values) >= cfg.max_rows_per_column:
             break
 
     sig = signature_from_values(values)
-    # Re-evaluate PII with header context.
     sig_live = DistSignature(
         n=sig.n, n_null=sig.n_null, n_uniq_estimate=sig.n_uniq_estimate,
         lang=sig.lang,
@@ -199,11 +210,21 @@ def _profile_meta(c: Connector, asset: SiloAsset, column: str) -> ColumnMeta:
         space_ratio=sig.space_ratio,
         sample_redacted=sig.sample_redacted,
     )
+
+    if cache is not None and asset.location:
+        try:
+            from pathlib import Path
+            p = Path(asset.location.replace("file://", ""))
+            if p.exists():
+                mtime_ns, sha = SignatureCache.fingerprint_file(p)
+                cache.store(*cache_key, mtime_ns, sha, sig_live)
+        except Exception:
+            pass
+
     return ColumnMeta(asset=asset, column=column, header=column, signature=sig_live)
 
 
-def _ref(m: ColumnMeta):
-    from ..core import ColumnRef
+def _ref(m: ColumnMeta) -> ColumnRef:
     return ColumnRef(silo=m.asset.silo, asset=m.asset.name, column=m.column)
 
 

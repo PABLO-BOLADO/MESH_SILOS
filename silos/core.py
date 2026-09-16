@@ -216,6 +216,7 @@ class CandidatePair:
             return 0.0
         return max(e.score for e in self.evidence)
 
+    @property
     def promotion(self) -> str:
         """Apply the master-prompt §6 promotion rules.
 
@@ -240,7 +241,7 @@ class CandidatePair:
             "left": self.left.to_dict(),
             "right": self.right.to_dict(),
             "evidence": [e.to_dict() for e in self.evidence],
-            "promotion": self.promotion(),
+            "promotion": self.promotion,
             "best_score": self.best_score,
         }
 
