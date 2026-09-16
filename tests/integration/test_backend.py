@@ -1,4 +1,10 @@
-"""Unit tests for the FastAPI backend (in-process; no socket needed)."""
+"""Unit tests for the FastAPI backend (in-process; no socket needed).
+
+0.1.1 update: the API now uses real Argon2-hashed multi-user auth
+instead of the old HMAC-only scheme. Tests bootstrap a known user
+via ``bootstrap_admin`` + ``create_user`` instead of issuing tokens
+ad-hoc.
+"""
 
 from __future__ import annotations
 
@@ -9,10 +15,32 @@ from pathlib import Path
 
 # Tests opt out of the air-gap guard.
 os.environ["SILOS_ALLOW_NETWORK"] = "1"
+os.environ.setdefault("SILOS_AUTH_DB", ":memory:")  # not honoured — see setUpClass
+os.environ.setdefault("SILOS_BOOTSTRAP_USER", "")   # silence bootstrap admin prints
 
 from fastapi.testclient import TestClient
 
-from backend.app import app as fastapi_app
+# We need to point the user store at a temp SQLite BEFORE the app
+# module-level singleton is created, so we patch the env var and
+# force a fresh import.
+os.environ["SILOS_AUTH_DB"] = str(Path(tempfile.mkdtemp(prefix="silos_auth_")) / "auth.sqlite")
+os.environ["SILOS_BOOTSTRAP_USER"] = ""  # turn off bootstrap admin in tests
+os.environ["SILOS_BOOTSTRAP_PASSWORD"] = ""
+os.environ["SILOS_AUTH_RATELIMIT_DISABLE"] = "1"  # tests hammer /auth/token
+os.environ["SILOS_DATA_ROOT"] = str(Path(tempfile.gettempdir()).resolve())  # allow temp DBs
+
+# Force re-import of backend.app so it picks up the patched env var.
+import importlib
+import silos.connectors  # noqa: F401 - side-effect: registers CSV/JSON/Parquet/SQLite
+import silos.connectors.csv_connector  # noqa: F401
+import silos.connectors.json_connector  # noqa: F401
+import silos.connectors.parquet_connector  # noqa: F401
+import silos.connectors.sqlite_connector  # noqa: F401
+import backend.app as _app_module  # noqa: E402
+importlib.reload(_app_module)
+from backend.app import app as fastapi_app  # noqa: E402
+from backend.app import _user_store as user_store  # noqa: E402
+
 from backend.auth import issue_token, verify_token
 from backend.errors import E004_UNAUTHORIZED, E005_FORBIDDEN
 
@@ -25,6 +53,15 @@ class TestBackend(unittest.TestCase):
         from tests.fixtures.synthetic_bank.build_fixture import build
         cls.fx_dir = Path(tempfile.mkdtemp(prefix="silos_backend_"))
         build(cls.fx_dir)
+        # Seed two users.
+        user_store.create_user("alice", "alice-passphrase-1", "engineer")
+        user_store.create_user("bob", "bob-passphrase-1", "reviewer")
+        user_store.create_user("carol", "carol-passphrase-1", "steward")
+
+    def _token(self, user: str, pw: str, role: str) -> str:
+        r = self.client.post("/auth/token", json={"username": user, "password": pw})
+        self.assertEqual(r.status_code, 200, msg=f"auth failed for {user}: {r.text}")
+        return r.json()["access_token"]
 
     def test_healthz(self):
         r = self.client.get("/healthz")
@@ -36,24 +73,46 @@ class TestBackend(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertIn("version", r.json())
 
-    def test_auth_token(self):
-        r = self.client.post("/auth/token", json={"sub": "test", "role": "steward"})
+    def test_auth_token_success(self):
+        r = self.client.post("/auth/token",
+                             json={"username": "alice", "password": "alice-passphrase-1"})
         self.assertEqual(r.status_code, 200)
         j = r.json()
         self.assertEqual(j["token_type"], "Bearer")
+        self.assertEqual(j["role"], "engineer")
+        self.assertEqual(j["sub"], "alice")
         self.assertTrue(j["access_token"])
 
-    def test_auth_token_rejects_unknown_role(self):
-        r = self.client.post("/auth/token", json={"sub": "test", "role": "hacker"})
-        self.assertEqual(r.status_code, 403)
+    def test_auth_token_wrong_password(self):
+        r = self.client.post("/auth/token",
+                             json={"username": "alice", "password": "wrong-password"})
+        self.assertEqual(r.status_code, 401)
+
+    def test_auth_token_unknown_user(self):
+        r = self.client.post("/auth/token",
+                             json={"username": "ghost", "password": "whatever-passphrase"})
+        self.assertEqual(r.status_code, 401)
+
+    def test_auth_token_short_password_rejected_at_creation(self):
+        # 12-char minimum.
+        with self.assertRaises(Exception) as ctx:
+            user_store.create_user("x", "short", "auditor")
+        self.assertEqual(getattr(ctx.exception, "code", None), E005_FORBIDDEN)
 
     def test_endpoints_require_auth(self):
         for path in ("/overview", "/silos", "/pairs", "/audit", "/jobs", "/compliance", "/artifacts", "/air-gap"):
             r = self.client.get(path)
             self.assertEqual(r.status_code, 401, msg=f"{path} should require auth")
 
+    def test_security_headers_present(self):
+        r = self.client.get("/healthz")
+        for h in ("content-security-policy", "x-content-type-options",
+                  "x-frame-options", "referrer-policy", "permissions-policy"):
+            self.assertIn(h, r.headers, msg=f"missing security header: {h}")
+        self.assertEqual(r.headers["x-frame-options"], "DENY")
+
     def test_overview_with_token(self):
-        token = issue_token("test", "steward")
+        token = self._token("carol", "carol-passphrase-1", "steward")
         r = self.client.get("/overview", headers={"Authorization": f"Bearer {token}"})
         self.assertEqual(r.status_code, 200)
         j = r.json()
@@ -61,49 +120,87 @@ class TestBackend(unittest.TestCase):
         self.assertIn("compliance", j)
 
     def test_register_and_list_silo(self):
-        token = issue_token("test", "engineer")
-        uri = str(self.fx_dir / "customers_es.sqlite")
+        token = self._token("alice", "alice-passphrase-1", "engineer")
+        # URIs registered as plain local paths (no scheme) get rewritten
+        # to ``file+csv:`` by the validator; sqlite needs the sqlite scheme.
+        uri = f"sqlite:{self.fx_dir / 'customers_es.sqlite'}"
         r = self.client.post(
             "/silos",
             json={"name": "customers_es_test", "uri": uri},
             headers={"Authorization": f"Bearer {token}"},
         )
-        self.assertEqual(r.status_code, 201)
-        # list
+        self.assertEqual(r.status_code, 201, msg=r.text)
         r2 = self.client.get("/silos", headers={"Authorization": f"Bearer {token}"})
         self.assertEqual(r2.status_code, 200)
         names = [s["name"] for s in r2.json()]
         self.assertIn("customers_es_test", names)
 
-    def test_register_invalid_uri(self):
-        token = issue_token("test", "engineer")
+    def test_register_path_traversal_blocked(self):
+        token = self._token("alice", "alice-passphrase-1", "engineer")
         r = self.client.post(
             "/silos",
-            json={"name": "x", "uri": "x:///nope.unknown_ext"},
+            json={"name": "evil", "uri": "csv:../../etc/passwd"},
             headers={"Authorization": f"Bearer {token}"},
         )
-        # SilosError → flat JSON ``{"code": ..., "message": ...}``.
         self.assertEqual(r.status_code, 400)
-        body = r.json()
-        self.assertEqual(body.get("code"), "SILOS_E001")
+        self.assertEqual(r.json().get("code"), "SILOS_E001")
 
-    def test_reviewer_cannot_register_silo(self):
-        token = issue_token("test", "reviewer")
+    def test_register_unknown_scheme_blocked(self):
+        token = self._token("alice", "alice-passphrase-1", "engineer")
         r = self.client.post(
             "/silos",
-            json={"name": "x", "uri": "sqlite:///tmp/nope.sqlite"},
+            json={"name": "evil", "uri": "telnet://internal-host:23"},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(r.json().get("code"), "SILOS_E001")
+
+    def test_register_invalid_uri(self):
+        token = self._token("alice", "alice-passphrase-1", "engineer")
+        r = self.client.post(
+            "/silos",
+            json={"name": "x", "uri": "nope-no-scheme"},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(r.json().get("code"), "SILOS_E001")
+
+    def test_reviewer_cannot_register_silo(self):
+        token = self._token("bob", "bob-passphrase-1", "reviewer")
+        uri = f"sqlite:{self.fx_dir / 'customers_es.sqlite'}"
+        r = self.client.post(
+            "/silos",
+            json={"name": "x", "uri": uri},
             headers={"Authorization": f"Bearer {token}"},
         )
         self.assertEqual(r.status_code, 403)
 
     def test_jobs_weave_without_silos(self):
-        token = issue_token("test", "steward")
+        token = self._token("carol", "carol-passphrase-1", "steward")
         r = self.client.post(
             "/jobs/weave",
             headers={"Authorization": f"Bearer {token}"},
         )
         # Either 404 (no silos) or 409 (busy) — depending on state.
         self.assertIn(r.status_code, (404, 409))
+
+    def test_user_create_requires_steward(self):
+        # Engineer cannot create users
+        token = self._token("alice", "alice-passphrase-1", "engineer")
+        r = self.client.post(
+            "/auth/users",
+            json={"username": "dave", "password": "dave-passphrase-1", "role": "auditor"},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        self.assertEqual(r.status_code, 403)
+        # Steward can
+        token = self._token("carol", "carol-passphrase-1", "steward")
+        r = self.client.post(
+            "/auth/users",
+            json={"username": "dave2", "password": "dave-passphrase-2", "role": "auditor"},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        self.assertEqual(r.status_code, 201)
 
 
 class TestAuth(unittest.TestCase):
@@ -112,14 +209,32 @@ class TestAuth(unittest.TestCase):
         p = verify_token(tok)
         self.assertEqual(p.sub, "alice")
         self.assertEqual(p.role, "engineer")
+        self.assertGreater(p.expires_at, p.issued_at)
+        self.assertTrue(p.jti)
 
     def test_invalid_token_rejected(self):
-        import unittest
         try:
             verify_token("garbage")
             self.fail("expected SilosError")
         except Exception as e:
             self.assertEqual(getattr(e, "code", None), E004_UNAUTHORIZED)
+
+    def test_token_with_unknown_role_rejected(self):
+        import unittest
+        # issue_token validates role server-side, but we can craft a
+        # forged token by tampering with the signature.
+        tok = issue_token("alice", "auditor")
+        parts = tok.split(".")
+        import json as _json, base64 as _b64
+        payload = _json.loads(_b64.urlsafe_b64decode(parts[1] + "==="))
+        payload["role"] = "superadmin"
+        parts[1] = _b64.urlsafe_b64encode(
+            _json.dumps(payload, separators=(",", ":")).encode()
+        ).rstrip(b"=").decode()
+        forged = ".".join(parts)
+        with self.assertRaises(Exception) as ctx:
+            verify_token(forged)
+        self.assertEqual(getattr(ctx.exception, "code", None), E004_UNAUTHORIZED)
 
 
 if __name__ == "__main__":
