@@ -8,6 +8,7 @@ import type {
   AuditEntry, CandidatePair, ComplianceReadiness, JobSummary,
   ProjectOverview, PromotionCounts, SiloAsset, SiloSummary,
 } from "./types";
+export type { SiloAsset, SiloSummary };
 import { DEMO_OVERVIEW, DEMO_PAIRS, DEMO_AUDIT, DEMO_SILOS, DEMO_JOBS } from "./fixtures";
 
 const BACKEND_BASE = (typeof process !== "undefined" && process.env.NEXT_PUBLIC_SILOS_API_URL) || "/api";
@@ -58,6 +59,30 @@ export async function startWeave(): Promise<JobSummary> {
       started_at: new Date().toISOString(),
     };
   }
+}
+
+export async function registerSilo(name: string, uri: string): Promise<unknown> {
+  const r = await fetch(`${BACKEND_BASE}/silos`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name, uri }),
+  });
+  if (!r.ok) {
+    const err = await r.json().catch(() => ({ message: `HTTP ${r.status}` }));
+    throw new Error(err.message ?? `HTTP ${r.status}`);
+  }
+  return r.json();
+}
+
+export async function deleteSilo(name: string): Promise<void> {
+  const r = await fetch(`${BACKEND_BASE}/silos/${encodeURIComponent(name)}`, {
+    method: "DELETE",
+  });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+}
+
+export async function getArtifacts(): Promise<Array<{ name: string; size: number }>> {
+  return tryFetch<Array<{ name: string; size: number }>>("/artifacts", []);
 }
 
 export function aggregateByPromotion(pairs: CandidatePair[]): PromotionCounts {

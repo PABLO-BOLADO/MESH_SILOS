@@ -221,7 +221,7 @@ def get_principal(authorization: str | None = Header(default=None)) -> Principal
 
 _URI_SCHEME_RE = re.compile(r"^([a-z][a-z0-9+.\-]*):", re.IGNORECASE)
 _ALLOWED_SCHEMES = frozenset({
-    "csv", "tsv", "json", "parquet", "sqlite", "file+csv",
+    "csv", "tsv", "json", "parquet", "sqlite", "file+csv", "xlsx", "excel",
     "postgres", "postgresql", "mysql", "mssql", "oracle",
     "snowflake", "bigquery", "databricks",
 })
@@ -256,7 +256,7 @@ def _validate_uri(uri: str, *, root: Path | None = None) -> tuple[str, str]:
             http_status=400,
         )
     rest = uri[m.end():]
-    if scheme in {"csv", "tsv", "json", "parquet", "sqlite", "file+csv"}:
+    if scheme in {"csv", "tsv", "json", "parquet", "sqlite", "file+csv", "xlsx", "excel"}:
         # local file path — must resolve under ``root``. Reject `..`,
         # absolute Windows paths, and anything that escapes.
         rel = rest.lstrip("/") if rest.startswith("/") else rest
