@@ -48,16 +48,32 @@ def _find_free_port() -> int:
 def _resolve_static_dir() -> Path | None:
     """Find the prebuilt Next.js ``out/`` directory.
 
-    The installer copies it next to the executable. In dev mode
-    it lives at ``<repo>/frontend/out``.
+    Search order:
+
+      1. ``$SILOS_FRONTEND_OUT`` (explicit override). If the
+         variable is set, only this path is consulted — useful for
+         ``PyInstaller`` overrides and for tests that want a
+         deterministic directory.
+      2. ``<repo>/frontend/out`` (dev mode).
+      3. ``<binary>/frontend/out`` (PyInstaller bundle).
+
+    Returns the first path that exists and contains ``index.html``,
+    or ``None``.
     """
+    env = os.environ.get("SILOS_FRONTEND_OUT")
+    if env:
+        candidate = Path(env)
+        if candidate.exists() and (candidate / "index.html").exists():
+            return candidate
+        # Env var set but path unusable — don't silently fall back to
+        # the bundled one; the caller wanted control.
+        return None
     candidates = [
         Path(__file__).resolve().parent.parent / "frontend" / "out",
         Path(__file__).resolve().parent / "frontend" / "out",
-        Path(os.environ.get("SILOS_FRONTEND_OUT", "")) if os.environ.get("SILOS_FRONTEND_OUT") else None,
     ]
     for c in candidates:
-        if c and c.exists() and (c / "index.html").exists():
+        if c.exists() and (c / "index.html").exists():
             return c
     return None
 

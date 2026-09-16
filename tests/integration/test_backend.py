@@ -39,7 +39,18 @@ import silos.connectors.sqlite_connector  # noqa: F401
 import backend.app as _app_module  # noqa: E402
 importlib.reload(_app_module)
 from backend.app import app as fastapi_app  # noqa: E402
-from backend.app import _user_store as user_store  # noqa: E402
+
+
+def _user_store():
+    """Return the current ``_user_store`` on the live backend.app module.
+
+    Other test modules may have called ``importlib.reload`` on
+    ``backend.app`` after we last imported it; the binding cached
+    in this module's namespace would then point at a stale store.
+    Always reach through the live module to avoid that.
+    """
+    import backend.app as live
+    return live._user_store
 
 from backend.auth import issue_token, verify_token
 from backend.errors import E004_UNAUTHORIZED, E005_FORBIDDEN
@@ -53,10 +64,12 @@ class TestBackend(unittest.TestCase):
         from tests.fixtures.synthetic_bank.build_fixture import build
         cls.fx_dir = Path(tempfile.mkdtemp(prefix="silos_backend_"))
         build(cls.fx_dir)
-        # Seed two users.
-        user_store.create_user("alice", "alice-passphrase-1", "engineer")
-        user_store.create_user("bob", "bob-passphrase-1", "reviewer")
-        user_store.create_user("carol", "carol-passphrase-1", "steward")
+        # Seed two users. Reach through the live module so other
+        # test modules that reload backend.app don't desync us.
+        store = _user_store()
+        store.create_user("alice", "alice-passphrase-1", "engineer")
+        store.create_user("bob", "bob-passphrase-1", "reviewer")
+        store.create_user("carol", "carol-passphrase-1", "steward")
 
     def _token(self, user: str, pw: str, role: str) -> str:
         r = self.client.post("/auth/token", json={"username": user, "password": pw})
@@ -96,7 +109,7 @@ class TestBackend(unittest.TestCase):
     def test_auth_token_short_password_rejected_at_creation(self):
         # 12-char minimum.
         with self.assertRaises(Exception) as ctx:
-            user_store.create_user("x", "short", "auditor")
+            _user_store().create_user("x", "short", "auditor")
         self.assertEqual(getattr(ctx.exception, "code", None), E005_FORBIDDEN)
 
     def test_endpoints_require_auth(self):
