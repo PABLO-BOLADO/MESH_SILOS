@@ -68,10 +68,11 @@ class StructuralWorker:
 
     def evidence(self, left: ColumnMeta, right: ColumnMeta) -> Iterable[Evidence]:
         # Bloom-filter sketches are not stored on the signature. The
-        # orchestrator pre-computes them and passes them via the
-        # ``extras`` of the ColumnMeta when it calls us. We look them up.
-        l_sketch = getattr(left, "_bloom", None)
-        r_sketch = getattr(right, "_bloom", None)
+        # orchestrator pre-computes them and stashes them in
+        # ``left.extras["bloom"]`` / ``right.extras["bloom"]`` before
+        # calling us.
+        l_sketch = left.extras.get("bloom")
+        r_sketch = right.extras.get("bloom")
         if l_sketch is None or r_sketch is None:
             # Without sketches we cannot score. The orchestrator falls
             # back to distribution similarity; we emit no evidence.

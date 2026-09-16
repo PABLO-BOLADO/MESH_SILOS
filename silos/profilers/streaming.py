@@ -67,7 +67,6 @@ def signature_from_iterable(
     # the snapshot, not the reservoir — the profiler was designed for
     # up-to-50k rows; the reservoir is for percentiles / hashing.
     ctype = profile_column(non_null)
-    pii = PII.from  # placeholder; pii_for below is the real one
     from .pii import pii_for
     pii = pii_for(ctype, _guess_header(values))
 

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Iterable, Protocol
 
 from ...core import DistSignature, Evidence
@@ -13,14 +13,20 @@ from ...connectors.base import SiloAsset
 class ColumnMeta:
     """Asset + column identifiers + header context.
 
-    Headers are part of the meta but NOT the type decision — the
+    Headers are part of the meta but NOT the type decision - the
     signature already carries the content-derived CType.
+
+    ``extras`` is a free-form, mutable dict workers can use to attach
+    pre-computed artefacts (e.g. Bloom sketches) without forcing every
+    caller to re-derive them. The dict is mutable in place even though
+    the dataclass is frozen — that is the standard escape hatch.
     """
 
     asset: SiloAsset
     column: str
     header: str
     signature: DistSignature
+    extras: dict = field(default_factory=dict)
 
 
 class Worker(Protocol):

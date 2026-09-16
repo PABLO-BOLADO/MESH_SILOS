@@ -25,6 +25,22 @@ class SilosError(Exception):
     def __str__(self) -> str:
         return f"[{self.code}] {self.message}"
 
+    def to_payload(self) -> dict[str, Any]:
+        """Serialise to the JSON envelope returned by the FastAPI handler.
+
+        The handler in ``app.py`` calls this when it catches a
+        :class:`SilosError` so the response body shape is stable
+        regardless of which middleware generated the error.
+        """
+        out: dict[str, Any] = {
+            "code": self.code,
+            "message": self.message,
+            "http_status": self.http_status,
+        }
+        if self.details:
+            out["details"] = self.details
+        return out
+
 
 # ---------------------------------------------------------------------------
 # Catalogue — extend, never reorder.

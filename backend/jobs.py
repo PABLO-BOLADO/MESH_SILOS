@@ -1,21 +1,29 @@
-"""Async job runner — wraps the synchronous orchestrator with asyncio.
+"""Async job runner - wraps the synchronous orchestrator with a thread pool.
 
-For Sprint 2 we use ``asyncio.create_task`` over a thread pool. This is
-sufficient for single-tenant / single-user installations (the target
-deployment shape per master prompt §10). When we move to multi-tenant
-in 0.3, the runner is replaced with ARQ (Redis-backed) — the public
-interface (``JobQueue.submit_weave()``) stays the same.
+For Sprint 2 we use ``concurrent.futures.ThreadPoolExecutor`` and a
+``threading.Lock`` for the busy flag. This is sufficient for
+single-tenant / single-user installations (the target deployment
+shape per master prompt §10). When we move to multi-tenant in 0.3,
+the runner is replaced with ARQ (Redis-backed) - the public interface
+(``JobQueue.submit_weave()``) stays the same.
+
+Why no asyncio? Because FastAPI's ``TestClient`` runs the request
+inside an event loop, but our unit tests invoke ``submit_weave``
+from a plain worker thread. ``asyncio.get_event_loop()`` raises
+``RuntimeError`` outside the main thread on Python 3.12+. The
+simpler design - direct done callback + lock-protected flag - works
+in both contexts.
 """
 
 from __future__ import annotations
 
-import asyncio
 import json
 import threading
 import time
 import uuid
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
+from typing import Optional
 
 from silos.connectors import open_silo
 from silos.matching import weave
@@ -43,7 +51,7 @@ class JobQueue:
         self._out_dir.mkdir(parents=True, exist_ok=True)
         self._executor = ThreadPoolExecutor(max_workers=_MAX_WORKERS)
         self._lock = threading.Lock()
-        self._inflight: JobRecord | None = None
+        self._inflight: Optional[JobRecord] = None
 
     def is_busy(self) -> bool:
         with self._lock:
@@ -58,15 +66,17 @@ class JobQueue:
             status="queued",
             started_at=time.time(),
         )
-        self._state.append_job(job)
+        self._state.project.append_job(job)
         self._state.project.append_audit("job.start", {"job_id": job.id})
 
         with self._lock:
             self._inflight = job
 
-        loop = asyncio.get_event_loop()
-        future = self._executor.submit(self._run, job)
-        future.add_done_callback(lambda _f: loop.call_soon_threadsafe(self._finish, job))
+        future: Future = self._executor.submit(self._run, job)
+        # Done callback fires inside the executor thread; ``_finish`` only
+        # touches ``self._lock``-protected state, which is safe from any
+        # thread.
+        future.add_done_callback(self._finish)
         return job
 
     # ---- internals ---------------------------------------------------------
@@ -127,6 +137,6 @@ class JobQueue:
         job.pair_count = sum(counts.values())
         job.out_dir = str(out_dir)
 
-    def _finish(self, _future) -> None:
+    def _finish(self, _future: Future) -> None:
         with self._lock:
             self._inflight = None
