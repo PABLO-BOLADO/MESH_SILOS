@@ -1,48 +1,75 @@
+"use client";
+
 import * as React from "react";
-import { ArrowDownRight, ArrowUpRight, type LucideIcon } from "lucide-react";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { motion } from "framer-motion";
+import { Card, CardContent } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
+import { CountUp } from "@/components/count-up";
+import type { LucideIcon } from "lucide-react";
+
+type Tone = "match" | "candidate" | "neutral" | "reduced" | "excluded";
 
 interface KpiCardProps {
   label: string;
-  value: React.ReactNode;
-  delta?: number;
+  value: number | string;
   hint?: string;
   icon?: LucideIcon;
-  tone?: "default" | "match" | "candidate" | "excluded" | "reduced";
+  tone?: Tone;
+  /** Suffix for the count-up (e.g. "%") */
+  suffix?: string;
+  /** Prefix for the count-up (e.g. "€") */
+  prefix?: string;
+  /** Decimals for the count-up */
+  decimals?: number;
 }
 
-export function KpiCard({ label, value, delta, hint, icon: Icon, tone = "default" }: KpiCardProps) {
-  const positive = (delta ?? 0) > 0;
+const toneClasses: Record<Tone, string> = {
+  match: "text-[var(--match)]",
+  candidate: "text-[var(--candidate)]",
+  reduced: "text-[var(--reduced)]",
+  excluded: "text-[var(--excluded)]",
+  neutral: "text-foreground",
+};
+
+export function KpiCard({ label, value, hint, icon: Icon, tone = "neutral", suffix, prefix, decimals }: KpiCardProps) {
+  const numeric = typeof value === "number";
   return (
-    <Card>
-      <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-        <CardDescription className="text-xs uppercase tracking-wider">
-          {label}
-        </CardDescription>
-        {Icon && (
-          <div className={cn(
-            "h-8 w-8 rounded-md grid place-items-center",
-            tone === "match" && "bg-[var(--match)]/15 text-[var(--match)]",
-            tone === "candidate" && "bg-[var(--candidate)]/15 text-[var(--candidate)]",
-            tone === "excluded" && "bg-[var(--excluded)]/15 text-[var(--excluded)]",
-            tone === "reduced" && "bg-[var(--reduced)]/15 text-[var(--reduced)]",
-            tone === "default" && "bg-primary/10 text-primary",
-          )}>
-            <Icon className="h-4 w-4" />
+    <motion.div
+      whileHover={{ y: -2, scale: 1.01 }}
+      whileTap={{ scale: 0.99 }}
+      transition={{ type: "spring", stiffness: 320, damping: 22 }}
+    >
+      <Card className="overflow-hidden relative">
+        <CardContent className="p-4 space-y-1.5">
+          <div className="flex items-center justify-between text-xs text-muted-foreground">
+            <span className="font-medium uppercase tracking-wide">{label}</span>
+            {Icon && (
+              <motion.span
+                initial={{ opacity: 0, rotate: -20 }}
+                animate={{ opacity: 1, rotate: 0 }}
+                transition={{ delay: 0.1, type: "spring", stiffness: 200, damping: 18 }}
+              >
+                <Icon className={cn("h-4 w-4", toneClasses[tone])} />
+              </motion.span>
+            )}
           </div>
-        )}
-      </CardHeader>
-      <CardContent>
-        <div className="text-2xl font-semibold tabular-nums">{value}</div>
-        {hint && <p className="text-xs text-muted-foreground mt-1">{hint}</p>}
-        {typeof delta === "number" && (
-          <div className={cn("mt-2 flex items-center gap-1 text-xs", positive ? "text-[var(--match)]" : "text-[var(--excluded)]")}>
-            {positive ? <ArrowUpRight className="h-3 w-3" /> : <ArrowDownRight className="h-3 w-3" />}
-            <span>{Math.abs(delta).toFixed(1)}% vs last run</span>
-          </div>
-        )}
-      </CardContent>
-    </Card>
+          <motion.div
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
+            className={cn("text-2xl font-semibold tabular-nums", toneClasses[tone])}
+          >
+            {numeric ? (
+              <CountUp value={value as number} suffix={suffix} prefix={prefix} decimals={decimals} />
+            ) : (
+              `${prefix ?? ""}${value}${suffix ?? ""}`
+            )}
+          </motion.div>
+          {hint && (
+            <div className="text-[11px] text-muted-foreground">{hint}</div>
+          )}
+        </CardContent>
+      </Card>
+    </motion.div>
   );
 }
