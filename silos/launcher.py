@@ -24,11 +24,8 @@ the backend.
 
 from __future__ import annotations
 
-import http.server
 import os
 import socket
-import socketserver
-import sys
 import threading
 import time
 import webbrowser
@@ -121,7 +118,7 @@ def main() -> int:
             f"      and open {url}"
         )
     print(f"[silos] Backend listening on {url}")
-    print(f"[silos] Auth:  POST /auth/token  (set $SILOS_BOOTSTRAP_USER + $SILOS_BOOTSTRAP_PASSWORD first)")
+    print("[silos] Auth:  POST /auth/token  (set $SILOS_BOOTSTRAP_USER + $SILOS_BOOTSTRAP_PASSWORD first)")
     print("[silos] Press Ctrl+C to stop.")
 
     _open_browser_when_ready(url)

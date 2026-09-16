@@ -14,7 +14,7 @@ from collections import Counter
 from typing import Iterable
 
 from ...core import Evidence, EvidenceType
-from .base import ColumnMeta, Worker
+from .base import ColumnMeta
 
 
 def _normalised_entropy(samples: Iterable[str]) -> float:

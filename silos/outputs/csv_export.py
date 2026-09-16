@@ -7,7 +7,6 @@ from pathlib import Path
 
 from ..core import CandidatePair
 
-
 _FIELDS = [
     "promotion",
     "best_score",

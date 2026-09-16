@@ -44,6 +44,7 @@ import re
 import sys
 import threading
 import time
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import Optional
 
@@ -168,23 +169,30 @@ def _render_chat_template(messages: list[dict]) -> str:
 # Output parsing — strict, deterministic.
 # ---------------------------------------------------------------------------
 
-_VERDICT_RE = re.compile(r"\b(VERDICT|RESPUESTA|ANSWER)\s*[:=]?\s*(MATCH|NO|UNCERTAIN|SI|YES)\b",
+_VERDICT_RE = re.compile(r"\b(VERDICT|RESPUESTA|ANSWER|JUDGEMENT|JUDGMENT)\s*[:=]?\s*(MATCH|NO|UNCERTAIN|SI|YES|UNSURE)\b",
                           re.IGNORECASE)
 _CONF_RE = re.compile(r"\b(CONFIDENCE|CONFIANZA)\s*:\s*([0-9]*\.?[0-9]+)", re.IGNORECASE)
-_RATIONALE_RE = re.compile(r"\b(RATIONALE|EXPLICACI[ÓO]N|JUSTIFICACI[ÓO]N|RAZ[ÓO]N)\s*:?\s*(.+)",
+_RATIONALE_RE = re.compile(r"\b(RATIONALE|EXPLICACI[ÓO]N|JUSTIFICACI[ÓO]N|RAZ[ÓO]N|BECAUSE|WHY)\s*:?\s*(.+)",
                           re.IGNORECASE)
-# Heuristic fallback over natural-language answers.
+# Heuristic fallback over natural-language answers (Spanish + English + Portuguese).
 _YES_RE = re.compile(
     r"\b(s[íi] son lo mismo|son lo mismo|es el mismo|es la misma|son la misma|"
     r"son iguales|es igual|mismo concepto|misma persona|es el mismo campo|"
     r"coinciden|corresponden al mismo|representan lo mismo|"
-    r"s[íi]\b|yes\b|^\s*MATCH\b)\b",
+    r"s[íi]\b|yes\b|"
+    r"they are the same|they match|they refer to the same|same concept|"
+    r"same field|same entity|same person|correspond to the same|"
+    r"s[ãa]o o mesmo|mesmo conceito|s[ãa]o iguais|s[ãa]o a mesma|"
+    r"^\s*MATCH\b)\b",
     re.IGNORECASE | re.MULTILINE,
 )
 _NO_RE = re.compile(
     r"\b(no son lo mismo|no es lo mismo|no coinciden|no son iguales|"
     r"son diferentes|distintos?|no representan|no se refieren|"
-    r"^\s*NO\b|never)\b",
+    r"^\s*NO\b|never|"
+    r"they are different|they don't match|they do not match|"
+    r"different concepts?|not the same|distinct fields?|different fields?|"
+    r"n[ãa]o s[ãa]o o mesmo|n[ãa]o s[ãa]o iguais|s[ãa]o diferentes)\b",
     re.IGNORECASE | re.MULTILINE,
 )
 
@@ -315,6 +323,10 @@ class SemanticReasoner:
 
     The model is loaded once on first ``reason()`` call (or eagerly
     when ``lazy=False``). Subsequent calls reuse the loaded model.
+
+    Optional LRU cache: identical pair inputs return the cached verdict
+    in O(1). Set ``cache_size=0`` to disable (the default for tests).
+    The cache is in-process only — no disk spill.
     """
 
     def __init__(
@@ -327,6 +339,7 @@ class SemanticReasoner:
         temperature: float | None = None,
         model: str | None = None,
         lazy: bool = True,
+        cache_size: int | None = None,
     ) -> None:
         self.model_path = model_path or _default_model_path()
         self.model = model or os.environ.get(
@@ -341,8 +354,15 @@ class SemanticReasoner:
                               int(os.environ.get("SILOS_LLM_MAX_TOKENS", "80")))
         self.temperature = float(temperature if temperature is not None else
                                  float(os.environ.get("SILOS_LLM_TEMPERATURE", "0.0")))
+        if cache_size is None:
+            cache_size = int(os.environ.get("SILOS_LLM_CACHE_SIZE", "256"))
+        self._cache_size = max(0, int(cache_size))
+        self._cache: OrderedDict[tuple, SemanticVerdict] = OrderedDict()
+        self._cache_hits = 0
+        self._cache_misses = 0
         self._llama = None
         self._lock = threading.Lock()
+        self._inference_lock = threading.Lock()
         self._load_error: Optional[Exception] = None
         if not lazy:
             self._ensure_loaded()
@@ -404,25 +424,41 @@ class SemanticReasoner:
                 promotion).
             ReasonerError: if the model returns a malformed response.
         """
+        # LRU cache hit (no model call needed).
+        cache_key = self._cache_key(left, right)
+        if self._cache_size > 0:
+            cached = self._cache.get(cache_key)
+            if cached is not None:
+                self._cache_hits += 1
+                hit = SemanticVerdict(
+                    verdict=cached.verdict,
+                    confidence=cached.confidence,
+                    rationale=cached.rationale,
+                    elapsed_seconds=cached.elapsed_seconds,
+                    raw_output=cached.raw_output,
+                    extras={**cached.extras, "cache": "hit"},
+                )
+                return hit
+            self._cache_misses += 1
+
+        # llama-cpp is NOT thread-safe — serialise inference so a 4-thread
+        # orchestrator pool doesn't corrupt the decode state.
         self._ensure_loaded()
         messages = build_reasoning_prompt(left, right)
         prompt = _render_chat_template(messages)
         t0 = time.time()
-        try:
-            # Use raw text completion with the EuroLLM template.
-            # llama-cpp-python's create_chat_completion ships a ChatML
-            # template that doesn't match this model — completions come
-            # back empty. The raw call honours the prompt verbatim.
-            response = self._llama(  # type: ignore[union-attr]
-                prompt=prompt,
-                temperature=self.temperature,
-                max_tokens=self.max_tokens,
-                stop=["user\n", "system\n", "\nuser", "\nsystem"],
-                repeat_penalty=1.2,
-                top_p=0.9,
-            )
-        except Exception as e:
-            raise ReasonerError(f"inference failed: {e}") from e
+        with self._inference_lock:
+            try:
+                response = self._llama(  # type: ignore[union-attr]
+                    prompt=prompt,
+                    temperature=self.temperature,
+                    max_tokens=self.max_tokens,
+                    stop=["user\n", "system\n", "\nuser", "\nsystem"],
+                    repeat_penalty=1.2,
+                    top_p=0.9,
+                )
+            except Exception as e:
+                raise ReasonerError(f"inference failed: {e}") from e
 
         try:
             raw = response["choices"][0]["text"]
@@ -432,7 +468,42 @@ class SemanticReasoner:
         verdict.elapsed_seconds = time.time() - t0
         verdict.extras["model"] = self.model
         verdict.extras["model_path"] = self.model_path
+        # Store in cache.
+        if self._cache_size > 0:
+            self._cache[cache_key] = verdict
+            while len(self._cache) > self._cache_size:
+                self._cache.popitem(last=False)
         return verdict
+
+    @staticmethod
+    def _cache_key(left: dict, right: dict) -> tuple:
+        """Stable hash key for the (left, right) pair.
+
+        Includes the headers + ctype + a fingerprint of the first
+        sample so different data with the same column name doesn't
+        share a verdict.
+        """
+        lf = (left.get("samples") or ())[:3]
+        rf = (right.get("samples") or ())[:3]
+        return (
+            left.get("silo"), left.get("asset"), left.get("column"), left.get("ctype"),
+            tuple(str(s)[:8] for s in lf),
+            right.get("silo"), right.get("asset"), right.get("column"), right.get("ctype"),
+            tuple(str(s)[:8] for s in rf),
+        )
+
+    def cache_stats(self) -> dict[str, int | float]:
+        """Return cache size + hits/misses for observability."""
+        return {
+            "size": len(self._cache),
+            "max": self._cache_size,
+            "hits": self._cache_hits,
+            "misses": self._cache_misses,
+            "hit_ratio": (
+                self._cache_hits / (self._cache_hits + self._cache_misses)
+                if (self._cache_hits + self._cache_misses) else 0.0
+            ),
+        }
 
 
 # ---------------------------------------------------------------------------

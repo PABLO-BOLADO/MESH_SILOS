@@ -17,7 +17,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Iterator
 
-from .base import Connector, SiloAsset
+from .base import SiloAsset
 from .registry import register
 
 

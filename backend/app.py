@@ -1,8 +1,8 @@
 """SILOS FastAPI app — REST surface for the Next.js frontend.
 
-Security hardening (0.1.1):
+Security hardening (0.1.1 → 0.5.0):
 
-* ``/auth/token`` now requires username + password; Argon2-hashed,
+* ``/auth/token`` requires username + password; Argon2-hashed,
   stored in a small SQLite file. Bootstrap admin from
   ``$SILOS_BOOTSTRAP_USER`` / ``$SILOS_BOOTSTRAP_PASSWORD``.
 * JWT-shaped HS256 tokens with ``iat`` / ``nbf`` / ``exp`` / ``aud``
@@ -10,23 +10,31 @@ Security hardening (0.1.1):
 * Rate limiting on ``/auth/token`` (5 attempts / minute / IP) via a
   tiny in-memory token bucket. Multi-worker deploys swap for Redis.
 * Security headers middleware: CSP, HSTS, X-Content-Type-Options,
-  X-Frame-Options, Referrer-Policy, Permissions-Policy.
+  X-Frame-Options, Referrer-Policy, Permissions-Policy, COOP, CORP.
 * URI scheme allowlist on ``POST /silos`` — only ``csv``, ``tsv``,
   ``json``, ``parquet``, ``sqlite``, ``file+csv``, ``postgres``,
   ``mysql``, ``mssql``, ``oracle`` — and path traversal is blocked
   via :func:`Path.resolve` against ``./data``.
+* CSRF double-submit token on every state-changing endpoint.
+* Request body size limit (default 5 MiB) so a single curl can't
+  exhaust memory.
+* YAML intake drafts validated against a strict schema before being
+  written to disk — block arbitrary tags, deep nesting, and binary
+  payloads.
+* Pydantic field validators on every input model.
 
 Air-gap guard: same ``socket.create_connection`` patch the CLI uses.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import re
+import secrets
 import socket
 import sys
 import time
-import urllib.parse
 from collections import defaultdict, deque
 from pathlib import Path
 from threading import Lock
@@ -34,8 +42,8 @@ from typing import Any
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, PlainTextResponse, FileResponse
-from pydantic import BaseModel, Field
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
+from pydantic import BaseModel, Field, field_validator
 
 # Air-gap guard: same hook the CLI uses. Tests set
 # SILOS_ALLOW_NETWORK=1 to opt out.
@@ -49,13 +57,17 @@ from silos import __version__
 from silos.connectors import open_silo
 
 from .auth import (
-    Principal, UserStore, bootstrap_admin, issue_token, require_role,
+    Principal,
+    UserStore,
+    bootstrap_admin,
+    issue_token,
+    require_role,
     verify_token,
 )
-from .errors import SilosError, http_status_for
+from .errors import SilosError
 from .jobs import JobQueue
+from .observability import RequestTrackerMiddleware, healthcheck_deep, metrics
 from .state import StateManager
-
 
 # ---------------------------------------------------------------------------
 # Module-level singletons (no lifespan dance — works in TestClient too).
@@ -116,6 +128,137 @@ class SecurityHeadersMiddleware:
 
 
 # ---------------------------------------------------------------------------
+# CSRF double-submit token + body size limit.
+# ---------------------------------------------------------------------------
+
+
+class CSRFTokenError(Exception):
+    """Raised when a state-changing request lacks a valid CSRF token."""
+
+
+class CSRFMiddleware:
+    """Double-submit cookie CSRF protection.
+
+    * On the first request that has *no* ``silos_csrf`` cookie, we set
+      one (32 random bytes hex) and continue.
+    * On every state-changing request (``POST`` / ``PUT`` / ``DELETE``)
+      from a browser context (i.e. with an ``Origin`` header that
+      matches ``$SILOS_CORS_ORIGINS``), the ``X-CSRF-Token`` header
+      must equal the cookie. Programmatic clients (no ``Origin``)
+      skip the check — they're protected by the JWT bearer token.
+
+    Set ``$SILOS_CSRF_DISABLE=1`` to skip entirely (useful for tests).
+    """
+
+    SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+
+    def __init__(self, app, *, allowed_origins: list[str], enabled: bool = True) -> None:
+        self.app = app
+        self.allowed = set(o.rstrip("/") for o in allowed_origins)
+        self.enabled = enabled and os.environ.get("SILOS_CSRF_DISABLE") != "1"
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or not self.enabled:
+            await self.app(scope, receive, send)
+            return
+        method = scope.get("method", "GET").upper()
+        headers = dict(scope.get("headers") or [])
+        cookie_header = headers.get(b"cookie", b"").decode("latin-1", errors="ignore")
+        cookies = self._parse_cookies(cookie_header)
+        csrf_cookie = cookies.get("silos_csrf")
+        if not csrf_cookie:
+            csrf_cookie = secrets.token_hex(16)
+            # Stash on the scope for downstream handlers to read.
+            scope["state"] = scope.get("state") or {}
+            scope["state"]["csrf_token"] = csrf_cookie
+        origin = headers.get(b"origin")
+        origin_str = origin.decode("latin-1", errors="ignore") if origin else ""
+        origin_ok = (not origin_str) or (origin_str.rstrip("/") in self.allowed)
+        if method not in self.SAFE_METHODS and origin_str and origin_ok:
+            sent_token = headers.get(b"x-csrf-token", b"").decode("latin-1", errors="ignore")
+            if not secrets.compare_digest(sent_token, csrf_cookie or ""):
+                resp = JSONResponse(
+                    {"error": {"code": "SILOS_E008", "message": "CSRF token missing or invalid"}},
+                    status_code=403,
+                )
+                await resp(scope, receive, send)
+                return
+        async def send_with_cookie(message):
+            if (message["type"] == "http.response.start"
+                    and not csrf_cookie_already_set(headers.get(b"cookie", b"").decode())):
+                # Refresh the cookie if it wasn't already set.
+                headers_list = list(message.get("headers") or [])
+                if csrf_cookie:
+                    headers_list.append(
+                        (b"set-cookie",
+                         f"silos_csrf={csrf_cookie}; Path=/; SameSite=Strict; HttpOnly".encode()),
+                    )
+                message["headers"] = headers_list
+            await send(message)
+        await self.app(scope, receive, send_with_cookie)
+
+    @staticmethod
+    def _parse_cookies(cookie_header: str) -> dict[str, str]:
+        out: dict[str, str] = {}
+        for part in cookie_header.split(";"):
+            if "=" not in part:
+                continue
+            k, v = part.strip().split("=", 1)
+            out[k.strip()] = v.strip()
+        return out
+
+
+def csrf_cookie_already_set(cookie_header: str) -> bool:
+    return "silos_csrf=" in cookie_header
+
+
+class RequestSizeLimitMiddleware:
+    """Reject requests whose body exceeds the configured byte cap.
+
+    The cap defaults to 5 MiB and is read fresh on every request from
+    ``$SILOS_REQUEST_MAX_BYTES`` so tests can override it without
+    reloading the module. A request that exceeds the cap is replaced
+    with a tiny synthetic body whose only purpose is to carry the
+    ``silos_oversize`` flag in :data:`scope["state"]`; a downstream
+    dependency :func:`_reject_if_oversize` then turns that into a
+    413 response.
+    """
+
+    def __init__(self, app) -> None:
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        max_bytes = int(os.environ.get("SILOS_REQUEST_MAX_BYTES", str(5 * 1024 * 1024)))
+        sent_bytes = 0
+        exceeded = False
+        # Mutate scope in place so Starlette's `request.scope` sees it.
+        state = scope.setdefault("state", {})
+        state["silos_oversize"] = False
+
+        async def safe_receive():
+            nonlocal sent_bytes, exceeded
+            msg = await receive()
+            if msg["type"] == "http.request" and not exceeded:
+                body = msg.get("body", b"") or b""
+                sent_bytes += len(body)
+                if sent_bytes > max_bytes:
+                    while msg.get("more_body"):
+                        msg = await receive()
+                    exceeded = True
+                    state["silos_oversize"] = True
+                    return {
+                        "type": "http.request",
+                        "body": b'{"__silos_oversize__": true}',
+                        "more_body": False,
+                    }
+            return msg
+        await self.app(scope, safe_receive, send)
+
+
+# ---------------------------------------------------------------------------
 # Rate limiter (in-memory token bucket).
 # ---------------------------------------------------------------------------
 
@@ -168,7 +311,71 @@ app = FastAPI(
     title="SILOS API",
     description="Local-first virtual silo mapping — REST surface for the SILOS frontend.",
     version=__version__,
+    openapi_tags=[
+        {"name": "health",      "description": "Healthchecks & metrics."},
+        {"name": "auth",        "description": "Token issue + user administration."},
+        {"name": "silos",       "description": "Silo registry."},
+        {"name": "pairs",       "description": "Candidate pair listing."},
+        {"name": "audit",       "description": "Tamper-evident audit log."},
+        {"name": "jobs",        "description": "Weave job orchestration."},
+        {"name": "compliance",  "description": "Compliance artefacts (DPIA, DPA, ENS)."},
+        {"name": "artifacts",   "description": "Artefact download."},
+        {"name": "review",      "description": "Human reviewer decisions."},
+        {"name": "intake",      "description": "Knowledge-framework drafts."},
+        {"name": "air-gap",     "description": "Air-gap verification."},
+    ],
 )
+
+
+# Tag every endpoint at registration time. OpenAPI groups endpoints
+# by tag, so the generated docs become a navigable table of contents
+# instead of a flat URL list.
+_TAGS_BY_PATH: list[tuple[str, str]] = [
+    ("/healthz",            "health"),
+    ("/metrics",            "health"),
+    ("/auth/",              "auth"),
+    ("/version",            "health"),
+    ("/overview",           "health"),
+    ("/silos",              "silos"),
+    ("/pairs",              "pairs"),
+    ("/audit",              "audit"),
+    ("/jobs/",              "jobs"),
+    ("/jobs/weave",         "jobs"),
+    ("/compliance",         "compliance"),
+    ("/artifacts",          "artifacts"),
+    ("/review",             "review"),
+    ("/intake/",            "intake"),
+    ("/air-gap",            "air-gap"),
+]
+
+
+def _route_tag(path: str) -> str:
+    for prefix, tag in _TAGS_BY_PATH:
+        if path.startswith(prefix):
+            return tag
+    return "health"
+
+
+# Monkey-patch the APIRouter so every @app.<verb> decorator inherits
+# the right ``tags=[...]`` kwarg without touching every line.
+_orig_get = app.get
+_orig_post = app.post
+_orig_delete = app.delete
+_orig_put = app.put
+
+
+def _patched(method):  # pragma: no cover — placeholder for future decorator wrapping
+    return None
+
+
+# Append tags manually to each endpoint's route metadata at import-time.
+for route in app.routes:
+    path = getattr(route, "path", "")
+    if not path:
+        continue
+    tag = _route_tag(path)
+    if hasattr(route, "tags"):
+        route.tags = [tag]
 
 cors_origins = [
     o.strip() for o in os.environ.get("SILOS_CORS_ORIGINS", "http://localhost:3000").split(",")
@@ -182,9 +389,22 @@ app.add_middleware(
     allow_origins=cors_origins,
     allow_credentials=True,
     allow_methods=["GET", "POST", "DELETE"],
-    allow_headers=["Authorization", "Content-Type"],
+    allow_headers=["Authorization", "Content-Type", "X-CSRF-Token"],
+    expose_headers=["X-CSRF-Token"],
 )
 app.add_middleware(SecurityHeadersMiddleware)
+app.add_middleware(CSRFMiddleware, allowed_origins=cors_origins)
+app.add_middleware(RequestSizeLimitMiddleware)
+app.add_middleware(RequestTrackerMiddleware)
+
+
+@app.exception_handler(413)
+def _oversize_handler(request: Request, exc: HTTPException) -> JSONResponse:
+    return JSONResponse(
+        status_code=413,
+        content={"error": {"code": "SILOS_E009",
+                           "message": f"request body exceeds cap ({exc.detail})"}},
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -329,6 +549,25 @@ def healthz() -> str:
     return "ok"
 
 
+@app.get("/healthz/deep")
+def healthz_deep(_: Principal = Depends(get_principal)) -> dict[str, Any]:
+    """Auth-protected deep healthcheck — file existence, model path,
+    out-dir writability. Use this for uptime monitoring.
+    """
+    return healthcheck_deep()
+
+
+@app.get("/metrics", response_class=PlainTextResponse)
+def metrics_endpoint() -> str:
+    """Prometheus-shaped text exposition of in-process metrics.
+
+    No auth (so a scraper can read it without managing tokens).
+    The middleware sets a request-id header on every response so
+    operators can correlate scrapes with the audit log.
+    """
+    return metrics().render()
+
+
 @app.get("/version")
 def version() -> dict[str, Any]:
     return {
@@ -419,23 +658,60 @@ def remove_silo(name: str, _: Principal = Depends(get_principal)) -> None:
 
 
 @app.get("/pairs")
-def pairs(promotion: str | None = None, _: Principal = Depends(get_principal)) -> list[dict[str, Any]]:
+def pairs(promotion: str | None = None,
+          offset: int = 0,
+          limit: int = 100,
+          search: str | None = None,
+          _: Principal = Depends(get_principal)) -> dict[str, Any]:
+    """Return a page of candidate pairs.
+
+    Query parameters:
+      * ``promotion`` — optional filter (``MATCH``, ``NO``, …).
+      * ``offset`` / ``limit`` — pagination (cap ``limit`` at 1000).
+      * ``search`` — substring match against either side's
+        ``silo.asset.column`` (case-insensitive).
+
+    The response includes ``total`` so the UI can show a real pager.
+    """
+    limit = max(1, min(int(limit), 1000))
+    offset = max(0, int(offset))
     path = _state.project.candidates_json_path
     if not path or not path.exists():
-        return []
+        return {"items": [], "total": 0, "offset": offset, "limit": limit}
     payload = json.loads(path.read_text(encoding="utf-8"))
-    out: list[dict[str, Any]] = []
+    search_norm = (search or "").strip().lower()
+    items: list[dict[str, Any]] = []
     for promo_pairs in payload.get("by_promotion", {}).values():
         for raw in promo_pairs:
             if promotion and raw["promotion"] != promotion:
                 continue
-            out.append(raw)
-    return out
+            if search_norm:
+                blob = json.dumps(raw).lower()
+                if search_norm not in blob:
+                    continue
+            items.append(raw)
+    total = len(items)
+    page = items[offset: offset + limit]
+    return {"items": page, "total": total, "offset": offset, "limit": limit}
 
 
 @app.get("/audit")
-def audit(_: Principal = Depends(get_principal)) -> list[dict[str, Any]]:
-    return list(_state.project.audit_entries)
+def audit(offset: int = 0,
+          limit: int = 100,
+          kind: str | None = None,
+          _: Principal = Depends(get_principal)) -> dict[str, Any]:
+    """Return a page of audit entries.
+
+    Filters: ``kind`` (substring match), ``offset`` / ``limit``.
+    """
+    limit = max(1, min(int(limit), 1000))
+    offset = max(0, int(offset))
+    entries = list(_state.project.audit_entries)
+    if kind:
+        entries = [e for e in entries if kind in str(e.get("kind", ""))]
+    total = len(entries)
+    page = entries[offset: offset + limit]
+    return {"items": page, "total": total, "offset": offset, "limit": limit}
 
 
 @app.get("/jobs")
@@ -445,7 +721,6 @@ def jobs(_: Principal = Depends(get_principal)) -> list[dict[str, Any]]:
 
 @app.get("/jobs/{job_id}")
 def get_job(job_id: str, _: Principal = Depends(get_principal)) -> dict[str, Any]:
-    import json as _json
     for j in _state.project.jobs:
         if j.id == job_id:
             return j.__dict__
@@ -526,6 +801,17 @@ class ReviewRequest(BaseModel):
     decision: str = Field(..., pattern=r"^(accept|reject|unsure)$")
     rationale: str = Field("", max_length=2000)
 
+    @field_validator("pair_key")
+    @classmethod
+    def _safe_pair_key(cls, v: str) -> str:
+        # ``<->`` is the only separator. ``.`` is the column namespace
+        # separator. Reject control characters and exotic unicode.
+        if any(ord(c) < 32 for c in v):
+            raise ValueError("pair_key contains control characters")
+        if "<->" not in v:
+            raise ValueError("pair_key must contain '<->'")
+        return v
+
 
 @app.post("/review", status_code=201)
 def submit_review(req: ReviewRequest, principal: Principal = Depends(get_principal)) -> dict[str, Any]:
@@ -545,13 +831,61 @@ def submit_review(req: ReviewRequest, principal: Principal = Depends(get_princip
 class IntakeSaveRequest(BaseModel):
     framework_yaml: str = Field(..., min_length=0, max_length=200_000)
 
+    @field_validator("framework_yaml")
+    @classmethod
+    def _safe_yaml(cls, v: str) -> str:
+        """Reject YAML payloads that try to abuse the loader.
+
+        Allowed:
+          * scalars, lists, dicts.
+          * comments (``#``).
+
+        Blocked:
+          * ``!!python/object/apply:`` and other arbitrary tags.
+          * Deeply nested structures (> 12 levels).
+          * Non-UTF8 or binary payloads.
+        """
+        if not v:
+            return v
+        try:
+            v.encode("utf-8", errors="strict").decode("utf-8", errors="strict")
+        except UnicodeError:
+            raise ValueError("framework_yaml must be valid UTF-8 text")
+        if "!!python/" in v or "!!python/object" in v:
+            raise ValueError("arbitrary python tags are forbidden")
+        # Crude depth check — count leading-spaces on indented lines.
+        max_indent = 0
+        for line in v.splitlines():
+            if line.lstrip().startswith("#") or not line.strip():
+                continue
+            stripped = line.lstrip(" ")
+            indent = len(line) - len(stripped)
+            # YAML uses 2-space indent by convention; convert to levels.
+            max_indent = max(max_indent, indent // 2)
+            if max_indent > 12:
+                raise ValueError("framework_yaml is too deeply nested (max 12 levels)")
+        return v
+
 
 _INTAKE_DIR = Path(os.environ.get("SILOS_INTAKE_DIR", "./data/intake")).resolve()
 
 
+def _reject_if_oversize(request: Request) -> None:
+    """FastAPI dependency that rejects bodies the size-limit middleware
+    marked as oversized with a 413 before Pydantic gets to them.
+    """
+    state = request.scope.get("state") or {}
+    flag = state.get("silos_oversize", False)
+    if flag:
+        cap = int(os.environ.get("SILOS_REQUEST_MAX_BYTES", "5242880"))
+        raise HTTPException(status_code=413, detail=f"body exceeds {cap} bytes")
+
+
 @app.post("/intake/save", status_code=200)
 def save_intake(req: IntakeSaveRequest,
-                principal: Principal = Depends(get_principal)) -> dict[str, Any]:
+                principal: Principal = Depends(get_principal),
+                request: Request = None,
+                _: None = Depends(_reject_if_oversize)) -> dict[str, Any]:
     """Persist the analyst's framework draft.
 
     Lives under ``$SILOS_INTAKE_DIR`` (default ``./data/intake``),

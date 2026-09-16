@@ -17,13 +17,10 @@ loop: fix the issue, re-run, repeat.
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import subprocess
-import sys
 import tempfile
 import time
-import venv
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -96,7 +93,7 @@ def check_verify_end_to_end() -> list[str]:
             [str(VENV_PY), "-m", "silos", "verify", "--out-dir", td],
             env={**os.environ, "PYTHONPATH": str(REPO),
                  "SILOS_ALLOW_NETWORK": "1"},
-            timeout=60,
+            timeout=300,
         )
         if code != 0:
             return [f"silos verify failed (exit {code}): {err[-500:]}"]

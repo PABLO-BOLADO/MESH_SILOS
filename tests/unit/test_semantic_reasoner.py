@@ -253,14 +253,17 @@ class TestSemanticWorker(unittest.TestCase):
         self.assertEqual(len(evs), 1)
         self.assertAlmostEqual(evs[0].score, 1.0 - 0.88)
 
-    def test_uncertain_emits_neutral_score(self):
+    def test_uncertain_emits_no_evidence(self):
+        """UNCERTAIN verdicts are dropped on purpose — the orchestrator
+        treats absence-of-evidence as "no opinion" and lets the
+        algorithmic workers decide.
+        """
         fake = self._FakeReasoner("UNCERTAIN", 0.5, "no estoy seguro")
         w = SemanticWorker(reasoner=fake)
         a = _meta("a", "t", "x", "x")
         b = _meta("asegurados", "t", "y", "y")
         evs = list(w.evidence(a, b))
-        self.assertEqual(len(evs), 1)
-        self.assertAlmostEqual(evs[0].score, 0.5)
+        self.assertEqual(evs, [])
 
     def test_unavailable_reasoner_emits_nothing(self):
         class _Broken:
@@ -296,6 +299,86 @@ class TestDefaultFactory(unittest.TestCase):
             from silos.slm.reasoner import make_default_reasoner
             r = make_default_reasoner()
         self.assertIsInstance(r, SemanticReasoner)
+
+
+class TestReasonerCache(unittest.TestCase):
+
+    def _fake_llama_factory(self, response_content: str):
+        def factory(**kwargs):
+            instance = mock.MagicMock()
+
+            def fake_call(*args, **kwargs):
+                return {
+                    "choices": [{"text": response_content}],
+                    "usage": {"prompt_tokens": 10, "completion_tokens": 5},
+                }
+            instance.side_effect = fake_call
+            return instance
+        return factory
+
+    def _pair(self, suffix: str = "") -> tuple[dict, dict]:
+        left = {"silo": "a", "asset": "t", "column": f"x{suffix}",
+                "header": "x", "ctype": "name", "samples": ("Ana",)}
+        right = {"silo": "b", "asset": "t", "column": f"y{suffix}",
+                 "header": "y", "ctype": "name", "samples": ("Ana",)}
+        return left, right
+
+    def test_cache_disabled_by_default_for_tests(self):
+        # cache_size=0 means: no caching, every call hits llama.
+        r = SemanticReasoner(model_path="/nonexistent/whatever", cache_size=0)
+        self.assertEqual(r._cache_size, 0)
+
+    def test_cache_hit_on_second_call(self):
+        import tempfile
+        with tempfile.NamedTemporaryFile(suffix=".gguf", delete=False) as f:
+            f.write(b"GGUF\x00\x00")
+            tmp = f.name
+        try:
+            with mock.patch(
+                "llama_cpp.Llama",
+                side_effect=self._fake_llama_factory("MATCH. Yes."),
+            ):
+                r = SemanticReasoner(model_path=tmp, cache_size=4)
+                left, right = self._pair()
+                v1 = r.reason(left, right)
+                v2 = r.reason(left, right)
+                # Same call signature → cached.
+                self.assertEqual(v2.extras.get("cache"), "hit")
+                stats = r.cache_stats()
+                self.assertEqual(stats["hits"], 1)
+                self.assertEqual(stats["misses"], 1)
+        finally:
+            os.unlink(tmp)
+
+    def test_cache_key_distinguishes_samples(self):
+        # Same column names but different samples → different key.
+        left1 = {"silo": "a", "asset": "t", "column": "x",
+                 "header": "x", "ctype": "name", "samples": ("Ana",)}
+        right1 = {"silo": "b", "asset": "t", "column": "y",
+                  "header": "y", "ctype": "name", "samples": ("Ana",)}
+        left2 = dict(left1, samples=("Pedro",))
+        key1 = SemanticReasoner._cache_key(left1, right1)
+        key2 = SemanticReasoner._cache_key(left2, right1)
+        self.assertNotEqual(key1, key2)
+
+
+class TestParserI18n(unittest.TestCase):
+
+    def test_english_yes_phrase(self):
+        v = parse_reasoner_output("These two are the same concept, both are SSN identifiers.")
+        self.assertEqual(v.verdict, "MATCH")
+
+    def test_english_no_phrase(self):
+        v = parse_reasoner_output("They don't match — IBAN is a bank account, SSN is a person ID.")
+        self.assertEqual(v.verdict, "NO")
+
+    def test_portuguese_yes(self):
+        v = parse_reasoner_output("Sim, são o mesmo conceito, ambos são CPF.")
+        self.assertEqual(v.verdict, "MATCH")
+
+    def test_english_verdict_field(self):
+        v = parse_reasoner_output("VERDICT: YES\nCONFIDENCE: 0.7\nBECAUSE: both are SSNs")
+        self.assertEqual(v.verdict, "MATCH")
 
 
 if __name__ == "__main__":

@@ -29,8 +29,7 @@ import time
 from pathlib import Path
 from typing import Iterable
 
-from ..core import CType, DistSignature, PII
-
+from ..core import DistSignature
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS signatures (

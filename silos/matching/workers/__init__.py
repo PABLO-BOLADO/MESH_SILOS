@@ -8,8 +8,8 @@ functions. They receive:
 and yield ``Evidence`` records. They never write to user data.
 """
 
-from .identifier_worker import IdentifierWorker
 from .base import Worker
+from .identifier_worker import IdentifierWorker
 
 DEFAULT_WORKERS = (IdentifierWorker,)
 

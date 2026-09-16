@@ -16,8 +16,7 @@ from __future__ import annotations
 from typing import Iterable
 
 from ...core import CType, Evidence, EvidenceType
-from .base import ColumnMeta, Worker
-
+from .base import ColumnMeta
 
 #: CTypes strong enough that *content alone* is enough to promote.
 STRONG_CTYPES: frozenset[CType] = frozenset({

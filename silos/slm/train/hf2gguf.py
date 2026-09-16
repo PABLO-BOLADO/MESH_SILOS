@@ -21,10 +21,9 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 from pathlib import Path
 
-from gguf import GGUFWriter, GGMLQuantizationType
+from gguf import GGUFWriter
 
 logger = logging.getLogger(__name__)
 
@@ -176,7 +175,6 @@ def convert_hf_to_gguf(model_dir: str | Path, out_path: str | Path,
             continue
         # GGUF expects numpy; convert torch tensors.
         try:
-            import numpy as np
             arr = tensor.numpy() if hasattr(tensor, "numpy") else tensor
         except Exception:
             arr = tensor

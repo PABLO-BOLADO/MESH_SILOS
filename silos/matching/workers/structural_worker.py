@@ -19,8 +19,7 @@ import struct
 from typing import Iterable
 
 from ...core import CType, Evidence, EvidenceType
-from .base import ColumnMeta, Worker
-
+from .base import ColumnMeta
 
 #: Bloom filter parameters — sized for ≤ 1M values with 1 % FPR.
 _BLOOM_M = 1 << 20  # 1 MB

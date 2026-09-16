@@ -9,10 +9,10 @@ flag to fire. This keeps false-positive rates acceptable.
 from __future__ import annotations
 
 from ..core import (
-    CType,
     EXCLUDED_PATTERNS,
     PII,
     SPECIAL_PATTERNS,
+    CType,
 )
 
 

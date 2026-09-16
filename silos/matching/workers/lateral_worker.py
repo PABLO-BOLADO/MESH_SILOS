@@ -16,7 +16,7 @@ from __future__ import annotations
 from typing import Iterable
 
 from ...core import Evidence, EvidenceType
-from .base import ColumnMeta, Worker
+from .base import ColumnMeta
 
 
 class LateralWorker:

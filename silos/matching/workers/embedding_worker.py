@@ -15,8 +15,7 @@ import math
 from typing import Iterable
 
 from ...core import Evidence, EvidenceType
-from .base import ColumnMeta, Worker
-
+from .base import ColumnMeta
 
 _EMBED_DIM = 64  # deterministic-hash dimension; BGE-M3 ships 1024.
 

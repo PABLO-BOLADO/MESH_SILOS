@@ -20,7 +20,6 @@ import os
 import sys
 from pathlib import Path
 
-
 REPO_ID = os.environ.get("SILOS_LLM_REPO",
                          "QuantFactory/EuroLLM-1.7B-Instruct-GGUF")
 FILENAME = os.environ.get("SILOS_LLM_FILENAME",

@@ -5,8 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Iterable, Protocol
 
-from ...core import DistSignature, Evidence
 from ...connectors.base import SiloAsset
+from ...core import DistSignature, Evidence
 
 
 @dataclass(frozen=True)

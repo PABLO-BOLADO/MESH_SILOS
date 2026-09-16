@@ -29,9 +29,8 @@ from silos.connectors import open_silo
 from silos.matching import weave
 from silos.outputs import write_candidates_json
 
-from .errors import make_error, E008_ALREADY_RUNNING
+from .errors import E008_ALREADY_RUNNING, make_error
 from .state import JobRecord, StateManager
-
 
 _MAX_WORKERS = 4
 

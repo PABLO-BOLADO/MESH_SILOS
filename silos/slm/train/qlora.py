@@ -11,8 +11,6 @@ the package so the test suite stays import-clean on CPU.
 from __future__ import annotations
 
 import json
-import os
-import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
@@ -42,11 +40,11 @@ class QLoRAConfig:
 def _import_heavy():
     """Lazy-import the ML stack so this module is importable on CPU."""
     try:
-        import torch
-        import transformers
-        import peft
         import bitsandbytes
         import datasets
+        import peft
+        import torch
+        import transformers
         import trl
     except ImportError as exc:
         raise SystemExit(

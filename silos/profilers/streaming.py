@@ -12,9 +12,9 @@ Usage::
 
 from __future__ import annotations
 
-from typing import Iterable, Iterator
+from typing import Iterable
 
-from ..core import CType, DistSignature, PII
+from ..core import CType, DistSignature
 from .reservoir import ColumnStats, Reservoir
 from .schema import profile_column
 

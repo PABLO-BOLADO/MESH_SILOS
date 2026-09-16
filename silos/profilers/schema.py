@@ -18,8 +18,7 @@ import re
 from collections import Counter
 from typing import Iterable
 
-from ..core import CType, PII
-
+from ..core import PII, CType
 
 # ---------------------------------------------------------------------------
 # Regex catalogue. Order matters: more specific patterns first.

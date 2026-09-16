@@ -31,8 +31,25 @@ export async function getSilos(): Promise<SiloSummary[]> {
   return tryFetch<SiloSummary[]>("/silos", DEMO_SILOS);
 }
 
-export async function getPairs(): Promise<CandidatePair[]> {
-  return tryFetch<CandidatePair[]>("/pairs", DEMO_PAIRS);
+export async function getPairs(opts?: {
+  promotion?: string;
+  search?: string;
+  offset?: number;
+  limit?: number;
+}): Promise<{ items: CandidatePair[]; total: number; offset: number; limit: number }> {
+  const params = new URLSearchParams();
+  if (opts?.promotion && opts.promotion !== "__all__") params.set("promotion", opts.promotion);
+  if (opts?.search) params.set("search", opts.search);
+  if (opts?.offset) params.set("offset", String(opts.offset));
+  if (opts?.limit) params.set("limit", String(opts.limit));
+  const qs = params.toString();
+  const url = `/pairs${qs ? `?${qs}` : ""}`;
+  // Back-compat: when /pairs is paged, fall back to the demo fixture
+  // so the empty-state UI keeps working without a running backend.
+  return tryFetch<{ items: CandidatePair[]; total: number; offset: number; limit: number }>(
+    url,
+    { items: DEMO_PAIRS, total: DEMO_PAIRS.length, offset: 0, limit: DEMO_PAIRS.length },
+  );
 }
 
 export async function getAuditLog(): Promise<AuditEntry[]> {

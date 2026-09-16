@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from typing import Any, Iterator
 
-from .base import Connector, SiloAsset, ReadOnlyError
+from .base import Connector, SiloAsset
 
 try:
     from sqlalchemy import create_engine, text

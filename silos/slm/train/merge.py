@@ -20,7 +20,6 @@ Quantization options:
 from __future__ import annotations
 
 import logging
-import os
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
@@ -76,9 +75,9 @@ def merge_lora(cfg: MergeConfig) -> Path:
     Pure-Python via peft + transformers. No GPU required for the
     fold step (we keep the model on CPU).
     """
+    import peft
     import torch  # local import: only needed when training / merging
     import transformers
-    import peft
 
     cfg.merged_dir.mkdir(parents=True, exist_ok=True)
     logger.info("merge_lora: loading base model from %s", cfg.base_model)

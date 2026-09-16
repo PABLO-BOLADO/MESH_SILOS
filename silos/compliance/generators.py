@@ -19,8 +19,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from ..core import CandidatePair, EvidenceType
-
+from ..core import CandidatePair
 
 # ---------------------------------------------------------------------------
 # Helpers.
@@ -59,7 +58,6 @@ def write_dpia(
     out_dir.mkdir(parents=True, exist_ok=True)
     out = out_dir / "DPIA.md"
 
-    n_total = len(pairs)
     n_match = sum(1 for p in pairs if p.promotion == "MATCH")
     n_excluded = sum(1 for p in pairs if p.promotion == "EXCLUDED")
     n_reduced = sum(1 for p in pairs if p.promotion == "REDUCED")

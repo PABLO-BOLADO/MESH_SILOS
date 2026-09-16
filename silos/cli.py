@@ -25,8 +25,8 @@ import json
 import os
 import socket
 import sys
-import urllib.parse
 from pathlib import Path
+
 
 # Connectivity guard — silos is local-first and must not phone home.
 def _hardened_create_connection(*args, **kwargs):
@@ -47,26 +47,27 @@ if os.environ.get("Silos_ALLOW_NETWORK") != "1":
 
 
 from . import __version__
+from .connectors import csv_connector as _csv_connector  # noqa: F401
+from .connectors import json_connector as _json_connector  # noqa: F401
 from .connectors import open_silo
+from .connectors import parquet_connector as _parquet_connector  # noqa: F401
+
 # Importing the connector modules registers their factories in the
 # connector registry. Keep these here even if individual symbols look
 # unused — they have side-effects on import.
 from .connectors import sqlite_connector as _sqlite_connector  # noqa: F401
-from .connectors import csv_connector as _csv_connector        # noqa: F401
-from .connectors import json_connector as _json_connector      # noqa: F401
-from .connectors import parquet_connector as _parquet_connector  # noqa: F401
-from .connectors.registry import known_schemes
 from .matching import weave
-from .matching.orchestrator import OrchestratorConfig
-from .outputs import write_crosswalk_csv, write_crosswalk_parquet, write_candidates_json
+from .outputs import write_candidates_json, write_crosswalk_csv, write_crosswalk_parquet
 from .outputs.real_artefacts import (
-    write_golden_records_csv, write_translation_tables,
-    write_validation_rules_yaml, write_fk_candidates_csv,
-    write_temporal_windows_csv, write_executive_summary_html,
     write_compliance_readiness_html,
+    write_executive_summary_html,
+    write_fk_candidates_csv,
+    write_golden_records_csv,
+    write_temporal_windows_csv,
+    write_translation_tables,
+    write_validation_rules_yaml,
 )
 from .viz import write_map_html
-
 
 # ---------------------------------------------------------------------------
 # Argument parser.
@@ -486,7 +487,7 @@ def cmd_model_download(args: argparse.Namespace) -> int:
 
 def cmd_model_info(args: argparse.Namespace) -> int:
     """Print the active model path + health check."""
-    from .slm.reasoner import _default_model_path, SemanticReasoner
+    from .slm.reasoner import SemanticReasoner, _default_model_path
     path = args.path or _default_model_path()
     print(f"model_path = {path}")
     print(f"exists     = {Path(path).is_file()}")

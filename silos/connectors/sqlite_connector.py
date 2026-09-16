@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import os
 import sqlite3
 from pathlib import Path
 from typing import Any, Iterator
 
-from .base import Connector, ReadOnlyError, SiloAsset
+from .base import Connector, SiloAsset
 from .registry import register
+from .resilience import validate_columns, with_retry, with_timeout
 
 
 class SQLiteConnector:
@@ -16,13 +18,18 @@ class SQLiteConnector:
     The connector never executes an ``INSERT`` / ``UPDATE`` / ``DELETE``
     / ``CREATE``. If you need to write back, do it in your own tooling,
     not in silos.
+
+    Reads are wrapped in :func:`with_retry` and :func:`with_timeout`
+    so a corrupt page / disk hiccup doesn't kill a 1 M-row weave:
+      * ``$SILOS_CONNECTOR_RETRIES`` (default 3) — attempts.
+      * ``$SILOS_CONNECTOR_TIMEOUT`` (default 60 s) — wall budget per
+        asset probe.
     """
 
     def __init__(self, uri: str, silo_name: str) -> None:
         path = self._path_from_uri(uri)
         if not Path(path).exists():
             raise FileNotFoundError(path)
-        # file: SQLite path?mode=ro is the safest pragma; we open read-only.
         # ``check_same_thread=False`` is safe here because every cursor
         # call only reads; we never share the connection across threads
         # mutably. We use ``uri=True`` to honour the read-only mode flag.
@@ -34,6 +41,8 @@ class SQLiteConnector:
         self._conn.row_factory = sqlite3.Row
         self._silo = silo_name
         self._uri = uri
+        self._max_attempts = int(os.environ.get("SILOS_CONNECTOR_RETRIES", "3"))
+        self._timeout_s = float(os.environ.get("SILOS_CONNECTOR_TIMEOUT", "60"))
 
     @staticmethod
     def _path_from_uri(uri: str) -> str:
@@ -51,8 +60,7 @@ class SQLiteConnector:
         tables = [r[0] for r in cur.fetchall()]
         out: list[SiloAsset] = []
         for t in tables:
-            cols = self._columns(t)
-            count = self._count(t)
+            cols, count = self._probe_table(t)
             out.append(SiloAsset(
                 silo=self.silo_name,
                 name=t,
@@ -65,18 +73,18 @@ class SQLiteConnector:
 
     def iter_rows(self, asset: str) -> Iterator[dict[str, Any]]:
         # Sanity: refuse ``asset`` names that look like SQL injections.
-        if not asset.replace("_", "").isalnum():
-            raise ValueError(f"Refusing asset name {asset!r}; must be alphanumeric/_")
+        self._validate_identifier("asset", asset)
         cur = self._conn.execute(f'SELECT * FROM "{asset}"')
         cols = [d[0] for d in cur.description]
         for row in cur:
             yield dict(zip(cols, row))
 
     def values(self, asset: str, column: str) -> Iterator[Any]:
-        if not asset.replace("_", "").isalnum():
-            raise ValueError(f"Refusing asset name {asset!r}; must be alphanumeric/_")
-        if not column.replace("_", "").isalnum():
-            raise ValueError(f"Refusing column name {column!r}; must be alphanumeric/_")
+        self._validate_identifier("asset", asset)
+        self._validate_identifier("column", column)
+        # Schema check — at most one cheap PRAGMA query up front.
+        cols = [r[1] for r in self._conn.execute(f'PRAGMA table_info("{asset}")')]
+        validate_columns(asset, cols, [column])
         cur = self._conn.execute(f'SELECT "{column}" FROM "{asset}"')
         for (val,) in cur:
             yield val
@@ -90,9 +98,23 @@ class SQLiteConnector:
 
     # ---- internals ------------------------------------------------------
 
-    def _columns(self, table: str) -> list[str]:
-        cur = self._conn.execute(f'PRAGMA table_info("{table}")')
-        return [r[1] for r in cur.fetchall()]
+    @staticmethod
+    def _validate_identifier(kind: str, name: str) -> None:
+        if not name.replace("_", "").isalnum():
+            raise ValueError(f"Refusing {kind} name {name!r}; must be alphanumeric/_")
+
+    def _probe_table(self, table: str) -> tuple[list[str], int]:
+        """Read columns + row count with retry + timeout."""
+        def _do() -> tuple[list[str], int]:
+            cols = [r[1] for r in self._conn.execute(f'PRAGMA table_info("{table}")')]
+            count = self._count(table)
+            return cols, count
+
+        return with_retry(
+            lambda: with_timeout(_do, seconds=self._timeout_s, label=f"sqlite:{table}"),
+            max_attempts=self._max_attempts,
+            retry_on=(sqlite3.DatabaseError, OSError),
+        )
 
     def _count(self, table: str) -> int:
         try:

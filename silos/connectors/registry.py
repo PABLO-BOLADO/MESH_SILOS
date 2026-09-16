@@ -6,8 +6,7 @@ from pathlib import Path
 from typing import Callable, Iterable
 from urllib.parse import urlparse
 
-from .base import Connector, ReadOnlyError
-
+from .base import Connector
 
 _REGISTRY: dict[str, Callable[[str, str], Connector]] = {}
 

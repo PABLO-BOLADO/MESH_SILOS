@@ -9,7 +9,7 @@ The protocol is intentionally small (three methods) so that adding a
 new backend is a 30-line job.
 """
 
-from .base import Connector, SiloAsset, ReadOnlyError
+from .base import Connector, ReadOnlyError, SiloAsset
 from .registry import open_silo, register
 
 __all__ = ["Connector", "SiloAsset", "ReadOnlyError", "open_silo", "register"]

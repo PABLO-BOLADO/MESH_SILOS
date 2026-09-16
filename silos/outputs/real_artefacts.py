@@ -15,13 +15,12 @@ These complement the basic CSV / Parquet / JSON crosswalk shipped in
 from __future__ import annotations
 
 import csv
-import json
 import re
 from collections import Counter, defaultdict
 from pathlib import Path
-from typing import Iterable, Sequence
+from typing import Sequence
 
-from ..core import CandidatePair, ColumnRef, Evidence, EvidenceType, PII
+from ..core import CandidatePair, ColumnRef, EvidenceType
 
 
 def write_golden_records_csv(

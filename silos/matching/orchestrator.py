@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Iterable, Sequence
 
 from ..connectors.base import Connector, SiloAsset
-from ..core import CType, ColumnRef, DistSignature, Evidence, EvidenceType, PII
+from ..core import PII, ColumnRef, CType, DistSignature, Evidence, EvidenceType
 from ..profilers.cache import SignatureCache
 from ..profilers.pii import pii_for
 from ..profilers.stats import signature_from_values
@@ -32,7 +32,6 @@ from .workers.lateral_worker import LateralWorker
 from .workers.semantic_worker import SemanticWorker
 from .workers.structural_worker import StructuralWorker
 from .workers.temporal_worker import TemporalWorker
-
 
 DEFAULT_WORKERS: tuple[type[Worker], ...] = (
     IdentifierWorker,

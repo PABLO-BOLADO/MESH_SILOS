@@ -89,6 +89,33 @@ Source = "https://example.invalid/silos"
 requires = ["setuptools>=68", "wheel"]
 build-backend = "setuptools.build_meta"
 
+[tool.ruff]
+# We lint only the runtime + backend + tooling. Tests are deliberately
+# excluded — many lines are long because of parametrized assertions.
+line-length = 120
+extend-exclude = [
+    "frontend",
+    "tests",
+    "**/__pycache__",
+    "vendor",
+    ".venv",
+]
+
+[tool.ruff.lint]
+# F — pyflakes (unused imports, undefined names).
+# E — pycodestyle (style errors only, not W warnings).
+# I — isort (import ordering).
+# B — bugbear (a curated subset of common Python mistakes).
+select = ["F", "E", "I", "B"]
+# FastAPI idiom — ``Depends(...)`` belongs in the default arg.
+ignore = ["B008", "B904", "B905", "B007"]
+
+[tool.ruff.lint.per-file-ignores]
+# Tools often legitimately do ``subprocess.run`` without ``check=``.
+"tools/*" = ["PLW1510", "S603", "S607"]
+# Glue scripts may legitimately import after code.
+"tools/_*.py" = ["E402", "F401"]
+
 [tool.setuptools]
 packages = [
     "silos",

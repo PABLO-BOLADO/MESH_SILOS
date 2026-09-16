@@ -25,7 +25,6 @@ Roles
 from __future__ import annotations
 
 import base64
-import hashlib
 import hmac
 import json
 import os
@@ -38,10 +37,9 @@ from functools import lru_cache
 from pathlib import Path
 
 from argon2 import PasswordHasher
-from argon2.exceptions import VerifyMismatchError, InvalidHashError
+from argon2.exceptions import InvalidHashError, VerifyMismatchError
 
-from .errors import make_error, E004_UNAUTHORIZED, E005_FORBIDDEN
-
+from .errors import E004_UNAUTHORIZED, E005_FORBIDDEN, make_error
 
 # ---------------------------------------------------------------------------
 # Constants.

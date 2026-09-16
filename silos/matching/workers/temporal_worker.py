@@ -19,8 +19,7 @@ from datetime import datetime
 from typing import Iterable
 
 from ...core import CType, Evidence, EvidenceType
-from .base import ColumnMeta, Worker
-
+from .base import ColumnMeta
 
 _ISO_RE = re.compile(r"^\d{4}-\d{2}-\d{2}")
 
@@ -54,7 +53,6 @@ def _jensen_shannon(p: Counter[str], q: Counter[str]) -> float:
     for v in vocab:
         pm = 0.5 * (p.get(v, 0) / sp + q.get(v, 0) / sq)
         pp = p.get(v, 0) / sp
-        pq = q.get(v, 0) / sq
         if pm > 0:
             if pp > 0:
                 out += 0.5 * pp * (pp / pm and 1 or 0) * (1 + (pp / pm and 0 or 0))  # placeholder

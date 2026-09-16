@@ -17,13 +17,11 @@ the legend is real HTML text, not an image.
 from __future__ import annotations
 
 import html
-import json
 import math
 from collections import defaultdict
 from pathlib import Path
 
 from ..core import CandidatePair
-
 
 _PROMOTION_STYLE = {
     "MATCH":           {"color": "#0a7d33", "width": 3.0, "dash": ""},

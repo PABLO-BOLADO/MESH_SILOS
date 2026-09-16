@@ -11,8 +11,7 @@ from collections import Counter
 from typing import Iterable
 
 from ..core import DistSignature
-from .schema import profile_column, pii_level
-
+from .schema import pii_level, profile_column
 
 _LENGTH_BUCKETS = ("≤4", "5-8", "9-16", "17-32", "33-64", "≥65")
 

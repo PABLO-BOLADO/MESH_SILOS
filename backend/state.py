@@ -7,7 +7,6 @@ thread-safe; all mutations go through the ``RWLock``.
 
 from __future__ import annotations
 
-import json
 import threading
 import time
 import uuid
@@ -15,7 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .errors import SilosError, make_error, E104_NO_SILOS
+from .errors import E104_NO_SILOS, make_error
 
 
 @dataclass

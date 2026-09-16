@@ -30,7 +30,6 @@ from typing import Iterable
 
 from ...slm.reasoner import build_reasoning_prompt
 
-
 # Map orchestrator promotion -> reasoner verdict.
 PROMOTION_TO_VERDICT = {
     "MATCH": "MATCH",

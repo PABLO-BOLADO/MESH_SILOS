@@ -23,9 +23,15 @@ export default function ResultsPage() {
   const [silo, setSilo] = React.useState<string>("__all__");
 
   const reload = React.useCallback(async () => {
-    const p = await getPairs();
-    setPairs(p);
-  }, []);
+    const resp = await getPairs({
+      promotion: promotion === "__all__" ? undefined : promotion,
+      search: search || undefined,
+      offset: page * 50,
+      limit: 50,
+    });
+    setPairs(resp.items);
+    setTotal(resp.total);
+  }, [promotion, search, page]);
 
   React.useEffect(() => {
     reload();
@@ -34,20 +40,15 @@ export default function ResultsPage() {
   const list = pairs ?? [];
   const counts = React.useMemo(() => aggregateByPromotion(list), [list]);
   const silos = React.useMemo(() => uniqueSilosFromPairs(list), [list]);
+  // Client-side refinement on top of the server's page: we already
+  // applied promotion + search server-side, but ``silo`` is purely
+  // cosmetic here.
   const visiblePairs = React.useMemo(() => {
-    const q = search.toLowerCase().trim();
     return list.filter((p) => {
-      if (promotion !== "__all__" && p.promotion !== promotion) return false;
       if (silo !== "__all__" && p.left.silo !== silo && p.right.silo !== silo) return false;
-      if (!q) return true;
-      return (
-        p.left.silo.toLowerCase().includes(q) ||
-        p.right.silo.toLowerCase().includes(q) ||
-        p.left.column.toLowerCase().includes(q) ||
-        p.right.column.toLowerCase().includes(q)
-      );
+      return true;
     });
-  }, [list, promotion, silo, search]);
+  }, [list, silo]);
 
   const onDownload = React.useCallback(() => {
     const csv = [
@@ -154,7 +155,9 @@ export default function ResultsPage() {
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Crosswalk table</CardTitle>
-          <CardDescription>{visiblePairs.length} of {list.length} pairs shown.</CardDescription>
+          <CardDescription>
+            {total} pairs total · page {page + 1} of {Math.max(1, Math.ceil(total / 50))}
+          </CardDescription>
         </CardHeader>
         <CardContent className="px-0 pt-0">
           {pairs === null ? (
@@ -199,11 +202,25 @@ export default function ResultsPage() {
               </TableBody>
             </Table>
           )}
-          {visiblePairs.length > 200 && (
-            <div className="text-xs text-muted-foreground p-4 text-center">
-              Showing first 200 of {visiblePairs.length}. Download CSV for the full set.
-            </div>
-          )}
+          <div className="flex items-center justify-between p-4 border-t">
+            <Button
+              size="sm" variant="outline"
+              onClick={() => setPage((p) => Math.max(0, p - 1))}
+              disabled={page === 0}
+            >
+              ← Previous
+            </Button>
+            <span className="text-xs text-muted-foreground">
+              Showing {list.length} of {total} on this page
+            </span>
+            <Button
+              size="sm" variant="outline"
+              onClick={() => setPage((p) => p + 1)}
+              disabled={(page + 1) * 50 >= total}
+            >
+              Next →
+            </Button>
+          </div>
         </CardContent>
       </Card>
     </PageShell>

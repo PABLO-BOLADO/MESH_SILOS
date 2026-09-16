@@ -309,7 +309,7 @@ class TestNewEndpoints(unittest.TestCase):
             "/audit",
             headers={"Authorization": f"Bearer {token}"},
         )
-        kinds = [e["kind"] for e in r2.json()]
+        kinds = [e["kind"] for e in r2.json().get("items", r2.json())]
         self.assertIn("review.decision", kinds)
 
     def test_review_invalid_decision_rejected(self):
@@ -367,6 +367,84 @@ class TestNewEndpoints(unittest.TestCase):
                 dpia.unlink()
             if dpa.exists() and "test" in dpa.read_text(encoding="utf-8"):
                 dpa.unlink()
+
+    def test_intake_yaml_rejects_python_tag(self):
+        token = self._token("alice", "alice-passphrase-1")
+        evil = "empresa:\n  !!python/object/apply:os.system ['echo pwned']\n"
+        r = self.client.post(
+            "/intake/save",
+            json={"framework_yaml": evil},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        self.assertEqual(r.status_code, 422, msg=r.text)
+
+    def test_intake_yaml_rejects_deep_nesting(self):
+        token = self._token("alice", "alice-passphrase-1")
+        # 30 levels of nesting (allowed = 12).
+        evil = "empresa:\n" + "\n".join(
+            f"{'  ' * i}level_{i}:" for i in range(30)
+        ) + "\n  value: x"
+        r = self.client.post(
+            "/intake/save",
+            json={"framework_yaml": evil},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        self.assertEqual(r.status_code, 422, msg=r.text)
+
+    def test_review_rejects_invalid_pair_key(self):
+        token = self._token("bob", "bob-passphrase-1")
+        r = self.client.post(
+            "/review",
+            json={"pair_key": "no_arrow_here", "decision": "accept"},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        self.assertEqual(r.status_code, 422)
+
+    def test_review_rejects_control_chars_in_pair_key(self):
+        token = self._token("bob", "bob-passphrase-1")
+        r = self.client.post(
+            "/review",
+            json={"pair_key": "left\x00col<->right.col", "decision": "accept"},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        self.assertEqual(r.status_code, 422)
+
+    def test_request_body_size_limit_413(self):
+        """A body that exceeds the in-memory middleware cap returns 413.
+
+        The middleware reads ``$SILOS_REQUEST_MAX_BYTES`` per-request
+        so we just set the env var (no module reload required) and
+        expect the next request to be rejected with 413.
+        """
+        import os as _os
+        old = _os.environ.get("SILOS_REQUEST_MAX_BYTES")
+        _os.environ["SILOS_REQUEST_MAX_BYTES"] = "1024"
+        try:
+            token = self.client.post(
+                "/auth/token",
+                json={"username": "alice", "password": "alice-passphrase-1"},
+            ).json()["access_token"]
+            payload = "x" * 2048
+            r = self.client.post(
+                "/intake/save",
+                json={"framework_yaml": payload},
+                headers={"Authorization": f"Bearer {token}"},
+            )
+            self.assertEqual(r.status_code, 413, msg=r.status_code)
+        finally:
+            if old is None:
+                _os.environ.pop("SILOS_REQUEST_MAX_BYTES", None)
+            else:
+                _os.environ["SILOS_REQUEST_MAX_BYTES"] = old
+
+    def test_security_headers_present(self):
+        r = self.client.get("/healthz")
+        h = r.headers
+        self.assertIn("content-security-policy", h)
+        self.assertIn("x-content-type-options", h)
+        self.assertIn("x-frame-options", h)
+        self.assertIn("referrer-policy", h)
+        self.assertIn("permissions-policy", h)
 
 
 if __name__ == "__main__":

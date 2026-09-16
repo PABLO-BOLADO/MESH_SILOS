@@ -36,9 +36,13 @@ from typing import Iterable, Optional
 
 from ...core import Evidence, EvidenceType
 from ...slm.reasoner import (
-    DisabledReasoner, ReasonerUnavailable, SemanticReasoner, SemanticVerdict,
+    VERDICT_UNCERTAIN,
+    DisabledReasoner,
+    ReasonerUnavailable,
+    SemanticReasoner,
+    SemanticVerdict,
 )
-from .base import ColumnMeta, Worker
+from .base import ColumnMeta
 
 logger = logging.getLogger(__name__)
 
@@ -53,7 +57,10 @@ class SemanticWorker:
     """
 
     def __init__(self, reasoner: Optional[SemanticReasoner] = None,
-                 *, max_calls_per_run: int = 256) -> None:
+                 *, max_calls_per_run: int | None = None) -> None:
+        import os as _os
+        if max_calls_per_run is None:
+            max_calls_per_run = int(_os.environ.get("SILOS_LLM_MAX_CALLS", "256"))
         self._reasoner = reasoner or self._auto_pick()
         self._max_calls = max_calls_per_run
         self._calls = 0
@@ -72,8 +79,25 @@ class SemanticWorker:
         return SemanticReasoner()
 
     def candidates(self, metas: list[ColumnMeta]) -> Iterable[tuple[int, int]]:
-        """The orchestrator pre-filters for us; we don't enumerate."""
-        return iter(())
+        """All (i, j) pairs where i < j.
+
+        The orchestrator then asks each worker for evidence on those
+        pairs — including us, the semantic tie-breaker. We cap the
+        enumeration at ``max_candidates`` to avoid O(n²) blow-up on
+        large column sets (the actual LLM call rate is bounded by
+        ``max_calls_per_run`` in :meth:`evidence`).
+        """
+        # Local import so this module stays importable without numpy.
+        from itertools import combinations
+        # ``max_candidates`` defaults to 4× max_calls_per_run so we
+        # never run out of pairs to consider.
+        cap = max(self._max_calls * 4, 256)
+        out = []
+        for i, j in combinations(range(len(metas)), 2):
+            out.append((i, j))
+            if len(out) >= cap:
+                break
+        return iter(out)
 
     def evidence(self, left: ColumnMeta, right: ColumnMeta) -> Iterable[Evidence]:
         """Ask the reasoner for a verdict; yield 0 or 1 evidence records."""
@@ -92,6 +116,11 @@ class SemanticWorker:
             return
         except Exception as e:  # noqa: BLE001 - never break the pipeline
             logger.warning("semantic reasoner error: %s", e)
+            return
+
+        # Drop UNCERTAIN to avoid diluting the graph; the orchestrator's
+        # promotion rules treat absence-of-evidence as "no opinion".
+        if verdict.verdict == VERDICT_UNCERTAIN:
             return
 
         yield self._evidence_from_verdict(left, right, verdict)
