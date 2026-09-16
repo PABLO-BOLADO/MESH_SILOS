@@ -1,0 +1,9 @@
+{
+  "app": {
+    "tagline": "Mapeo virtual de silos local-first."
+  },
+  "verify": {
+    "ok": "OK",
+    "fail": "FALLO"
+  }
+}

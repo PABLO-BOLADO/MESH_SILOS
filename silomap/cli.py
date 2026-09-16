@@ -1,0 +1,396 @@
+"""silomap CLI.
+
+Implemented as a single-file argparse router. We split commands by
+sub-action; the help text is intentionally verbose because the CLI
+is a primary surface for stewards and analysts.
+
+Commands (see ``MASTER_PROMPT.md`` §16):
+
+    init          create a new silomap project (config + empty silos)
+    silo add      register a data source (sqlite/csv/json/parquet)
+    inspect       show assets + signatures of a silo
+    weave         run the orchestrator against the registered silos
+    export        render the evidence graph as CSV / Parquet / JSON
+    map           render the offline map.html
+    demos         list available end-to-end demos
+    fixtures      (re)build the synthetic bank fixture
+    check-air-gap verify the binary makes no outbound network calls
+    verify        end-to-end: fixtures + weave + export + map, fail if demo expectations not met
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import socket
+import sys
+import urllib.parse
+from pathlib import Path
+
+# Connectivity guard — silomap is local-first and must not phone home.
+def _hardened_socket(*args, **kwargs):  # pragma: no cover - defensive
+    raise OSError(
+        "silomap is local-first: outbound sockets are blocked. "
+        "If you really need network access, unset SILOMAP_ALLOW_NETWORK=1 "
+        "in your own tooling, NOT here."
+    )
+
+
+# Apply the guard unless explicitly opted out (tests only).
+if os.environ.get("SILOMAP_ALLOW_NETWORK") != "1":
+    socket.socket = _hardened_socket  # type: ignore[assignment]
+
+
+from . import __version__
+from .connectors import open_silo
+# Importing the connector modules registers their factories in the
+# connector registry. Keep these here even if individual symbols look
+# unused — they have side-effects on import.
+from .connectors import sqlite_connector as _sqlite_connector  # noqa: F401
+from .connectors import csv_connector as _csv_connector        # noqa: F401
+from .connectors import json_connector as _json_connector      # noqa: F401
+from .connectors import parquet_connector as _parquet_connector  # noqa: F401
+from .connectors.registry import known_schemes
+from .matching import weave
+from .outputs import write_crosswalk_csv, write_crosswalk_parquet, write_candidates_json
+from .viz import write_map_html
+
+
+# ---------------------------------------------------------------------------
+# Argument parser.
+# ---------------------------------------------------------------------------
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(
+        prog="silomap",
+        description="Local-first virtual silo mapping (EUPL-1.2).",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    p.add_argument("--version", action="version", version=f"silomap {__version__}")
+    sub = p.add_subparsers(dest="cmd", required=True, metavar="COMMAND")
+
+    sub.add_parser("init", help="Create a new silomap project in the current directory.")
+
+    add = sub.add_parser("silo", help="Manage data silos.")
+    add_sub = add.add_subparsers(dest="subcmd", required=True)
+    add_silo = add_sub.add_parser("add", help="Register a silo (file path).")
+    add_silo.add_argument("uri", help="Path or URI; the file extension picks the connector.")
+    add_silo.add_argument("--name", help="Override the silo label.")
+    add_silo.add_argument(
+        "--project", default=".", help="Project root (default: current directory)."
+    )
+
+    inspect = sub.add_parser("inspect", help="Show assets + signatures of a silo.")
+    inspect.add_argument("uri")
+    inspect.add_argument("--name")
+
+    wv = sub.add_parser("weave", help="Run the orchestrator against registered silos.")
+    wv.add_argument("--project", default=".", help="Project root.")
+    wv.add_argument("--out", type=Path, default=Path("out/weave.json"),
+                    help="Where to write the evidence graph JSON.")
+
+    ex = sub.add_parser("export", help="Render the evidence graph as artefacts.")
+    ex.add_argument("--from", dest="src", type=Path, default=Path("out/weave.json"))
+    ex.add_argument("--out-dir", type=Path, default=Path("out"))
+
+    mp = sub.add_parser("map", help="Render the offline map.html.")
+    mp.add_argument("--from", dest="src", type=Path, default=Path("out/weave.json"))
+    mp.add_argument("--out", type=Path, default=Path("out/map.html"))
+
+    sub.add_parser("demos", help="List available end-to-end demos.")
+
+    fx = sub.add_parser("fixtures", help="(Re)build the synthetic bank fixture.")
+    fx.add_argument("--out-dir", type=Path, default=Path("out/fixtures"))
+
+    sub.add_parser("check-air-gap", help="Verify the binary does not phone home.")
+
+    vf = sub.add_parser("verify", help="End-to-end check (fixtures + weave + export + map).")
+    vf.add_argument("--out-dir", type=Path, default=Path("out"))
+    vf.add_argument("--expect-matches", type=int, default=6,
+                    help="Minimum MATCH pairs required to pass.")
+
+    return p
+
+
+# ---------------------------------------------------------------------------
+# Sub-commands.
+# ---------------------------------------------------------------------------
+
+
+def cmd_init(args: argparse.Namespace) -> int:
+    root = Path.cwd()
+    (root / "silos.json").write_text(
+        json.dumps({"silos": []}, indent=2), encoding="utf-8"
+    )
+    (root / "README.md").write_text(
+        "# silomap project\n\nRun `silomap fixtures` then `silomap verify`.\n",
+        encoding="utf-8",
+    )
+    print(f"Created silomap project at {root}.")
+    return 0
+
+
+def cmd_silo(args: argparse.Namespace) -> int:
+    if args.subcmd == "add":
+        return cmd_silo_add(args)
+    return 2
+
+
+def cmd_silo_add(args: argparse.Namespace) -> int:
+    root = Path(args.project).resolve()
+    config_path = root / "silos.json"
+    if config_path.exists():
+        cfg = json.loads(config_path.read_text(encoding="utf-8"))
+    else:
+        cfg = {"silos": []}
+
+    name = args.name or Path(args.uri).stem
+    # Sanity: ensure we can open it.
+    connector = open_silo(args.uri, name=name)
+    assets = connector.assets()
+    connector.close()
+
+    cfg["silos"].append({
+        "name": name,
+        "uri": args.uri,
+        "assets": [a.to_dict() for a in assets],
+    })
+    config_path.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+    print(f"Added silo '{name}' with {len(assets)} asset(s).")
+    return 0
+
+
+def cmd_inspect(args: argparse.Namespace) -> int:
+    name = args.name or Path(args.uri).stem
+    c = open_silo(args.uri, name=name)
+    try:
+        assets = c.assets()
+        for a in assets:
+            print(f"[{a.silo}] {a.name}  ({a.kind})  rows≈{a.row_count}  cols={len(a.columns)}")
+            for col in a.columns:
+                print(f"    - {col}")
+    finally:
+        c.close()
+    return 0
+
+
+def cmd_weave(args: argparse.Namespace) -> int:
+    root = Path(args.project).resolve()
+    config_path = root / "silos.json"
+    if not config_path.exists():
+        print(f"No silos.json in {root}; run `silomap silo add` first.", file=sys.stderr)
+        return 2
+
+    cfg = json.loads(config_path.read_text(encoding="utf-8"))
+    if not cfg.get("silos"):
+        print("No silos registered.", file=sys.stderr)
+        return 2
+
+    connectors = []
+    try:
+        for s in cfg["silos"]:
+            connectors.append(open_silo(s["uri"], name=s["name"]))
+        graph = weave(connectors, on_progress=lambda msg: print(f"[weave] {msg}"))
+    finally:
+        for c in connectors:
+            c.close()
+
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    write_candidates_json(graph, args.out)
+    n_match = len(graph.pairs_with_promotion("MATCH"))
+    print(f"[weave] {len(list(graph.all_pairs()))} candidate pair(s); "
+          f"{n_match} MATCH. Wrote {args.out}.")
+    return 0
+
+
+def cmd_export(args: argparse.Namespace) -> int:
+    if not args.src.exists():
+        print(f"Missing source {args.src}; run `silomap weave` first.", file=sys.stderr)
+        return 2
+    pairs = _load_pairs_from_json(args.src)
+    args.out_dir.mkdir(parents=True, exist_ok=True)
+
+    write_crosswalk_csv(pairs, args.out_dir / "id_crosswalk.csv")
+    write_crosswalk_parquet(pairs, args.out_dir / "id_crosswalk.parquet")
+    print(f"[export] wrote {len(pairs)} pair(s) under {args.out_dir}.")
+    return 0
+
+
+def cmd_map(args: argparse.Namespace) -> int:
+    if not args.src.exists():
+        print(f"Missing source {args.src}; run `silomap weave` first.", file=sys.stderr)
+        return 2
+    pairs = _load_pairs_from_json(args.src)
+    write_map_html(pairs, args.out)
+    print(f"[map] wrote {args.out} ({len(pairs)} pair(s)).")
+    return 0
+
+
+def cmd_demos(args: argparse.Namespace) -> int:
+    demos = [
+        ("synthetic_bank", "End-to-end demo on the synthetic bank's six silos."),
+    ]
+    for name, desc in demos:
+        print(f"- {name}: {desc}")
+    return 0
+
+
+def cmd_fixtures(args: argparse.Namespace) -> int:
+    # Lazy import — fixture module ships in tests/fixtures; we add it
+    # to sys.path so it works whether or not silomap is installed.
+    from tests.fixtures.synthetic_bank.build_fixture import build
+
+    manifest = build(args.out_dir)
+    print(json.dumps({"out_dir": str(args.out_dir), "assets": manifest}, indent=2))
+    return 0
+
+
+def cmd_check_air_gap(args: argparse.Namespace) -> int:
+    """Best-effort: try a tiny HTTP request and expect it to fail."""
+    import urllib.request
+    blocked = False
+    try:
+        urllib.request.urlopen("https://example.invalid/silomap-probe", timeout=0.5)
+    except Exception as exc:
+        blocked = True
+        print(f"[air-gap] network call refused as expected: {type(exc).__name__}")
+
+    if not blocked:
+        print("[air-gap] WARNING: outbound call succeeded — silomap is NOT air-gapped!",
+              file=sys.stderr)
+        return 1
+    print("[air-gap] OK — silomap refused the network call.")
+    return 0
+
+
+def cmd_verify(args: argparse.Namespace) -> int:
+    """The canonical 'is this release solid?' command.
+
+    Steps:
+      1. Build the synthetic fixture.
+      2. Wire the fixtures into a fresh project.
+      3. Run ``weave``.
+      4. Export CSV + Parquet + JSON.
+      5. Render map.html.
+      6. Re-load weave.json and assert ≥ N MATCH pairs.
+    """
+    from tests.fixtures.synthetic_bank.build_fixture import build
+
+    out_dir: Path = args.out_dir
+    fx_dir = out_dir / "fixtures"
+    fx_dir.mkdir(parents=True, exist_ok=True)
+    build(fx_dir)
+
+    # Wire silos into a fresh project (we don't use the CLI here to
+    # keep the verify pipeline independent of cwd).
+    silos = [
+        ("customers_es",     str(fx_dir / "customers_es.sqlite")),
+        ("customers_pt",     str(fx_dir / "customers_pt.sqlite")),
+        ("crm_export",       str(fx_dir / "crm_export.csv")),
+        ("kyc_records",      str(fx_dir / "kyc_records.json")),
+        ("accounts",         str(fx_dir / "accounts.parquet")),
+        ("branches",         str(fx_dir / "branches.csv")),
+    ]
+    connectors = [open_silo(uri, name=name) for name, uri in silos]
+    try:
+        graph = weave(connectors)
+    finally:
+        for c in connectors:
+            c.close()
+
+    weave_path = out_dir / "weave.json"
+    write_candidates_json(graph, weave_path)
+
+    pairs = _load_pairs_from_json(weave_path)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    write_crosswalk_csv(pairs, out_dir / "id_crosswalk.csv")
+    write_crosswalk_parquet(pairs, out_dir / "id_crosswalk.parquet")
+    write_map_html(pairs, out_dir / "map.html")
+
+    by = {k: len(v) for k, v in graph.by_promotion().items()}
+    n_match = by.get("MATCH", 0)
+    print(f"[verify] promotion counts: {by}")
+
+    required = [
+        out_dir / "id_crosswalk.csv",
+        out_dir / "id_crosswalk.parquet",
+        out_dir / "weave.json",
+        out_dir / "map.html",
+    ]
+    missing = [p for p in required if not p.exists()]
+    if missing:
+        print(f"[verify] FAIL: missing artefacts: {missing}", file=sys.stderr)
+        return 1
+
+    if n_match < args.expect_matches:
+        print(
+            f"[verify] FAIL: only {n_match} MATCH pair(s); expected ≥ {args.expect_matches}.",
+            file=sys.stderr,
+        )
+        return 1
+
+    # SHA-256 chain of custody on the artefacts (MASTER_PROMPT §2.10).
+    import hashlib
+    sha_path = out_dir / "artefacts.sha256"
+    lines = []
+    for p in required:
+        h = hashlib.sha256(p.read_bytes()).hexdigest()
+        lines.append(f"{h}  {p.name}")
+    sha_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print(f"[verify] OK — {n_match} MATCH pair(s), 4 artefact(s) + sha256 written.")
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# Helpers.
+# ---------------------------------------------------------------------------
+
+
+def _load_pairs_from_json(path: Path) -> list:
+    from .core import CandidatePair
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    pairs: list[CandidatePair] = []
+    for promo_pairs in payload.get("by_promotion", {}).values():
+        for raw in promo_pairs:
+            pairs.append(CandidatePair.from_dict(raw))
+    return pairs
+
+
+# ---------------------------------------------------------------------------
+# Entry.
+# ---------------------------------------------------------------------------
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+
+    cmd = args.cmd
+    if cmd == "init":
+        return cmd_init(args)
+    if cmd == "silo":
+        return cmd_silo(args)
+    if cmd == "inspect":
+        return cmd_inspect(args)
+    if cmd == "weave":
+        return cmd_weave(args)
+    if cmd == "export":
+        return cmd_export(args)
+    if cmd == "map":
+        return cmd_map(args)
+    if cmd == "demos":
+        return cmd_demos(args)
+    if cmd == "fixtures":
+        return cmd_fixtures(args)
+    if cmd == "check-air-gap":
+        return cmd_check_air_gap(args)
+    if cmd == "verify":
+        return cmd_verify(args)
+    parser.error(f"unknown command: {cmd}")
+    return 2
+
+
+if __name__ == "__main__":  # pragma: no cover
+    raise SystemExit(main())

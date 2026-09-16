@@ -1,0 +1,82 @@
+[project]
+name = "silomap"
+version = "0.1.0"
+description = "Local-first, offline-only virtual mapping of reporting silos into crosswalks, golden records, code tables, and BI/SQL/dbt artefacts."
+readme = "README.md"
+license = { text = "EUPL-1.2" }
+authors = [
+    { name = "silomap maintainers" },
+]
+requires-python = ">=3.11"
+keywords = [
+    "data-mesh",
+    "data-fabric",
+    "mappings",
+    "crosswalk",
+    "openmetadata",
+    "offline",
+    "rgpd",
+    "eu-ai-act",
+]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Information Technology",
+    "License :: OSI Approved :: European Union Public Licence 1.2 (EUPL 1.2)",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Database",
+    "Topic :: Office/Business :: Financial",
+]
+dependencies = [
+    "pyarrow>=14.0",
+    "PyYAML>=6.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+]
+all = [
+    "pyarrow>=14.0",
+    "PyYAML>=6.0",
+    "pytest>=8.0",
+]
+
+[project.scripts]
+silomap = "silomap.cli:main"
+
+[project.urls]
+Homepage = "https://example.invalid/silomap"
+Documentation = "https://example.invalid/silomap/docs"
+Issues = "https://example.invalid/silomap/issues"
+Source = "https://example.invalid/silomap"
+
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = [
+    "silomap",
+    "silomap.connectors",
+    "silomap.profilers",
+    "silomap.matching",
+    "silomap.matching.workers",
+    "silomap.outputs",
+    "silomap.compliance",
+    "silomap.security",
+    "silomap.slm",
+    "silomap.embeddings",
+    "silomap.viz",
+    "silomap.extractors",
+    "silomap.fabric",
+    "silomap.translation",
+    "silomap.i18n",
+]
+
+[tool.setuptools.package-data]
+"silomap.i18n" = ["en/*.json", "es/*.json"]
+"silomap" = ["viz/templates/*.html"]

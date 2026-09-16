@@ -1,0 +1,18 @@
+cff-version: 1.2.0
+message: "If you use silomap, please cite it as below."
+type: software
+title: "silomap"
+version: 0.1.0
+date-released: 2026-09-16
+license: EUPL-1.2
+authors:
+  - family-names: "silomap maintainers"
+    given-names: ""
+keywords:
+  - data-mesh
+  - data-fabric
+  - offline
+  - rgpd
+  - eu-ai-act
+  - open-source
+url: "https://example.invalid/silomap"

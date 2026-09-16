@@ -1,0 +1,11 @@
+EUPL-1.2 — European Union Public Licence v1.2
+Copyright (c) silomap maintainers.
+
+Licensed under the EUPL, version 1.2 (the "Licence"); you may not use
+this file except in compliance with the Licence. A copy of the Licence
+in 22 official languages of the European Union is published at
+https://joinup.ec.europa.eu/collection/eupl (the "Licence page").
+
+This project is *designed for* RGPD / LOPDGDD / EU AI Act / ENS-media
+compliance. It is *not certified* until an external auditor says so —
+see SECURITY.md and docs/MASTER_PROMPT.md §11.

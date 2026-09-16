@@ -1,0 +1,9 @@
+{
+  "app": {
+    "tagline": "Local-first virtual silo mapping."
+  },
+  "verify": {
+    "ok": "OK",
+    "fail": "FAIL"
+  }
+}

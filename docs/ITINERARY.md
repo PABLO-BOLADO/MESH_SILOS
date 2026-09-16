@@ -1,0 +1,62 @@
+# silomap — Itinerary
+
+## Sprint 1 (this release)
+
+* Repo scaffold: pyproject, Makefile, CLI, 6-silo synthetic bank
+  fixture.
+* Connectors: SQLite (read-only), CSV, JSON, Parquet.
+* Profilers: content-derived `CType`, `DistSignature`,
+  PII / GDPR Art. 9 detection.
+* `IdentifierWorker`: the only worker in 0.1.
+* Orchestrator: naive parallel orchestrator with evidence graph.
+* Outputs: CSV / Parquet / JSON exporters.
+* `map.html`: self-contained interactive SVG.
+* Audit log: signed SHA-256 chain (Ed25519 signer in 0.2).
+* Air-gap probe: replaces `socket.socket` at import time.
+* Tests: 90 stdlib + integration tests.
+
+## Sprint 2
+
+* `DistributionWorker`, `TemporalWorker`, `LateralWorker`,
+  `StructuralWorker`, `EmbeddingWorker` (BGE-M3).
+* Connectors for PostgreSQL, BigQuery, Snowflake, Databricks.
+* PDF / DOCX / OCR extractors.
+* Audit log Ed25519 signer.
+
+## Sprint 3
+
+* Knowledge Framework intake (CLI + SLM-2 chat stub).
+* `FrameworkWorker`.
+* `slm_referee_worker.py` (Mistral-7B-Instruct-v0.3).
+* Translation table generator.
+* `fine_tuner.py`.
+
+## Sprint 4
+
+* `routes_to_dbt.py`, `routes_to_sql.py`, `routes_to_cypher.py`.
+* Power BI / Tableau / Looker exporters.
+* Great Expectations / Soda / OpenMetadata exporters.
+
+## Sprint 5
+
+* Next.js 15 + TypeScript + Shadcn/ui front-end.
+* FastAPI + Uvicorn back-end.
+* Bundled Cytoscape.js (no CDN).
+
+## Sprint 6
+
+* Audit log UI.
+* Compliance dashboard.
+* DPIA / DPA / RGPD generators.
+* Air-gap hardening report.
+* **Release 0.1.**
+
+## Out of scope (be honest)
+
+* ETL, datalake, data warehouse, SaaS.
+* Classic MDM. We produce the *artefacts* an MDM consumes; we do
+  not provide the 30-person steward-team workflow.
+* Streaming.
+* Search engine for unstructured data.
+* Data-quality monitoring 24/7.
+* AI agent.

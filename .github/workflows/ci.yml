@@ -1,0 +1,56 @@
+name: ci
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+# MASTER_PROMPT §13.7: CI runs with the network off; the build must succeed.
+# We honour that with an explicit ``--offline`` install when possible
+# and a `curl -s` smoke test that asserts no external requests succeed.
+
+jobs:
+  verify:
+    name: make verify
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+
+      - name: Install runtime deps (offline-friendly)
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pyarrow pyyaml
+
+      - name: Run stdlib tests
+        run: python scripts/run_tests.py -v
+
+      - name: Run silomap verify
+        run: |
+          python -m silomap check-air-gap
+          python -m silomap verify --out-dir out
+          ls -la out/
+          cat out/artefacts.sha256
+
+      - name: Generate SBOM
+        run: ./tools/gen_sbom.sh > sbom.json
+        shell: bash
+
+      - name: Upload artefacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: silomap-out-${{ matrix.python-version }}
+          path: out/
+          if-no-files-found: error

@@ -1,0 +1,43 @@
+"""Worker protocol."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Iterable, Protocol
+
+from ...core import DistSignature, Evidence
+from ...connectors.base import SiloAsset
+
+
+@dataclass(frozen=True)
+class ColumnMeta:
+    """Asset + column identifiers + header context.
+
+    Headers are part of the meta but NOT the type decision — the
+    signature already carries the content-derived CType.
+    """
+
+    asset: SiloAsset
+    column: str
+    header: str
+    signature: DistSignature
+
+
+class Worker(Protocol):
+    """Protocol every matching worker implements."""
+
+    @property
+    def worker_id(self) -> str: ...
+
+    def candidates(self, metas: list[ColumnMeta]) -> Iterable[tuple[int, int]]:
+        """Yield *promising* index pairs ``(i, j)`` into ``metas``.
+
+        The orchestrator calls this first to know which column pairs
+        are even worth scoring. Returning nothing is fine — it means
+        "I have no opinions on this column set."
+        """
+        ...
+
+    def evidence(self, left: ColumnMeta, right: ColumnMeta) -> Iterable[Evidence]:
+        """Yield 0..N :class:`Evidence` records for a single pair."""
+        ...

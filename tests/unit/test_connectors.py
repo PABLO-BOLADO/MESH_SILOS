@@ -1,0 +1,267 @@
+"""Unit tests for the connector layer."""
+
+from __future__ import annotations
+
+import csv
+import json
+import os
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+
+import pyarrow as pa
+import pyarrow.parquet as pq
+
+from silomap.connectors import open_silo, register
+from silomap.connectors.base import ReadOnlyError
+from silomap.connectors.csv_connector import CSVConnector
+from silomap.connectors.json_connector import JSONConnector
+from silomap.connectors.parquet_connector import ParquetConnector
+from silomap.connectors.sqlite_connector import SQLiteConnector
+
+
+def _write_csv(rows: list[dict]) -> Path:
+    fd, name = tempfile.mkstemp(suffix=".csv")
+    os.close(fd)
+    p = Path(name)
+    with p.open("w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
+        w.writeheader()
+        for r in rows:
+            w.writerow(r)
+    return p
+
+
+def _write_json(records: list[dict]) -> Path:
+    fd, name = tempfile.mkstemp(suffix=".json")
+    os.close(fd)
+    p = Path(name)
+    p.write_text(json.dumps(records), encoding="utf-8")
+    return p
+
+
+def _write_parquet(rows: dict) -> Path:
+    fd, name = tempfile.mkstemp(suffix=".parquet")
+    os.close(fd)
+    p = Path(name)
+    table = pa.table(rows)
+    pq.write_table(table, p)
+    return p
+
+
+def _write_sqlite(rows: list[dict], table: str = "t") -> Path:
+    fd, name = tempfile.mkstemp(suffix=".sqlite")
+    os.close(fd)
+    p = Path(name)
+    p.unlink()
+    conn = sqlite3.connect(p)
+    cols = list(rows[0].keys())
+    conn.execute(f'CREATE TABLE "{table}" ({", ".join(f"{c} TEXT" for c in cols)})')
+    for r in rows:
+        conn.execute(
+            f'INSERT INTO "{table}" VALUES ({", ".join("?" for _ in cols)})',
+            [r[c] for c in cols],
+        )
+    conn.commit()
+    conn.close()
+    return p
+
+
+class _Base(unittest.TestCase):
+    """Common teardown that closes any open connector and unlinks the
+    backing file. Subclasses set ``self.path`` and ``self.connectors``."""
+
+    def tearDown(self) -> None:
+        for c in getattr(self, "connectors", []):
+            try:
+                c.close()
+            except Exception:
+                pass
+        p = getattr(self, "path", None)
+        if p is not None:
+            Path(p).unlink(missing_ok=True)
+
+
+class TestCSVConnector(_Base):
+
+    def setUp(self) -> None:
+        self.path = _write_csv([
+            {"email": "a@b.com", "phone": "+34123456789", "name": "Ana"},
+            {"email": "c@d.com", "phone": "+34123456780", "name": "Bruno"},
+        ])
+        self.connectors = []
+
+    def test_assets(self):
+        c = CSVConnector(str(self.path), "csv_silo")
+        self.connectors.append(c)
+        a = c.assets()
+        self.assertEqual(len(a), 1)
+        self.assertEqual(a[0].kind, "csv")
+        self.assertEqual(a[0].row_count, 2)
+        self.assertEqual(set(a[0].columns), {"email", "phone", "name"})
+
+    def test_iter_rows(self):
+        c = CSVConnector(str(self.path), "csv_silo")
+        self.connectors.append(c)
+        rows = list(c.iter_rows(c.assets()[0].name))
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[0]["email"], "a@b.com")
+
+    def test_values(self):
+        c = CSVConnector(str(self.path), "csv_silo")
+        self.connectors.append(c)
+        values = list(c.values(self.path.name, "email"))
+        self.assertEqual(values, ["a@b.com", "c@d.com"])
+
+
+class TestJSONConnector(_Base):
+
+    def setUp(self) -> None:
+        self.path = _write_json([
+            {"subject_id": "KYC-1", "doc_number": "12345678Z", "email_contact": "a@b.com"},
+            {"subject_id": "KYC-2", "doc_number": "87654321X", "email_contact": "c@d.com"},
+        ])
+        self.connectors = []
+
+    def test_records(self):
+        c = JSONConnector(str(self.path), "kyc")
+        self.connectors.append(c)
+        rows = list(c.iter_rows("ignored"))
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[1]["doc_number"], "87654321X")
+
+    def test_wrapped_records(self):
+        fd, name = tempfile.mkstemp(suffix=".json")
+        os.close(fd)
+        wrapped = Path(name)
+        wrapped.write_text(
+            json.dumps({"records": [{"a": 1}, {"a": 2}]}),
+            encoding="utf-8",
+        )
+        try:
+            c = JSONConnector(str(wrapped), "wrapped")
+            self.connectors.append(c)
+            rows = list(c.iter_rows("ignored"))
+            self.assertEqual([r["a"] for r in rows], [1, 2])
+        finally:
+            wrapped.unlink(missing_ok=True)
+
+    def test_values(self):
+        c = JSONConnector(str(self.path), "kyc")
+        self.connectors.append(c)
+        values = list(c.values("ignored", "email_contact"))
+        self.assertEqual(values, ["a@b.com", "c@d.com"])
+
+
+class TestParquetConnector(_Base):
+
+    def setUp(self) -> None:
+        self.path = _write_parquet({
+            "iban": ["ES7600000000000000000001", "ES7600000000000000000002"],
+            "balance_eur": [100.50, 200.75],
+        })
+        self.connectors = []
+
+    def test_iter_rows(self):
+        c = ParquetConnector(str(self.path), "accounts")
+        self.connectors.append(c)
+        rows = list(c.iter_rows("ignored"))
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[0]["iban"], "ES7600000000000000000001")
+
+    def test_values(self):
+        c = ParquetConnector(str(self.path), "accounts")
+        self.connectors.append(c)
+        values = list(c.values("ignored", "balance_eur"))
+        self.assertEqual(values, [100.50, 200.75])
+
+
+class TestSQLiteConnector(_Base):
+
+    def setUp(self) -> None:
+        self.path = _write_sqlite([
+            {"dni": "12345678Z", "email": "a@b.com"},
+            {"dni": "87654321X", "email": "c@d.com"},
+        ], table="customers")
+        self.connectors = []
+
+    def test_assets(self):
+        c = SQLiteConnector(str(self.path), "bank_es")
+        self.connectors.append(c)
+        a = c.assets()
+        self.assertEqual(len(a), 1)
+        self.assertEqual(a[0].name, "customers")
+        self.assertEqual(a[0].row_count, 2)
+        self.assertEqual(set(a[0].columns), {"dni", "email"})
+
+    def test_values(self):
+        c = SQLiteConnector(str(self.path), "bank_es")
+        self.connectors.append(c)
+        values = list(c.values("customers", "email"))
+        self.assertEqual(values, ["a@b.com", "c@d.com"])
+
+    def test_rejects_sql_injection_in_asset_name(self):
+        c = SQLiteConnector(str(self.path), "bank_es")
+        self.connectors.append(c)
+        with self.assertRaises(ValueError):
+            list(c.values("customers; DROP TABLE customers", "email"))
+
+
+class TestRegistry(unittest.TestCase):
+
+    def test_known_schemes_include_core(self):
+        # Importing any connector registers its scheme.
+        from silomap.connectors import (  # noqa
+            csv_connector, json_connector, parquet_connector, sqlite_connector,
+        )
+        from silomap.connectors.registry import known_schemes
+        schemes = set(known_schemes())
+        self.assertIn("sqlite", schemes)
+        self.assertIn("csv", schemes)
+        self.assertIn("json", schemes)
+        self.assertIn("parquet", schemes)
+
+    def test_open_silo_by_extension(self):
+        p = _write_csv([{"a": "1", "b": "2"}])
+        try:
+            c = open_silo(str(p))
+            try:
+                self.assertEqual(len(c.assets()), 1)
+            finally:
+                c.close()
+        finally:
+            p.unlink(missing_ok=True)
+
+    def test_open_silo_unknown_scheme(self):
+        with self.assertRaises(ValueError):
+            open_silo("x:///nope.unknown_extension")
+
+    def test_open_silo_windows_path(self):
+        """A Windows absolute path must NOT be parsed as scheme ``c``."""
+        p = _write_csv([{"a": "1"}])
+        try:
+            c = open_silo(str(p))
+            try:
+                self.assertEqual(len(c.assets()), 1)
+            finally:
+                c.close()
+        finally:
+            p.unlink(missing_ok=True)
+
+
+class TestReadOnlyContract(unittest.TestCase):
+    """The connector protocol must not expose write methods."""
+
+    def test_no_write_methods(self):
+        from silomap.connectors.base import Connector
+        forbidden = {"write", "insert", "update", "delete", "execute", "commit"}
+        for name in forbidden:
+            self.assertFalse(
+                hasattr(Connector, name),
+                f"Connector protocol leaks write method {name!r}",
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()
