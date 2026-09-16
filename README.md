@@ -53,7 +53,7 @@ SETUP.bat
 
 ```bash
 make fixtures
-silos verify --out-dir out
+silomap verify --out-dir out
 
 # Open the offline evidence map.
 xdg-open out/map.html   # or just open the file in your browser
@@ -89,15 +89,15 @@ connectors ─▶ profilers ─▶ workers ─▶ orchestrator ─▶ exports
 ## CLI
 
 ```
-silos init                    # create a project (silos/silos.json)
-silos silo add <uri>         # register a silo (path or URI)
-silos inspect <uri>          # show assets + columns of a silo
-silos weave                  # run the orchestrator
-silos export                 # CSV + Parquet + JSON from weave.json
-silos map                    # render map.html
-silos fixtures               # build the synthetic bank fixture
-silos check-air-gap          # verify outbound sockets are blocked
-silos verify                 # end-to-end check
+silos init                       # create a project (silos/silos.json)
+silos silo add <uri>            # register a silo (path or URI)
+silos inspect <uri>             # show assets + columns of a silo
+silos weave                     # run the orchestrator
+silos export                    # CSV + Parquet + JSON from weave.json
+silos map                       # render map.html
+silos fixtures                  # build the synthetic bank fixture
+silos check-air-gap             # verify outbound sockets are blocked
+silos verify                    # end-to-end check
 ```
 
 SILOS refuses outbound network connections by default.
