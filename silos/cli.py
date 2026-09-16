@@ -117,6 +117,19 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("check-air-gap", help="Verify the binary does not phone home.")
 
+    mdl = sub.add_parser("model", help="Manage the local reasoning model.")
+    mdl_sub = mdl.add_subparsers(dest="model_cmd", required=True)
+    mdl_dl = mdl_sub.add_parser("download",
+                                help="Download the European reasoning model "
+                                     "(~1 GB, one-time).")
+    mdl_dl.add_argument("--dir", type=Path, default=Path("./models"),
+                        help="Where to save the GGUF file.")
+    mdl_info = mdl_sub.add_parser("info",
+                                   help="Print the current model path "
+                                        "and health-check status.")
+    mdl_info.add_argument("--path", type=Path, default=None,
+                          help="Override the model path.")
+
     vf = sub.add_parser("verify", help="End-to-end check (fixtures + weave + export + map).")
     vf.add_argument("--out-dir", type=Path, default=Path("out"))
     vf.add_argument("--expect-matches", type=int, default=6,
@@ -440,8 +453,50 @@ def main(argv: list[str] | None = None) -> int:
     if cmd == "train":
         from .slm.train.cli import main as train_main
         return train_main([args.subcmd, *args.rest])
+    if cmd == "model":
+        if args.model_cmd == "download":
+            return cmd_model_download(args)
+        if args.model_cmd == "info":
+            return cmd_model_info(args)
     parser.error(f"unknown command: {cmd}")
     return 2
+
+
+def cmd_model_download(args: argparse.Namespace) -> int:
+    """Download the European reasoning model in-process.
+
+    Requires ``$SILOS_ALLOW_NETWORK=1`` because HuggingFace is outbound.
+    This is the only ``silos`` subcommand that touches the network —
+    every other subcommand is air-gap safe.
+    """
+    if os.environ.get("SILOS_ALLOW_NETWORK", "").strip().lower() not in {"1", "true", "yes"}:
+        print(
+            "[model] refusing to download — $SILOS_ALLOW_NETWORK is not set.\n"
+            "       This is the only network call in silos; set the env var "
+            "to enable it.",
+            file=sys.stderr,
+        )
+        return 3
+    os.environ["SILOS_LLM_LOCAL_DIR"] = str(args.dir)
+    from tools.download_model import download  # type: ignore[import-not-found]
+    target = download()
+    print(target)
+    return 0
+
+
+def cmd_model_info(args: argparse.Namespace) -> int:
+    """Print the active model path + health check."""
+    from .slm.reasoner import _default_model_path, SemanticReasoner
+    path = args.path or _default_model_path()
+    print(f"model_path = {path}")
+    print(f"exists     = {Path(path).is_file()}")
+    if Path(path).is_file():
+        try:
+            r = SemanticReasoner(model_path=str(path), n_ctx=512, n_threads=2)
+            print(f"health     = {r.health()}")
+        except Exception as e:
+            print(f"health     = error: {e}")
+    return 0
 
 
 if __name__ == "__main__":  # pragma: no cover

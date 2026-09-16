@@ -18,6 +18,11 @@ The spec bundles:
     ``npm run build && npm run export``).
   * The default ``fixture.json`` so ``silos verify`` works out of
     the box on first run.
+  * ``llama_cpp`` Python bindings (the GGUF inference engine).
+  * The bundled EuroLLM GGUF model at ``models/`` if present.
+    (Run ``silos model download`` once before building if you want
+    the model baked into the binary. Otherwise the operator runs
+    ``silos model download`` on first launch.)
 """
 
 from pathlib import Path
@@ -92,12 +97,20 @@ hiddenimports = [
     "argon2",
     "argon2.exceptions",
     "cryptography",
+    # GGUF inference engine (in-process model loading)
+    "llama_cpp",
+    "llama_cpp.llama",
+    "llama_cpp.llama_cpp",
 ]
 
 datas = []
 if frontend_out.exists():
     datas.append((str(frontend_out), "frontend/out"))
 datas.append((str(REPO / "LICENSE"), "."))
+# Bundle the GGUF model if present so the binary runs offline out-of-the-box.
+models_dir = REPO / "models"
+for gguf in models_dir.glob("*.gguf"):
+    datas.append((str(gguf), "models"))
 
 a = Analysis(
     ["silos/__main__.py"],

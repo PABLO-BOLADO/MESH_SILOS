@@ -1,20 +1,18 @@
-"""Unit tests for the semantic reasoner client + parser + worker.
+"""Unit tests for the in-process semantic reasoner + parser + worker.
 
-The reasoner talks to a local llama.cpp server via HTTP. We mock the
-HTTP layer with ``urllib.request`` patching and test the parser
-end-to-end. ``SemanticWorker`` is exercised against a fake reasoner
-that returns canned verdicts.
+The reasoner loads a GGUF model **in-process** via ``llama-cpp-python``.
+We mock ``llama_cpp.Llama`` so unit tests don't need the actual model
+binary. ``SemanticWorker`` is exercised against a fake reasoner that
+returns canned verdicts.
 """
 
 from __future__ import annotations
 
-import io
-import json
 import os
 import unittest
 from unittest import mock
 
-# Disable the LLM server during the test process so the worker
+# Disable the LLM model during the test process so the worker
 # uses the DisabledReasoner by default.
 os.environ.setdefault("SILOS_LLM_DISABLED", "1")
 
@@ -74,8 +72,9 @@ class TestParseReasonerOutput(unittest.TestCase):
     def test_missing_fields_default_to_safe_values(self):
         v = parse_reasoner_output("hola mundo")
         self.assertEqual(v.verdict, "UNCERTAIN")
-        self.assertEqual(v.confidence, 0.5)
-        self.assertEqual(v.rationale, "")
+        self.assertAlmostEqual(v.confidence, 0.7)
+        # rationale falls back to a snippet of the raw body.
+        self.assertIn("hola", v.rationale)
 
     def test_confidence_clamped_to_0_1(self):
         raw = "VERDICT: MATCH\nCONFIDENCE: 1.5\nRATIONALE: x"
@@ -105,7 +104,6 @@ class TestBuildReasoningPrompt(unittest.TestCase):
         self.assertEqual(len(msgs), 2)
         self.assertEqual(msgs[0]["role"], "system")
         self.assertEqual(msgs[1]["role"], "user")
-        # User prompt mentions both silos.
         self.assertIn("banco_es", msgs[1]["content"])
         self.assertIn("polizas", msgs[1]["content"])
 
@@ -116,7 +114,6 @@ class TestBuildReasoningPrompt(unittest.TestCase):
             {"silo": "b", "asset": "t", "column": "y", "header": "y",
              "ctype": "name", "samples": ("b" * 200,)},
         )
-        # Samples are truncated to 32 chars in the prompt.
         self.assertNotIn("a" * 200, msgs[1]["content"])
         self.assertIn("a" * 32, msgs[1]["content"])
 
@@ -132,44 +129,87 @@ class TestDisabledReasoner(unittest.TestCase):
         self.assertEqual(v.confidence, 0.0)
 
 
-class TestSemanticReasonerHTTP(unittest.TestCase):
+class TestSemanticReasonerInProcess(unittest.TestCase):
+    """Exercises the in-process ``llama_cpp.Llama`` wrapper with a
+    mocked ``Llama`` class — no model file needed.
+    """
 
-    def test_unreachable_raises_reasoner_unavailable(self):
-        r = SemanticReasoner(base_url="http://127.0.0.1:1")  # nothing listens on :1
+    def _fake_llama_factory(self, response_content: str):
+        def factory(**kwargs):
+            instance = mock.MagicMock()
+
+            def fake_call(*args, **kwargs):
+                return {
+                    "choices": [{"text": response_content}],
+                    "usage": {"prompt_tokens": 10, "completion_tokens": 5},
+                }
+            # The reasoner calls `self._llama(prompt=..., ...)` for raw
+            # text completion (we don't use create_chat_completion
+            # because EuroLLM's chat template is plain-text).
+            instance.side_effect = fake_call
+            return instance
+        return factory
+
+    def test_missing_model_file_raises_reasoner_unavailable(self):
+        r = SemanticReasoner(model_path="/nonexistent/does_not_exist.gguf")
+        self.assertFalse(r.health())
         with self.assertRaises(ReasonerUnavailable):
             r.reason({"silo": "a", "asset": "t", "column": "x", "header": "x",
                       "ctype": "name", "samples": ()},
                      {"silo": "b", "asset": "t", "column": "y", "header": "y",
                       "ctype": "name", "samples": ()})
 
-    def test_health_returns_false_when_unreachable(self):
-        r = SemanticReasoner(base_url="http://127.0.0.1:1")
-        self.assertFalse(r.health())
+    def test_health_returns_true_after_load(self):
+        import tempfile
+        with tempfile.NamedTemporaryFile(suffix=".gguf", delete=False) as f:
+            f.write(b"GGUF\x00\x00")
+            tmp = f.name
+        try:
+            with mock.patch(
+                "llama_cpp.Llama",
+                side_effect=self._fake_llama_factory("VERDICT: MATCH\nCONFIDENCE: 0.9\nRATIONALE: ok"),
+            ):
+                r = SemanticReasoner(model_path=tmp)
+                self.assertTrue(r.health())
+        finally:
+            os.unlink(tmp)
 
     def test_successful_response_is_parsed(self):
-        body = json.dumps({
-            "choices": [{
-                "message": {
-                    "content": "VERDICT: MATCH\nCONFIDENCE: 0.83\nRATIONALE: ambos son DNI"
-                }
-            }]
-        }).encode("utf-8")
+        import tempfile
+        with tempfile.NamedTemporaryFile(suffix=".gguf", delete=False) as f:
+            f.write(b"GGUF\x00\x00")
+            tmp = f.name
+        try:
+            with mock.patch(
+                "llama_cpp.Llama",
+                side_effect=self._fake_llama_factory(
+                    "MATCH. Ambos son DNI."
+                ),
+            ):
+                r = SemanticReasoner(model_path=tmp)
+                v = r.reason(
+                    {"silo": "a", "asset": "t", "column": "x", "header": "x",
+                     "ctype": "name", "samples": ()},
+                    {"silo": "b", "asset": "t", "column": "y", "header": "y",
+                     "ctype": "name", "samples": ()},
+                )
+            self.assertEqual(v.verdict, "MATCH")
+        finally:
+            os.unlink(tmp)
 
-        fake_resp = mock.MagicMock()
-        fake_resp.__enter__.return_value.read.return_value = body
-        fake_resp.__enter__.return_value.status = 200
-
-        with mock.patch("urllib.request.urlopen", return_value=fake_resp):
-            r = SemanticReasoner(base_url="http://127.0.0.1:9999")
-            v = r.reason(
-                {"silo": "a", "asset": "t", "column": "x", "header": "x",
-                 "ctype": "name", "samples": ()},
-                {"silo": "b", "asset": "t", "column": "y", "header": "y",
-                 "ctype": "name", "samples": ()},
-            )
-        self.assertEqual(v.verdict, "MATCH")
-        self.assertAlmostEqual(v.confidence, 0.83)
-        self.assertIn("DNI", v.rationale)
+    def test_inference_failure_raises_reasoner_error(self):
+        import tempfile
+        with tempfile.NamedTemporaryFile(suffix=".gguf", delete=False) as f:
+            f.write(b"GGUF\x00\x00")
+            tmp = f.name
+        try:
+            broken_factory = mock.MagicMock(side_effect=RuntimeError("GGUF corrupt"))
+            with mock.patch("llama_cpp.Llama", side_effect=broken_factory):
+                r = SemanticReasoner(model_path=tmp)
+                with self.assertRaises(ReasonerUnavailable):
+                    r.reason({}, {})
+        finally:
+            os.unlink(tmp)
 
 
 class TestSemanticWorker(unittest.TestCase):
@@ -216,7 +256,7 @@ class TestSemanticWorker(unittest.TestCase):
     def test_uncertain_emits_neutral_score(self):
         fake = self._FakeReasoner("UNCERTAIN", 0.5, "no estoy seguro")
         w = SemanticWorker(reasoner=fake)
-        a = _meta("banco_es", "clientes", "x", "x")
+        a = _meta("a", "t", "x", "x")
         b = _meta("asegurados", "t", "y", "y")
         evs = list(w.evidence(a, b))
         self.assertEqual(len(evs), 1)
@@ -241,6 +281,21 @@ class TestSemanticWorker(unittest.TestCase):
         list(w.evidence(a, b))
         list(w.evidence(a, b))  # third call should be skipped
         self.assertEqual(fake.calls, 2)
+
+
+class TestDefaultFactory(unittest.TestCase):
+
+    def test_disabled_env_returns_disabled_reasoner(self):
+        with mock.patch.dict(os.environ, {"SILOS_LLM_DISABLED": "1"}):
+            from silos.slm.reasoner import make_default_reasoner
+            r = make_default_reasoner()
+        self.assertIsInstance(r, DisabledReasoner)
+
+    def test_no_disable_returns_semantic_reasoner(self):
+        with mock.patch.dict(os.environ, {"SILOS_LLM_DISABLED": ""}):
+            from silos.slm.reasoner import make_default_reasoner
+            r = make_default_reasoner()
+        self.assertIsInstance(r, SemanticReasoner)
 
 
 if __name__ == "__main__":

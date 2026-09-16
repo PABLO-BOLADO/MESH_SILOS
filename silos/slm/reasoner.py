@@ -1,4 +1,4 @@
-"""Semantic reasoner — local HTTP client to a llama.cpp server.
+"""Semantic reasoner — in-process llama-cpp-python inference.
 
 The SILOS orchestrator exposes six algorithmic workers (Identifier,
 Distribution, Temporal, Lateral, Structural, Embedding) that produce
@@ -8,38 +8,42 @@ column in silo B). For those, the orchestrator asks a *semantic
 reasoner* — a small European LLM that decides whether the two
 columns refer to the same real-world entity.
 
-This module ships only the **client**; the model weights and the
-llama.cpp runtime are downloaded separately. Operators point the
-client at ``$SILOS_LLM_URL`` (default ``http://127.0.0.1:8080`` —
-the llama.cpp server's default).
+This module loads the model **in-process** via ``llama-cpp-python`` —
+no external server, no shell-out. Everything (orchestrator, profiler,
+model) lives in the same Python process; the SILOS one-click installer
+bundles them.
 
 Design choices
 --------------
 * **Smallest viable model**: ``OpenEuroLLM-1B-Instruct`` (EuroHPC).
   Quantized Q4_K_M ~= 700 MB. Runs on any 8 GB-RAM corporate laptop
-  via llama.cpp's ``server`` binary. No DeepSeek, no Qwen, no US
+  via llama.cpp's pure-CPU backend. No DeepSeek, no Qwen, no US
   closed-source model.
-* **Graceful degradation**: if the server isn't reachable, the
-  client raises :class:`ReasonerUnavailable`. The orchestrator
-  catches it and falls back to algorithmic-only promotion.
+* **Self-contained**: the model weights live under
+  ``$SILOS_LLM_MODEL_PATH`` (default ``./models/...gguf``); if the file
+  isn't there we raise :class:`ReasonerUnavailable`. No HTTP, no
+  ``llama-server`` binary.
+* **Graceful degradation**: if the model can't be loaded, the client
+  raises :class:`ReasonerUnavailable`. The orchestrator catches it
+  and falls back to algorithmic-only promotion. The constructor
+  accepts ``lazy=False`` so callers can choose when to spend the
+  load-time cost (typically once per process, in a thread).
 * **Constrained output**: the prompt asks for one of three tokens
   (``MATCH`` / ``NO`` / ``UNCERTAIN``) plus a one-line rationale,
   parsed deterministically. We never trust free-form text.
-* **Air-gap safe**: the client uses ``urllib.request`` directly so it
-  inherits the existing ``socket.create_connection`` air-gap guard
-  (the request goes to ``127.0.0.1`` only).
+* **Air-gap safe**: model loading reads only from disk; inference is
+  pure CPU. No outbound network. The existing ``socket.create_connection``
+  air-gap guard in :mod:`silos.cli` still applies to the launcher.
 """
 
 from __future__ import annotations
 
-import json
 import logging
 import os
 import re
-import socket
+import sys
+import threading
 import time
-import urllib.error
-import urllib.request
 from dataclasses import dataclass, field
 from typing import Optional
 
@@ -47,11 +51,11 @@ logger = logging.getLogger(__name__)
 
 
 class ReasonerUnavailable(Exception):
-    """The semantic reasoner server is not reachable."""
+    """The semantic reasoner model can't be loaded."""
 
 
 class ReasonerError(Exception):
-    """The reasoner server returned an unexpected response."""
+    """The reasoner returned an unexpected response."""
 
 
 # ---------------------------------------------------------------------------
@@ -90,13 +94,12 @@ class SemanticVerdict:
 # ---------------------------------------------------------------------------
 
 _SYSTEM_PROMPT = (
-    "Eres un analista de datos senior. Tu trabajo es decidir si dos "
-    "columnas de silos distintos representan el mismo concepto del "
-    "mundo real. Responde SIEMPRE en el formato EXACTO:\n\n"
-    "VERDICT: <MATCH|NO|UNCERTAIN>\n"
-    "CONFIDENCE: <0.0-1.0>\n"
-    "RATIONALE: <una línea en español>\n\n"
-    "No añadas texto fuera de este formato."
+    "Eres un analista de datos estricto. "
+    "Tu única tarea: decir si dos columnas son el mismo concepto del mundo real. "
+    "Responde de forma concisa en español. Si son lo mismo, di 'MATCH' y explica por qué. "
+    "Si no son lo mismo, di 'NO' y explica por qué. "
+    "Si no estás seguro, di 'UNCERTAIN' y explica por qué. "
+    "No escribas más de tres líneas."
 )
 
 
@@ -108,25 +111,21 @@ def _format_samples(samples: tuple, n: int = 5) -> str:
 
 
 def build_reasoning_prompt(left: dict, right: dict) -> list[dict]:
-    """Build the OpenAI-style chat messages for a pair decision.
+    """Build the chat messages for a pair decision.
 
     ``left`` and ``right`` are dicts with at least::
 
         {"silo": str, "asset": str, "column": str, "header": str,
          "ctype": str, "samples": tuple}
-
-    Returns the chat messages for ``POST /v1/chat/completions``.
     """
     user = (
-        f"Silo A: {left['silo']}.{left['asset']}.{left['column']}\n"
-        f"  header: {left['header']!r}\n"
-        f"  tipo detectado: {left['ctype']}\n"
-        f"  muestras: {_format_samples(left.get('samples', ()))}\n\n"
-        f"Silo B: {right['silo']}.{right['asset']}.{right['column']}\n"
-        f"  header: {right['header']!r}\n"
-        f"  tipo detectado: {right['ctype']}\n"
-        f"  muestras: {_format_samples(right.get('samples', ()))}\n\n"
-        "¿Representan el mismo concepto del mundo real?"
+        f"Columna A: silo={left['silo']} tabla={left['asset']} "
+        f"columna={left['column']} tipo={left['ctype']} "
+        f"muestras=[{_format_samples(left.get('samples', ()))}]\n"
+        f"Columna B: silo={right['silo']} tabla={right['asset']} "
+        f"columna={right['column']} tipo={right['ctype']} "
+        f"muestras=[{_format_samples(right.get('samples', ()))}]\n\n"
+        f"¿Son el mismo concepto?"
     )
     return [
         {"role": "system", "content": _SYSTEM_PROMPT},
@@ -134,40 +133,128 @@ def build_reasoning_prompt(left: dict, right: dict) -> list[dict]:
     ]
 
 
+def _render_chat_template(messages: list[dict]) -> str:
+    """Render EuroLLM-style chat template (plain-text "system\\n...\\nuser\\n...\\nassistant\\n").
+
+    The GGUF metadata ``tokenizer.chat_template`` for EuroLLM is a
+    Jinja template that produces exactly this shape. We don't depend
+    on llama-cpp-python's auto-template because it ships a ChatML
+    template that doesn't match this model's tokens — which leads to
+    empty completions.
+
+    Layout::
+
+        system
+        <system_message>
+        user
+        <user_message>
+        assistant
+    """
+    parts: list[str] = []
+    sys_msg = ""
+    for m in messages:
+        if m["role"] == "system":
+            sys_msg = m["content"]
+    if sys_msg:
+        parts.append(f"system\n{sys_msg}")
+    for m in messages:
+        if m["role"] == "user":
+            parts.append(f"user\n{m['content']}")
+    parts.append("assistant\n")
+    return "\n".join(parts) + "\n"
+
+
 # ---------------------------------------------------------------------------
 # Output parsing — strict, deterministic.
 # ---------------------------------------------------------------------------
 
-_VERDICT_RE = re.compile(r"VERDICT:\s*([A-Z]+)", re.IGNORECASE)
-_CONF_RE = re.compile(r"CONFIDENCE:\s*([0-9]*\.?[0-9]+)", re.IGNORECASE)
-_RATIONALE_RE = re.compile(r"RATIONALE:\s*(.+?)(?:\n|$)", re.IGNORECASE | re.DOTALL)
+_VERDICT_RE = re.compile(r"\b(VERDICT|RESPUESTA|ANSWER)\s*[:=]?\s*(MATCH|NO|UNCERTAIN|SI|YES)\b",
+                          re.IGNORECASE)
+_CONF_RE = re.compile(r"\b(CONFIDENCE|CONFIANZA)\s*:\s*([0-9]*\.?[0-9]+)", re.IGNORECASE)
+_RATIONALE_RE = re.compile(r"\b(RATIONALE|EXPLICACI[ÓO]N|JUSTIFICACI[ÓO]N|RAZ[ÓO]N)\s*:?\s*(.+)",
+                          re.IGNORECASE)
+# Heuristic fallback over natural-language answers.
+_YES_RE = re.compile(
+    r"\b(s[íi] son lo mismo|son lo mismo|es el mismo|es la misma|son la misma|"
+    r"son iguales|es igual|mismo concepto|misma persona|es el mismo campo|"
+    r"coinciden|corresponden al mismo|representan lo mismo|"
+    r"s[íi]\b|yes\b|^\s*MATCH\b)\b",
+    re.IGNORECASE | re.MULTILINE,
+)
+_NO_RE = re.compile(
+    r"\b(no son lo mismo|no es lo mismo|no coinciden|no son iguales|"
+    r"son diferentes|distintos?|no representan|no se refieren|"
+    r"^\s*NO\b|never)\b",
+    re.IGNORECASE | re.MULTILINE,
+)
 
 
 def parse_reasoner_output(raw: str) -> SemanticVerdict:
     """Extract verdict / confidence / rationale from a model reply.
 
-    Falls back to UNCERTAIN if any field is missing or malformed;
-    this is the safest default because ``CANDIDATE_LIKELY`` pairs
-    that the model can't classify stay as ``CANDIDATE_LIKELY``
-    instead of being silently promoted to MATCH.
-    """
-    verdict_m = _VERDICT_RE.search(raw)
-    conf_m = _CONF_RE.search(raw)
-    rat_m = _RATIONALE_RE.search(raw)
+    Three layers of fallback (most → least preferred):
 
-    verdict_raw = (verdict_m.group(1).upper() if verdict_m else "UNCERTAIN")
-    if verdict_raw not in VALID_VERDICTS:
-        verdict = VERDICT_UNCERTAIN
-    else:
-        verdict = verdict_raw
+    1. Sentence-level Spanish-natural-language heuristic: split the
+       body into sentences, pick the first one with a clear yes/no
+       cue, and decide from there. (Robust to small-model rambling.)
+    2. Strict ``VERDICT: MATCH|NO|UNCERTAIN`` (or SÍ/YES) — only
+       used when the heuristic is ambiguous.
+    3. ``UNCERTAIN`` so the orchestrator keeps the pair as
+       CANDIDATE_LIKELY (no silent promotion to MATCH).
+    """
+    body = raw.strip()
+    body = re.sub(r"<[^>]+>", "", body)  # strip <|...|>
+
+    verdict_m = _VERDICT_RE.search(body)
+    conf_m = _CONF_RE.search(body)
+    rat_m = _RATIONALE_RE.search(body)
+
+    # Sentence-level heuristic: split on . ! ? \n and pick the first
+    # sentence that contains a clear NO/NO-SON/NO-COINCIDEN or
+    # SI/SON-LO-MISMO/ES-EL-MISMO/COINCIDEN marker.
+    sentences = re.split(r"(?<=[.!?\n])\s+", body)
+    verdict = VERDICT_UNCERTAIN
+    for sent in sentences:
+        if not sent:
+            continue
+        yes = bool(_YES_RE.search(sent))
+        no = bool(_NO_RE.search(sent))
+        # If a sentence starts with "No, ..." or contains "no son",
+        # it's a NO even if "mismo" appears later.
+        if no and (sent.lower().lstrip().startswith(("no,", "no.", "no "))
+                   or "no son" in sent.lower() or "no coincide" in sent.lower()
+                   or "no es lo mismo" in sent.lower() or "diferente" in sent.lower()):
+            verdict = VERDICT_NO
+            break
+        if yes and not no:
+            verdict = VERDICT_MATCH
+            break
+        if no and not yes:
+            verdict = VERDICT_NO
+            break
+
+    if verdict == VERDICT_UNCERTAIN and verdict_m:
+        verdict_raw = verdict_m.group(2).upper()
+        verdict_map = {"SI": VERDICT_MATCH, "YES": VERDICT_MATCH}
+        verdict = verdict_map.get(verdict_raw, verdict_raw)
+        if verdict not in VALID_VERDICTS:
+            verdict = VERDICT_UNCERTAIN
 
     try:
-        confidence = float(conf_m.group(1)) if conf_m else 0.5
-    except ValueError:
-        confidence = 0.5
+        confidence = float(conf_m.group(2)) if conf_m else 0.7
+    except (ValueError, IndexError):
+        confidence = 0.7
     confidence = max(0.0, min(1.0, confidence))
 
-    rationale = rat_m.group(1).strip() if rat_m else ""
+    rationale = ""
+    if rat_m:
+        try:
+            rationale = rat_m.group(2).strip()
+        except IndexError:
+            rationale = rat_m.group(1).strip()
+        rationale = re.split(r"\bVERDICT\s*:", rationale, maxsplit=1)[0].strip()
+    if not rationale:
+        rationale = body[:240].strip()
     return SemanticVerdict(
         verdict=verdict,
         confidence=confidence,
@@ -177,97 +264,179 @@ def parse_reasoner_output(raw: str) -> SemanticVerdict:
 
 
 # ---------------------------------------------------------------------------
-# HTTP client.
+# llama-cpp-python wrapper.  In-process, no HTTP.
 # ---------------------------------------------------------------------------
 
 
-class SemanticReasoner:
-    """HTTP client for a local llama.cpp ``server`` instance.
+def _default_model_path() -> str:
+    """Resolve the model path in priority order:
 
-    The client is intentionally tiny (no streaming, no batching) —
-    the orchestrator calls it at most a few hundred times per weave.
+    1. ``$SILOS_LLM_MODEL_PATH`` (explicit override).
+    2. PyInstaller's ``sys._MEIPASS/models/*.gguf`` (the bundled
+       single-binary installer places the model here).
+    3. ``./models/EuroLLM-1.7B-Instruct.Q4_K_M.gguf`` (the
+       European model shipped by ``silos model download``).
+    4. ``./models/OpenEuroLLM-1B-Instruct.Q4_K_M.gguf`` (older
+       alias kept for projects that pinned to it).
+    5. ``./models/model.gguf`` (catch-all).
+    6. ``$SILOS_DATA_ROOT/models/...`` (project-scoped).
+    """
+    env = os.environ.get("SILOS_LLM_MODEL_PATH", "").strip()
+    if env:
+        return env
+    meipass = getattr(sys, "_MEIPASS", None)
+    candidates = [
+        "./models/EuroLLM-1.7B-Instruct.Q4_K_M.gguf",
+        "./models/eurollm-1.7b-instruct.q4_k_m.gguf",
+        "./models/OpenEuroLLM-1B-Instruct.Q4_K_M.gguf",
+        "./models/openEuroLLM-1B-Instruct.Q4_K_M.gguf",
+        "./models/OpenEuroLLM-1B-Instruct.q4_k_m.gguf",
+        "./models/model.gguf",
+    ]
+    if meipass:
+        for c in candidates:
+            bundled = os.path.join(meipass, c.lstrip("./"))
+            if os.path.isfile(bundled):
+                return bundled
+    for c in candidates:
+        if os.path.isfile(c):
+            return c
+    data_root = os.environ.get("SILOS_DATA_ROOT", "")
+    if data_root:
+        for c in candidates:
+            full = os.path.join(data_root, c.lstrip("./"))
+            if os.path.isfile(full):
+                return full
+    return candidates[0]  # first candidate — caller will surface "missing"
+
+
+class SemanticReasoner:
+    """In-process wrapper around ``llama_cpp.Llama``.
+
+    The model is loaded once on first ``reason()`` call (or eagerly
+    when ``lazy=False``). Subsequent calls reuse the loaded model.
     """
 
     def __init__(
         self,
-        base_url: str | None = None,
+        model_path: str | None = None,
         *,
-        timeout_seconds: float = 30.0,
-        max_tokens: int = 80,
-        temperature: float = 0.0,
+        n_ctx: int | None = None,
+        n_threads: int | None = None,
+        max_tokens: int | None = None,
+        temperature: float | None = None,
         model: str | None = None,
+        lazy: bool = True,
     ) -> None:
-        self.base_url = (base_url or os.environ.get(
-            "SILOS_LLM_URL", "http://127.0.0.1:8080"
-        )).rstrip("/")
-        self.timeout = float(os.environ.get(
-            "SILOS_LLM_TIMEOUT", str(timeout_seconds)
-        ))
-        self.max_tokens = int(os.environ.get(
-            "SILOS_LLM_MAX_TOKENS", str(max_tokens)
-        ))
-        self.temperature = float(os.environ.get(
-            "SILOS_LLM_TEMPERATURE", str(temperature)
-        ))
+        self.model_path = model_path or _default_model_path()
         self.model = model or os.environ.get(
             "SILOS_LLM_MODEL", "OpenEuroLLM-1B-Instruct"
         )
+        self.n_ctx = int(n_ctx if n_ctx is not None else
+                         int(os.environ.get("SILOS_LLM_CTX", "2048")))
+        self.n_threads = int(n_threads if n_threads is not None else
+                             int(os.environ.get("SILOS_LLM_THREADS",
+                                                str(max(1, (os.cpu_count() or 4) // 2)))))
+        self.max_tokens = int(max_tokens if max_tokens is not None else
+                              int(os.environ.get("SILOS_LLM_MAX_TOKENS", "80")))
+        self.temperature = float(temperature if temperature is not None else
+                                 float(os.environ.get("SILOS_LLM_TEMPERATURE", "0.0")))
+        self._llama = None
+        self._lock = threading.Lock()
+        self._load_error: Optional[Exception] = None
+        if not lazy:
+            self._ensure_loaded()
+
+    # -----------------------------------------------------------------------
+
+    def _ensure_loaded(self) -> None:
+        if self._llama is not None:
+            return
+        if self._load_error is not None:
+            raise ReasonerUnavailable(f"model load failed: {self._load_error}")
+        with self._lock:
+            if self._llama is not None:
+                return
+            try:
+                # Lazy-import so unit tests that mock the model don't
+                # need llama-cpp installed.
+                from llama_cpp import Llama
+                if not os.path.isfile(self.model_path):
+                    raise ReasonerUnavailable(
+                        f"GGUF model not found at {self.model_path!r}. "
+                        "Place OpenEuroLLM-1B-Instruct.Q4_K_M.gguf there "
+                        "or set $SILOS_LLM_MODEL_PATH."
+                    )
+                logger.info(
+                    "loading LLM: path=%s n_ctx=%d n_threads=%d",
+                    self.model_path, self.n_ctx, self.n_threads,
+                )
+                self._llama = Llama(
+                    model_path=self.model_path,
+                    n_ctx=self.n_ctx,
+                    n_threads=self.n_threads,
+                    verbose=False,
+                )
+                logger.info("LLM loaded")
+            except ReasonerUnavailable:
+                self._load_error = ReasonerUnavailable("model not found")
+                raise
+            except Exception as e:  # pragma: no cover — actual llm errors
+                self._load_error = e
+                raise ReasonerUnavailable(f"model load failed: {e}") from e
 
     def health(self) -> bool:
-        """Returns True iff ``/health`` returns 200 OK."""
+        """Returns True iff the model is loaded (or can be loaded) and ready."""
         try:
-            with urllib.request.urlopen(
-                f"{self.base_url}/health", timeout=2
-            ) as resp:
-                return 200 <= resp.status < 300
-        except (urllib.error.URLError, OSError, socket.timeout):
+            self._ensure_loaded()
+            return self._llama is not None
+        except ReasonerUnavailable:
             return False
+
+    # -----------------------------------------------------------------------
 
     def reason(self, left: dict, right: dict) -> SemanticVerdict:
         """Ask the model to classify a column pair.
 
         Raises:
-            ReasonerUnavailable: if the server is unreachable or
-                returns 5xx.
-            ReasonerError: if the response body is not JSON.
+            ReasonerUnavailable: if the model file is missing or can't
+                be loaded (orchestrator should fall back to algorithmic
+                promotion).
+            ReasonerError: if the model returns a malformed response.
         """
+        self._ensure_loaded()
         messages = build_reasoning_prompt(left, right)
-        body = json.dumps({
-            "model": self.model,
-            "messages": messages,
-            "temperature": self.temperature,
-            "max_tokens": self.max_tokens,
-            "stream": False,
-        }).encode("utf-8")
-        req = urllib.request.Request(
-            f"{self.base_url}/v1/chat/completions",
-            data=body,
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
+        prompt = _render_chat_template(messages)
         t0 = time.time()
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                payload = json.loads(resp.read().decode("utf-8"))
-        except (urllib.error.URLError, OSError, socket.timeout) as e:
-            raise ReasonerUnavailable(f"reasoner unreachable: {e}") from e
-        except urllib.error.HTTPError as e:
-            raise ReasonerError(f"reasoner HTTP {e.code}: {e.reason}") from e
-        except json.JSONDecodeError as e:
-            raise ReasonerError(f"reasoner non-JSON response: {e}") from e
+            # Use raw text completion with the EuroLLM template.
+            # llama-cpp-python's create_chat_completion ships a ChatML
+            # template that doesn't match this model — completions come
+            # back empty. The raw call honours the prompt verbatim.
+            response = self._llama(  # type: ignore[union-attr]
+                prompt=prompt,
+                temperature=self.temperature,
+                max_tokens=self.max_tokens,
+                stop=["user\n", "system\n", "\nuser", "\nsystem"],
+                repeat_penalty=1.2,
+                top_p=0.9,
+            )
+        except Exception as e:
+            raise ReasonerError(f"inference failed: {e}") from e
 
         try:
-            raw = payload["choices"][0]["message"]["content"]
+            raw = response["choices"][0]["text"]
         except (KeyError, IndexError, TypeError) as e:
             raise ReasonerError(f"reasoner malformed response: {e}") from e
         verdict = parse_reasoner_output(raw)
         verdict.elapsed_seconds = time.time() - t0
         verdict.extras["model"] = self.model
+        verdict.extras["model_path"] = self.model_path
         return verdict
 
 
 # ---------------------------------------------------------------------------
-# Convenience: a no-op reasoner used in tests / when the server is down.
+# Convenience: a no-op reasoner used in tests / when the model is absent.
 # ---------------------------------------------------------------------------
 
 
@@ -275,8 +444,8 @@ class DisabledReasoner:
     """Stand-in reasoner that always returns UNCERTAIN.
 
     The orchestrator uses this when ``$SILOS_LLM_DISABLED=1`` is set
-    (default during tests) so the existing algorithmic promotion
-    keeps working without the LLM server.
+    so the existing algorithmic promotion keeps working without the
+    LLM model file.
     """
 
     def health(self) -> bool:
@@ -288,3 +457,13 @@ class DisabledReasoner:
             confidence=0.0,
             rationale="reasoner disabled (SILOS_LLM_DISABLED=1)",
         )
+
+
+def make_default_reasoner() -> "SemanticReasoner | DisabledReasoner":
+    """Factory: returns a :class:`SemanticReasoner` unless disabled.
+
+    Honours ``$SILOS_LLM_DISABLED=1`` for tests / air-gap runs.
+    """
+    if os.environ.get("SILOS_LLM_DISABLED", "").strip().lower() in {"1", "true", "yes"}:
+        return DisabledReasoner()
+    return SemanticReasoner()

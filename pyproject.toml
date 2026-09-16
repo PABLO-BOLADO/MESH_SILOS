@@ -44,7 +44,25 @@ cloud = [
     "databricks-sql-connector>=3.0",
 ]
 embeddings = [
-    "llama-cpp-python>=0.2",
+    "llama-cpp-python>=0.3",
+]
+reasoner = [
+    "llama-cpp-python>=0.3",
+    "huggingface-hub>=0.20",
+    "gguf>=0.6",
+    "sentencepiece>=0.2",
+    "safetensors>=0.4",
+]
+train = [
+    "torch>=2.0",
+    "transformers>=4.40",
+    "peft>=0.10",
+    "bitsandbytes>=0.43",
+    "trl>=0.9",
+    "huggingface-hub>=0.20",
+    "gguf>=0.6",
+    "sentencepiece>=0.2",
+    "safetensors>=0.4",
 ]
 all = [
     "pyarrow>=14.0",
