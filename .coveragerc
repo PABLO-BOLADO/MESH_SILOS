@@ -18,6 +18,12 @@ branch = false
 #    tests would need a dockerised DB. We'll add them in 0.2.
 #  - Empty ``__init__`` stubs for the 0.2 modules — they have nothing
 #    to test yet.
+#  - ``silos/slm/train/qlora.py`` + ``merge.py`` + ``cli.py`` — these
+#    modules import torch / transformers / peft / bitsandbytes, none
+#    of which are installed in CI. The CLI subcommand handlers are
+#    tested via the ``dataset`` subcommand; the GPU-only paths are
+#    smoke-tested on a GPU host. We exclude them rather than fake
+#    the heavy stack.
 [report]
 omit =
     silos/cli.py
@@ -28,6 +34,9 @@ omit =
     silos/extractors/__init__.py
     silos/fabric/__init__.py
     silos/slm/__init__.py
+    silos/slm/train/qlora.py
+    silos/slm/train/merge.py
+    silos/slm/train/cli.py
     silos/translation/__init__.py
 
 exclude_lines =

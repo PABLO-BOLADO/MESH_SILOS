@@ -1,0 +1,195 @@
+"""Tests for the SLM training pipeline that run without a GPU.
+
+The QLoRA training itself needs a GPU + bitsandbytes + transformers +
+peft + trl — those are NOT installed in CI. The dataset builder
+runs on CPU, so we cover it here. The merge + quantize steps are
+smoke-tested only (no actual llama.cpp conversion in CI).
+"""
+
+from __future__ import annotations
+
+import csv
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+
+import silos.connectors  # noqa: F401 - side-effect registration
+import silos.connectors.csv_connector  # noqa: F401
+import silos.connectors.json_connector  # noqa: F401
+import silos.connectors.parquet_connector  # noqa: F401
+import silos.connectors.sqlite_connector  # noqa: F401
+
+from silos.matching import weave
+from silos.slm.train.dataset import (
+    PROMOTION_TO_VERDICT, _evidence_summary, _meta_to_ctx,
+    _promotion_to_score, balance_dataset, build_dataset,
+    graph_to_examples, write_dataset,
+)
+
+
+def _build_mini_graph(out_dir: Path):
+    """Build a minimal weave.json for testing the dataset builder."""
+    db = out_dir / "demo.sqlite"
+    import sqlite3
+    with sqlite3.connect(db) as con:
+        con.execute("CREATE TABLE customers (dni TEXT, email TEXT, name TEXT)")
+        con.execute("INSERT INTO customers VALUES ('12345678A','a@x.com','Alice')")
+        con.execute("INSERT INTO customers VALUES ('12345678B','b@x.com','Bob')")
+    csv_path = out_dir / "kyc.csv"
+    with csv_path.open("w", encoding="utf-8", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["dni_cliente", "telefono"])
+        w.writerow(["12345678A", "+34 600 000 001"])
+        w.writerow(["12345678B", "+34 600 000 002"])
+    from silos.connectors import open_silo
+    silos = [
+        open_silo(f"sqlite:{db}", name="banco"),
+        open_silo(f"csv:{csv_path}", name="kyc"),
+    ]
+    try:
+        g = weave(silos)
+    finally:
+        for s in silos:
+            s.close()
+    return g
+
+
+def _tmpdir(prefix: str) -> Path:
+    """Create a tempdir we don't auto-clean; the SQLite files are
+    held briefly by the connector cache on Windows and the auto-
+    cleanup fails with WinError 32. We accept the disk usage in
+    tests and clean up explicitly at process exit."""
+    return Path(tempfile.mkdtemp(prefix=prefix))
+
+
+class TestPromotionMapping(unittest.TestCase):
+
+    def test_known_promotions_have_verdict(self):
+        for promo, verdict in PROMOTION_TO_VERDICT.items():
+            self.assertIn(verdict, {"MATCH", "NO", "UNCERTAIN"})
+
+    def test_unknown_promotion_defaults_to_uncertain(self):
+        self.assertEqual(PROMOTION_TO_VERDICT.get("WHATEVER", "UNCERTAIN"), "UNCERTAIN")
+
+    def test_score_in_unit_interval(self):
+        for promo in PROMOTION_TO_VERDICT:
+            s = _promotion_to_score(promo)
+            self.assertGreaterEqual(s, 0.0)
+            self.assertLessEqual(s, 1.0)
+
+
+class TestGraphToExamples(unittest.TestCase):
+
+    def test_yields_one_example_per_pair(self):
+        td = _tmpdir("slos_test_mv_")
+        try:
+            graph = _build_mini_graph(td)
+            examples = list(graph_to_examples(graph))
+            self.assertGreaterEqual(len(examples), 1)
+        finally:
+            import shutil; shutil.rmtree(td, ignore_errors=True)
+
+    def test_example_format_is_chat_messages(self):
+        td = _tmpdir("slos_test_mv_")
+        try:
+            graph = _build_mini_graph(td)
+            for ex in list(graph_to_examples(graph))[:3]:
+                self.assertIn("messages", ex)
+                roles = [m["role"] for m in ex["messages"]]
+                self.assertEqual(roles, ["system", "user", "assistant"])
+                self.assertIn("VERDICT:", ex["messages"][-1]["content"])
+                self.assertIn("CONFIDENCE:", ex["messages"][-1]["content"])
+                self.assertIn("RATIONALE:", ex["messages"][-1]["content"])
+        finally:
+            import shutil; shutil.rmtree(td, ignore_errors=True)
+
+    def test_evidence_summary_handles_empty(self):
+        self.assertEqual(_evidence_summary(_EmptyPair()), "sin evidencia algorítmica")
+
+
+class TestBalanceDataset(unittest.TestCase):
+
+    def test_balance_hits_target_per_label(self):
+        examples = [{"label": "MATCH"} for _ in range(20)]
+        examples += [{"label": "NO"} for _ in range(5)]
+        examples += [{"label": "UNCERTAIN"} for _ in range(2)]
+        out = balance_dataset(examples, target_per_label=10)
+        from collections import Counter
+        c = Counter(ex["label"] for ex in out)
+        self.assertEqual(c["MATCH"], 10)
+        self.assertEqual(c["NO"], 10)
+        self.assertEqual(c["UNCERTAIN"], 10)
+
+    def test_balance_is_deterministic(self):
+        examples = [{"label": "MATCH"} for _ in range(50)]
+        a = balance_dataset(examples, target_per_label=20)
+        b = balance_dataset(examples, target_per_label=20)
+        self.assertEqual([ex["label"] for ex in a], [ex["label"] for ex in b])
+
+
+class TestWriteDataset(unittest.TestCase):
+
+    def test_writes_jsonl_and_manifest(self):
+        examples = [
+            {"messages": [{"role": "system", "content": "x"},
+                          {"role": "user", "content": "u"},
+                          {"role": "assistant", "content": "a"}],
+             "label": "MATCH", "left_silo": "a", "right_silo": "b",
+             "promotion": "MATCH"},
+            {"messages": [{"role": "system", "content": "x"},
+                          {"role": "user", "content": "u"},
+                          {"role": "assistant", "content": "a"}],
+             "label": "NO", "left_silo": "a", "right_silo": "b",
+             "promotion": "NO"},
+        ]
+        td = _tmpdir("slos_test_ds_")
+        try:
+            stats = write_dataset(examples, td)
+            self.assertEqual(stats.total, 2)
+            self.assertEqual(stats.per_label["MATCH"], 1)
+            self.assertEqual(stats.per_label["NO"], 1)
+            self.assertTrue((td / "dataset.jsonl").exists())
+            manifest = json.loads((td / "manifest.json").read_text())
+            self.assertEqual(manifest["total"], 2)
+        finally:
+            import shutil; shutil.rmtree(td, ignore_errors=True)
+
+
+class TestBuildDataset(unittest.TestCase):
+
+    def test_end_to_end_from_real_weave(self):
+        """Smoke test: build a real weave.json on a mini fixture,
+        then build the dataset from it. The dataset must contain
+        at least one example per class present in the weave.
+        """
+        td = _tmpdir("slos_test_e2e_")
+        try:
+            fx = td / "fx"
+            fx.mkdir()
+            graph = _build_mini_graph(fx)
+            out = td / "train"
+            stats = build_dataset(graph, out, target_per_label=50)
+            self.assertGreater(stats.total, 0)
+            self.assertTrue((out / "dataset.jsonl").exists())
+            # First line is valid JSON
+            with (out / "dataset.jsonl").open(encoding="utf-8") as f:
+                first = json.loads(f.readline())
+            self.assertEqual(len(first["messages"]), 3)
+        finally:
+            import shutil; shutil.rmtree(td, ignore_errors=True)
+
+
+# ---------------------------------------------------------------------------
+# Helpers.
+# ---------------------------------------------------------------------------
+
+
+class _EmptyPair:
+    """Stand-in for a CandidatePair with no evidence."""
+    evidences = []
+
+
+if __name__ == "__main__":
+    unittest.main()

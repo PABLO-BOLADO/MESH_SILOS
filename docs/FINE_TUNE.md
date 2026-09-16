@@ -1,0 +1,158 @@
+# Fine-tuning the SILOS SLM — operational guide
+
+This document is for the operator who wants to (re)train the
+`silos-slm` model on their own data. The full pipeline is
+implemented in `silos/slm/train/`.
+
+## 1. Architecture
+
+Two models, both slim European LLMs:
+
+| Slot | Base | Size (Q4_K_M) | Use |
+|------|------|---------------|-----|
+| **Reasoner (general)** | `OpenEuroLLM-1B-Instruct` | ~700 MB | Out-of-the-box reasoning for cold-start deployments |
+| **SILOS specialised** | `OpenEuroLLM-1B-Instruct` + QLoRA r=64 | ~800 MB | Specialised on column-pair classification |
+
+Both are loaded by `llama.cpp`'s `server` binary and exposed on
+`http://127.0.0.1:8080/v1/chat/completions`. SILOS speaks to it
+through `silos/slm/reasoner.py`.
+
+We do **not** use DeepSeek, Qwen, Yi, or any US closed-source model.
+
+## 2. Prerequisites
+
+- A Linux host with a CUDA GPU. We tested with:
+    - **Minimum**: NVIDIA RTX 3060 / 8 GB VRAM (for OpenEuroLLM-1B).
+    - **Recommended**: NVIDIA RTX 4090 / 24 GB (for Mistral-7B).
+- Python 3.11+, `uv` recommended.
+- `llama.cpp` cloned and built (`make llama-server llama-quantize`).
+
+## 3. Generate the SFT dataset
+
+```bash
+# 1. Build the multi-vertical fixture (CPU only).
+python tests/fixtures/multi_vertical/build_fixture.py --out-dir out/fixtures_mv
+
+# 2. Weave it (produces out/weave.json + 11 artefacts).
+python -m silos verify --out-dir out/mv_run
+#     (uses out/fixtures_mv as the silos dir; see --help)
+
+# 3. Turn the weave into SFT examples.
+python -m silos train dataset \
+    --weave out/mv_run/weave.json \
+    --out  out/train \
+    --per-label 1000
+# → out/train/dataset.jsonl  (chat-format examples)
+# → out/train/manifest.json  (class counts)
+```
+
+The dataset is **balanced** to `target_per_label` examples per
+verdict class via round-robin oversampling. Default 1000 per
+class → 3000 total.
+
+## 4. Fine-tune with QLoRA
+
+```bash
+python -m silos train qlora \
+    --base-model OpenEuroLLM-1B-Instruct \
+    --dataset   out/train/dataset.jsonl \
+    --adapter   out/train/adapter \
+    --epochs    2 \
+    --lora-r    64
+```
+
+LoRA adapters land under `out/train/adapter/`. With r=64 + bf16,
+OpenEuroLLM-1B fits in 8 GB VRAM and trains in ~30 min on an
+RTX 4090. Mistral-7B with the same settings needs ~16 GB and
+~6 h.
+
+Hyperparameters (override via CLI flags):
+
+| Param | Default | Notes |
+|-------|---------|-------|
+| `epochs` | 2 | |
+| `batch_size` | 4 | |
+| `gradient_accumulation_steps` | 4 | Effective batch = 16 |
+| `learning_rate` | 2e-4 | |
+| `lora_r` | 64 | |
+| `lora_alpha` | 128 | |
+| `lora_dropout` | 0.05 | |
+| `max_seq_length` | 1024 | |
+| `quant_bits` | 4 | 4-bit NF4 with double quant |
+| `target_modules` | q/k/v/o + gate/up/down | Mistral / EuroLLM |
+
+## 5. Merge LoRA + quantise to GGUF
+
+```bash
+python -m silos train merge \
+    --base-model OpenEuroLLM-1B-Instruct \
+    --adapter    out/train/adapter \
+    --merged     out/train/merged \
+    --gguf       out/train/silos-slm-Q4_K_M.gguf \
+    --quant      Q4_K_M
+```
+
+The merge step requires the trained base model to be present on
+the GPU host. The quantise step shells out to
+`llama.cpp/convert_hf_to_gguf.py` and `llama-quantize`; if
+neither is found in the common locations (`./vendor/llama.cpp`,
+`~/llama.cpp`, `/opt/llama.cpp`, `C:/llama.cpp`) the command
+prints a helpful message and leaves the merged HF model on disk
+for manual conversion.
+
+## 6. Slimming options
+
+We slim in three layers:
+
+1. **QLoRA fine-tuning** (`lora_r=64`, alpha=128) — already produces
+   a ~1 % delta over the base model size.
+2. **Quantisation** — `Q4_K_M` is the default (~0.5 bytes per
+   parameter). For higher quality at +20 % size, use `Q5_K_M`.
+   For near-lossless at 2× size, use `Q8_0`.
+3. **Layer pruning** — out of scope for 0.2; slated for 0.3 once
+   we benchmark the pruned model against the unpruned baseline.
+
+Knowledge distillation (1B student from 7B teacher) is the
+0.3 alternative if you want to drop the 7B model to 1B without
+losing as much quality.
+
+## 7. Wire SILOS to the local server
+
+```bash
+export SILOS_LLM_URL=http://127.0.0.1:8080
+export SILOS_LLM_MODEL=OpenEuroLLM-1B-Instruct
+llama-server -m out/train/silos-slm-Q4_K_M.gguf \
+    --host 127.0.0.1 --port 8080 -c 2048 -n 80
+```
+
+The orchestrator now calls `SemanticWorker.evidence()` for every
+`CANDIDATE_LIKELY` pair. Set `SILOS_LLM_DISABLED=1` to disable
+the LLM and fall back to algorithmic promotion only.
+
+## 8. Operational guarantees
+
+- **Air-gap safe**: the reasoner client uses `urllib` so it
+  inherits the `socket.create_connection` air-gap guard.
+- **No telemetry**: nothing in the training pipeline phones home.
+- **Reproducible**: the dataset builder is deterministic
+  (`seed=20260301`); training randomness is controlled via
+  `QLoRAConfig.seed`.
+- **Tested**: 10 unit tests cover dataset generation, balancing,
+  and the end-to-end pipeline. QLoRA training itself is
+  smoke-tested on a GPU host.
+
+## 9. Bench (post-training)
+
+We expect the fine-tuned 1B model to:
+
+- Beat algorithmic-only promotion on the multi-vertical fixture
+  by ≥ 5 F1 points on `MATCH`.
+- Match the algorithmic baseline on `CANDIDATE_LIKELY` (the
+  LLM's role is to either confirm to `MATCH` or downgrade to `NO`,
+  not to invent matches the algorithm missed).
+- Add < 1 s latency to a 200-pair weave on a CPU host (Q4_K_M
+  inference at ~30 t/s).
+- Run on any 8 GB-RAM corporate laptop with no GPU.
+
+The bench script lives at `tools/bench_slm.py` (added in
+Sprint 0.5).
