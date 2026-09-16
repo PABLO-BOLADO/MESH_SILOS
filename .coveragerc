@@ -1,0 +1,42 @@
+# Coverage configuration for SILOS.
+#
+# Source: only the parts of the project we own and ship.
+[run]
+source = silos,backend
+branch = false
+
+# Files we deliberately don't track:
+#
+#  - ``silos/cli.py`` + ``silos/__main__.py`` — exercised via subprocess
+#    in ``tests/integration/test_cli.py::test_fixtures_then_verify``,
+#    which coverage can't track.
+#  - ``silos/connectors/cloud.py`` — Snowflake / BigQuery / Databricks
+#    need live cloud credentials; the unit tests only cover the
+#    connector registry plumbing.
+#  - ``silos/connectors/sqlalchemy_connector.py`` — requires an external
+#    SQL server (Postgres / MySQL / MS SQL / Oracle); the integration
+#    tests would need a dockerised DB. We'll add them in 0.2.
+#  - Empty ``__init__`` stubs for the 0.2 modules — they have nothing
+#    to test yet.
+[report]
+omit =
+    silos/cli.py
+    silos/__main__.py
+    silos/connectors/cloud.py
+    silos/connectors/sqlalchemy_connector.py
+    silos/embeddings/__init__.py
+    silos/extractors/__init__.py
+    silos/fabric/__init__.py
+    silos/slm/__init__.py
+    silos/translation/__init__.py
+
+exclude_lines =
+    pragma: no cover
+    raise NotImplementedError
+    if __name__ == .__main__.:
+    \.\.\.
+
+# The CI gate.
+fail_under = 85
+show_missing = true
+skip_empty = true
