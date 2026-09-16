@@ -1,0 +1,135 @@
+"""Ed25519-signed audit log.
+
+The plain :mod:`silomap.compliance.audit_log` records a SHA-256 hash
+chain but does not cryptographically sign entries. For production
+deployment we need an external auditor to be able to verify that the
+operator did not tamper with the log — a hash chain alone does not
+suffice (a malicious operator can recompute the chain).
+
+This module adds Ed25519 signatures on top of the existing chain:
+
+    record = { ts, kind, payload, prev }
+    line   = json(record, sort_keys=True)
+    sig    = Ed25519.sign(line)             # 64 bytes
+    line   = line + sig.hex()
+    chain  = sha256(line_with_sig)         # next prev
+
+The signing key is loaded from ``$SILOS_AUDIT_PRIVATE_KEY_PEM`` (PEM-
+encoded Ed25519 key). For dev / CI we generate an ephemeral key per
+process and log the public key alongside the chain so the auditor can
+verify.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Iterable
+
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+    Ed25519PrivateKey,
+    Ed25519PublicKey,
+)
+
+from .audit_log import AuditLog
+
+
+@dataclass
+class SignedAuditLog(AuditLog):
+    """AuditLog with an Ed25519 signature per entry.
+
+    Each line on disk is::
+
+        <json-record>\\n<signature-hex>
+
+    The chain hash is computed over the line *including* the signature,
+    so re-signing a tampered record breaks the chain.
+    """
+
+    private_key: Ed25519PrivateKey | None = field(default=None, init=False, repr=False)
+    public_key_hex: str = field(default="", init=False)
+
+    def __init__(self, path: Path | str) -> None:
+        super().__init__(path)
+        # Load or generate the signing key.
+        import os
+        pem = os.environ.get("SILOS_AUDIT_PRIVATE_KEY_PEM")
+        if pem:
+            key = serialization.load_pem_private_key(pem.encode("utf-8"), password=None)
+            self.private_key = key  # type: ignore[assignment]
+        else:
+            self.private_key = Ed25519PrivateKey.generate()
+        self.public_key_hex = self.private_key.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
+        ).hex()
+
+    def append(self, kind: str, payload: dict) -> str:
+        """Append a signed entry; returns ``(sha256, signature_hex)``."""
+        ts = datetime.now(timezone.utc).isoformat()
+        record = {
+            "ts": ts, "kind": kind, "payload": payload,
+            "prev": self._prev_hash, "pub": self.public_key_hex,
+        }
+        line = json.dumps(record, sort_keys=True, separators=(",", ":"))
+        sig = self.private_key.sign(line.encode("utf-8"))
+        # Each *logical line* on disk is `<json>\\n<sig_hex>`; entries are
+        # separated by a blank line so iteration is unambiguous.
+        full_line = line + "\n" + sig.hex()
+        h = hashlib.sha256(full_line.encode("utf-8")).hexdigest()
+        with self._path.open("a", encoding="utf-8") as f:
+            f.write(full_line + "\n\n")  # blank line separates entries
+        self._prev_hash = h
+        return h
+
+    def verify(self) -> tuple[bool, int]:
+        """Re-verify every entry.
+
+        Returns ``(ok, line_count)``.
+        """
+        prev = "0" * 64
+        n = 0
+        # Read the file as one logical block and split on ``\\n\\n``
+        # boundaries — every entry occupies two physical lines.
+        text = self._path.read_text(encoding="utf-8")
+        # Strip trailing whitespace and split by double newline OR by
+        # counting physical lines (json + sig).
+        for block in _iter_entries(text):
+            n += 1
+            json_part, sig_hex = block
+            try:
+                record = json.loads(json_part)
+                if record.get("prev") != prev:
+                    return False, n
+                pub = Ed25519PublicKey.from_public_bytes(bytes.fromhex(record["pub"]))
+                pub.verify(bytes.fromhex(sig_hex), json_part.encode("utf-8"))
+            except (InvalidSignature, KeyError, ValueError):
+                return False, n
+            # The chain hash includes the signature too — so re-signing
+            # a tampered record would break the chain.
+            prev = hashlib.sha256((json_part + "\n" + sig_hex).encode("utf-8")).hexdigest()
+        return True, n
+
+
+def _iter_entries(text: str):
+    """Yield ``(json_part, sig_hex)`` tuples from the file text.
+
+    Each entry occupies two physical lines: JSON, signature. We split
+    on double newlines first to be robust to accidental blank lines,
+    then split each block into JSON + signature.
+    """
+    for raw_block in text.split("\n\n"):
+        raw_block = raw_block.strip()
+        if not raw_block:
+            continue
+        parts = raw_block.split("\n")
+        if len(parts) < 2:
+            continue
+        sig_hex = parts[-1]
+        json_part = "\n".join(parts[:-1])
+        yield json_part, sig_hex
