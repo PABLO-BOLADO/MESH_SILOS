@@ -18,6 +18,7 @@ Sprint 2 upgrades:
 
 from __future__ import annotations
 
+import logging
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -245,8 +246,14 @@ def _profile_meta(
                 cached = cache.lookup(*cache_key, mtime_ns, sha)
                 if cached is not None:
                     return ColumnMeta(asset=asset, column=column, header=column, signature=cached)
-        except Exception:
-            pass
+        except Exception as exc:
+            # v0.8.18: was ``except Exception: pass``. That is how the
+            # cache spent its whole life broken -- a cross-thread
+            # ProgrammingError on every call, swallowed here, with the DPIA
+            # listing the cache as a verified control and zero rows ever
+            # written. A cache miss degrades to "profile it"; a cache that
+            # cannot function at all says so.
+            _note_cache_failure(cache, "lookup", exc)
 
     values: list[object] = []
     for v in c.values(asset.name, column):
@@ -283,10 +290,28 @@ def _profile_meta(
             if p.exists():
                 mtime_ns, sha = SignatureCache.fingerprint_file(p)
                 cache.store(*cache_key, mtime_ns, sha, sig_live)
-        except Exception:
-            pass
+        except Exception as exc:
+            # Same reasoning as the lookup path: a silent store failure is
+            # how this looked healthy for its entire life.
+            _note_cache_failure(cache, "store", exc)
 
     return ColumnMeta(asset=asset, column=column, header=column, signature=sig_live)
+
+
+def _note_cache_failure(cache, op: str, exc: BaseException) -> None:
+    """Route a cache failure to the cache's own counter, if it has one.
+
+    Tolerates a cache stand-in without ``note_failure`` so a test double
+    cannot crash the weave it is instrumenting.
+    """
+    record = getattr(cache, "note_failure", None)
+    if callable(record):
+        record(op, exc)
+    else:
+        logging.getLogger(__name__).warning(
+            "profile cache %s failed (%s: %s); profiling continues without it.",
+            op, type(exc).__name__, exc,
+        )
 
 
 #: Column types for which a Bloom sketch is worth computing.

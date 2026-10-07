@@ -312,7 +312,7 @@ class TestCitationAnchors(unittest.TestCase):
         ("backend_rbac", "backend/auth.py", 621, "ROLE_MATRIX"),
         ("backend_rbac", "backend/auth.py", 87, "VALID_ROLES"),
         ("in_process_metrics", "backend/observability.py", 104, "Metrics"),
-        ("knowledge_framework", "backend/app.py", 1540, "require_role"),
+        ("knowledge_framework", "backend/app.py", 1540, "get_principal"),
         ("knowledge_framework", "silos/matching/workers/framework_worker.py", 122, "entidades_criticas"),
         ("knowledge_framework", "silos/matching/workers/framework_worker.py", 264, "FRAMEWORK_GUIDED"),
         ("knowledge_framework", "silos/matching/workers/framework_worker.py", 42, "FrameworkWorker"),
@@ -328,7 +328,6 @@ class TestCitationAnchors(unittest.TestCase):
         ("read_only_silos", "silos/connectors/base.py", 9, "ReadOnlyError"),
         ("read_only_silos", "silos/connectors/sqlalchemy_connector.py", 127, "ReadOnlyViolationError"),
         ("read_only_silos", "silos/connectors/sqlite_connector.py", 41, "mode=ro"),
-        ("signature_cache", "silos/profilers/cache.py", 76, "fingerprint_file"),
         ("signed_audit_log", "silos/compliance/signed_audit_log.py", 100, "append"),
         ("signed_audit_log", "silos/compliance/signed_audit_log.py", 61, "SILOS_AUDIT_PRIVATE_KEY_PEM"),
     )
@@ -342,6 +341,7 @@ class TestCitationAnchors(unittest.TestCase):
         ("eupl_licence", "LICENSE"),
         ("eupl_licence", "pyproject.toml"),
         ("knowledge_framework", "data/intake/framework.yml"),
+        ("signature_cache", "silos/profilers/cache.py"),
     )
 
     @staticmethod

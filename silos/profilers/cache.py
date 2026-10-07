@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import sqlite3
 import threading
 import time
@@ -30,6 +31,8 @@ from pathlib import Path
 from typing import Iterable
 
 from ..core import DistSignature
+
+logger = logging.getLogger(__name__)
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS signatures (
@@ -61,10 +64,43 @@ class SignatureCache:
         self._path = Path(path)
         self._path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
-        self._conn = sqlite3.connect(self._path, isolation_level=None)
+        self._conn = sqlite3.connect(self._path, isolation_level=None, check_same_thread=False)
+        # v0.8.18: ``check_same_thread=False`` was missing, so every call
+        # from the orchestrator's ThreadPoolExecutor raised
+        # ``ProgrammingError: SQLite objects created in a thread can only be
+        # used in that same thread`` -- and the two ``except Exception:
+        # pass`` blocks around the cache calls swallowed it. The cache had
+        # therefore written **zero rows and read zero rows**, since it was
+        # introduced, while the DPIA listed it as a verified control.
+        #
+        # The flag is safe because every access goes through ``self._lock``
+        # below; it does not make the connection thread-safe on its own, it
+        # tells SQLite not to refuse the cross-thread use that the lock
+        # already serialises.
         self._conn.row_factory = sqlite3.Row
+        #: Failures seen on this cache, ``{'lookup': 3, 'store': 1}``. An
+        #: instance attribute rather than a module global, so one cache
+        #: cannot pollute another's report and a test can assert on it.
+        self.failures: dict[str, int] = {}
         with self._lock:
             self._conn.executescript(_SCHEMA)
+
+    def note_failure(self, op: str, exc: BaseException) -> None:
+        """Record a cache failure and say so once, out loud.
+
+        The cache is an optimisation: failing to read or write it must not
+        stop a weave. But it must not fail *silently* either -- that is how
+        this class spent its whole life inert while the DPIA listed it as a
+        verified control.
+        """
+        n = self.failures.get(op, 0) + 1
+        self.failures[op] = n
+        if n == 1:
+            logger.warning(
+                "profile cache %s failed (%s: %s); profiling continues without it. "
+                "Further %s failures are counted, not logged.",
+                op, type(exc).__name__, exc, op,
+            )
 
     def close(self) -> None:
         with self._lock:

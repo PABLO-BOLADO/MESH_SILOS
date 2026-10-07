@@ -24,6 +24,7 @@ still owed by whoever has network access.
 
 from __future__ import annotations
 
+import glob
 import unittest
 from pathlib import Path
 
@@ -70,10 +71,18 @@ class TestUiReachesTheWheel(unittest.TestCase):
             msg="pyproject.toml no longer declares the UI as package data for `silos`",
         )
 
+        # NOT Path.glob(".../**"). That pattern only yields *files* on
+        # Python 3.13+; on 3.11 and 3.12 -- both declared-supported --
+        # `**` is directories-only and the set comes back empty, so the
+        # test failed on two of the three versions the package claims.
+        # setuptools resolves package-data with ``glob.glob(recursive=True)``,
+        # so reproduce that call exactly.
         matched = {
-            p.relative_to(REPO).as_posix()
-            for p in (REPO / "silos").glob("frontend/out/**")
-            if p.is_file()
+            Path(p).relative_to(REPO).as_posix()
+            for p in glob.glob(
+                str(REPO / "silos" / "frontend" / "out" / "**"), recursive=True
+            )
+            if Path(p).is_file()
         }
         actual = {
             p.relative_to(REPO).as_posix()

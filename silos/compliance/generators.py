@@ -98,8 +98,17 @@ VERIFIED_CONTROLS: dict[str, str] = {
         "in that list, so these documents are not covered by it."
     ),
     "signature_cache": (
-        "`silos/profilers/cache.py:76` fingerprints each source file as "
-        "`(mtime_ns, sha256)` and keys the profile cache on that pair."
+        "`silos/profilers/cache.py` fingerprints each source file as "
+        "`(mtime_ns, sha256)` and keys the profile cache on that pair, so a "
+        "changed source is re-profiled and an unchanged one is not. "
+        "**Opt-in**: `cache_path` defaults to `None`, so it is off unless a "
+        "caller asks for it, and at small data sizes it measured *slower* than "
+        "profiling directly, because it re-hashes every file on every lookup. "
+        "It is an optimisation, not a control. It was also inert until v0.8.18: "
+        "the SQLite connection was opened without `check_same_thread=False`, so "
+        "every call from the orchestrator's thread pool raised `ProgrammingError` "
+        "and the surrounding `except Exception: pass` swallowed it -- zero rows "
+        "written and zero read, for the whole life of the feature."
     ),
     "payroll_exclusion": (
         "`EXCLUDED_PATTERNS` (`silos/core.py:84`) flags a payroll-class header; "
