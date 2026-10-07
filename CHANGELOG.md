@@ -51,6 +51,62 @@ exists to prevent, one line up and still unguarded.
 
 Both files are now left alone and reported when they already exist.
 
+### 0.8.11 — two P0 data leaks closed
+
+**No tag.** Found by an independent release gate that ran the real pipeline and
+scanned the emitted files, rather than reading the claims about them.
+
+**Art. 9 pairs in artefacts.** The DPIA stated that "the exporters only ever
+receive the promoted subset, so `REDUCED` pairs never reach an artefact". It was
+false: `cmd_export` computed a promoted subset and then handed nine writers the
+unfiltered pair list anyway. Measured on the synthetic bank, the exported
+crosswalk held 363 rows where `verify` produced 28, including a `REDUCED` pair
+on an `orientacion_sexual` column. `cmd_export`, `cmd_verify` and `cmd_map` now
+route through one `promoted_pairs()` helper, and the seven shared artefacts are
+byte-identical between the two commands (sha256-checked) — the invariant
+`cmd_export`'s own docstring already promised.
+
+`NO` pairs are dropped too. A crosswalk is the assertion that two columns are the
+same key; shipping 2146 rows asserting they are *not* is a deny-list nobody
+asked for. `weave.json` still keeps every pair, so nothing is lost.
+
+**Raw rows in prose.** `IdentifierWorker` rendered `sample_redacted[0]` into its
+rationale, and the rationale reaches `weave.json` and `map.html`: 88 occurrences
+of live email, phone, NIF and IBAN. The field called "redacted" was not. The
+rationale now names both columns with their ctype, row count, distinct count,
+value-length range and sensitivity class — strictly more discriminating evidence
+than the sample value it used to carry. 88 → 0, with promotion unchanged at
+23 MATCH / 5 CANDIDATE_LIKELY.
+
+Both regression tests were proven non-vacuous by reintroducing each leak: they
+failed with exactly the 12 blocked-column hits and the 88 raw occurrences, then
+passed again once restored.
+
+**Still open, and asserted by the tests rather than hidden:** the Art. 9 guard is
+self-pair-only, so a *cross*-pair of two Art. 9 columns still promotes normally
+and those column names still reach artefacts. That needs a column-level
+control, not a promotion filter.
+
+### 0.8.10 — the read-only claim named an exception nothing raises
+
+**No tag.**
+
+`ReadOnlyError` is declared in `silos/connectors/base.py` and the Protocol says
+every connector MUST raise it on a write call — but no connector anywhere in the
+tree raises it, and the DPIA repeated that as a present-tense fact.
+
+Read-only does hold. It is enforced somewhere else, and the claim now says where:
+SQLite silos open as `file:<path>?mode=ro` so the write fails inside SQLite
+itself; SQL-backed silos go through a `before_cursor_execute` hook that raises
+`ReadOnlyViolationError`; the file connectors have no write path to guard at all.
+`ReadOnlyError` is the *declared* contract, and today each connector is closed by
+a stronger mechanism instead.
+
+That is a weaker-sounding sentence than the one it replaces, and it is the true
+one. A DPO reading "no connector raises `ReadOnlyError`" learns something they can
+verify; reading "the contract raises it" would have sent them looking for code
+that does not exist.
+
 ### 0.8.8 - air-gap was leaking a real DNS query
 
 **No tag.**
