@@ -166,6 +166,25 @@ contract.
   structurally, never by listening to it.
 * The GitHub Actions workflow has never executed — it needs a Linux
   runner.
+* **The built wheel has never been inspected.** `python -m build`
+  requires `setuptools`, which is absent from every interpreter on this
+  host, and there is no network to fetch it. The UI is staged into
+  `silos/frontend/out` and the packaging *inputs* are asserted by
+  `tests/unit/test_ui_packaging.py` — the staged copy is current, the
+  `package-data` glob matches all 112 files under setuptools' own
+  recursive-glob semantics, and `MANIFEST.in`'s `prune frontend` does
+  not reach `silos/frontend` — but nobody has run a build and listed
+  the wheel. Serving from a site-packages-shaped tree is proven
+  (`/` 200, a hashed asset 200, `/docs` still 404); the wheel is not.
+  The same applies to `pip install silos[all]`, which needs PyPI.
+* **`LICENSE` is a notice, not the licence.** It names EUPL-1.2 and
+  links to the official text, which is the customary copyleft notice —
+  but EUPL-1.2 §1 conditions use on copying the Licence, and the text
+  itself is not in the repository. For a product whose premise is an
+  air-gapped, EU-hosted deployment, "read it at joinup.ec.europa.eu" is
+  a network dependency on a legal document. One file drop fixes it.
+  Not done here because reproducing licence text from memory is worse
+  than pointing at the source.
 * The master prompt mandates Mistral-7B (SLM-1) and DeepSeek-R1
   (SLM-2). SILOS ships with a 1.7B EuroLLM instead, on the grounds
   that the mandated models are heavier than a laptop-class,
