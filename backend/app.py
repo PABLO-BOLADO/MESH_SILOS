@@ -52,6 +52,7 @@ self-fulfilling stub.
 
 from __future__ import annotations
 
+import hashlib
 import ipaddress
 import json
 import logging
@@ -1540,7 +1541,6 @@ def save_intake(
     _INTAKE_DIR.mkdir(parents=True, exist_ok=True)
     target = _INTAKE_DIR / "framework.yml"
     target.write_text(req.framework_yaml, encoding="utf-8")
-    import hashlib
 
     digest = hashlib.sha256(req.framework_yaml.encode("utf-8")).hexdigest()
     _state.project.append_audit(
@@ -1553,6 +1553,179 @@ def save_intake(
         },
     )
     return {"ok": True, "path": str(target), "sha256": digest, "bytes": len(req.framework_yaml)}
+
+
+class IntakeDocumentRequest(BaseModel):
+    """A local document the analyst wants mined for framework evidence."""
+
+    filename: str = Field(..., min_length=1, max_length=255)
+    content_base64: str = Field(..., min_length=1)
+
+    @field_validator("filename")
+    @classmethod
+    def _safe_filename(cls, v: str) -> str:
+        """The client filename is a *label*, never a path.
+
+        ``../../etc/passwd`` and ``C:\\windows\\x.pdf`` are both legal
+        upload names in the wild and neither may influence where anything
+        lands on disk, so the stored name is derived from the bytes, not
+        from this string (see ``_document_id``). We still reject control
+        characters and path separators here so the audit log cannot be
+        fed newlines.
+        """
+        if any(ch in v for ch in ("/", "\\", "\x00")) or any(ord(ch) < 32 for ch in v):
+            raise ValueError("filename must not contain path separators or control characters")
+        return v
+
+    @field_validator("content_base64")
+    @classmethod
+    def _bounded(cls, v: str) -> str:
+        cap = int(os.environ.get("SILOS_INTAKE_MAX_DOC_BYTES", str(8 * 1024 * 1024)))
+        if len(v) > (cap * 4) // 3 + 8:
+            raise ValueError(f"content_base64 exceeds {cap} bytes of decoded document")
+        return v
+
+
+def _document_id(filename: str, raw: bytes) -> str:
+    """Storage name for an intake document: content-addressed, never client-controlled."""
+    # Local import: silos.fabric.__init__ pulls the whole exporter
+    # registry, and the backend has no business loading it to name a file.
+    from silos.fabric.identifiers import slugify
+
+    digest = hashlib.sha256(raw).hexdigest()[:16]
+    suffix = Path(filename).suffix.lower()
+    stem = slugify(Path(filename).stem, max_length=40, fallback="document")
+    return f"{stem}-{digest}{suffix}"
+
+
+@app.post("/api/intake/document", status_code=200)
+def intake_document(
+    req: IntakeDocumentRequest,
+    principal: Principal = Depends(get_principal),
+    request: Request = None,
+    _: None = Depends(_reject_if_oversize),
+) -> dict[str, Any]:
+    """Extract text from an uploaded document and persist only the redacted form.
+
+    The browser has no filesystem access in an air-gapped deployment, so
+    the document travels as base64 in the body (bounded by the global
+    request cap) and is written to a scratch file purely so
+    :func:`silos.extractors.extract` can dispatch on a real suffix.
+
+    Three properties this endpoint is built to hold:
+
+    1. **No raw PII is ever persisted.** The scratch file is deleted in a
+       ``finally`` regardless of outcome, and the only artefact that
+       survives is the redacted text. An operator reading the intake
+       directory sees pseudonyms, never the mailbox the document held.
+    2. **The client filename cannot choose a path.** Storage names are
+       ``slugify(stem)-<sha256 prefix><suffix>``, so traversal is not
+       reachable even if the validator above were removed.
+    3. **Degradation is reported, not faked.** A scanned PDF with no text
+       layer returns ``warnings`` naming the OCR route instead of an
+       empty success, and a format whose backend is missing returns 501
+       with the install hint rather than pretending to have read it.
+    """
+    require_role(principal, "POST /intake/document")
+    import base64
+
+    from silos.extractors import (
+        SUPPORTED_SUFFIXES,
+        ExtractionError,
+        ExtractionUnavailable,
+        extract,
+    )
+
+    suffix = Path(req.filename).suffix.lower()
+    if suffix not in SUPPORTED_SUFFIXES:
+        raise HTTPException(
+            status_code=415,
+            detail=(
+                f"unsupported document type '{suffix or '(none)'}'. "
+                f"supported: {', '.join(SUPPORTED_SUFFIXES)}"
+            ),
+        )
+    try:
+        raw = base64.b64decode(req.content_base64, validate=True)
+    except Exception:
+        raise HTTPException(status_code=400, detail="content_base64 is not valid base64") from None
+
+    _INTAKE_DIR.mkdir(parents=True, exist_ok=True)
+    scratch_dir = _INTAKE_DIR / "_scratch"
+    scratch_dir.mkdir(parents=True, exist_ok=True)
+    doc_id = _document_id(req.filename, raw)
+    # The scratch name keeps the real suffix on purpose: ``extract``
+    # dispatches on it, and a ``.part`` marker would make every document
+    # look unsupported.
+    scratch = scratch_dir / doc_id
+    raw_sha = hashlib.sha256(raw).hexdigest()
+
+    try:
+        scratch.write_bytes(raw)
+        # The extractor re-reads only this scratch path; it never opens
+        # anything the client named.
+        result = extract(scratch)
+    except ExtractionUnavailable as exc:
+        raise HTTPException(status_code=501, detail=f"extractor unavailable: {exc}") from None
+    except ExtractionError as exc:
+        raise HTTPException(status_code=422, detail=f"could not extract document: {exc}") from None
+    finally:
+        scratch.unlink(missing_ok=True)
+
+    out_dir = _INTAKE_DIR / "documents"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    stored = out_dir / f"{doc_id}.txt"
+    stored.write_text(result.text, encoding="utf-8")
+    digest = hashlib.sha256(result.text.encode("utf-8")).hexdigest()
+
+    _state.project.append_audit(
+        "intake.document",
+        {
+            "document_id": doc_id,
+            "filename": req.filename,
+            "kind": result.kind,
+            "pages": result.pages,
+            "source_bytes": len(raw),
+            "source_sha256": raw_sha,
+            "redacted_bytes": len(result.text.encode("utf-8")),
+            "redacted_sha256": digest,
+            "redacted_kinds": list(result.redacted_kinds),
+            "warnings": list(result.warnings),
+            "path": str(stored),
+            "author": principal.sub,
+        },
+    )
+    return {
+        "ok": True,
+        "document_id": doc_id,
+        "path": str(stored),
+        "sha256": digest,
+        "text": result.text,
+        "kind": result.kind,
+        "pages": result.pages,
+        "warnings": list(result.warnings),
+        "redacted_kinds": list(result.redacted_kinds),
+        "source_bytes": len(raw),
+        "redacted_bytes": len(result.text.encode("utf-8")),
+    }
+
+
+@app.get("/api/intake/capabilities")
+def intake_capabilities(_: Principal = Depends(get_principal)) -> dict[str, Any]:
+    """What this installation can actually read right now.
+
+    Same purpose as ``silos.connectors.unavailable_schemes()``: the UI
+    hides the upload control for a format this machine cannot decode,
+    instead of accepting a file and failing after the analyst has
+    already typed around it.
+    """
+    from silos.extractors import SUPPORTED_FORMATS, available_formats, unavailable_formats
+
+    return {
+        "formats": list(SUPPORTED_FORMATS),
+        "available": available_formats(),
+        "unavailable": unavailable_formats(),
+    }
 
 
 @app.get("/air-gap")

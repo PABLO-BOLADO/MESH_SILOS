@@ -25,7 +25,6 @@ def probe(key: str, token: str, sandbox: dict) -> tuple[str, str, dict]:
     handler runs, so a malformed body would answer 422 and hide whether
     authorization opened or closed.
     """
-    h = {"Authorization": f"Bearer {token}"}
     csv_uri = f"csv:{sandbox['csv']}"
 
     if key == "POST /auth/token":
@@ -54,6 +53,13 @@ def probe(key: str, token: str, sandbox: dict) -> tuple[str, str, dict]:
         return "POST", "/api/review", {"json": {"pair_key": "crm.email<->erp.mail", "decision": "accept"}}
     if key == "POST /intake/save":
         return "POST", "/api/intake/save", {"json": {"framework_yaml": "empresa:\n  nombre: Test\n"}}
+    if key == "POST /intake/document":
+        # ``require_role`` runs before the suffix check, and an
+        # unsupported type answers 415. So an allowed role sees 415 and
+        # a denied role sees 403 — exactly the discrimination this table
+        # needs, without a role probe writing a document to disk.
+        return "POST", "/api/intake/document", {"json": {"filename": "probe.exe",
+                                                        "content_base64": "AA=="}}
     if key == "POST /auth/logout":
         return "POST", "/api/auth/logout", {}
     if key == "GET /jobs/{job_id}":
@@ -80,6 +86,9 @@ def authorizes(status: int) -> bool:
     404 counts: an allowed role that asks for a target which does not
     exist (``GET /jobs/nope``), or that fails a domain precondition
     (``POST /jobs/weave`` with no silos registered), still got past the
-    gate. 401/403/405 never count.
+    gate. 415 counts for the same reason: an upload endpoint that refuses
+    an unsupported file type has already decided *who* may call it, and
+    415 is never emitted by an authorization guard in this app. 401/403/405
+    never count.
     """
-    return status < 400 or status == 404
+    return status < 400 or status in (404, 415)
