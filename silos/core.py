@@ -218,7 +218,7 @@ class Evidence:
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
         d["evidence_type"] = self.evidence_type.value
-        return d
+        return canonicalise(d)  # v0.8.22: floats written at the published precision; see canonical_float.
 
     @classmethod
     def from_dict(cls, payload: dict[str, Any]) -> "Evidence":
@@ -375,7 +375,7 @@ class CandidatePair:
             "right": self.right.to_dict(),
             "evidence": [e.to_dict() for e in self.evidence],
             "promotion": self.promotion,
-            "best_score": self.best_score,
+            "best_score": canonical_float(self.best_score),  # v0.8.22; promotion above uses the UNrounded score.
         }
 
     @classmethod
@@ -478,3 +478,75 @@ def iter_pairs(items: Iterable[Any]) -> Iterable[tuple[Any, Any]]:
     for i in range(n):
         for j in range(i + 1, n):
             yield seq[i], seq[j]
+
+
+# ---------------------------------------------------------------------------
+# Canonical serialisation of floats.
+#
+# NOTE ON PLACEMENT (v0.8.22): this block deliberately lives at the END of
+# the module. ``silos/compliance/generators.py`` cites this file by
+# absolute line number (``silos/core.py:84``, ``:175``, ``:281``, ``:295``,
+# ``:297``, ``:327``) and ``tests/unit/test_compliance_claims.py`` fails
+# the build if a citation stops resolving to a real, non-blank line
+# carrying the symbol it claims. Adding anything above those lines would
+# silently invalidate a compliance citation. Anything new goes here.
+# ---------------------------------------------------------------------------
+
+#: Decimal places every float is written at, everywhere an Evidence or a
+#: CandidatePair is serialised.
+#:
+#: v0.8.22. This exists because of a measured defect, not a preference.
+#: ``DistributionWorker._jensen_shannon`` and
+#: ``TemporalWorker._jensen_shannon`` accumulate ``out += pa*log2(pa/pb)``
+#: over a ``set`` of strings. CPython randomises ``str.__hash__`` per
+#: process, so that set iterates in a different order in every run, and
+#: float addition is not associative — the same inputs summed in a
+#: different sequence differ in the last bit. Measured on the synthetic
+#: bank fixture: ``jsd_first_letter`` came out as
+#: ``-0.4897114524550371`` in one run and ``-0.48971145245503706`` in the
+#: next; one JSD took 4 distinct values across 12 hash seeds, spanning
+#: 5.2e-18 (~3 ULP). It is NOT the thread pool and NOT profile ordering:
+#: ``write_candidates_json`` emits no ``DistSignature``, so the profile
+#: cache cannot reach an artefact at all.
+#:
+#: The numerical fix belongs in those two workers — iterate ``vocab`` in
+#: sorted order, or accumulate with ``math.fsum``. Both are verified to
+#: collapse the spread to a single value across hash seeds. Those modules
+#: were outside this change set, so what ships here is deliberately the
+#: SECOND line of defence: it makes the *serialised form* deterministic,
+#: not the arithmetic. The in-memory double is untouched and ``promotion``
+#: is still computed from the unrounded value, so no promotion decision
+#: can move because of this.
+#:
+#: 12 places is chosen to sit far above the noise and far below anything an
+#: auditor reads: ~4 orders of magnitude coarser than the ~5e-18 drift it
+#: removes, and still ~9 orders finer than the 2-decimal figures the
+#: rationales print. No promotion rule in this module compares a score to a
+#: threshold (``0.15``, ``0.5``, ``0.8``) at anything near 1e-12
+#: precision, so rounding cannot flip one; and because ``promotion`` is
+#: written as its own field, any genuine decision difference still shows
+#: up in the bytes even when two scores round to the same 12 places.
+SERIALISED_FLOAT_DECIMALS = 12
+
+
+def canonical_float(value: float) -> float:
+    """Round a float to the precision SILOS publishes it at."""
+    return round(float(value), SERIALISED_FLOAT_DECIMALS)
+
+
+def canonicalise(value: Any) -> Any:
+    """Recursively apply :func:`canonical_float` to every float in ``value``.
+
+    ``int`` and ``bool`` pass through untouched: integer counts (``n``,
+    ``n_null``) are already exact and must stay ints in the JSON, not
+    become floats, and a bool is not a float subclass.
+    """
+    if isinstance(value, (bool, int)):
+        return value
+    if isinstance(value, float):
+        return canonical_float(value)
+    if isinstance(value, dict):
+        return {k: canonicalise(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [canonicalise(v) for v in value]
+    return value

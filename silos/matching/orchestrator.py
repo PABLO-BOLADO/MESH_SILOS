@@ -124,6 +124,11 @@ def weave(
             pool.submit(_profile_meta, c, m.asset, m.column, cache, cfg): i
             for i, (c, m) in enumerate(_connector_for_meta(connectors, metas))
         }
+        # v0.8.22: ``as_completed`` is safe HERE and only here. Each result
+        # is written into its own pre-assigned slot (``metas[i]``), so the
+        # completion order cannot reach the output — ``metas`` comes out in
+        # manifest order regardless. Step 4/5 was different: it appended to
+        # the EvidenceGraph, where insertion order *is* the artefact order.
         for fut in as_completed(futures):
             i = futures[fut]
             metas[i] = fut.result()
@@ -191,7 +196,21 @@ def weave(
             on_progress(f"worker {w.worker_id} scoring {len(pairs)} pairs")
         with ThreadPoolExecutor(max_workers=min(4, max(1, len(pairs)))) as pool:
             futures = [pool.submit(_score_all, w, metas[i], metas[j]) for i, j in pairs]
-            for fut in as_completed(futures):
+            # v0.8.22: consume results in SUBMISSION order, not in
+            # completion order. ``as_completed`` yields whichever pair
+            # happened to finish first, and ``EvidenceGraph`` preserves
+            # insertion order in ``_pairs`` — so the emission order, the
+            # ``_audit`` order, and therefore every downstream artefact
+            # (weave.json, audit.jsonl, the compliance bundle) changed from
+            # run to run while holding exactly the same 363 pairs. The pair
+            # SET was stable; only the bytes were not.
+            #
+            # This does NOT serialise the pool. Every future is still
+            # submitted up front, so the 4 workers still overlap; only the
+            # *consumption* of their results is reordered. ``fut.result()``
+            # blocks on that one future, and by the time the last one is
+            # reached every worker is long since done.
+            for fut in futures:
                 lr, rr, evs = fut.result()
                 for ev in evs:
                     graph.add(lr, rr, ev)
