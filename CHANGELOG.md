@@ -51,6 +51,40 @@ exists to prevent, one line up and still unguarded.
 
 Both files are now left alone and reported when they already exist.
 
+### 0.8.22 — a broken source said so in the driver's vocabulary
+
+**No tag.**
+
+A file that is not a SQLite database surfaced `sqlite3.DatabaseError`
+straight through the connector: a driver type naming neither the silo
+nor the fact that this is a *source* problem. `ConnectorSourceError` now
+names the boundary and which silo and file failed, preserving the driver
+exception as `__cause__`. It deliberately does not inherit from
+`ReadOnlyError` — a corrupt file is not a refused write, and conflating
+them tells an operator their silo is protected when it is broken.
+
+### 0.8.21 — the CLI printed numbers that were not the numbers it produced
+
+**No tag.**
+
+`silos inspect` exited 1 with **no output at all** on a default Windows
+console: the line ended `rows≈N`, the console was cp1252, and
+`UnicodeEncodeError` killed the command. The user saw a traceback
+instead of the answer to "can silos read this file?" — on the command
+most likely to be run first on a new data source. The characters are now
+ASCII, and `silos/cli.py` reconfigures stdout/stderr with
+`errors="replace"` so a console cannot die on a glyph the CLI chose to
+print. All ten subcommands survive a real cp1252 stream.
+
+Two numbers were also wrong in the same way:
+
+* `verify` printed `4 artefact(s)` with a literal 4 while hashing ten;
+* `fixtures` returned a manifest listing five files while six were on
+  disk — `customers_pt.sqlite` was built and never reported, so a
+  consumer reading the manifest silently skipped a silo.
+
+Both are now derived rather than written down.
+
 ### 0.8.20 — read-only is now true, and the data-root boundary is closed
 
 **No tag.**
