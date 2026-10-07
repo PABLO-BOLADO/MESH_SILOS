@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Iterable, Sequence
 
 from ..connectors.base import Connector, SiloAsset
-from ..core import PII, ColumnRef, CType, DistSignature, Evidence, EvidenceType
+from ..core import PII, CandidatePair, ColumnRef, CType, DistSignature, Evidence, EvidenceType
 from ..profilers.cache import SignatureCache
 from ..profilers.pii import pii_for
 from ..profilers.stats import signature_from_values
@@ -146,6 +146,10 @@ def weave(
             _attach_bloom_sketch(m)
 
     # ---- 3b. payroll / GDPR Art. 9 self-pairs --------------------------
+    # This block only ever added a *self*-pair (ref, ref), so the guard it
+    # installed was self-pair only. Step 6 below extends it to every
+    # cross-pair. The self-pairs stay: they are how the auditor sees a
+    # protected column flagged on its own, even if no worker ever paired it.
     for m in metas:
         if m.signature.pii == PII.PAYROLL:
             ref = _ref(m)
@@ -153,7 +157,7 @@ def weave(
                 ref,
                 ref,
                 Evidence(
-                    worker_id="payroll_guard",
+                    worker_id=PAYROLL_GUARD_WORKER,
                     score=1.0,
                     rationale=f"Column header {m.header!r} matches payroll exclusion patterns.",
                     evidence_type=EvidenceType.EXCLUSION,
@@ -165,7 +169,7 @@ def weave(
                 ref,
                 ref,
                 Evidence(
-                    worker_id="gdpr_art9_guard",
+                    worker_id=ART9_GUARD_WORKER,
                     score=1.0,
                     rationale=f"Column header {m.header!r} matches GDPR Art. 9 patterns.",
                     evidence_type=EvidenceType.SPECIAL,
@@ -190,6 +194,10 @@ def weave(
                 lr, rr, evs = fut.result()
                 for ev in evs:
                     graph.add(lr, rr, ev)
+
+    # ---- 6. column-level Art. 9 / payroll guard -----------------------
+    # Runs after the workers, so it sees every pair any worker proposed.
+    _guard_protected_columns(graph, metas)
 
     if cache is not None:
         cache.close()
@@ -264,7 +272,7 @@ def _profile_meta(
         digit_ratio=sig.digit_ratio,
         alpha_ratio=sig.alpha_ratio,
         space_ratio=sig.space_ratio,
-        sample_redacted=sig.sample_redacted,
+        sample_values=sig.sample_values,
     )
 
     if cache is not None and asset.location:
@@ -325,7 +333,7 @@ def _attach_bloom_sketch(meta: ColumnMeta) -> None:
     try:
         from .workers.structural_worker import _bloom_for
 
-        values = [v for v in sig.sample_redacted
+        values = [v for v in sig.sample_values
                   if isinstance(v, str) and v.strip()]
         if not values:
             return
@@ -336,6 +344,104 @@ def _attach_bloom_sketch(meta: ColumnMeta) -> None:
 
 def _ref(m: ColumnMeta) -> ColumnRef:
     return ColumnRef(silo=m.asset.silo, asset=m.asset.name, column=m.column)
+
+
+#: ``worker_id`` -> ``EvidenceType`` for the two column-level guards. Shared
+#: with the tests so a pair cannot be demoted by an unattributable record.
+ART9_GUARD_WORKER = "gdpr_art9_guard"
+PAYROLL_GUARD_WORKER = "payroll_guard"
+
+_GUARD_WORKERS: frozenset = frozenset({ART9_GUARD_WORKER, PAYROLL_GUARD_WORKER})
+
+
+def _guard_protected_columns(graph: EvidenceGraph, metas: Sequence[ColumnMeta]) -> None:
+    """Demote every pair that touches a special-category or payroll column.
+
+    Why this lives here and not in :mod:`silos.core`. A ``CandidatePair``
+    carries a :class:`ColumnRef` — silo, asset, column name — and no content
+    signature. Deciding "is this Art. 9?" needs ``pii_for(ctype, header)``,
+    and the ``ctype`` half comes from profiling the column's values. The
+    orchestrator is the only place holding both a pair and the signature it
+    was built from, so re-deriving the class inside ``core`` would mean a
+    second, divergent implementation of the classifier (header-only), which
+    would flag columns the profiler deliberately did not — a ``diagnostico``
+    integer column is not special-category to ``pii_for``. Reusing the
+    profiler's own verdict is the only version that cannot drift.
+
+    The two classes stay distinct controls, per the master prompt:
+
+    * ``PII.PAYROLL`` -> ``EvidenceType.EXCLUSION`` -> promotion ``EXCLUDED``.
+      Removed from the promoted set entirely.
+    * ``PII.SPECIAL`` -> ``EvidenceType.SPECIAL`` -> promotion ``REDUCED``.
+      Present in the evidence graph for the auditor, never promoted.
+
+    Payroll wins when a pair has one side of each: the stricter control.
+
+    This deliberately shadows, rather than replaces, ``CandidatePair``'s
+    evidence. The worker evidence stays on the pair so the DPO can still see
+    *why* the pair looked matchable before it was blocked.
+    """
+    pii_by_ref: dict[ColumnRef, PII] = {_ref(m): m.signature.pii for m in metas}
+
+    for pair in list(graph.all_pairs()):
+        left_pii = pii_by_ref.get(pair.left)
+        right_pii = pii_by_ref.get(pair.right)
+        already = {e.evidence_type for e in pair.evidence}
+        present = {e.worker_id for e in pair.evidence}
+
+        if left_pii is PII.PAYROLL or right_pii is PII.PAYROLL:
+            if EvidenceType.EXCLUSION in already:
+                continue
+            graph.add(
+                pair.left,
+                pair.right,
+                Evidence(
+                    worker_id=PAYROLL_GUARD_WORKER,
+                    score=1.0,
+                    rationale=(
+                        "Pair excluded: "
+                        + _protected_names(pair, (left_pii, right_pii), PII.PAYROLL)
+                        + " classified payroll (hard exclusion, master prompt 2.6)."
+                    ),
+                    evidence_type=EvidenceType.EXCLUSION,
+                ),
+            )
+        elif left_pii is PII.SPECIAL or right_pii is PII.SPECIAL:
+            if EvidenceType.SPECIAL in already:
+                continue
+            if PAYROLL_GUARD_WORKER in present:
+                continue
+            graph.add(
+                pair.left,
+                pair.right,
+                Evidence(
+                    worker_id=ART9_GUARD_WORKER,
+                    score=1.0,
+                    rationale=(
+                        "Pair reduced: "
+                        + _protected_names(pair, (left_pii, right_pii), PII.SPECIAL)
+                        + " classified GDPR Art. 9 special category; neither "
+                          "side may be promoted."
+                    ),
+                    evidence_type=EvidenceType.SPECIAL,
+                ),
+            )
+
+
+def _protected_names(
+    pair: CandidatePair, sides: tuple[PII | None, PII | None], want: PII
+) -> str:
+    """Name the columns that actually triggered the block.
+
+    Both sides can be protected and they can differ, so naming only
+    ``pair.left`` would attribute a right-side block to an innocent column.
+    """
+    hits = [
+        ref.column
+        for ref, pii in ((pair.left, sides[0]), (pair.right, sides[1]))
+        if pii is want
+    ]
+    return ", ".join(repr(c) for c in hits)
 
 
 def _score_pair(worker: Worker, left: ColumnMeta, right: ColumnMeta):

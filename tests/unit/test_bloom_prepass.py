@@ -40,7 +40,7 @@ def _sig(values, ctype=CType.NIF_ES, n=None):
         lang=None,
         pii=PII.NONE,
         ctype=ctype,
-        sample_redacted=tuple(values),
+        sample_values=tuple(values),
     )
 
 
@@ -87,7 +87,7 @@ class TestBloomPrePass(unittest.TestCase):
     def test_does_not_read_the_connector(self):
         """Regression: the first version re-read the column and cost 4x."""
         m = self._meta([f"1234567{i}A" for i in range(20)])
-        connector = _ReadsAreCounted(list(m.signature.sample_redacted))
+        connector = _ReadsAreCounted(list(m.signature.sample_values))
         before = connector.reads
         _attach_bloom_sketch(m)
         self.assertEqual(

@@ -77,7 +77,7 @@ def signature_from_iterable(
         pass
 
     # Sample kept for UI display (first N).
-    # P0 (2026-10): ``sample_redacted`` is MISNAMED — these are verbatim
+    # P0 (2026-10): ``sample_values`` is MISNAMED — these are verbatim
     # column values, not redacted ones. See the full note at the same
     # assignment in :mod:`silos.profilers.stats`; do not pseudonymise the
     # reservoir, it silently destroys the overlap, histogram, month-
@@ -101,7 +101,7 @@ def signature_from_iterable(
         digit_ratio=0.0,
         alpha_ratio=0.0,
         space_ratio=0.0,
-        sample_redacted=sample,
+        sample_values=sample,
     )
 
 

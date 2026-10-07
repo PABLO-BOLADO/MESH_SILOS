@@ -260,7 +260,7 @@ class SemanticWorker:
                 "column": left.column,
                 "header": left.header,
                 "ctype": left.signature.ctype.value,
-                "samples": left.signature.sample_redacted,
+                "samples": left.signature.sample_values,
             },
             "right": {
                 "silo": right.asset.silo,
@@ -268,7 +268,7 @@ class SemanticWorker:
                 "column": right.column,
                 "header": right.header,
                 "ctype": right.signature.ctype.value,
-                "samples": right.signature.sample_redacted,
+                "samples": right.signature.sample_values,
             },
         }
 

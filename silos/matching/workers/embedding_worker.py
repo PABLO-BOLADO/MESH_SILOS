@@ -52,19 +52,19 @@ class EmbeddingWorker:
                 yield i, j
 
     def evidence(self, left: ColumnMeta, right: ColumnMeta) -> Iterable[Evidence]:
-        if not left.signature.sample_redacted or not right.signature.sample_redacted:
+        if not left.signature.sample_values or not right.signature.sample_values:
             return
 
         # Compute centroid embedding for each column.
         l_centroid: tuple[float, ...] | None = None
-        for s in left.signature.sample_redacted[:32]:
+        for s in left.signature.sample_values[:32]:
             e = _hash_embed(str(s))
             if l_centroid is None:
                 l_centroid = list(e)
             else:
                 l_centroid = [a + b for a, b in zip(l_centroid, e)]
         r_centroid: tuple[float, ...] | None = None
-        for s in right.signature.sample_redacted[:32]:
+        for s in right.signature.sample_values[:32]:
             e = _hash_embed(str(s))
             if r_centroid is None:
                 r_centroid = list(e)

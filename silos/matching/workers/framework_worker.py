@@ -213,8 +213,8 @@ class FrameworkWorker:
         ]
         shapes = [s for s in shapes if s]
         if shapes:
-            l_vals = tuple(left.signature.sample_redacted)
-            r_vals = tuple(right.signature.sample_redacted)
+            l_vals = tuple(left.signature.sample_values)
+            r_vals = tuple(right.signature.sample_values)
             if l_vals and r_vals:
                 for shape in shapes:
                     try:

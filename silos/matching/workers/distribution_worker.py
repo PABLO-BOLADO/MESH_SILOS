@@ -109,10 +109,10 @@ class DistributionWorker:
         # First-letter histograms.
         p: Counter[str] = Counter()
         q: Counter[str] = Counter()
-        for s in left.signature.sample_redacted:
+        for s in left.signature.sample_values:
             if isinstance(s, str) and s:
                 p[s[0].lower()] += 1
-        for s in right.signature.sample_redacted:
+        for s in right.signature.sample_values:
             if isinstance(s, str) and s:
                 q[s[0].lower()] += 1
         if not p or not q:

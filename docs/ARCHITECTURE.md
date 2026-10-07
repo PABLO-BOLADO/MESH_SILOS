@@ -42,7 +42,7 @@ graph (§3) makes every claim traceable instead of asking you to trust a score.
                 │  (stats.py)  │  no PII detection, no network
                 └──────┬───────┘
                        │  values → DistSignature
-                       │  (ctype, null_ratio, min/max, sample_redacted)
+                       │  (ctype, null_ratio, min/max, sample_values)
                        ▼
                 ┌──────────────┐
                 │  Signature   │  the only thing workers ever see
@@ -96,7 +96,7 @@ Four record types, all in `silos/core.py`, all `@dataclass(frozen=True)`.
 
 | Type | Holds | Why frozen |
 |---|---|---|
-| `DistSignature` | `ctype`, `null_ratio`, `min`, `max`, `sample_redacted`, extras | It is a *claim about a column*. If it can change, nothing downstream can be trusted. |
+| `DistSignature` | `ctype`, `null_ratio`, `min`, `max`, `sample_values`, extras | It is a *claim about a column*. If it can change, nothing downstream can be trusted. |
 | `Evidence` | `evidence_type`, `score`, `rationale`, `worker_id`, extras | Evidence is append-only. Mutating evidence would silently rewrite the audit history. |
 | `CandidatePair` | `left`, `right`, `evidence[]`, `confidence` | The unit of promotion. Its `promotion` is *derived*, never stored. |
 | `ColumnMeta` | `asset`, `column`, `header`, `signature`, `extras` | Frozen, but `extras` is a mutable dict by design — the documented escape hatch for pre-computed artefacts (`workers/base.py:18-23`). |
@@ -357,7 +357,7 @@ likely to hand to an auditor. Nothing re-hashes or redacts it on the way out.
 Note that the source comment is wrong about this: `stats.py:43-44` justifies
 leaving values in the signature by arguing "the orchestrator never sees the
 values downstream; the samples are only used in the UI". Both halves are
-false — the orchestrator's workers read `sample_redacted` directly (see the
+false — the orchestrator's workers read `sample_values` directly (see the
 `IdentifierWorker` citation above), and `weave.json` is not the UI.
 
 ### 8.7 Two worker registries disagree — resolved in v0.7.3

@@ -301,7 +301,7 @@ class TestDistSignatureSerialisation(unittest.TestCase):
             n=10, n_null=2, n_uniq_estimate=8, lang="en",
             pii=PII.MEDIUM, ctype=CType.EMAIL,
             min_len=5, max_len=20,
-            sample_redacted=("a@b.com", "c@d.com"),
+            sample_values=("a@b.com", "c@d.com"),
         )
         again = DistSignature.from_dict(sig.to_dict())
         self.assertEqual(sig, again)

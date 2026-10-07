@@ -51,7 +51,7 @@ def _meta(column: str, samples: tuple[str, ...], *,
         silo="s", name=asset, kind="table", columns=(column,))
     sig = DistSignature(
         n=len(samples), n_null=0, n_uniq_estimate=len(set(samples)),
-        lang=None, pii=PII.NONE, ctype=ctype, sample_redacted=samples,
+        lang=None, pii=PII.NONE, ctype=ctype, sample_values=samples,
     )
     from silos.matching.workers.base import ColumnMeta
 

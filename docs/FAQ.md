@@ -93,7 +93,7 @@ parts: what SILOS *does*, what SILOS *writes*, and what *you* still have to do.
   `extras["examples"]` (`silos/matching/workers/value_overlap_worker.py:272`).
 - `IdentifierWorker` embeds a raw sample value in its free-text `rationale`
   (`silos/matching/workers/identifier_worker.py:62-63`).
-- The field is named `sample_redacted` and it is **not** redacted —
+- The field is named `sample_values` and it is **not** redacted —
   `silos/profilers/stats.py:41-44` says so explicitly.
 
 Verified: running `silos verify` on the synthetic fixture produces a

@@ -42,7 +42,7 @@ one product is two audit stories.
 Why the prompt is redacted but still provable
 --------------------------------------------
 The reasoner prompt carries real column samples
-(``DistSignature.sample_redacted`` — the name is aspirational, the
+(``DistSignature.sample_values`` — the name is aspirational, the
 values are verbatim column content) and the system prompt embeds
 identifier-shaped examples. Writing that verbatim would put personal
 data into a new artefact in cleartext, which is precisely what RGPD

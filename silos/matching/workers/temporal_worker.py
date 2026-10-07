@@ -96,8 +96,8 @@ class TemporalWorker:
                 yield i, j
 
     def evidence(self, left: ColumnMeta, right: ColumnMeta) -> Iterable[Evidence]:
-        left_samples = [s for s in left.signature.sample_redacted if isinstance(s, str)]
-        right_samples = [s for s in right.signature.sample_redacted if isinstance(s, str)]
+        left_samples = [s for s in left.signature.sample_values if isinstance(s, str)]
+        right_samples = [s for s in right.signature.sample_values if isinstance(s, str)]
         if not left_samples or not right_samples:
             return
 

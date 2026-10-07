@@ -41,7 +41,7 @@ class TestSignature(unittest.TestCase):
         payload = sig.to_dict()
         self.assertEqual(payload["ctype"], sig.ctype.value)
         # Keys we expect.
-        for k in ("n", "n_null", "length_buckets", "prefix_hist", "sample_redacted"):
+        for k in ("n", "n_null", "length_buckets", "prefix_hist", "sample_values"):
             self.assertIn(k, payload)
 
 

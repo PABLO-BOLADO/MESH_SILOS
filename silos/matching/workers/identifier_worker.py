@@ -57,7 +57,7 @@ class IdentifierWorker:
         """Describe a column by *metadata only* — never by its values.
 
         P0 (2026-10). This used to render
-        ``signature.sample_redacted[0]`` into the rationale "for the
+        ``signature.sample_values[0]`` into the rationale "for the
         reviewer". Despite the field name, that sample is **verbatim
         column content** — it is what
         :mod:`silos.profilers.stats` put there, unredacted. The

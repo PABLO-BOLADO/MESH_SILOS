@@ -18,7 +18,7 @@ from silos.matching.workers.temporal_worker import TemporalWorker
 def _sig(ctype: CType, pii: PII = PII.NONE, samples: tuple = ()) -> DistSignature:
     return DistSignature(
         n=100, n_null=0, n_uniq_estimate=95, lang=None,
-        pii=pii, ctype=ctype, sample_redacted=samples,
+        pii=pii, ctype=ctype, sample_values=samples,
     )
 
 

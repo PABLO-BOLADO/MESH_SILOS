@@ -412,7 +412,7 @@ class DistSignature:
     digit_ratio: float = 0.0
     alpha_ratio: float = 0.0
     space_ratio: float = 0.0
-    sample_redacted: tuple[str, ...] = field(default_factory=tuple)
+    sample_values: tuple[str, ...] = field(default_factory=tuple)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -432,7 +432,7 @@ class DistSignature:
             "digit_ratio": self.digit_ratio,
             "alpha_ratio": self.alpha_ratio,
             "space_ratio": self.space_ratio,
-            "sample_redacted": list(self.sample_redacted),
+            "sample_values": list(self.sample_values),
         }
 
     @classmethod
@@ -454,7 +454,11 @@ class DistSignature:
             digit_ratio=float(payload.get("digit_ratio", 0.0)),
             alpha_ratio=float(payload.get("alpha_ratio", 0.0)),
             space_ratio=float(payload.get("space_ratio", 0.0)),
-            sample_redacted=tuple(payload.get("sample_redacted") or ()),
+            # Pre-0.8.11 caches serialised this under the aspirational name
+            # ``sample_redacted``; read it so an existing cache still loads.
+            sample_values=tuple(
+                payload.get("sample_values") or payload.get("sample_redacted") or ()
+            ),
         )
 
 

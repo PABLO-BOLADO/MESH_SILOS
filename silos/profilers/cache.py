@@ -128,7 +128,7 @@ class SignatureCache:
         """Persist one signature.
 
         P0 (2026-10) — LATENT LEAK PATH, dormant but real.
-        ``DistSignature.to_dict()`` copies ``sample_redacted`` verbatim,
+        ``DistSignature.to_dict()`` copies ``sample_values`` verbatim,
         so every row value this cache stores is written to SQLite in
         cleartext under a field name that claims it was redacted. It is
         not reachable from the shipped CLI today only because
@@ -139,7 +139,7 @@ class SignatureCache:
         signature straight back to the workers, so masking on write
         would silently degrade matching on every run after the first —
         see the note in :mod:`silos.profilers.stats`. The durable fix is
-        the ``sample_redacted`` -> ``sample_values`` rename, after which
+        the ``sample_values`` -> ``sample_values`` rename, after which
         this becomes honest naming rather than a lie.
         """
         payload = json.dumps(signature.to_dict(), sort_keys=True, ensure_ascii=False)

@@ -88,7 +88,7 @@ def signature_from_values(
         min_lex = max_lex = None
 
     # ---- sample (first N) ----------------------------------------------
-    # P0 (2026-10): ``DistSignature.sample_redacted`` is MISNAMED. What
+    # P0 (2026-10): ``DistSignature.sample_values`` is MISNAMED. What
     # goes in here is verbatim column content — real emails, NIFs, IBANs,
     # phone numbers. The "redacted" in the name has never been true.
     #
@@ -132,5 +132,5 @@ def signature_from_values(
         digit_ratio=digit_ratio,
         alpha_ratio=alpha_ratio,
         space_ratio=space_ratio,
-        sample_redacted=sample,
+        sample_values=sample,
     )

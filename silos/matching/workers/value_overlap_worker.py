@@ -42,7 +42,7 @@ It emits two evidence types:
 
 ## Cost
 
-Sets are built from ``signature.sample_redacted`` (≤ 256 samples), so
+Sets are built from ``signature.sample_values`` (≤ 256 samples), so
 the worker is O(1) in the underlying row count — it never scans the
 full column. That keeps it usable at the 1M-row scale.
 """
@@ -140,7 +140,7 @@ def _value_set(sig) -> set[str]:
     concepts stay distinct.
     """
     out: set[str] = set()
-    for s in sig.sample_redacted:
+    for s in sig.sample_values:
         if not isinstance(s, str):
             continue
         v = s.strip().lower()
@@ -159,14 +159,14 @@ class ValueOverlapWorker:
     def candidates(self, metas: list[ColumnMeta]) -> Iterable[tuple[int, int]]:
         # Every pair with enough samples on both sides. The sample cap
         # keeps this cheap; we are scoring sample sets, not columns.
-        eligible = [i for i, m in enumerate(metas) if len(m.signature.sample_redacted) >= _MIN_SAMPLES]
+        eligible = [i for i, m in enumerate(metas) if len(m.signature.sample_values) >= _MIN_SAMPLES]
         for a in range(len(eligible)):
             for b in range(a + 1, len(eligible)):
                 yield eligible[a], eligible[b]
 
     def evidence(self, left: ColumnMeta, right: ColumnMeta) -> Iterable[Evidence]:
         lsig, rsig = left.signature, right.signature
-        if len(lsig.sample_redacted) < _MIN_SAMPLES or len(rsig.sample_redacted) < _MIN_SAMPLES:
+        if len(lsig.sample_values) < _MIN_SAMPLES or len(rsig.sample_values) < _MIN_SAMPLES:
             return
 
         lvals = _value_set(lsig)

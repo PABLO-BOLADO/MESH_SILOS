@@ -33,7 +33,7 @@ from silos.slm.reasoner import (
 def _sig(ctype: CType = CType.NAME, samples=("Ana", "Bruno", "Carla")) -> DistSignature:
     return DistSignature(
         n=3, n_null=0, n_uniq_estimate=3, lang=None,
-        pii=PII.NONE, ctype=ctype, sample_redacted=samples,
+        pii=PII.NONE, ctype=ctype, sample_values=samples,
     )
 
 

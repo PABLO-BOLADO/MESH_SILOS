@@ -346,7 +346,7 @@ def _pair_metas():
             signature=DistSignature(n=2, n_null=0, n_uniq_estimate=2, lang=None,
                                     pii=PII.NONE, ctype=CType.EMAIL,
                                     min_len=5, max_len=5,
-                                    sample_redacted=("a@b.es", "c@d.es")),
+                                    sample_values=("a@b.es", "c@d.es")),
         )
 
     return meta("a", "x"), meta("b", "y")

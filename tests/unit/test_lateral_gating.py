@@ -32,7 +32,7 @@ def _meta(silo: str, col: str, ctype: CType, *, min_len: int = 0,
                                 n_uniq_estimate=len(samples), lang=None,
                                 pii=PII.NONE, ctype=ctype,
                                 min_len=min_len, max_len=max_len,
-                                sample_redacted=samples),
+                                sample_values=samples),
     )
 
 

@@ -18,7 +18,7 @@ def meta(silo, asset, col, ctype=CType.NAME, samples=("Ana",)):
         column=col,
         header=col,
         signature=DistSignature(
-            n=1, n_null=0, n_uniq_estimate=1, lang=None, pii=PII.NONE, ctype=ctype, sample_redacted=samples
+            n=1, n_null=0, n_uniq_estimate=1, lang=None, pii=PII.NONE, ctype=ctype, sample_values=samples
         ),
     )
 

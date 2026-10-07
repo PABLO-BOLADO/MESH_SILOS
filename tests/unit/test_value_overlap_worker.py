@@ -30,7 +30,7 @@ def _meta(column: str, samples: list[str], *, ctype=CType.ENUM,
         lang=None,
         pii=PII.NONE,
         ctype=ctype,
-        sample_redacted=tuple(samples),
+        sample_values=tuple(samples),
     )
     return ColumnMeta(asset=asset, column=column, header=column, signature=sig)
 
