@@ -24,9 +24,34 @@ import json
 import logging
 from pathlib import Path
 
-from gguf import GGUFWriter
-
 logger = logging.getLogger(__name__)
+
+#: Shown when the optional ``gguf`` package is missing. A module constant
+#: so a test can assert the exact instructions the user is shown.
+#: ASCII only: this string reaches a Windows console through cp1252,
+#: which cannot encode a right-arrow and would raise instead of printing.
+GGUF_INSTALL_HINT = (
+    "HF-to-GGUF conversion needs the gguf package (pure Python, no system "
+    "binaries). Install it offline, e.g. from a local wheelhouse: "
+    "pip install 'silos[train]'"
+)
+
+
+def _load_gguf_writer():
+    """Import ``GGUFWriter`` lazily, or explain how to install it.
+
+    v0.8.6: this used to be a module-scope ``from gguf import
+    GGUFWriter``, which meant ``import silos.slm.train.hf2gguf`` raised
+    ``ModuleNotFoundError`` on any machine without the ``train`` extra —
+    the only unguarded optional import left in the package. Every other
+    optional dependency loads this way, so a missing backend degrades to
+    an explanation rather than breaking the import.
+    """
+    try:
+        from gguf import GGUFWriter
+    except ImportError as exc:  # pragma: no cover - depends on env
+        raise ModuleNotFoundError(GGUF_INSTALL_HINT, name="gguf") from exc
+    return GGUFWriter
 
 
 # HF name → GGUF name mapping for the Llama family.
@@ -126,7 +151,7 @@ def convert_hf_to_gguf(model_dir: str | Path, out_path: str | Path, *, arch: str
     rms_eps = cfg.get("rms_norm_eps", 1e-6)
     vocab_size = cfg.get("vocab_size", 32000)
 
-    writer = GGUFWriter(str(out_path), arch)
+    writer = _load_gguf_writer()(str(out_path), arch)
 
     # Required metadata.
     writer.add_context_length(ctx_len)
