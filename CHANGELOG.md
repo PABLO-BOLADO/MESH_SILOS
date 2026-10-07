@@ -16,12 +16,13 @@ is as short as the evidence allows — it is not padded.
 skipped; the release notes were skipped with it. It means the git history, not
 this file, is the only record of what those five patches did.
 
-0.8.0 through 0.8.4 are likewise untagged, and each entry carries a **No tag.**
+0.8.0 through 0.8.8 are likewise untagged, and each entry carries a **No tag.**
 line rather than a link. They are reconstructed from the commit subjects and
-bodies of `beddb56`, `8cc35f0`, `4ffba09`, `159c2e8` and `e3f1ef9`. Note also
-that `pyproject.toml` still reads `version = "0.7.7"` while the tree is well
-past it: the version metadata has not been bumped for the 0.8.x line, so the
-installed package understates what it contains.
+bodies of `beddb56`, `8cc35f0`, `4ffba09`, `159c2e8`, `e3f1ef9`, `cab6f5e`,
+`ffd2f73`, `25b043c` and `be76c4a`. The version metadata was finally aligned
+to the tree in 0.8.8: `pyproject.toml` and `silos.__version__` had both been
+left reading `0.7.7` while the code sat eight releases later, so the
+installed package understated what it contained.
 
 ---
 
@@ -29,7 +30,7 @@ installed package understates what it contains.
 
 ### Fixed
 
-* `cmd_init` still overwrites an existing `README.md` — the bug that keeps
+* `cmd_init` still overwrites an existing `README.md` - the bug that keeps
   eating the repository README on every full test run
   (`silos/cli.py:141-149`, `tests/integration/test_cli.py:51-54`).
 
@@ -40,22 +41,93 @@ installed package understates what it contains.
 * Rewrote the README to describe what the tool actually does, with measured
   numbers instead of aspirations.
 
-### 0.8.5 — the Looker exporter emits LookML, not YAML
+### 0.8.8 - air-gap was leaking a real DNS query
 
-**Not yet committed or tagged.** In the working tree at the time of writing;
-recorded here because the behaviour already differs from what shipped in
-0.8.1.
+**No tag.**
+
+`silos/cli.py` installed its own socket guard *before* the canonical one. It
+patched only `socket.create_connection`, raised a bare `OSError` instead of
+`AirGapViolation`, and gated itself on `Silos_ALLOW_NETWORK` - a
+differently-spelled variable from the canonical `SILOS_ALLOW_NETWORK`. Because
+it installed first, `install_air_gap_guard()` was never reached on the
+console-script path.
+
+Measured before the fix: `guard_installed()` returned `False`, `probe()`
+reported `blocked=False` with three of three vectors escaping, and
+`getaddrinfo` performed an actual DNS lookup that returned `Errno 11001`.
+Bytes left the machine on a product whose headline promise is that it cannot.
+After the fix all four entry points are patched, `probe().blocked` is `True`,
+and the attempt raises `AirGapViolation` instead of querying.
+
+The honest remainder is now machine-readable: `UNGUARDED_ENTRY_POINTS` lists
+`gethostbyname`, `gethostbyname_ex`, `gethostbyaddr` and `getnameinfo` as
+**not** covered, and both branches of `probe().detail` say so. `connect_ex`
+is patched but cannot be behaviourally probed, because it signals refusal by
+returning an errno; `probe()` reports it as structurally rather than
+behaviourally covered.
+
+Also in 0.8.8:
+
+* **README** told every prospect that the nine route exporters do not exist
+  and that there is no `FrameworkWorker`. Both shipped in 0.8.0 and 0.8.1.
+  The test count read 510 against a real 858; the worker count read eight
+  against nine. `docs/LOOSE_ENDS.md` carried the same three falsehoods.
+* **The UI did not ship.** `frontend/out/` was gitignored, so `pip install
+  silos` produced an API-only product. `scripts/build_ui.py` now stages the
+  export into `silos/frontend/out` as package data; `next build` reports all
+  12 routes prerendered static, so no Node is needed at runtime. The degraded
+  message names the exact fix for a source checkout versus a wheel install.
+* **Citations rotted.** Removing the duplicate guard moved eight `file:line`
+  anchors in `silos/cli.py` and reworking intake moved another. All 30 are
+  re-verified against the file, and two tests now fail if one drifts again.
+
+### 0.8.7 - the DPIA stopped denying a control that shipped in 0.8.0
+
+**No tag.**
+
+The claim register listed `knowledge_framework` under `NOT_IMPLEMENTED` with
+the sentence "**nothing reads it**: no worker, profiler or exporter consumes
+`framework.yml`". Since v0.8.0 that was false - `FrameworkWorker` reads it,
+resolves `entidades_criticas` / `identificadores_esperados` and emits
+`FRAMEWORK_GUIDED`, and it is wired into `DEFAULT_WORKERS`. A DPO signing the
+DPIA would have been told the opposite of the truth.
+
+It moves to `VERIFIED_CONTROLS` with its citations, and names its precondition
+rather than overstating: it emits nothing unless `data/intake/framework.yml`
+exists, so a project that never ran intake classifies exactly as before.
+Context, not a decision. Five tests assert the claim against the code rather
+than the prose, so unwiring the worker now breaks a test.
+
+### 0.8.6 - the last unguarded optional import now degrades
+
+**No tag.**
+
+`from gguf import GGUFWriter` sat at module scope in
+`silos/slm/train/hf2gguf.py`, so importing the module raised
+`ModuleNotFoundError` on any machine without the `train` extra. Every other
+optional dependency in the package loaded lazily. The hint string is ASCII
+only: it reaches a Windows console through cp1252, which cannot encode a
+right-arrow and would raise instead of printing.
+
+### 0.8.5 - the Looker exporter emits LookML, not YAML
+
+**No tag.**
 
 `routes_to_looker.py` wrote `yaml.safe_dump` output into `.lkml` files. Looker
-does not read YAML — `.lkml` is a brace-delimited DSL with its own lexer, so
+does not read YAML - `.lkml` is a brace-delimited DSL with its own lexer, so
 the files were valid YAML that no Looker instance would have parsed. The
 exporter now emits LookML (`silos.project.lkml`, per-view
 `<silo>_<asset>.view.lkml`, per-explore `.explore.lkml`, and
 `silos.connection.lkml`). The registry entry in `silos/fabric/registry.py`
 describes the LookML shape.
 
+Two tests in `test_fabric_exporters.py` were asserting the defect: they called
+`yaml.safe_load` and passed precisely because the output was *not* LookML.
+They now assert brace balance and that each file declares exactly one root
+object of the kind its filename promises.
+
 No Looker instance exists in this air-gapped environment, so this is verified
-structurally — by parsing the emitted files back — and not by opening them in
+structurally - by parsing the emitted files back - and not by opening them in
 the tool.
 
 ---
