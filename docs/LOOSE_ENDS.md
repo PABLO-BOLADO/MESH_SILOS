@@ -232,14 +232,15 @@ float rounding in `silos/core.py` remains as a second line of defence.
   Still unverified: `pip install silos[all]` resolution against PyPI,
   and Python 3.13 — both need network or an interpreter that is not
   installed.
-* **`LICENSE` is a notice, not the licence.** It names EUPL-1.2 and
-  links to the official text, which is the customary copyleft notice —
-  but EUPL-1.2 §1 conditions use on copying the Licence, and the text
-  itself is not in the repository. For a product whose premise is an
-  air-gapped, EU-hosted deployment, "read it at joinup.ec.europa.eu" is
-  a network dependency on a legal document. One file drop fixes it.
-  Not done here because reproducing licence text from memory is worse
-  than pointing at the source.
+* **`LICENSE` carried the full EUPL-1.2 text.** Resolved in v0.8.26. It
+  was a 552-byte notice linking to joinup.ec.europa.eu, and EUPL-1.2
+  Article 5 obliges the Licensee to include a copy of the Licence with
+  every copy distributed. For a product whose premise is an air-gapped
+  EU-hosted deployment, that made the governing licence unreadable
+  without leaving the machine. The verbatim text is now in the file,
+  cited to OJ L 128/59 (Commission Implementing Decision (EU) 2017/863)
+  so a reader can verify it, with the project's own notice and the
+  "not certified without an external auditor" statement kept at the end.
 * The master prompt mandates Mistral-7B (SLM-1) and DeepSeek-R1
   (SLM-2). SILOS ships with a 1.7B EuroLLM instead, on the grounds
   that the mandated models are heavier than a laptop-class,
