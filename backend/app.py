@@ -1001,6 +1001,25 @@ def _remote_dsn_schemes() -> frozenset[str]:
 #: query parameters that connector reads as *local files*.
 _LOCAL_FILE_PARAMS_ATTR = "LOCAL_FILE_PARAMS"
 
+#: Attribute a ``dsn`` module publishes alongside its declaration: the union
+#: of every name in it, used for a dialect the table does not list. The bare
+#: ``sqlalchemy:`` scheme lets the caller choose the dialect, so "dialect not
+#: in the table" cannot mean "reads no local file" — that is the assumption
+#: the declaration exists to stop making.
+_LOCAL_FILE_PARAMS_UNION_ATTR = "TLS_LOCAL_FILE_PARAMS"
+
+
+def _declared_file_params(scheme: str) -> tuple[Any, dict[str, Any]] | None:
+    """``(module, declaration)`` published by ``scheme``'s factory module."""
+    factory = _connector_factories().get(scheme)
+    if factory is None:
+        return None
+    module = sys.modules.get(getattr(factory, "__module__", "") or "")
+    if module is None:
+        return None
+    declared = getattr(module, _LOCAL_FILE_PARAMS_ATTR, None)
+    return (module, declared) if isinstance(declared, dict) else None
+
 
 def _remote_local_files(scheme: str, uri: str) -> list[tuple[str, str]]:
     """``(param, path)`` for every local file a remote DSN would read.
@@ -1036,14 +1055,70 @@ def _remote_local_files(scheme: str, uri: str) -> list[tuple[str, str]]:
 
 def _remote_local_file_params(scheme: str) -> tuple[str, ...]:
     """Query parameters ``scheme``'s factory reads as local files."""
-    factory = _connector_factories().get(scheme)
-    if factory is None:
+    published = _declared_file_params(scheme)
+    if published is None:
         return ()
-    module = sys.modules.get(getattr(factory, "__module__", "") or "")
-    declared = getattr(module, _LOCAL_FILE_PARAMS_ATTR, None)
-    if not isinstance(declared, dict):
-        return ()
+    _module, declared = published
     return tuple(declared.get(scheme) or ())
+
+
+def _dsn_dialect(inner: str) -> str:
+    """The dialect half of a SQLAlchemy DSN (``postgresql+psycopg2`` ->
+    ``postgresql``), or ``""`` when there is no DSN to read."""
+    if "://" not in inner:
+        return ""
+    return urlsplit(inner).scheme.split("+", 1)[0].lower()
+
+
+def _dsn_local_file_params(scheme: str, inner: str) -> tuple[str, ...]:
+    """Query parameters the driver behind ``inner`` reads as local files.
+
+    The declaration is keyed by *dialect* rather than by registered scheme
+    (``sqlalchemy_connector.LOCAL_FILE_PARAMS``), because the registered
+    ``sqlalchemy:`` scheme takes the dialect from the DSN remainder:
+    ``sqlalchemy:redshift://...``. Keying it any other way would let the
+    caller choose a dialect and so choose what the boundary checks.
+
+    A dialect the declaration does not list gets the module's union. The
+    ``sqlalchemy:`` scheme accepts any dialect SQLAlchemy knows, and the
+    drivers behind them are not all installed here, so "not in the table"
+    is not evidence that no local file is read — it is only evidence that
+    nobody has written the entry down yet, and treating that as a clean
+    bill of health is the hole this closes.
+    """
+    published = _declared_file_params(scheme)
+    if published is None:
+        return ()
+    module, declared = published
+    dialect = _dsn_dialect(inner)
+    if dialect in declared:
+        return tuple(declared[dialect] or ())
+    union = getattr(module, _LOCAL_FILE_PARAMS_UNION_ATTR, None)
+    return tuple(union) if isinstance(union, (tuple, list)) else ()
+
+
+def _dsn_local_files(scheme: str, inner: str) -> list[tuple[str, str]]:
+    """``(param, path)`` for every local file a DSN's query string names.
+
+    A remote DSN's *database* is a server, so :func:`_dsn_database` returns
+    ``None`` and nothing is left to check — but SQLAlchemy copies the whole
+    query string into the driver's ``connect()`` unexamined, so the query
+    string is where this DSN names a local file. Same reasoning as
+    :func:`_remote_local_files`, one layer down.
+    """
+    names = _dsn_local_file_params(scheme, inner)
+    if not names:
+        return []
+    query = parse_qs(urlsplit(inner).query or "")
+    lowered = {name.lower() for name in names}
+    out: list[tuple[str, str]] = []
+    for name in sorted(query):
+        if name.lower() not in lowered:
+            continue
+        for value in query[name]:
+            if value:
+                out.append((name, value))
+    return out
 
 
 def _rewrite_query_values(remainder: str, replacements: dict[tuple[str, str], str]) -> str:
@@ -1412,6 +1487,18 @@ def _validate_uri(uri: str, *, root: Path | None = None) -> tuple[str, str]:
             return scheme, _rewrite_dsn_database(
                 inner, _require_within_root(uri, database, roots)
             )
+        # No local file in the *database* component, so the check above had
+        # nothing to do — but SQLAlchemy hands the query string to the driver
+        # unexamined, and a TLS parameter in it names a local file on this
+        # host. Governed by the connector's own declaration, and rewritten to
+        # the path that was checked for the same reason the database is.
+        replacements: dict[tuple[str, str], str] = {}
+        for _param, value in _dsn_local_files(scheme, inner):
+            replacements[(_param, value)] = str(
+                _require_within_root(uri, value, roots)
+            )
+        if replacements:
+            rest = _rewrite_query_values(rest, replacements)
         return scheme, rest
     # ``path``: the remainder is a filesystem path. Accept it absolute
     # as-is; otherwise treat it as relative to the first configured root.

@@ -199,6 +199,96 @@ def _refuse_write(conn, cursor, statement: str, parameters, context, executemany
         )
     return None
 
+# ---------------------------------------------------------------------------
+# Which query parameters name a local file.
+#
+# The boundary in ``backend/app.py`` classified this module as ``dsn`` and
+# checked only the URL's *database* component, on the reasoning that a
+# warehouse DSN has no local file in it. That is true of the database and
+# false of the query string: SQLAlchemy copies every query parameter into
+# the driver's ``connect()`` without validating it
+# (``dialects/postgresql/_psycopg_common.py`` does ``opts.update(url.query)``;
+# ``connectors/pyodbc.py`` does the same and then renders the result as an
+# ODBC connection string). The DBAPI behind the DSN then reads whatever the
+# parameter says, so
+# ``sqlalchemy+postgresql://host/db?sslkey=/home/user/client.key`` asks
+# psycopg2 to open a file outside the data root through the one branch that
+# was exempt from checking — the same shape as the ``credentials_path`` hole,
+# one layer down and in a different module.
+#
+# The parameters are declared here, next to the ``create_engine`` call that
+# hands them over, and ``backend.app`` governs exactly what this table names.
+# This is not documentation: a parameter read by a driver and absent from
+# this table is a parameter the data root does not check, and
+# ``tests/integration/test_tls_path_boundary.py`` fails.
+#
+# Keyed by *dialect*, not by registered scheme, because the registered
+# ``sqlalchemy:`` scheme takes the dialect from the DSN remainder
+# (``sqlalchemy:redshift://...``); the table is looked up by that dialect,
+# so a scheme can never widen or narrow what the driver reads.
+#
+# **What each entry is, and how far it was established.** No DB driver is
+# installed here, so the read end of every one of these is BLOCKED in this
+# environment and is asserted nowhere in the tests. What is established is
+# the *forwarding* — that SQLAlchemy passes the name to the driver
+# unexamined — which is the mechanism, and the driver documentation, which is
+# the list. Where a name comes from the installed SQLAlchemy sources it is
+# cited in the test; where it comes from driver documentation only, that is
+# stated as such rather than dressed up as a measurement.
+# ---------------------------------------------------------------------------
+
+#: dialect -> query parameters the driver behind it reads as a local file.
+#: ``sqlite`` is listed with none, deliberately: an absent dialect would be
+#: indistinguishable from an undeclared module, and its accepted parameters
+#: are a fixed non-path list (``uri``, ``timeout``, ``isolation_level``,
+#: ``detect_types``, ``check_same_thread``, ``cached_statements``).
+LOCAL_FILE_PARAMS: dict[str, tuple[str, ...]] = {
+    # libpq: client certificate, client key, CA bundle, CA directory, CRL.
+    # ``passfile`` names the .pgpass file and ``servicefile`` the service
+    # definition; both are libpq connection parameters (PG 12+ / libpq 9.x)
+    # and both are files.
+    "postgresql": (
+        "sslcert", "sslkey", "sslrootcert", "sslcapath", "sslcrl",
+        "passfile", "servicefile",
+    ),
+    # mysqlclient / PyMySQL. The first four are the ``ssl_*`` keys
+    # SQLAlchemy itself lifts into the driver's ``ssl`` dict
+    # (dialects/mysql/mysqldb.py); ``unix_socket`` and ``read_default_file``
+    # are local paths the DBAPI opens too.
+    "mysql": (
+        "ssl_ca", "ssl_cert", "ssl_key", "ssl_capath", "ssl_crl",
+        "unix_socket", "read_default_file",
+    ),
+    # ODBC. The dialect renders unrecognised parameters straight into the
+    # connection string, so the ODBC attribute list — not SQLAlchemy — is the
+    # surface. ``Certificate``/``ClientCertificate`` name a client
+    # certificate file and ``AttachDbFileName`` names a database file to
+    # attach. This entry is the least complete of the four and is asserted
+    # as such: see the module's honesty note in the test.
+    "mssql": (
+        "Certificate", "ClientCertificate", "AttachDbFileName",
+    ),
+    # python-oracledb / cx_Oracle: wallet and configuration directories.
+    "oracle": (
+        "wallet_location", "config_dir", "pki_dir", "secrets_dir",
+        "cclass_dir",
+    ),
+    "sqlite": (),
+}
+
+#: The union of every declared name, used for a dialect that is not in
+#: :data:`LOCAL_FILE_PARAMS`. The bare ``sqlalchemy:`` scheme lets the
+#: caller pick any dialect SQLAlchemy knows, so an unknown one cannot be
+#: treated as "reads no local file" — that is the assumption this whole
+#: table exists to stop making. Governing the union for an unlisted
+#: dialect costs nothing legitimate: every name in it is a path in the
+#: driver that accepts it, and a driver that does not accept a name was
+#: never going to read the file.
+TLS_LOCAL_FILE_PARAMS: tuple[str, ...] = tuple(
+    sorted({name for names in LOCAL_FILE_PARAMS.values() for name in names})
+)
+
+
 class SQLAlchemyConnector:
     """Wraps any SQLAlchemy-supported database in read-only mode.
 
