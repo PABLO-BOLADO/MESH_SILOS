@@ -240,7 +240,8 @@ _MISSING_UI = """\
                                script for what it does.
 
         The REST API is unaffected and fully usable:
-        http://127.0.0.1:{port}/docs"""
+        http://127.0.0.1:{port}/  (the API serves under /api; there is no browsable
+                reference: the OpenAPI shells are deliberately not public)"""
 
 #: Same problem, but the operator explicitly asked for a directory and we
 #: found none. Silently searching elsewhere would hide the real cause.
@@ -249,7 +250,8 @@ _BAD_FRONTEND_OUT = """\
         (no {env}/index.html). Starting API only on :{port}.
         Unset SILOS_FRONTEND_OUT to fall back to the bundled UI, or point
         it at a directory produced by `npm run build` in frontend/.
-        The REST API is unaffected: http://127.0.0.1:{port}/docs"""
+        http://127.0.0.1:{port}/  (the API serves under /api; there is no browsable
+                reference: the OpenAPI shells are deliberately not public)"""
 
 
 def _open_browser_when_ready(url: str) -> None:
@@ -278,18 +280,32 @@ def main() -> int:
         url = f"http://127.0.0.1:{_PORT}/"
         print(f"[silos] UI mounted from {static_dir}")
     else:
-        # No UI. Open /docs on OUR port rather than :3000: the old code
-        # pointed the browser at a dev server that was never started, so
-        # the operator landed on a connection error instead of the API
-        # reference that is actually running.
-        url = f"http://127.0.0.1:{_PORT}/docs"
+        # v0.8.30: this pointed the browser at ``/docs``, which the F7
+        # fix REMOVED -- the OpenAPI shells are deliberately not public,
+        # because a browser-hosted page fetches the whole schema without a
+        # bearer token. So the instruction printed on the first screen of
+        # an API-only deployment led to a 404. Measured: /docs, /redoc,
+        # /openapi.json and POST /auth/token all answer 404.
+        #
+        # There is no longer a browsable API reference. The honest
+        # instruction is the root, which serves the login page when the UI
+        # is present and a plain 404 otherwise, plus the two endpoints an
+        # operator actually needs first.
+        url = f"http://127.0.0.1:{_PORT}/"
         env = os.environ.get("SILOS_FRONTEND_OUT")
         if env:
             print(_BAD_FRONTEND_OUT.format(env=env, port=_PORT))
         else:
             print(_MISSING_UI.format(port=_PORT))
     print(f"[silos] Backend listening on {url}")
-    print("[silos] Auth:  POST /auth/token  (set $SILOS_BOOTSTRAP_USER + $SILOS_BOOTSTRAP_PASSWORD first)")
+    # v0.8.30: was `POST /auth/token`, which 404s -- the route is under
+    # the /api prefix. Verified against the live app.
+    print("[silos] Auth:  POST /api/auth/token  (set $SILOS_BOOTSTRAP_USER + $SILOS_BOOTSTRAP_PASSWORD first)")
+    # v0.8.30: the first draft of this line pointed at /api/version and
+    # /api/healthz/deep, which are 404. The real ones are unprefixed --
+    # verified against the live app, because getting this wrong a second
+    # time would defeat the point of fixing it the first time.
+    print("[silos] Check: GET /version (public), GET /healthz/deep and GET /api/silos (need that token)")
     print("[silos] Press Ctrl+C to stop.")
 
     _open_browser_when_ready(url)
