@@ -14,22 +14,26 @@ import { DEMO_OVERVIEW, DEMO_PAIRS, DEMO_AUDIT, DEMO_SILOS, DEMO_JOBS } from "./
 /**
  * Base URL for API calls.
  *
- * v0.6.2 — this defaulted to `/api`, but the FastAPI backend serves
- * every route at the **root** (`/overview`, `/silos`, `/pairs`, …);
- * there is no `/api` prefix anywhere in `backend/app.py`. Every call
- * therefore 404'd, `tryFetch` swallowed the error, and the UI silently
- * rendered demo fixtures forever. The product looked connected and
- * was not — which is precisely the failure mode the demo-data banner
- * exists to prevent, undermined from the other end.
+ * v0.6.2 changed this away from `/api` because the backend served
+ * every route at the root, so every call 404'd and the UI silently
+ * rendered demo fixtures forever.
  *
- * The default is now same-origin (empty string): `silos.launcher`
- * serves the API and the built UI from one port, so no prefix is
- * needed. Set `NEXT_PUBLIC_SILOS_API_URL` only when running
- * `npm run dev` against a backend on another port, e.g.
- * `http://127.0.0.1:8000`.
+ * v0.6.5 restores `/api`, for a second and decisive reason: the API
+ * and the frontend pages collided on four exact paths — `/silos`,
+ * `/audit`, `/compliance` and `/artifacts` were each both a JSON
+ * endpoint and an HTML page. The API routes register before the
+ * static mount and Starlette matches in order, so those four product
+ * pages returned 401 and did not exist at all. The business API moved
+ * under `/api` to end the collision class. The monitoring contract
+ * (`/healthz`, `/metrics`, `/version`, `/air-gap`) deliberately stays
+ * at the root, because Prometheus and a load balancer must not have to
+ * know about a prefix.
+ *
+ * Override with `NEXT_PUBLIC_SILOS_API_URL` when the API lives on a
+ * different host, e.g. `http://127.0.0.1:8000/api`.
  */
 const BACKEND_BASE =
-  (typeof process !== "undefined" && process.env.NEXT_PUBLIC_SILOS_API_URL) || "";
+  (typeof process !== "undefined" && process.env.NEXT_PUBLIC_SILOS_API_URL) || "/api";
 
 async function tryFetch<T>(path: string, fallback: T): Promise<T> {
   try {

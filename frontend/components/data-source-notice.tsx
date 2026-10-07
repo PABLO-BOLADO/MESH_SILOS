@@ -68,7 +68,11 @@ export function DataSourceBanner({ className }: { className?: string }) {
       <span className="t-label shrink-0">{tone.label}</span>
 
       {status === "demo" && (
-        <p className="t-meta min-w-0 flex-1">
+        /* `w-full sm:w-auto` + `sm:basis-0`: without an explicit basis the
+           flex-1 paragraph collapsed to its minimum content width and the
+           whole banner became a one-word-per-line column ~400px tall at
+           375px. Below sm it now takes its own full-width row. */
+        <p className="t-meta w-full min-w-0 flex-1 sm:w-auto sm:basis-0">
           <strong className="font-semibold">The backend is not connected.</strong>{" "}
           Every figure, table and graph below is a built-in fixture — not your
           data. Do not quote it in a report, a filing or a decision until{" "}
@@ -77,7 +81,7 @@ export function DataSourceBanner({ className }: { className?: string }) {
       )}
 
       {status === "error" && (
-        <p className="t-meta min-w-0 flex-1">
+        <p className="t-meta w-full min-w-0 flex-1 sm:w-auto sm:basis-0">
           <strong className="font-semibold">The backend answered but is unhealthy.</strong>{" "}
           Falling back to built-in fixtures, so the figures below are not
           trustworthy.
@@ -85,7 +89,7 @@ export function DataSourceBanner({ className }: { className?: string }) {
       )}
 
       {detail && (
-        <span className="t-mono min-w-0 flex-1 truncate opacity-70" title={detail}>
+        <span className="t-mono w-full min-w-0 truncate opacity-70 sm:w-auto sm:flex-1 sm:basis-0" title={detail}>
           {detail}
         </span>
       )}
@@ -175,7 +179,7 @@ export function DataSourceCallout({ className }: { className?: string }) {
           <AlertTriangle
             className={cn(
               "mt-0.5 h-4 w-4 shrink-0",
-              status === "error" ? "text-destructive" : "text-[var(--attention)]",
+              status === "error" ? "text-destructive" : "text-[var(--attention-ink)]",
             )}
             aria-hidden
           />

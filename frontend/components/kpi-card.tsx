@@ -25,7 +25,9 @@ interface KpiCardProps {
 
 const toneClasses: Record<Tone, string> = {
   match: "text-[var(--match)]",
-  candidate: "text-[var(--candidate)]",
+  // See globals.css: the light --candidate is a FILL (it backs --on-candidate)
+  // and measured 1.89:1 as text on --surface-2. The -ink token keeps the hue.
+  candidate: "text-[var(--candidate-ink)]",
   reduced: "text-[var(--reduced)]",
   excluded: "text-[var(--excluded)]",
   neutral: "text-foreground",

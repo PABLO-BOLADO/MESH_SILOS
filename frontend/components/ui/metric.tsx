@@ -20,10 +20,13 @@ export type MetricTone =
 const TONE_TEXT: Record<MetricTone, string> = {
   neutral: "text-foreground",
   match: "text-[var(--match)]",
-  candidate: "text-[var(--candidate)]",
+  // --candidate-ink, not --candidate: the fill token is tuned to sit BEHIND
+  // --on-candidate and measured 1.89:1 as a text colour on --surface-2.
+  candidate: "text-[var(--candidate-ink)]",
   reduced: "text-[var(--reduced)]",
   excluded: "text-[var(--excluded)]",
-  attention: "text-[var(--attention)]",
+  // Likewise: --attention measured 4.09:1 on --surface-2, --attention-ink 6.20:1.
+  attention: "text-[var(--attention-ink)]",
 };
 
 const TONE_RULE: Record<MetricTone, string> = {

@@ -50,7 +50,13 @@ export default function AuditPage() {
             </div>
             <div className="relative">
               <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
-              <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Filter by kind or payload…" className="pl-8 w-[280px]" />
+              <Input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Filter by kind or payload…"
+                aria-label="Filter audit entries by kind or payload"
+                className="pl-8 w-[280px]"
+              />
             </div>
           </CardHeader>
           <CardContent className="px-0 pt-0">

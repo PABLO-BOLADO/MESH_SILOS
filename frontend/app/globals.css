@@ -39,7 +39,10 @@
   --destructive: oklch(0.5 0.19 27);
   --destructive-foreground: oklch(0.99 0.004 27);
   --border: oklch(0.9 0.008 234);
-  --input: oklch(0.885 0.01 234);
+  /* Measured: --input is a control boundary, so WCAG 2.2 SC 1.4.11 applies
+     (>= 3:1 against the surface the field sits on). oklch(0.885) was 1.41:1
+     against --surface-2 — invisible as a field outline. */
+  --input: oklch(0.62 0.012 234);
   --ring: oklch(0.47 0.11 212);
   --radius: 0.5rem;
 
@@ -72,9 +75,19 @@
   --neutral: oklch(0.46 0.012 245);
   --on-neutral: oklch(0.99 0 0);
   --attention: oklch(0.6 0.16 62);
-  --on-attention: oklch(0.2 0.04 62);
+  /* 4.44:1 on --attention at oklch(0.2 0.04 62) — just under AA for a 12px
+     badge. Darkened to 4.61:1. */
+  --on-attention: oklch(0.18 0.05 62);
   --info: oklch(0.47 0.11 212);
   --on-info: oklch(0.99 0.004 200);
+
+  /* --- semantic INKS (the same hues, darkened for use as TEXT) ---------
+     --candidate and --attention are fills: they back a dark --on-* label,
+     which is why they are so light. Used directly as a text colour on a
+     light surface they measured 1.89:1 and 4.09:1 respectively. These two
+     carry the same hue so the semantic still reads, at 5.55:1 / 6.20:1. */
+  --candidate-ink: oklch(0.52 0.13 82);
+  --attention-ink: oklch(0.5 0.13 62);
 }
 
 .dark {
@@ -95,7 +108,7 @@
   --destructive: oklch(0.76 0.16 27);
   --destructive-foreground: oklch(0.17 0.03 27);
   --border: oklch(0.32 0.016 250);
-  --input: oklch(0.345 0.018 250);
+  --input: oklch(0.56 0.018 250);
   --ring: oklch(0.79 0.105 205);
 
   --surface-1: oklch(0.195 0.016 250);
@@ -127,6 +140,11 @@
   --on-attention: oklch(0.19 0.04 75);
   --info: oklch(0.79 0.105 205);
   --on-info: oklch(0.17 0.02 250);
+
+  /* Dark mode already passes with the fill tokens (9.42:1 / 8.99:1), but the
+     inks are declared in both themes so no component has to branch. */
+  --candidate-ink: oklch(0.84 0.14 82);
+  --attention-ink: oklch(0.8 0.15 75);
 }
 
 @theme inline {
@@ -169,6 +187,8 @@
   --color-on-neutral: var(--on-neutral);
   --color-attention: var(--attention);
   --color-on-attention: var(--on-attention);
+  --color-candidate-ink: var(--candidate-ink);
+  --color-attention-ink: var(--attention-ink);
   --color-info: var(--info);
   --color-on-info: var(--on-info);
 

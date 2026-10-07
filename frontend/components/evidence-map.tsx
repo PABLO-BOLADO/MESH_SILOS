@@ -7,11 +7,17 @@
  * imperative `fit` / `search` / `clearSearch` handle) — every existing caller
  * keeps working.
  *
- * The one substantive change: colours are read from the active theme's CSS
- * custom properties instead of hard-coded hex. The previous version painted the
- * graph with light-mode hex values, so in dark mode the graph had light labels
- * on a dark canvas and was effectively unreadable. The palette is re-read
- * whenever the theme class on <html> flips.
+ * Palette note: cytoscape 3.x parses colours with its own legacy parser and
+ * CANNOT read `oklch()`. Reading the raw custom property handed it
+ * `oklch(...)`, which it re-serialised as `lab(...)` and then rejected
+ * ("The style property `background-color: lab(...)` is invalid"), silently
+ * falling back to its default grey #999 in BOTH themes. The palette below is
+ * therefore two explicit hex sets, one per theme, whose values are the measured
+ * sRGB renderings of the matching globals.css tokens.
+ *
+ * Label note: the label glyph colour and the label halo colour are different
+ * jobs. Both used to be `--foreground`, which paints every label as a solid ink
+ * bar with ink glyphs on top — a measured 1.0:1.
  */
 
 import * as React from "react";
@@ -58,41 +64,53 @@ interface Palette {
   nodeInk: string;
   silo: string;
   labelInk: string;
+  labelHalo: string;
   highlight: string;
 }
 
-const FALLBACK: Palette = {
-  match: "#2f7d51",
-  candidate: "#b07d2a",
-  reduced: "#6b4fa8",
-  excluded: "#b3372c",
-  neutral: "#7a8290",
-  node: "#2b5c73",
-  nodeInk: "#ffffff",
-  silo: "#1f5f7a",
-  labelInk: "#e6edf3",
-  highlight: "#2f7d51",
+/**
+ * Measured sRGB renderings of the globals.css tokens, one set per theme.
+ * light: --layer-ops #006770 · --primary #006775 · --match #00663a ·
+ *        --candidate #eab444 · --reduced #6444a1 · --excluded #b3241f ·
+ *        --neutral #53595e · --foreground #111820 · --surface-1 #ecf1f4
+ * dark : --layer-ops #56d3da · --primary #5aceda · --match #5ad791 ·
+ *        --candidate #f8c153 · --reduced #bfa6ff · --excluded #ff8b7d ·
+ *        --neutral #a2a9af · --foreground #edf1f2 · --surface-1 #0f161c
+ */
+const LIGHT_PALETTE: Palette = {
+  match: "#00663a",
+  candidate: "#eab444",
+  reduced: "#6444a1",
+  excluded: "#b3241f",
+  neutral: "#53595e",
+  node: "#006770",
+  nodeInk: "#f9fdfd",
+  silo: "#006775",
+  labelInk: "#111820",
+  labelHalo: "#ecf1f4",
+  highlight: "#00663a",
 };
 
+const DARK_PALETTE: Palette = {
+  match: "#5ad791",
+  candidate: "#f8c153",
+  reduced: "#bfa6ff",
+  excluded: "#ff8b7d",
+  neutral: "#a2a9af",
+  node: "#56d3da",
+  nodeInk: "#091018",
+  silo: "#5aceda",
+  labelInk: "#edf1f2",
+  labelHalo: "#0f161c",
+  highlight: "#5ad791",
+};
+
+/** next-themes puts `.dark` on <html>; that class is the only switch needed. */
 function readPalette(): Palette {
-  if (typeof window === "undefined") return FALLBACK;
-  const cs = getComputedStyle(document.documentElement);
-  const v = (name: string, fallback: string) => {
-    const raw = cs.getPropertyValue(name).trim();
-    return raw || fallback;
-  };
-  return {
-    match: v("--match", FALLBACK.match),
-    candidate: v("--candidate", FALLBACK.candidate),
-    reduced: v("--reduced", FALLBACK.reduced),
-    excluded: v("--excluded", FALLBACK.excluded),
-    neutral: v("--neutral", FALLBACK.neutral),
-    node: v("--layer-ops", FALLBACK.node),
-    nodeInk: v("--on-info", FALLBACK.nodeInk),
-    silo: v("--primary", FALLBACK.silo),
-    labelInk: v("--foreground", FALLBACK.labelInk),
-    highlight: v("--match", FALLBACK.highlight),
-  };
+  if (typeof window === "undefined") return LIGHT_PALETTE;
+  return document.documentElement.classList.contains("dark")
+    ? DARK_PALETTE
+    : LIGHT_PALETTE;
 }
 
 function edgeColor(p: Palette, promotion: string): string {
@@ -204,16 +222,19 @@ export const EvidenceMap = React.forwardRef<EvidenceMapHandle, EvidenceMapProps>
             selector: "node",
             style: {
               "background-color": palette.node,
-              "border-color": palette.labelInk,
+              "border-color": palette.labelHalo,
               "border-width": 1.5,
               label: "data(label)",
+              // Glyph colour vs. halo colour are separate: the halo is the
+              // surface the label sits on, the glyph is the ink on top of it.
+              // Measured 15.70:1 light / 16.03:1 dark.
               color: palette.labelInk,
               "font-size": 10,
               "text-valign": "bottom",
               "text-halign": "center",
               "text-margin-y": 5,
-              "text-background-color": palette.labelInk,
-              "text-background-opacity": 0.82,
+              "text-background-color": palette.labelHalo,
+              "text-background-opacity": 1,
               "text-background-padding": "2px",
               "text-background-shape": "roundrectangle",
               width: "34px",
@@ -323,7 +344,7 @@ export const EvidenceMap = React.forwardRef<EvidenceMapHandle, EvidenceMapProps>
             id: `${ln}->${rn}`,
             source: ln,
             target: rn,
-            color: edgeColor(palette ?? FALLBACK, p.promotion),
+            color: edgeColor(palette ?? LIGHT_PALETTE, p.promotion),
             width: style.width,
             promotion: p.promotion,
           },
@@ -406,7 +427,7 @@ export const EvidenceMap = React.forwardRef<EvidenceMapHandle, EvidenceMapProps>
       () =>
         (Object.keys(PROMOTION_STYLE) as Promotion[]).map((k) => ({
           key: k,
-          color: edgeColor(palette ?? FALLBACK, k),
+          color: edgeColor(palette ?? LIGHT_PALETTE, k),
           dash: PROMOTION_STYLE[k].dash,
         })),
       [palette],
