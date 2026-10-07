@@ -50,11 +50,12 @@ BORING = {
 #: An entry here still gets asserted -- a manual token is not a weaker
 #: token, it is a deliberate one.
 MANUAL: dict[tuple[str, str, int], str] = {
-    # The claim is about the *declared* contract, and the declared
-    # contract is a docstring -- line 50 reads "The connector MUST raise
-    # ReadOnlyError on any write call." The token is the name it
-    # mandates, so the anchor is meaningful even though it is prose.
-    ("read_only_silos", "silos/connectors/base.py", 50): "ReadOnlyError",
+    # The claim is about the *declared* contract. v0.8.25: this pointed
+    # at the Protocol's docstring sentence ("The connector MUST raise
+    # ReadOnlyError on any write call."), which meant needing a prose
+    # exception in two places that then had to agree. The claim is about
+    # the Protocol itself, so it cites the Protocol.
+    ("read_only_silos", "silos/connectors/base.py", 54): "Connector",
     # `mode=ro` is the whole mechanism the claim names -- the SQLite URI
     # flag that makes a write fail inside SQLite. The auto-picker would
     # take "file" out of the f-string, which says nothing.

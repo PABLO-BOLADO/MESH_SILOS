@@ -182,6 +182,33 @@ a decision on the record rather than a surprise. Closing it properly
 means moving the column class onto `ColumnRef`, so the promotion rule
 cannot be evaluated without it — a larger change than a filter.
 
+### Reproducibility: what is byte-stable and what cannot be
+
+Two runs of the same input now produce **11 of 12 artefacts byte for byte
+identical** — including `weave.json`, `id_crosswalk.csv`,
+`id_crosswalk.parquet`, `map.html`, `golden_records.csv` and
+`artefacts.sha256` itself — even under two different `PYTHONHASHSEED`
+values.
+
+The twelfth, `audit.jsonl`, **cannot** be byte-reproducible and should
+not be. It carries a wall-clock `ts`, an ephemeral Ed25519 `pub` key
+(absent `$SILOS_AUDIT_PRIVATE_KEY_PEM`), and the `prev` chain derived
+from both, so every signature differs. What *is* reproducible is its
+content: two runs produce 28 entries with **identical `kind` and
+`payload`, in the identical order**. A signature that did not vary
+would prove nothing, so this is the design working, not a gap.
+
+Getting there took two fixes, and the first was my own wrong guess. The
+emission order was `as_completed()` from the thread pool, so pairs were
+written in completion order; it is now submission order, which does not
+serialise the pool. The float noise was *not* the thread pool, as I
+first assumed: `DistributionWorker` and `TemporalWorker` accumulate
+their Jensen-Shannon divergence over a `set` of strings, and CPython
+randomises `str.__hash__` per process, so the summation order varied and
+float addition is not associative. `vocab` is now `sorted(...)`, which
+makes the result bit-identical rather than merely close; the serialised
+float rounding in `silos/core.py` remains as a second line of defence.
+
 ### Verification still owed
 
 * No screen reader was available on this host; ARIA was verified

@@ -82,7 +82,7 @@ VERIFIED_CONTROLS: dict[str, str] = {
         "(CSV / JSON / Parquet) have no write path to guard at all. "
         "`ReadOnlyError` (`silos/connectors/base.py:9`) is the *declared* "
         "contract every connector must honour "
-        "(`silos/connectors/base.py:64`) — no connector in the tree "
+        "(`silos/connectors/base.py:54`) — no connector in the tree "
         "currently raises it, because each one is closed by a stronger "
         "mechanism instead. CLI commands open silos read-only and write "
         "only under `--out-dir`."
