@@ -285,12 +285,18 @@ def build(out_dir: Path) -> dict[str, list[str]]:
                 f"manager.{code.lower()}@synthetic-bank.example",
             ])
 
-    return {
-        "sqlite": ["customers_es.sqlite"],
-        "csv":    ["crm_export.csv", "branches.csv"],
-        "json":   ["kyc_records.json"],
-        "parquet": ["accounts.parquet"],
-    }
+    # v0.8.21: this used to be a hand-written dict that listed five files
+    # while six were on disk -- `customers_pt.sqlite` was built and never
+    # reported, so a consumer reading the manifest would silently skip a
+    # whole silo. The manifest is now derived from what was actually
+    # written, so it cannot drift again.
+    by_format: dict[str, list[str]] = {}
+    for path in sorted(out_dir.iterdir()):
+        if not path.is_file():
+            continue
+        fmt = path.suffix.lstrip(".").lower()
+        by_format.setdefault(fmt, []).append(path.name)
+    return by_format
 
 
 def main() -> None:

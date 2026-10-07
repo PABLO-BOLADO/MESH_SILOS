@@ -900,7 +900,13 @@ def cmd_verify(args: argparse.Namespace) -> int:
         h = hashlib.sha256(p.read_bytes()).hexdigest()
         lines.append(f"{h}  {p.name}")
     sha_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    print(f"[verify] OK — {n_match} MATCH pair(s), 4 artefact(s) + sha256 written.")
+    # v0.8.21: this said "4 artefact(s)" with a literal 4 while hashing
+    # len(required), which is 10. A number in the one line a CI log
+    # reader sees should be the number the command actually produced.
+    print(
+        f"[verify] OK - {n_match} MATCH pair(s), "
+        f"{len(lines)} artefact(s) + sha256 written."
+    )
     return 0
 
 
