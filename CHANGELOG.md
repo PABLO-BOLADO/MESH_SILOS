@@ -51,7 +51,31 @@ exists to prevent, one line up and still unguarded.
 
 Both files are now left alone and reported when they already exist.
 
-### 0.8.22 — a broken source said so in the driver's vocabulary
+### 0.8.26 — LICENSE carries the licence instead of a link to it
+
+**No tag.**
+
+EUPL-1.2 Article 5 obliges the Licensee to include a copy of the Licence
+with every copy of the Work distributed or communicated. This
+repository shipped 552 bytes naming EUPL-1.2 and pointing at
+joinup.ec.europa.eu — so the governing licence could not be read without
+leaving the machine, on a project whose premise is an air-gapped
+EU-hosted deployment. That is the licence's own condition, not a
+stylistic preference.
+
+The verbatim text of all 15 articles and the Appendix is now in
+`LICENSE`, cited to OJ L 128/59 (Commission Implementing Decision (EU)
+2017/863) so a reader can verify it is the real text rather than a
+paraphrase. The project's own notice and the "not certified without an
+external auditor" statement stay at the end, after the licence, which is
+where the licence requires them.
+
+Closed from `docs/LOOSE_ENDS.md`, where it had been an open item with
+the reasoning "reproducing licence text from memory is worse than
+pointing at the source". That reasoning was right; the gap was that
+nobody fetched the source.
+
+### 0.8.22 - a broken source said so in the driver's vocabulary
 
 **No tag.**
 
