@@ -9,7 +9,7 @@ Importing this package must NEVER trigger network I/O.
 
 from __future__ import annotations
 
-__version__ = "0.7.2"
+__version__ = "0.7.5"
 __licence__ = "EUPL-1.2"
 __python_min__ = "3.11"
 
