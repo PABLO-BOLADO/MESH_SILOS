@@ -229,9 +229,20 @@ float rounding in `silos/core.py` remains as a second line of defence.
   (what is in the wheel and where), **not** that the dependency stack
   installs or that the app runs on a fresh machine.
 
-  Still unverified: `pip install silos[all]` resolution against PyPI,
-  and Python 3.13 — both need network or an interpreter that is not
-  installed.
+  Still unverified: installing on Python 3.13, and actually running the
+  installed copy rather than resolving it.
+* **The dependency closure resolves against PyPI.** Resolved in
+  v0.8.27, from the built wheel with `--dry-run --ignore-installed`:
+  **25 packages** for a bare install, **78** for `silos[all]`, **86** for
+  `silos[all,dev]` — no version conflict, and a wheel available for each
+  on this platform.
+
+  The `--ignore-installed` is load-bearing. Without it pip reports only
+  what is *missing*, so a machine that already has pyarrow and PyYAML
+  answers "1 package" for a package with ten hard dependencies. The
+  first version of this check made exactly that mistake and read as a
+  serious packaging bug until it was re-run properly. A dependency check
+  that measures the machine instead of the metadata is worse than none.
 * **`LICENSE` carried the full EUPL-1.2 text.** Resolved in v0.8.26. It
   was a 552-byte notice linking to joinup.ec.europa.eu, and EUPL-1.2
   Article 5 obliges the Licensee to include a copy of the Licence with
