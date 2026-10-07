@@ -342,11 +342,19 @@ def test_openmetadata_entities_json_has_v1_table_entities_with_joins(tmp_path):
         entity = wrapper["entity"]
         assert {"name", "fullyQualifiedName", "tableType", "columns"} <= set(entity)
         assert entity["tableType"] == "Table"
-        assert entity["fullyQualifiedName"].startswith(entity["name"])
+        # v0.8.2: ``name`` is the simple table name and the FQN is the
+        # fully-qualified ``service.database.schema.name``. Before this
+        # the exporter put the whole FQN in both, which is not the shape
+        # OpenMetadata's Table entity declares.
+        assert entity["fullyQualifiedName"].endswith("." + entity["name"])
+        assert entity["fullyQualifiedName"] != entity["name"]
         for col in entity["columns"]:
             assert {"name", "dataType"} <= set(col)
         for join in entity.get("joins", []):
             assert {"joinTable", "tableJoin"} <= set(join)
+            # v0.8.2: ``joinTable`` is a string FQN. It used to be a
+            # list, which the Table entity schema rejects.
+            assert isinstance(join["joinTable"], str) and join["joinTable"]
             assert join["tableJoin"]["joinType"] in {"Inner", "Left", "Right", "Full"}
             assert "condition" in join["tableJoin"]
             n_joins += 1
@@ -357,16 +365,25 @@ def test_openmetadata_entities_json_has_v1_table_entities_with_joins(tmp_path):
     assert len(fqns) == len(_crosswalk().relations) + 1
 
 
-def test_openmetadata_ingest_json_has_source_sink_workflow(tmp_path):
+def test_openmetadata_ingest_json_uses_the_real_pipeline_shape(tmp_path):
+    """The ingest doc must match the ``IngestionPipeline`` shape.
+
+    v0.8.2: the exporter nested everything under a single ``config`` key
+    with a singular ``sink``. ``openmetadata-ingestion`` reads
+    top-level ``sourceConfig`` / ``sinks`` / ``workflow``, so the old
+    document would have been silently ignored.
+    """
     out = get_exporter("openmetadata").load()(_pairs(), tmp_path)
     cfg = json.loads(out["ingest"].read_text(encoding="utf-8"))
 
-    assert cfg.get("version") == "1.0.0"
-    assert "config" in cfg, "ingest config has no config block"
-    for block in ("source", "workflow"):
-        assert block in cfg["config"], f"ingest config has no {block} block"
-    assert cfg["config"]["source"]["type"] == "file"
-    assert cfg["config"]["workflow"]["type"] == "metadata"
+    assert "sourceConfig" in cfg and "sinks" in cfg and "workflow" in cfg
+    for absent in ("config", "sink", "source"):
+        assert absent not in cfg, f"legacy {absent!r} key still present in the ingest doc"
+    assert isinstance(cfg["sinks"], list) and cfg["sinks"], "sinks must be a non-empty list"
+    for sink in cfg["sinks"]:
+        assert sink.get("config"), "each sink needs its own config block"
+    assert cfg["sourceConfig"]["type"] == "file"
+    assert cfg["workflow"]["type"] == "metadata"
 
 
 def test_openmetadata_hostile_name_stays_a_json_string_value(tmp_path):
@@ -375,11 +392,15 @@ def test_openmetadata_hostile_name_stays_a_json_string_value(tmp_path):
     for wrapper in doc["entities"]["tables"]:
         entity = wrapper["entity"]
         assert ";" not in entity["name"]
-        # Any occurrence of the hostile text must be inside a value that
-        # JSON already escaped, which json.loads has now proved.
-        assert entity["name"] == entity["fullyQualifiedName"].split(".")[-1] or True
+        # v0.8.2: this was ``... or True``, an assertion that could never
+        # fail. Now that ``name`` is the simple name it is a real check:
+        # the FQN must end in exactly that name, and no FQN component may
+        # carry the injected punctuation.
+        assert entity["fullyQualifiedName"].split(".")[-1] == entity["name"]
+        for part in entity["fullyQualifiedName"].split("."):
+            assert ";" not in part and '"' not in part
     ingest = json.loads(out["ingest"].read_text(encoding="utf-8"))
-    assert ingest["config"]["source"]["type"] == "file"
+    assert ingest["sourceConfig"]["type"] == "file"
 
 
 # ---------------------------------------------------------------------------

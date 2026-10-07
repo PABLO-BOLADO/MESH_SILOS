@@ -60,6 +60,7 @@ with ``expectation_type`` + ``kwargs``) and Soda Core 3.x
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any, Iterable, Sequence
 
@@ -265,6 +266,38 @@ def build_gx_suites(cw: Crosswalk) -> dict[str, dict[str, Any]]:
 # Soda Core 3 — SodaCL in YAML.
 # ---------------------------------------------------------------------------
 
+#: Every character that ends a SodaCL line. Soda is line-oriented, so a
+#: line terminator is the only sequence that can terminate the construct a
+#: name sits in — a ``#`` comment, a ``-`` dash comment, or a check line —
+#: and start a new top-level check. ``\x85`` / ``U+2028`` / ``U+2029`` are
+#: in the set because PyYAML decodes them inside a quoted scalar, so they
+#: survive ``yaml.safe_load`` and reach Soda as line breaks too.
+_SODACL_LINE_BREAKS = re.compile("[\r\n\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029]")
+
+
+def _comment_text(value: str) -> str:
+    """Render untrusted text so it cannot end a SodaCL line.
+
+    The SodaCL counterpart of ``routes_to_sql._comment_text``, for the same
+    reason. Quoting is what makes an identifier safe in *statement* position,
+    and YAML's quoting is not a statement-position guarantee at all: the
+    document is dumped from a dict, so ``yaml.safe_dump`` correctly escapes a
+    newline and the YAML structure survives — but the *value* still contains
+    it, and Soda reads the parsed string as SodaCL source. A column called
+    ``col\\n  must be greater than 0`` therefore reached Soda as two lines: a
+    column reference, then a check of the attacker's choosing, in a block
+    silos generated. No YAML escape can prevent that, because nothing is wrong
+    with the YAML.
+
+    Every line break becomes a space; nothing else about the name changes, so
+    the operator still reads the real column in the file. Note the trade-off
+    this makes explicit: two distinct columns whose names differ only in a
+    line break now render the same. Both entries are still emitted (the check
+    list is a list of mappings, not one mapping), so nothing is silently
+    dropped and Soda reports the duplicate check rather than silos hiding it.
+    """
+    return _SODACL_LINE_BREAKS.sub(" ", str(value))
+
 
 def _soda_table_checks(cw_table: str, columns: Sequence[str],
                        promotion_column: str | None,
@@ -277,6 +310,10 @@ def _soda_table_checks(cw_table: str, columns: Sequence[str],
     which stays unambiguous when several silo assets share one Soda data
     source. Each column appears in exactly one block: Soda rejects two
     check blocks for the same column as a conflict.
+
+    The table and column names reach Soda as SodaCL text, so both go through
+    :func:`_comment_text`; they are still the operator's real names, never a
+    slug, because Soda has to resolve them against the real silo table.
     """
     checks: list[Any] = ["row_count > 0"]
     for column in columns:
@@ -292,19 +329,24 @@ def _soda_table_checks(cw_table: str, columns: Sequence[str],
         if regexes and column in regexes:
             # SodaCL pattern literals are single-quoted and treat the
             # backslash literally, which is what the profiler's regexes
-            # already assume (no double escaping needed here).
+            # already assume (no double escaping needed here). The value is
+            # one of CTYPE_REGEX's own constants, not customer data.
             entry.append(f"must match pattern '{regexes[column]}'")
         if ranges and column in ranges:
             low, high = ranges[column]
             entry.append(f"must be between {low} and {high}")
-        checks.append({f"{cw_table}.{column}": entry})
+        checks.append(
+            {
+                f"{_comment_text(cw_table)}.{_comment_text(column)}": entry,
+            }
+        )
     if promotion_column:
         # Only the crosswalk table has a promotion column. A real silo
         # table does not, and asserting a domain on a column that is not
         # there is how a scan comes back red for the wrong reason.
         checks.append(
             {
-                f"{cw_table}.{promotion_column}": [
+                f"{_comment_text(cw_table)}.{_comment_text(promotion_column)}": [
                     "must be not null",
                     "must be in ['MATCH', 'CANDIDATE_LIKELY']",
                 ]
@@ -328,7 +370,7 @@ def build_soda_document(cw: Crosswalk) -> dict[str, Any]:
     # slug(cw.crosswalk_table): that would give "siloscrosswalk".
     cw_table = CROSSWALK_SLUG
     crosswalk_columns = [name for name, _t, _d in CROSSWALK_COLUMNS]
-    doc[f"checks for {cw_table}"] = [
+    doc[f"checks for {_comment_text(cw_table)}"] = [
         {
             f"table {cw_table}": _soda_table_checks(
                 cw_table,
@@ -356,7 +398,10 @@ def build_soda_document(cw: Crosswalk) -> dict[str, Any]:
         regexes = {c.column: c.regex for c in rel.columns if c.regex}
         unique_columns = [c.column for c in rel.columns if c.is_identifier]
         block = {
-            f"table {table}": _soda_table_checks(
+            # slug() already folds a line break out of these two; running
+            # them through _comment_text anyway keeps the rule at the
+            # interpolation point instead of trusting the caller's slug.
+            f"table {_comment_text(table)}": _soda_table_checks(
                 table,
                 [c.column for c in rel.columns],
                 promotion_column=None,
@@ -365,7 +410,7 @@ def build_soda_document(cw: Crosswalk) -> dict[str, Any]:
                 unique_columns=unique_columns,
             )
         }
-        doc.setdefault(f"checks for {datasource}", []).append(block)
+        doc.setdefault(f"checks for {_comment_text(datasource)}", []).append(block)
     return doc
 
 
