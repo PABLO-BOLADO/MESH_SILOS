@@ -85,25 +85,38 @@ parts: what SILOS *does*, what SILOS *writes*, and what *you* still have to do.
 - **Closes the network.** The socket guard is installed before anything else is
   imported, so a dependency cannot quietly phone home.
 
-### What SILOS writes — read this part
+### What SILOS writes - read this part
 
-**The evidence file contains real sample values.**
+**The evidence file carries no row values.** This changed in v0.8.11 and
+v0.8.12. This section used to say the opposite, and it was the wrong
+thing to tell someone sizing their handling controls.
 
-- `ValueOverlapWorker` writes up to three real shared values per pair into
-  `extras["examples"]` (`silos/matching/workers/value_overlap_worker.py:272`).
-- `IdentifierWorker` embeds a raw sample value in its free-text `rationale`
-  (`silos/matching/workers/identifier_worker.py:62-63`).
-- The field is named `sample_values` and it is **not** redacted —
-  `silos/profilers/stats.py:41-44` says so explicitly.
+- `ValueOverlapWorker` reports *counts* - how many values two columns
+  share - not the values themselves
+  (`silos/matching/workers/value_overlap_worker.py`).
+- `IdentifierWorker` names both columns with their ctype, row count,
+  distinct count, value-length range and sensitivity class
+  (`silos/matching/workers/identifier_worker.py`). It used to embed a raw
+  sample value in its free-text `rationale`, which put **88 live email,
+  phone, NIF and IBAN values** into `weave.json` and `map.html`.
+- `DistSignature.sample_values` still holds verbatim values **in memory**,
+  because that is what the matchers need. It is never serialised into an
+  artefact. The field was renamed from `sample_redacted` in v0.8.12
+  because it was not redacted, and a field advertising a protection it
+  does not perform is worse than no field at all.
 
-Verified: running `silos verify` on the synthetic fixture produces a
-`weave.json` containing **38 raw email addresses**.
+Verified on the synthetic fixture after the fix: **zero** raw email
+addresses, NIFs, IBANs or phone numbers across all eleven artefacts.
 
-On synthetic data this is harmless. On a production estate, `weave.json` is
-personal data, and it is precisely the file you would hand to an auditor or
-attach to a DPIA. The crosswalk itself (`id_crosswalk.csv`) contains column
-*names* and evidence *types* — not values. **The evidence file is the one to
-treat as sensitive.**
+What an artefact *does* carry is column **names** - and in a customer
+estate a name can be sensitive on its own. A column called
+`orientacion_sexual` is Art. 9 by name alone. Pairs touching a detected
+Art. 9 column are blocked from promotion and never reach an artefact, but
+a column that *could* be Art. 9 without tripping the detector still ships
+its name.
+
+**Treat the artefacts as personal data. What changed is that they no
+longer carry the row values behind those columns.**
 
 ### What you still have to do
 
@@ -249,8 +262,9 @@ Honesty cuts both ways, and a list like this is more useful than a sales page.
   circular today and we say so (§5).
 - You need cloud connectors validated by someone who ran them against a real
   warehouse. They have not been (§2).
-- You need the `weave.json` artefact to be free of personal data. It is not,
-  today (§3).
+- You need `weave.json` to be free of personal data. The row values are
+  gone (§3), but a column **name** can be Art. 9 on its own, so the
+  artefact is still personal data and should be handled as such.
 - You need multi-worker HTTP serving with a shared rate-limit budget, without
   adding shared state (§8).
 
