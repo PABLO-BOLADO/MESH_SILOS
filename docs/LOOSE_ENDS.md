@@ -1,58 +1,94 @@
-# silos — Loose ends
+# silos — Open items
 
-> Tasks that the master prompt implies but that are not in scope
-> for Sprint 1. Anything that the next contributor might wonder
-> about is logged here so we can pick it up later.
+> What is **not** done, as of v0.7.4. Regenerated from the code, not
+> carried forward from a sprint plan: every item below was checked.
+>
+> Superseded entries are listed at the end so nobody re-adds them.
 
-## Sprint 2
+## Shipped since the sprint plan
 
-* `DistributionWorker` — match by length / prefix / first-letter
-  histograms.
-* `TemporalWorker` — date / datetime alignment.
-* `LateralWorker` — two-hop match: A ↔ C if A ↔ B and B ↔ C.
-* `StructuralWorker` — FK candidates via shared identifier
-  patterns.
-* `EmbeddingWorker` — BGE-M3 semantic embeddings.
-* `Connector` for PostgreSQL, BigQuery, Snowflake, Databricks,
-  Redshift — stubs only in 0.1.
-* `pdf.py`, `docx.py`, `ocr.py` extractors.
+For reference, the original sprint list in this file is obsolete.
+Everything in Sprints 1–6 is implemented:
 
-## Sprint 3
+* all eight matching workers (`DistributionWorker`, `TemporalWorker`,
+  `LateralWorker`, `StructuralWorker`, `EmbeddingWorker`, …)
+* SQL and cloud connectors (Postgres/MySQL/MSSQL/Oracle via
+  SQLAlchemy; Snowflake, BigQuery, Databricks)
+* Knowledge Framework intake, `FrameworkWorker`, translation tables
+* dbt / SQL / Cypher / Power BI / Tableau / Looker route exporters
+* the Next.js front-end, the FastAPI back-end, the local Cytoscape map
+* the Ed25519-signed audit log, DPIA / DPA / Annex IV generators, the
+  air-gap report
 
-* Knowledge Framework intake (`intake_form` CLI, `intake_chat`
-  with SLM-2 stub).
-* `FrameworkWorker` — consumes the Knowledge Framework YAML.
-* `slm_referee_worker.py` — Mistral-7B-Instruct-v0.3 arbitrator
-  for ambiguous pairs.
-* Translation tables generator.
-* `fine_tuner.py` placeholder.
+---
 
-## Sprint 4
+## Not done
 
-* `routes_to_dbt.py`, `routes_to_sql.py`, `routes_to_cypher.py`.
-* `routes_to_powerbi.py`, `routes_to_tableau.py`,
-  `routes_to_looker.py`.
-* `openmetadata_ingest.json` exporter.
-* `great_expectations/expectations/*.json` exporter.
-* `soda/checks.yaml` exporter.
+### Declared but never emitted
 
-## Sprint 5
+`EvidenceType` in `silos/core.py` declares two values no worker ever
+produces:
 
-* Next.js 15 + TypeScript + Shadcn/ui front-end.
-* FastAPI + Uvicorn back-end.
-* Cytoscape.js (bundled locally, no CDN).
+* `LATERAL_2HOP` — listed in `STRONG_EVIDENCE`, so it would promote on
+  its own if it ever fired. `LateralWorker` emits `PATTERN` instead.
+* `FRAMEWORK_GUIDED` — the Knowledge Framework YAML is ingested and
+  the intake artefacts are written, but no worker consumes the
+  framework to emit this.
 
-## Sprint 6
+Both are dead weight in the promotion table. Either implement them or
+remove them; leaving them suggests a capability the product does not
+have.
 
-* Audit log Ed25519 signer.
-* DPIA / DPA / RGPD report generators.
-* Air-gap hardening report.
-* 0.1 release.
+### `FK_STRUCTURAL` can only fire by accident
 
-## Out of scope
+`StructuralWorker` needs `extras["bloom"]` on both column metas, and
+the orchestrator never computes it — the Bloom pre-pass is documented
+in the orchestrator docstring but not implemented. So the only reason
+`FK_STRUCTURAL` appears in any output is when a caller builds metas by
+hand. It is in `STRONG_EVIDENCE`, so on a real run it is unreachable.
 
-* Streaming use-cases.
-* Public-sector deployments (require ENS-alto).
-* Payroll (the master prompt is explicit — `--allow-payroll` only
-  after the audit-log signer ships).
-* Telemetry of any kind.
+### Cloud connectors are verified against fakes
+
+Snowflake, BigQuery and Databricks have no live test: their drivers are
+not installed here and were judged too heavy to pull. What is covered
+is identifier validation, statement construction and asset iteration
+with mocked cursors. The SQLAlchemy connector *is* tested against a
+real SQLite engine, including the read-only contract.
+
+### Performance
+
+* The LLM tie-breaker costs 3–60 s per inference on CPU with the 1.7B
+  GGUF. Fine for a handful of tie-breaks, useless as a matcher.
+* `llama-cpp-python` publishes no Windows wheel, so the `llm` extra
+  needs CMake and a C toolchain. `pip install silos[all]` excludes it
+  for that reason.
+
+### Process-shaped limits
+
+* The rate limiter and the logout denylist live in process memory. A
+  multi-worker deployment needs shared state for both.
+* The API secret defaults to a random per-process value, so every
+  restart invalidates every issued token. Set `SILOS_API_SECRET`.
+* `backend/` is distributed as a top-level package — a namespace
+  collision hazard in `site-packages`. Moving it under `silos/` is a
+  large but mechanical change.
+
+### Verification still owed
+
+* No screen reader was available on this host. ARIA was verified
+  structurally, never by listening to it.
+* The GitHub Actions workflow has never executed — it needs a Linux
+  runner and the account is flagged.
+* `tools/full_report.py` predates the v0.7.x work; prefer the four
+  targeted verifiers (`_verify_wheel_install`, `_verify_readme`,
+  `_verify_audit_chain`, `_verify_csp`).
+
+---
+
+## Deliberately out of scope
+
+* Streaming use cases.
+* Public-sector deployments, which would require ENS-alto.
+* Payroll, unless `--allow-payroll` is passed after the audit signer
+  ships.
+* Telemetry of any kind — the air-gap posture forbids it.
