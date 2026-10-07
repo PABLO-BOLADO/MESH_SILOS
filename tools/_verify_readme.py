@@ -35,7 +35,14 @@ def main() -> int:
     print("=== README command verification ===\n")
 
     rc, out, err = run(["--version"], REPO)
-    check("silos --version", rc == 0 and "0.7.0" in out, out + err)
+    # Compare against the version the package declares, not a literal:
+    # this check used to break on every release.
+    import re as _re
+    toml = (REPO / "pyproject.toml").read_text(encoding="utf-8")
+    _pkg_version = _re.search(r'^version\s*=\s*"([^"]+)"', toml, _re.M).group(1)
+    check("silos --version",
+          rc == 0 and _re.search(rf"\b{_re.escape(_pkg_version)}\b", out),
+          out + err)
 
     # A clean project directory.
     proj = Path(tempfile.mkdtemp(prefix="silos-readme-"))
