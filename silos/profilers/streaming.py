@@ -77,6 +77,11 @@ def signature_from_iterable(
         pass
 
     # Sample kept for UI display (first N).
+    # P0 (2026-10): ``sample_redacted`` is MISNAMED — these are verbatim
+    # column values, not redacted ones. See the full note at the same
+    # assignment in :mod:`silos.profilers.stats`; do not pseudonymise the
+    # reservoir, it silently destroys the overlap, histogram, month-
+    # bucket and Bloom workers while still reporting a healthy Jaccard.
     sample = tuple(reservoir.samples)[:256]
 
     return DistSignature(

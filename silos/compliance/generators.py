@@ -62,10 +62,19 @@ PLANNED = "planned Sprint 0.2 — not implemented"
 #: written in the present tense.
 VERIFIED_CONTROLS: dict[str, str] = {
     "read_only_silos": (
-        "`silos/connectors/sqlite_connector.py:41` opens every SQLite silo as "
-        "`file:<path>?mode=ro`; the connector contract raises `ReadOnlyError` "
-        "on any mutation (`silos/connectors/base.py:9`). CLI commands open "
-        "silos read-only and write only under `--out-dir`."
+        "Enforcement is by the driver, not by a guard function. "
+        "`silos/connectors/sqlite_connector.py:41` opens every SQLite silo "
+        "as `file:<path>?mode=ro`, so a write fails inside SQLite itself. "
+        "SQL-backed silos go through a `before_cursor_execute` hook that "
+        "raises `ReadOnlyViolationError` on any statement the write "
+        "classifier matches (`silos/connectors/sqlalchemy_connector.py:127`). "
+        "The file connectors (CSV / JSON / Parquet) have no write path to "
+        "guard at all. `ReadOnlyError` "
+        "(`silos/connectors/base.py:9`) is the *declared* contract every "
+        "connector must honour (`silos/connectors/base.py:50`) — no "
+        "connector in the tree currently raises it, because each one is "
+        "closed by a stronger mechanism instead. CLI commands open silos "
+        "read-only and write only under `--out-dir`."
     ),
     "air_gap": (
         "`silos/security/air_gap.py:300` patches `socket.create_connection`, "
@@ -537,7 +546,7 @@ without buying a datalake or running a multi-year MDM project. The
 proportionality test rests on:
 
 * the orchestrator is **read-only** on user data — SQLite silos are opened
-  `mode=ro` and the connector contract raises `ReadOnlyError`
+  `mode=ro` and SQL-backed silos are refused by a statement hook
   (`VERIFIED_CONTROLS.read_only_silos`);
 * payroll-class columns are **hard-excluded** from promotion
   (`VERIFIED_CONTROLS.payroll_exclusion`) — detection is header-based, which
@@ -700,8 +709,8 @@ the Processor.
 
 Implemented — evidence in `DPIA.md` §6:
 
-* read-only access to source silos (SQLite `mode=ro`; the connector
-  contract raises `ReadOnlyError` on mutation);
+* read-only access to source silos (SQLite `mode=ro`; SQL-backed silos raise
+  `ReadOnlyViolationError` from a statement hook);
 * outbound network blocked at the Python interpreter level, probed live
   at generation time (result above);
 * Ed25519-signed, hash-chained audit log, one entry per promoted pair;

@@ -88,6 +88,28 @@ def signature_from_values(
         min_lex = max_lex = None
 
     # ---- sample (first N) ----------------------------------------------
+    # P0 (2026-10): ``DistSignature.sample_redacted`` is MISNAMED. What
+    # goes in here is verbatim column content — real emails, NIFs, IBANs,
+    # phone numbers. The "redacted" in the name has never been true.
+    #
+    # Do not "fix" this by masking here. The workers need value identity,
+    # not value text: ValueOverlapWorker computes an exact Jaccard over
+    # the sets, DistributionWorker takes first letters, TemporalWorker
+    # buckets by month, StructuralWorker builds a Bloom sketch and
+    # FrameworkWorker regex-matches a declared legal form. Any per-value
+    # pseudonym or digest breaks all four silently — the digests still
+    # overlap, so the Jaccard is unchanged and nothing looks wrong, while
+    # the first-letter histogram becomes hex noise and the month buckets
+    # become empty. The reasoner prompt would likewise receive digests
+    # instead of the values it is asked to compare.
+    #
+    # The correct fix is a RENAME to ``sample_values``, which lives on
+    # ``silos.core.DistSignature`` and therefore spans ``silos/core.py``
+    # and ``silos/matching/orchestrator.py`` — outside the ownership of
+    # the fix that closed the artefact leak. Until that rename lands,
+    # treat this attribute as raw personal data: in-process only, never
+    # serialise it into an artefact. The one worker that used to do
+    # exactly that (IdentifierWorker) no longer does.
     sample = tuple(as_str[:sample_size])
 
     # ---- uniqueness ----------------------------------------------------

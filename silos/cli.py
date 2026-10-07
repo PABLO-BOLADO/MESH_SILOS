@@ -70,6 +70,48 @@ from .outputs.real_artefacts import (
 from .viz import write_map_html
 
 # ---------------------------------------------------------------------------
+# Promotion filter — the one place that decides what an artefact may see.
+# ---------------------------------------------------------------------------
+
+#: The only promotions an artefact may be built from. Everything else is
+#: ``NO`` (no promotion), ``REDUCED`` (GDPR Art. 9 special category) or
+#: ``EXCLUDED`` (payroll hard exclusion).
+#:
+#: v0.9.0: ``cmd_export`` used to hand the **unfiltered** pair list to
+#: every artefact writer, so a ``REDUCED`` pair on an Art. 9 column
+#: (``orientacion_sexual``, ``religion``, ``diagnostico``) and an
+#: ``EXCLUDED`` payroll pair (``nomina_bruta``, ``irpf``) were written
+#: into ``id_crosswalk.csv`` / ``.parquet``, ``map.html`` and
+#: ``executive_summary.html`` — while the DPIA asserted "the exporters
+#: only ever receive the promoted subset, so REDUCED pairs never reach an
+#: artefact". ``cmd_verify`` already filtered; ``export`` did not, so the
+#: same graph produced two different, contradictory artefact sets and the
+#: compliance claim was false on the path an operator actually runs.
+#:
+#: ``NO`` is dropped for the same reason as ``REDUCED``: the artefacts
+#: are a *crosswalk* — an assertion that two columns are the same key.
+#: A ``NO`` row is the opposite assertion ("these are not the same
+#: person"), and a shipped deny-list of identifier pairs is a linkage
+#: asset in its own right, not something a crosswalk consumer asked for.
+#: Nothing is lost: ``weave.json`` keeps every pair, the CLI banner
+#: prints the counts, and the route exporters report
+#: ``skipped_by_promotion``. Rejected pairs are evidence, and the
+#: evidence graph is where evidence belongs.
+PROMOTED_PROMOTIONS: tuple[str, ...] = ("MATCH", "CANDIDATE_LIKELY")
+
+
+def promoted_pairs(pairs: list) -> list:
+    """Return only the pairs an artefact is allowed to carry.
+
+    Every writer reached from ``cmd_export`` / ``cmd_map`` must receive
+    the result of this call, not ``pairs``. Compliance documents promise
+    a DPO that non-promoted pairs never leave the process; that promise
+    is only true if there is exactly one filter and every path uses it.
+    """
+    return [p for p in pairs if p.promotion in PROMOTED_PROMOTIONS]
+
+
+# ---------------------------------------------------------------------------
 # Argument parser.
 # ---------------------------------------------------------------------------
 
@@ -437,8 +479,7 @@ def _readiness_for_pairs(pairs: list) -> dict:
     """
     from .compliance.readiness import assess
 
-    promoted = [p for p in pairs
-                if p.promotion in ("MATCH", "CANDIDATE_LIKELY")]
+    promoted = promoted_pairs(pairs)
     excluded = sum(1 for p in pairs if p.promotion == "EXCLUDED")
     reduced = sum(1 for p in pairs if p.promotion == "REDUCED")
     # assess() recomputes the value-evidence and disagreement counts
@@ -532,6 +573,14 @@ def cmd_export(args: argparse.Namespace) -> int:
     opt-in: the eight base artefacts keep their exact previous
     behaviour, and `export` never fails because a warehouse dialect is
     missing.
+
+    v0.9.0: every artefact writer below is handed `promoted`, not
+    `pairs`. This is the GDPR Art. 9 fix — see
+    :data:`PROMOTED_PROMOTIONS`. The two places that still receive the
+    full list are deliberate and each is reasoned in place below: the
+    compliance *counts* (``_readiness_for_pairs``) and the route model
+    (which materialises promoted edges only and reports the rest as a
+    number).
     """
     if not args.src.exists():
         print(f"Missing source {args.src}; run `silos weave` first.", file=sys.stderr)
@@ -539,26 +588,35 @@ def cmd_export(args: argparse.Namespace) -> int:
     pairs = _load_pairs_from_json(args.src)
     out_dir = _pin_out_dir(args.out_dir)
 
-    promoted = [p for p in pairs
-                if p.promotion in ("MATCH", "CANDIDATE_LIKELY")]
+    promoted = promoted_pairs(pairs)
+    dropped = len(pairs) - len(promoted)
 
-    write_crosswalk_csv(pairs, out_dir / "id_crosswalk.csv")
-    write_crosswalk_parquet(pairs, out_dir / "id_crosswalk.parquet")
+    # Every writer below gets `promoted`. A REDUCED (Art. 9) or EXCLUDED
+    # (payroll) pair must not appear in any artefact: its column headers
+    # are themselves the special-category signal, so shipping the pair
+    # discloses Art. 9 data regardless of whether any *values* travel.
+    write_crosswalk_csv(promoted, out_dir / "id_crosswalk.csv")
+    write_crosswalk_parquet(promoted, out_dir / "id_crosswalk.parquet")
 
-    write_golden_records_csv(pairs, out_dir)
-    write_validation_rules_yaml(pairs, out_dir)
-    write_fk_candidates_csv(pairs, out_dir)
-    write_temporal_windows_csv(pairs, out_dir)
-    write_translation_tables(pairs, out_dir)
-    write_executive_summary_html(pairs, out_dir)
+    write_golden_records_csv(promoted, out_dir)
+    write_validation_rules_yaml(promoted, out_dir)
+    write_fk_candidates_csv(promoted, out_dir)
+    write_temporal_windows_csv(promoted, out_dir)
+    write_translation_tables(promoted, out_dir)
+    write_executive_summary_html(promoted, out_dir)
+    # The compliance dashboard reports *counts* of the promotions that
+    # were withheld — that is the whole point of an auditor-facing
+    # scorecard — so it gets the full list. It renders numbers only, no
+    # column headers, so no Art. 9 signal leaves through it.
     write_compliance_readiness_html(
         out_dir,
         compliance=_readiness_for_pairs(pairs),
     )
-    write_map_html(pairs, out_dir / "map.html")
+    write_map_html(promoted, out_dir / "map.html")
 
-    print(f"[export] wrote {len(pairs)} pair(s) "
-          f"({len(promoted)} promoted) under {out_dir}.")
+    print(f"[export] wrote {len(promoted)} promoted pair(s) "
+          f"({dropped} non-promoted withheld: NO/REDUCED/EXCLUDED) "
+          f"under {out_dir}.")
 
     # Route exporters (master prompt §9). Opt-in, and a failure here is
     # reported rather than raised: the eight base artefacts are already
@@ -573,11 +631,14 @@ def cmd_export(args: argparse.Namespace) -> int:
         from .fabric.route_model import build_route_model
 
         sources = _load_source_map(getattr(args, "source_map", None))
-        # The full pair list, not the promoted subset: the route model
-        # does its own filtering, and the summary has to be able to say
-        # how many pairs it excluded. Handing it `promoted` would report
-        # "0 non-promoted pairs excluded", which reads as "the crosswalk
-        # had no rejects" and is not what happened.
+        # The full pair list, not the promoted subset, and that is safe:
+        # `build_route_model` keeps only promoted pairs as route edges and
+        # counts the rest. `skipped_by_promotion` is a number, not a
+        # column name, and `held_back` can only ever hold CANDIDATE_LIKELY
+        # edges, so a REDUCED / EXCLUDED pair cannot reach a generated
+        # join or a route artefact. Handing it `promoted` instead would
+        # print "0 non-promoted pair(s) excluded", which reads as "the
+        # crosswalk had no rejects" and is not what happened.
         model = build_route_model(pairs)
         summary = model.summary()
         print(
@@ -615,12 +676,21 @@ def cmd_export(args: argparse.Namespace) -> int:
 
 
 def cmd_map(args: argparse.Namespace) -> int:
+    """Render the offline map.html from the promoted subset only.
+
+    v0.9.0: this passed every pair, so `silos map` rendered REDUCED
+    (Art. 9) and EXCLUDED (payroll) edges into a shareable HTML file even
+    after ``cmd_export`` had been fixed. It is the second command that
+    hands pairs to a writer, so it takes the same filter.
+    """
     if not args.src.exists():
         print(f"Missing source {args.src}; run `silos weave` first.", file=sys.stderr)
         return 2
     pairs = _load_pairs_from_json(args.src)
-    write_map_html(pairs, args.out)
-    print(f"[map] wrote {args.out} ({len(pairs)} pair(s)).")
+    promoted = promoted_pairs(pairs)
+    write_map_html(promoted, args.out)
+    print(f"[map] wrote {args.out} ({len(promoted)} promoted pair(s), "
+          f"{len(pairs) - len(promoted)} non-promoted withheld).")
     return 0
 
 
@@ -721,38 +791,40 @@ def cmd_verify(args: argparse.Namespace) -> int:
 
     all_pairs = _load_pairs_from_json(weave_path)
     # The crosswalk is the *promoted* subset only (MATCH + CANDIDATE_LIKELY);
-    # candidates.json carries the full evidence graph for review.
-    promoted_pairs = [p for p in all_pairs if p.promotion in ("MATCH", "CANDIDATE_LIKELY")]
+    # candidates.json carries the full evidence graph for review. Same
+    # filter `cmd_export` uses — one function, so the two commands cannot
+    # drift apart and produce different artefact sets from one graph.
+    promoted = promoted_pairs(all_pairs)
     out_dir.mkdir(parents=True, exist_ok=True)
-    write_crosswalk_csv(promoted_pairs, out_dir / "id_crosswalk.csv")
-    write_crosswalk_parquet(promoted_pairs, out_dir / "id_crosswalk.parquet")
-    write_map_html(promoted_pairs, out_dir / "map.html")
+    write_crosswalk_csv(promoted, out_dir / "id_crosswalk.csv")
+    write_crosswalk_parquet(promoted, out_dir / "id_crosswalk.parquet")
+    write_map_html(promoted, out_dir / "map.html")
 
     # v0.7.1: a compliance tool must leave a signed trail of what it
     # decided and why. Previously `verify` produced a compliance report
     # asserting four scores while writing no audit log at all — so the
     # ENS integrity control could never pass, and the scores were
     # fiction. One entry per promoted pair, hash-chained.
-    audit_path = _write_signed_audit(out_dir, graph, promoted_pairs)
+    audit_path = _write_signed_audit(out_dir, graph, promoted)
 
     # Real artefact generators (master prompt §9).
-    write_golden_records_csv(promoted_pairs, out_dir)
-    write_validation_rules_yaml(promoted_pairs, out_dir)
-    write_fk_candidates_csv(promoted_pairs, out_dir)
-    write_temporal_windows_csv(promoted_pairs, out_dir)
-    write_translation_tables(promoted_pairs, out_dir)
-    write_executive_summary_html(promoted_pairs, out_dir)
+    write_golden_records_csv(promoted, out_dir)
+    write_validation_rules_yaml(promoted, out_dir)
+    write_fk_candidates_csv(promoted, out_dir)
+    write_temporal_windows_csv(promoted, out_dir)
+    write_translation_tables(promoted, out_dir)
+    write_executive_summary_html(promoted, out_dir)
 
     # The four framework scores are computed from this run, not
     # asserted. See silos/compliance/readiness.py for why a report that
     # always says "compliant" is worse than no report.
-    readiness = _readiness_for(graph, promoted_pairs, audit_path)
+    readiness = _readiness_for(graph, promoted, audit_path)
     write_compliance_readiness_html(out_dir, compliance=readiness)
 
     # Compliance generators (DPIA / DPA / Annex IV / ENS).
     from .compliance.generators import write_compliance_bundle
 
-    write_compliance_bundle(graph, promoted_pairs, out_dir / "compliance")
+    write_compliance_bundle(graph, promoted, out_dir / "compliance")
 
     by = {k: len(v) for k, v in graph.by_promotion().items()}
     n_match = by.get("MATCH", 0)

@@ -48,6 +48,45 @@ class IdentifierWorker:
             for b in range(a + 1, len(strong_idx)):
                 yield strong_idx[a], strong_idx[b]
 
+    @staticmethod
+    def _ref(m: ColumnMeta) -> str:
+        return f"{m.asset.silo}.{m.asset.name}.{m.column}"
+
+    @classmethod
+    def _shape(cls, m: ColumnMeta) -> str:
+        """Describe a column by *metadata only* — never by its values.
+
+        P0 (2026-10). This used to render
+        ``signature.sample_redacted[0]`` into the rationale "for the
+        reviewer". Despite the field name, that sample is **verbatim
+        column content** — it is what
+        :mod:`silos.profilers.stats` put there, unredacted. The
+        rationale is not a private string: ``Evidence.to_dict()``
+        serialises it into ``weave.json``, the map renderer prints it
+        into the SVG ``<title>`` tooltip of ``map.html``, and both are
+        artefacts an operator hands to a compliance officer. So every
+        real email, NIF, IBAN and phone number that an IDENTIFIER pair
+        touched was copied out of the air-gapped silo and into two
+        files, which is precisely the "never row data" promise the
+        DPIA makes and precisely what RGPD Art. 5(1)(c) data
+        minimisation forbids.
+
+        The reviewer is not left poorer by this. "Both columns profile
+        as ``nif_es`` by content" is already the claim; what a grader
+        actually wants to check next is *which* two columns, how
+        sensitive each is, and whether their shapes agree. All three
+        are metadata, and all three are now stated explicitly — so the
+        rationale is strictly more informative than the one it
+        replaces, with no row value in it.
+        """
+        s = m.signature
+        return (
+            f"{cls._ref(m)} (header {m.header!r}) is {s.ctype.value} by "
+            f"content, pii={s.pii.value}, {s.n} rows, "
+            f"{s.n_uniq_estimate} distinct, value length "
+            f"{s.min_len}-{s.max_len}"
+        )
+
     def evidence(self, left: ColumnMeta, right: ColumnMeta) -> Iterable[Evidence]:
         lc = left.signature.ctype
         rc = right.signature.ctype
@@ -58,15 +97,26 @@ class IdentifierWorker:
                 worker_id=self.worker_id,
                 score=1.0,
                 rationale=(
-                    f"Both columns profile as {lc.value!r} from their content. "
-                    f"Left sample: {left.signature.sample_redacted[0] if left.signature.sample_redacted else '∅'}; "
-                    f"right sample: {right.signature.sample_redacted[0] if right.signature.sample_redacted else '∅'}."
+                    f"Both columns profile as {lc.value!r} from their "
+                    f"content — {self._shape(left)}; {self._shape(right)}. "
+                    f"Shared identifier type, matching value lengths and "
+                    f"sensitivity class, so the two columns model the same "
+                    f"identifier. Values themselves are deliberately not "
+                    f"quoted: an artefact carries this text to the "
+                    f"compliance officer, and the shared type is what "
+                    f"decides the promotion."
                 ),
                 evidence_type=EvidenceType.IDENTIFIER,
                 extras={
                     "ctype": lc.value,
                     "left_pii": left.signature.pii.value,
                     "right_pii": right.signature.pii.value,
+                    # P0: the reviewer needs to know which pair this is
+                    # without reading the pair out of the crosswalk row.
+                    "left_column": self._ref(left),
+                    "right_column": self._ref(right),
+                    "left_value_length": [left.signature.min_len, left.signature.max_len],
+                    "right_value_length": [right.signature.min_len, right.signature.max_len],
                 },
             )
             return
