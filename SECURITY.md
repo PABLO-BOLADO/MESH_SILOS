@@ -33,6 +33,37 @@ wider than it is.** `socket.gethostbyname`, `gethostbyname_ex`,
 `socket.connect_ex` is patched but cannot be probed behaviourally — it
 signals refusal by returning an errno — so it is verified structurally.
 
+## Where the data-root boundary applies — and where it does not
+
+`$SILOS_DATA_ROOT(S)` constrains which files a **remote caller** can make
+the server open. It is enforced in `POST /api/silos`, and it covers every
+scheme that names a local path — including the ones that look remote: a
+SQLAlchemy DSN with `sslrootcert`/`sslkey`, a `bigquery://` URI with
+`credentials_path`, and a `sqlite:///file:C:/…?uri=true` that reaches
+SQLite as a URI filename rather than a path.
+
+**It is not enforced by the CLI.** `silos silo add` and `silos inspect`
+call `open_silo()` directly and will open any file the invoking user can
+read. Measured, both, deliberately:
+
+    silos silo add   <file outside the root>   -> accepted, and inspect reads it
+    POST /api/silos  <the same file>           -> 400 SILOS_E001
+
+That is the intended shape, not an oversight. On the CLI the operator *is*
+the machine's user and could read the file with `cat`; a boundary there
+would stop nothing and would break legitimate single-user work. The root
+exists because the HTTP API is multi-user, where one authenticated
+caller must not reach another tenant's files.
+
+Stating it matters: a reader who reads "no silo can escape the data root"
+and then tries it from a terminal would conclude the control is broken.
+It is scoped to the API, on purpose, and this is where that is written
+down.
+
+If you need the same containment for a scheduled job, run it through the
+API, or point `$SILOS_DATA_ROOT(S)` at what the job needs and give the
+job account no other filesystem rights.
+
 ## Read-only on user data
 
 Read-only is enforced by the driver, not by a guard function. The SQLite
