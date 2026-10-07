@@ -78,7 +78,7 @@ pip install silos[all]
 
 Python 3.11+. No database server, no Docker, no cloud account.
 
-The semantic reasoner is optional. Without it SILOS runs fully, using
+The semantic reasoner is **opt-in**. Without it SILOS runs fully, using
 only algorithmic evidence:
 
 ```bash
@@ -87,6 +87,32 @@ pip install silos[llm]     # local GGUF inference, in-process
 
 `llm` needs CMake and a C/C++ toolchain — `llama-cpp-python` publishes
 no Windows wheel. It is excluded from `[all]` for exactly that reason.
+
+Installing the extra is not what turns it on. The model stays **off**
+until you ask for it:
+
+```bash
+silos weave --with-llm      # let the local SLM arbitrate ambiguous pairs
+silos verify --with-llm
+silos weave --no-llm        # force the rules-only path
+```
+
+`SILOS_LLM_ENABLED=1` is the equivalent for unattended runs that cannot
+pass a flag. `SILOS_LLM_DISABLED=1` is an emergency kill-switch and
+**wins** over everything else, `--with-llm` included.
+
+The default is off on purpose. It used to be off only by accident: the
+worker scanned the disk and loaded whatever GGUF it found, so the same
+command gave 23 MATCH in ~3 s on a machine without the model and 143
+MATCH in ~4.5 minutes on a machine with it. Whether a file happens to be
+sitting on the disk is a fact about the machine, not an instruction from
+the operator, and treating it as one is the bug. Silence is not consent.
+
+The cost is not symmetric either. With the model loaded, the same
+synthetic run takes ~5 minutes instead of ~2 seconds — about a hundred
+times the wall time, on CPU alone. That is a defensible price for
+arbitrating pairs you cannot otherwise promote, and an absurd one to pay
+by default.
 
 ## Quick start
 
@@ -135,8 +161,8 @@ NO               not the same thing
 | `DistributionWorker` | DISTRIBUTION | first-letter and length-bucket shape |
 | `TemporalWorker` | TEMPORAL | date-range agreement |
 | `EmbeddingWorker` | EMBEDDING | embedding proximity |
-| `LateralWorker` | PATTERN | two-hop lateral shape |
-| `SemanticWorker` | SEMANTIC | the optional local LLM |
+| `LateralWorker` | PATTERN | shared column shape — gated, and often silent |
+| `SemanticWorker` | SEMANTIC | the optional local LLM, only under `--with-llm` |
 
 **VALUE_OVERLAP is the one that matters.** Two columns reach `MATCH`
 on it only when values actually overlap. A perfect shape match with
@@ -148,7 +174,8 @@ information, and SILOS refuses to promote on it.
 
 An algorithmic pair can be nudged across the threshold by the local
 LLM, but only with high confidence **and** corroboration from the
-algorithm. The model never gets a vote on its own.
+algorithm. The model never gets a vote on its own — and it does not get
+to vote at all unless you passed `--with-llm`.
 
 ---
 
@@ -160,7 +187,17 @@ Measured on this machine, single CPU core, no GPU:
 |---|---|---|---|
 | 3 000 000 rows across 3 CSVs | 6.0 s | 503 000 rows/s | +3.1 MB RSS |
 | 20 000 rows, 4 silos | 12.0 s | — | full evidence graph |
-| Semantic inference (1.7B GGUF) | 3–60 s/call | — | optional tie-breaker only |
+| Same fixtures, rules only (default) | ~2 s | — | 23 MATCH, 0 SEMANTIC, GGUF never loaded |
+| Same fixtures, `--with-llm` | ~5 min | — | 49 MATCH, 256 SEMANTIC records |
+| Semantic inference (1.7B GGUF) | 3–60 s/call | — | opt-in tie-breaker only |
+
+The two fixture rows are the same command on the same data with one
+flag different, and they are the honest argument for the opt-in default:
+roughly a hundred times the wall time for 26 extra `MATCH` on synthetic
+data. They were measured on a laptop with a working `llama-cpp-python`
+build rather than on the machine above. Without that build `--with-llm`
+does not fail the run — the reasoner reports unavailable, emits
+nothing, and you get the rules-only result.
 
 Profiling samples up to 256 values per column and caches signatures by
 `silo + asset + column + mtime`, so re-running after touching one silo
@@ -258,16 +295,34 @@ Stated plainly, because you will find them anyway. The full list,
 verified against the code, is in
 [`docs/LOOSE_ENDS.md`](docs/LOOSE_ENDS.md).
 
-* **The orchestrator is not yet deterministic.** The semantic worker
-  auto-loads a GGUF when one exists on disk, so the same command gave
-  23 MATCH in 4 s on one machine and 143 MATCH in ~13 minutes on
-  another. The local LLM is a tie-breaker by design; making it an
-  explicit opt-in is tracked for v0.7.6.
-* `LateralWorker` is not a two-hop traversal. It emits an ungated
-  medium for every pair, which inflates the `medium_count >= 2`
-  threshold.
-* **No inference log.** Each SLM call is not recorded with its input
-  hash, prompt, output or effect on the decision.
+* **`weave.json` is deterministic in content, not in ordering.** The
+  decisions are reproducible now that the SLM is opt-in: run the
+  bundled fixtures twice and you get the same 23 `MATCH`, the same 5
+  `CANDIDATE_LIKELY`, the same 541 evidence records, and the two files
+  are identical once the lists are sorted. The files as written are not
+  byte-identical, because the workers run in a thread pool and the graph
+  is filled in completion order. A `diff` between two runs therefore
+  shows reordering, not disagreement — sort before you compare, or hash
+  the sorted form.
+* **`LateralWorker` is still not a two-hop traversal**, but it no longer
+  claims to be one in its output. It used to emit an ungated `PATTERN`
+  with `score=0.0` for all 595 pairs on the bundled fixtures, which made
+  the `medium_count >= 2` gate meaningless — a witness that always says
+  yes, with a value of zero. It now gates on shared column shape (same
+  detected type, overlapping value-length range) and says nothing when
+  the gate does not pass: 33 emissions on those same fixtures instead of
+  595. A real two-hop walk still needs the partially-built evidence
+  graph inside `evidence()`, which the `Worker` protocol does not
+  expose. That is a protocol change, not a worker change, and it has not
+  been made.
+* **The inference log now exists**, with one caveat. Each SLM call is
+  recorded to `out/inference_log.jsonl` — canonical input hash, prompt,
+  raw output, verdict, the sha256 of the weights actually opened, and
+  what the call contributed — hash-chained like `audit.jsonl`. Cache
+  hits are logged too, flagged as such. The caveat is that an entry
+  records what the *reasoner* contributed, which is not the promotion
+  the orchestrator then applied; the two are different steps and the log
+  only covers the first.
 * **No encryption at rest, and no secure deletion.** The compliance
   documents say so rather than claiming otherwise.
 * **The route exporters do not exist.** `silos/fabric/` and

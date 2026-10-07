@@ -17,6 +17,8 @@ here one way only.
 
 from __future__ import annotations
 
+from typing import Optional
+
 from .base import Worker
 from .distribution_worker import DistributionWorker
 from .embedding_worker import EmbeddingWorker
@@ -29,6 +31,18 @@ from .value_overlap_worker import ValueOverlapWorker
 
 #: The eight-worker pipeline. Order matters only for readability; the
 #: orchestrator runs them concurrently and combines their evidence.
+#:
+#: **SemanticWorker is in this tuple but is inert by default.** Listing
+#: it here declares that the capability exists; it does *not* switch it
+#: on. A bare ``SemanticWorker()`` resolves :func:`silos.slm.reasoner.llm_opted_in`,
+#: which is False unless the operator set ``SILOS_LLM_ENABLED=1`` or
+#: passed ``--with-llm``, so the same tuple yields a rules-only run on a
+#: machine with a GGUF and on one without. This used to be the other way
+#: round — the worker scanned the disk for a model and loaded it — which
+#: made the disk decide the product: 23 MATCH in 3.8 s with no model,
+#: 143 MATCH in ~13 min with one. See :func:`default_workers`, which
+#: makes the opt-in explicit at the wiring point rather than implicit in
+#: the constructor.
 DEFAULT_WORKERS: tuple[type[Worker], ...] = (
     IdentifierWorker,
     ValueOverlapWorker,
@@ -40,4 +54,31 @@ DEFAULT_WORKERS: tuple[type[Worker], ...] = (
     SemanticWorker,
 )
 
-__all__ = ["DEFAULT_WORKERS", "Worker"]
+
+def default_workers(
+    *,
+    with_llm: Optional[bool] = None,
+    workers: Optional[tuple[type[Worker], ...]] = None,
+) -> tuple[Worker, ...]:
+    """Instantiate :data:`DEFAULT_WORKERS`, binding the LLM opt-in.
+
+    ``with_llm`` is tri-state so the three callers mean different
+    things:
+
+    * ``True``  — the operator asked for it (``--with-llm``).
+    * ``False`` — the operator refused it; overrides the environment.
+    * ``None``  — no explicit instruction, defer to ``SILOS_LLM_ENABLED``.
+
+    Only :class:`SemanticWorker` is parameterised; the other seven are
+    constructed with their own defaults and are fully deterministic.
+    """
+    from ...slm.reasoner import llm_opted_in
+
+    enabled = llm_opted_in() if with_llm is None else bool(with_llm)
+    out: list[Worker] = []
+    for w in (workers if workers is not None else DEFAULT_WORKERS):
+        out.append(SemanticWorker(enabled=enabled) if w is SemanticWorker else w())
+    return tuple(out)
+
+
+__all__ = ["DEFAULT_WORKERS", "Worker", "default_workers"]

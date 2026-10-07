@@ -9,6 +9,11 @@ Sprint 2 upgrades:
   StructuralWorker, EmbeddingWorker.
 * It exposes ``OrchestratorConfig.workers`` so callers can swap them.
 * It supports an opt-in bloom-filter pre-pass for StructuralWorker.
+* The :class:`SemanticWorker` is wired in but **inert** unless the
+  operator opts in via ``weave(..., with_llm=True)`` or
+  ``$SILOS_LLM_ENABLED=1``. A GGUF sitting in ``models/`` is not an
+  opt-in; without one the graph is byte-identical run to run
+  (MASTER_PROMPT §2.5).
 """
 
 from __future__ import annotations
@@ -31,7 +36,7 @@ from .workers.base import ColumnMeta, Worker
 # (eight workers) and separately in ``silos.matching.workers`` (two), so
 # the import path decided which product you got. Re-exported here
 # because this is where callers have always imported it from.
-from .workers.pipeline import DEFAULT_WORKERS  # noqa: E402,F401
+from .workers.pipeline import DEFAULT_WORKERS, default_workers  # noqa: E402,F401
 
 # ---------------------------------------------------------------------------
 # Manifest.
@@ -46,7 +51,11 @@ class SiloManifestEntry:
 
 @dataclass(frozen=True)
 class OrchestratorConfig:
-    workers: tuple[Worker, ...] = field(default_factory=lambda: tuple(w() for w in DEFAULT_WORKERS))
+    #: ``default_workers()`` (not a raw tuple comprehension) so the
+    #: SemanticWorker opt-in is resolved once, here, from an explicit
+    #: decision rather than from whatever ``SemanticWorker()`` decides
+    #: to do on its own. Passing ``workers=`` still overrides everything.
+    workers: tuple[Worker, ...] = field(default_factory=default_workers)
     sample_size: int = 256
     use_cache: bool = True
     cache_path: Path | None = None
@@ -63,11 +72,25 @@ def weave(
     *,
     config: OrchestratorConfig | None = None,
     on_progress: "callable | None" = None,
+    with_llm: bool | None = None,
 ) -> EvidenceGraph:
     """Run the orchestrator against ``connectors``.
 
     See MASTER_PROMPT §6 for the promotion rules.
+
+    ``with_llm`` controls the :class:`SemanticWorker` opt-in (MASTER_PROMPT
+    §2.5 — "deterministic orchestrator, SLM as arbiter"):
+
+    * ``None`` (default) — defer to ``$SILOS_LLM_ENABLED``. Without it
+      the run is rules-only, whatever files happen to be on disk.
+    * ``True``  — run the local SLM as tie-breaker.
+    * ``False`` — force the rules-only path even if the env opted in.
+
+    It is ignored when ``config`` is supplied, since ``config.workers``
+    is then already built.
     """
+    if config is None and with_llm is not None:
+        config = OrchestratorConfig(workers=default_workers(with_llm=with_llm))
     cfg = config or OrchestratorConfig()
     graph = EvidenceGraph()
     cache = SignatureCache(cfg.cache_path) if (cfg.use_cache and cfg.cache_path) else None
@@ -162,10 +185,10 @@ def weave(
         if on_progress:
             on_progress(f"worker {w.worker_id} scoring {len(pairs)} pairs")
         with ThreadPoolExecutor(max_workers=min(4, max(1, len(pairs)))) as pool:
-            futures = [pool.submit(_score_pair, w, metas[i], metas[j]) for i, j in pairs]
+            futures = [pool.submit(_score_all, w, metas[i], metas[j]) for i, j in pairs]
             for fut in as_completed(futures):
-                lr, rr, ev = fut.result()
-                if ev is not None:
+                lr, rr, evs = fut.result()
+                for ev in evs:
                     graph.add(lr, rr, ev)
 
     if cache is not None:
@@ -321,3 +344,17 @@ def _score_pair(worker: Worker, left: ColumnMeta, right: ColumnMeta):
     for ev in worker.evidence(left, right):
         return lr, rr, ev
     return lr, rr, None
+
+
+def _score_all(worker: Worker, left: ColumnMeta, right: ColumnMeta):
+    """Every evidence record a worker produces for one pair.
+
+    v0.7.5. This replaces a `_score_pair` that returned on the *first*
+    yielded evidence, so a worker emitting two records lost the second
+    silently — the graph held one entry per (worker, pair) whatever the
+    worker actually said. The tuple return keeps the thread pool shape
+    unchanged.
+    """
+    lr = _ref(left)
+    rr = _ref(right)
+    return lr, rr, list(worker.evidence(left, right))

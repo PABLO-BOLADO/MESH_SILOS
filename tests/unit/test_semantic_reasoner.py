@@ -298,11 +298,33 @@ class TestDefaultFactory(unittest.TestCase):
             r = make_default_reasoner()
         self.assertIsInstance(r, DisabledReasoner)
 
-    def test_no_disable_returns_semantic_reasoner(self):
-        with mock.patch.dict(os.environ, {"SILOS_LLM_DISABLED": ""}):
+    def test_kill_switch_beats_the_enable_flag(self):
+        with mock.patch.dict(os.environ,
+                             {"SILOS_LLM_ENABLED": "1", "SILOS_LLM_DISABLED": "1"}):
+            from silos.slm.reasoner import make_default_reasoner
+            r = make_default_reasoner()
+        self.assertIsInstance(r, DisabledReasoner)
+
+    def test_explicit_opt_in_returns_semantic_reasoner(self):
+        """v0.7.6: silence is not consent.
+
+        This used to assert that merely *not* disabling was enough to
+        build a live reasoner — i.e. that a GGUF found on disk would
+        be loaded by default. That made the same command produce 23
+        MATCH on one machine and 143 on another. The opt-in is now
+        ``SILOS_LLM_ENABLED=1``.
+        """
+        with mock.patch.dict(os.environ,
+                             {"SILOS_LLM_ENABLED": "1", "SILOS_LLM_DISABLED": ""}):
             from silos.slm.reasoner import make_default_reasoner
             r = make_default_reasoner()
         self.assertIsInstance(r, SemanticReasoner)
+
+    def test_no_env_vars_returns_disabled_reasoner(self):
+        with mock.patch.dict(os.environ, {}, clear=True):
+            from silos.slm.reasoner import make_default_reasoner
+            r = make_default_reasoner()
+        self.assertIsInstance(r, DisabledReasoner)
 
 
 class TestReasonerCache(unittest.TestCase):

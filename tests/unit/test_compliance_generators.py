@@ -79,7 +79,10 @@ class TestEUAIActAnnexIV(unittest.TestCase):
             self.assertTrue(md.exists())
             self.assertTrue(js.exists())
             payload = json.loads(js.read_text(encoding="utf-8"))
-            self.assertEqual(payload["schema_version"], "0.1")
+            # 0.2 added the machine-readable control_register so the JSON
+            # cannot disagree with the DPIA about what is implemented.
+            self.assertEqual(payload["schema_version"], "0.2")
+            self.assertIn("control_register", payload)
             sections = [s["id"] for s in payload["annex_iv"]]
             self.assertEqual(sections, list(range(1, 9)))
 

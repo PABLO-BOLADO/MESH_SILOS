@@ -54,25 +54,49 @@ written, but no worker consumes the framework to emit
 `FRAMEWORK_GUIDED` evidence. The evidence type itself was removed in
 v0.7.5 rather than left declared and unreachable.
 
-### Determinism of the orchestrator (§2.5)
+### Determinism: resolved in v0.7.6
 
-Being fixed in v0.7.6: the semantic worker auto-loads a GGUF when
-one exists on disk, so the same command yields 23 MATCH in 4 s on one
-machine and 143 MATCH in ~13 min on another. The orchestrator must
-be deterministic, with the LLM as an explicit opt-in referee.
+The semantic worker used to auto-load any GGUF on disk, so the same
+command gave 23 MATCH in 4 s on one machine and 143 MATCH in ~5 min on
+another. It is now opt-in: `--with-llm`, or `SILOS_LLM_ENABLED=1`,
+with `SILOS_LLM_DISABLED=1` as a kill switch that wins. Default off —
+silence is not consent.
+
+What is *still* non-deterministic: the order in which evidence
+records land in `weave.json`, because the workers run in a thread pool
+and `as_completed()` returns in completion order. The graph *content*
+is identical run to run, and `id_crosswalk.csv` is byte-identical;
+only the serialisation order of `weave.json` varies.
 
 ### `LateralWorker` is not a two-hop traversal
 
-It emits an ungated `PATTERN` record with `score=0.0` for **every**
-pair — 595 of 595 in a measured run — which contributes one blanket
-medium and inflates the `medium_count >= 2` threshold. It needs
-gating or a real implementation.
+It used to emit an ungated `PATTERN` record with `score=0.0` for
+**every** pair — 595 of 595 in a measured run — which contributed one
+blanket medium and inflated the `medium_count >= 2` threshold. It now
+gates on shared column shape, cutting emissions from 595 pairs to 33.
 
-### Inference logging (§2.8)
+It is still not a traversal: it never walks A→B→C. The two bugs also
+fed each other — the blanket medium was the algorithmic corroboration
+`_semantic_promotion()` requires, so removing it dropped LLM-promoted
+MATCHes from 143 to 49.
 
-No append-only record of each SLM inference: no input hash, no
-prompt, no output, no impact on the decision. The reported model
-label is an alias rather than the GGUF actually loaded.
+### Inference logging (§2.8) — shipped in v0.7.6
+
+`silos/slm/inference_log.py` records each inference append-only,
+hash-chained and Ed25519-signed, reusing `SignedAuditLog` rather than
+inventing a second trail format. Per entry: input hash, prompt,
+output, the real GGUF path and its SHA-256, verdict, confidence,
+elapsed, run id, and the impact on the decision.
+
+Personal data is redacted before it reaches the trail: emails, NIF/
+NIE, IBAN, SIP and Spanish phones become stable truncated-digest
+pseudonyms, so an auditor can still count distinct identifiers without
+reading any. The verbatim bytes are preserved as a hash.
+
+The model label was also lying: `self.model` reported a hardcoded
+alias (`OpenEuroLLM-1B-Instruct`) for what is a 1.7 B model. It now
+reports the file that was actually opened, and `diagnostics()` agrees
+with `diagnostics()["model_path"]`.
 
 ### Encrypt-at-rest and secure deletion (§2.12)
 

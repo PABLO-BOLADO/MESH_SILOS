@@ -340,16 +340,45 @@ def write_compliance_readiness_html(
     out_dir.mkdir(parents=True, exist_ok=True)
     out = out_dir / "compliance_readiness.html"
 
+    # v0.7.6 — a framework whose controls were not assessed must not be
+    # rendered as "0.0%". A reader cannot tell a failed control from a
+    # control nobody measured, and on a compliance report that
+    # distinction is the whole point. ``readiness`` supplies
+    # ``assessed`` (framework -> bool) and ``not_assessed`` (the list of
+    # controls it could not evaluate, with the reason for each).
+    assessed = compliance.get("assessed") or {}
+    unmeasured = compliance.get("not_assessed") or []
+    reasons_by_framework: dict[str, list[str]] = {}
+    for item in unmeasured:
+        if isinstance(item, dict) and "key" in item:
+            framework = str(item["key"]).split(".", 1)[0]
+            why = item.get("why") or "not assessed"
+            reasons_by_framework.setdefault(framework, []).append(why)
+
+    framework_keys = {
+        "RGPD": "rgpd",
+        "LOPDGDD": "lopdgdd",
+        "EU AI Act": "eu_ai_act",
+        "ENS-media": "ens",
+    }
+
     rows = []
-    for name, score in [
-        ("RGPD", compliance.get("rgpd_score", 0.0)),
-        ("LOPDGDD", compliance.get("lopdgdd_score", 0.0)),
-        ("EU AI Act", compliance.get("eu_ai_act_score", 0.0)),
-        ("ENS-media", compliance.get("ens_media_score", 0.0)),
-    ]:
+    for name, score_key in framework_keys.items():
+        score = compliance.get(f"{score_key}_score")
+        is_assessed = assessed.get(score_key, True)
+        if score is None or not is_assessed:
+            reasons = reasons_by_framework.get(score_key, [])
+            detail = ("; ".join(reasons) if reasons
+                      else "no control in this framework could be assessed")
+            rows.append(
+                f"<tr><td>{name}</td><td>not assessed</td>"
+                f'<td style="color:#6b7280;font-size:12px">{detail}</td></tr>'
+            )
+            continue
         rows.append(
             f"<tr><td>{name}</td><td>{score * 100:.1f}%</td>"
-            f'<td style="background: linear-gradient(to right, #16a34a {score * 100}%, #f1f3f4 0);">'
+            f'<td style="background: linear-gradient(to right, #16a34a '
+            f'{score * 100}%, #f1f3f4 0);">'
             f"</td></tr>"
         )
 

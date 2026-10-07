@@ -127,13 +127,20 @@ class TestStructuralBloom(unittest.TestCase):
 
 class TestLateral(unittest.TestCase):
 
-    def test_emits_pattern_evidence(self):
+    def test_emits_nothing_for_unrelated_types(self):
+        """The always-yes regression.
+
+        This used to assert ``PATTERN`` was emitted for an IBAN pair —
+        the worker emitted it for *every* pair at ``score=0.0`` (595 of
+        595 on a real run), which made the medium-evidence gate
+        meaningless. It now emits only when the two columns actually
+        share a shape signal. See ``test_lateral_gating.py``.
+        """
         from silos.matching.workers.lateral_worker import LateralWorker
         w = LateralWorker()
         a = _meta("a", "t", "iban", CType.IBAN)
-        b = _meta("b", "t", "iban", CType.IBAN)
-        evs = list(w.evidence(a, b))
-        self.assertTrue(any(e.evidence_type.value == "PATTERN" for e in evs))
+        b = _meta("b", "t", "prima_anual_eur", CType.AMOUNT)
+        self.assertEqual(list(w.evidence(a, b)), [])
 
 
 class TestDistributionCandidates(unittest.TestCase):

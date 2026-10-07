@@ -70,6 +70,41 @@ from .viz import write_map_html
 # ---------------------------------------------------------------------------
 
 
+def _add_llm_flags(p: argparse.ArgumentParser) -> None:
+    """Attach the SLM opt-in flags to a matching subcommand.
+
+    MASTER_PROMPT §2.5 ("deterministic orchestrator, SLM as arbiter")
+    means the local model is *off* unless the operator asks for it on
+    the command line. ``--with-llm`` is the recommended form: the
+    decision is legible in the command, in the shell history and in the
+    run transcript. ``$SILOS_LLM_ENABLED=1`` exists for unattended runs
+    that cannot pass a flag, and ``$SILOS_LLM_DISABLED=1`` stays an
+    emergency kill-switch that overrides both.
+    """
+    p.add_argument(
+        "--with-llm",
+        dest="with_llm",
+        action="store_true",
+        default=False,
+        help=(
+            "Let the local SLM arbitrate ambiguous pairs (SEMANTIC "
+            "evidence). Off by default: without this flag the run is "
+            "decided by the deterministic workers alone and does not "
+            "depend on whether a GGUF is present on this machine."
+        ),
+    )
+    p.add_argument(
+        "--no-llm",
+        dest="with_llm",
+        action="store_false",
+        help=(
+            "Force the rules-only path, ignoring a global "
+            "SILOS_LLM_ENABLED=1. This is the default; the flag only "
+            "matters on a machine that opted in globally."
+        ),
+    )
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="silos",
@@ -95,6 +130,7 @@ def build_parser() -> argparse.ArgumentParser:
     wv = sub.add_parser("weave", help="Run the orchestrator against registered silos.")
     wv.add_argument("--project", default=".", help="Project root.")
     wv.add_argument("--out", type=Path, default=Path("out/weave.json"), help="Where to write the evidence graph JSON.")
+    _add_llm_flags(wv)
 
     ex = sub.add_parser("export", help="Render the evidence graph as artefacts.")
     ex.add_argument("--from", dest="src", type=Path, default=Path("out/weave.json"))
@@ -121,6 +157,7 @@ def build_parser() -> argparse.ArgumentParser:
     vf = sub.add_parser("verify", help="End-to-end check (fixtures + weave + export + map).")
     vf.add_argument("--out-dir", type=Path, default=Path("out"))
     vf.add_argument("--expect-matches", type=int, default=6, help="Minimum MATCH pairs required to pass.")
+    _add_llm_flags(vf)
 
     # ``silos train ...`` is a forwarder to ``silos.slm.train.cli.main``
     # so the dataset / qlora / merge subcommands live next to the
@@ -229,7 +266,9 @@ def cmd_weave(args: argparse.Namespace) -> int:
     try:
         for s in cfg["silos"]:
             connectors.append(open_silo(s["uri"], name=s["name"]))
-        graph = weave(connectors, on_progress=lambda msg: print(f"[weave] {msg}"))
+        graph = weave(connectors,
+                      with_llm=getattr(args, "with_llm", False),
+                      on_progress=lambda msg: print(f"[weave] {msg}"))
     finally:
         for c in connectors:
             c.close()
@@ -237,7 +276,12 @@ def cmd_weave(args: argparse.Namespace) -> int:
     args.out.parent.mkdir(parents=True, exist_ok=True)
     write_candidates_json(graph, args.out)
     n_match = len(graph.pairs_with_promotion("MATCH"))
+    n_semantic = sum(
+        1 for e in graph.audit_log() if e.evidence_type.value == "SEMANTIC"
+    )
     print(f"[weave] {len(list(graph.all_pairs()))} candidate pair(s); {n_match} MATCH. Wrote {args.out}.")
+    print(f"[weave] SLM arbitration: {'ON' if n_semantic else 'OFF'} "
+          f"({n_semantic} SEMANTIC evidence record(s)).")
     return 0
 
 
@@ -367,8 +411,7 @@ def cmd_export(args: argparse.Namespace) -> int:
         print(f"Missing source {args.src}; run `silos weave` first.", file=sys.stderr)
         return 2
     pairs = _load_pairs_from_json(args.src)
-    out_dir: Path = args.out_dir
-    out_dir.mkdir(parents=True, exist_ok=True)
+    out_dir = _pin_out_dir(args.out_dir)
 
     promoted = [p for p in pairs
                 if p.promotion in ("MATCH", "CANDIDATE_LIKELY")]
@@ -422,6 +465,26 @@ def cmd_fixtures(args: argparse.Namespace) -> int:
     return 0
 
 
+def _pin_out_dir(out_dir: Path) -> Path:
+    """Make ``out_dir`` the place the rest of the run writes to.
+
+    v0.7.6 — the inference log resolves its path from
+    ``$SILOS_INFERENCE_LOG`` then ``$SILOS_OUT_DIR`` then ``./out``. The
+    CLI never set ``SILOS_OUT_DIR``, so ``silos weave --out-dir
+    somewhere/else`` put the artefacts in one directory and the signed
+    inference log in another: the two halves of the audit trail drifted
+    apart silently, and a compliance bundle built from the former could
+    not see the latter.
+
+    Pinning it here means every artefact a command writes lands in one
+    place, which is what an auditor assumes without checking.
+    """
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    os.environ.setdefault("SILOS_OUT_DIR", str(out_dir.resolve()))
+    return out_dir
+
+
 def cmd_check_air_gap(args: argparse.Namespace) -> int:
     """Best-effort: try a tiny HTTP request and expect it to fail."""
     import urllib.request
@@ -453,7 +516,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
     """
     from .fixtures.synthetic_bank.build_fixture import build
 
-    out_dir: Path = args.out_dir
+    out_dir = _pin_out_dir(args.out_dir)
     fx_dir = out_dir / "fixtures"
     fx_dir.mkdir(parents=True, exist_ok=True)
     build(fx_dir)
@@ -470,7 +533,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
     ]
     connectors = [open_silo(uri, name=name) for name, uri in silos]
     try:
-        graph = weave(connectors)
+        graph = weave(connectors, with_llm=getattr(args, "with_llm", False))
     finally:
         for c in connectors:
             c.close()
@@ -515,7 +578,12 @@ def cmd_verify(args: argparse.Namespace) -> int:
 
     by = {k: len(v) for k, v in graph.by_promotion().items()}
     n_match = by.get("MATCH", 0)
+    n_semantic = sum(
+        1 for e in graph.audit_log() if e.evidence_type.value == "SEMANTIC"
+    )
     print(f"[verify] promotion counts: {by}")
+    print(f"[verify] SLM arbitration: {'ON' if n_semantic else 'OFF'} "
+          f"({n_semantic} SEMANTIC evidence record(s)).")
 
     required = [
         out_dir / "id_crosswalk.csv",

@@ -44,10 +44,18 @@ import re
 import sys
 import threading
 import time
+import uuid
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Optional
+
+from .inference_log import (
+    InferenceLog,
+    canonical_input_sha256,
+    default_log_path,
+    sha256_file,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -445,9 +453,22 @@ class SemanticReasoner:
         lazy: bool = True,
         cache_size: int | None = None,
         llama_factory: Optional[Callable[..., Any]] = None,
+        inference_log_path: str | Path | None = None,
+        run_id: str | None = None,
     ) -> None:
+        # v0.8.0: ``model=`` used to set ``self.model`` to a *label*
+        # ("OpenEuroLLM-1B-Instruct") while ``self.model_path`` held
+        # the real file. Both then went into compliance artefacts:
+        # ``diagnostics()`` published ``model_path`` and the evidence
+        # graph published ``model``, so the annex recorded two
+        # different "models" for one inference — and on a stock install
+        # the label was wrong on the facts too, since the shipped GGUF
+        # is ``EuroLLM-1.7B-Instruct.Q4_K_M.gguf`` (1.7 B, not 1 B).
+        # The label is kept only as a non-authoritative
+        # ``model_label``; ``self.model`` is now the file that was
+        # actually opened. See the ``model`` property.
+        self._model_label = model or os.environ.get("SILOS_LLM_MODEL", "").strip() or ""
         self.model_path = model_path or _default_model_path()
-        self.model = model or os.environ.get("SILOS_LLM_MODEL", "OpenEuroLLM-1B-Instruct")
         self.n_ctx = int(n_ctx if n_ctx is not None else int(os.environ.get("SILOS_LLM_CTX", "2048")))
         self.n_threads = int(
             n_threads
@@ -482,8 +503,51 @@ class SemanticReasoner:
         self._lock = threading.Lock()
         self._inference_lock = threading.Lock()
         self._load_error: Optional[Exception] = None
+        self._model_file: Optional[str] = None
+        # v0.8.0 (MASTER §2.8): the inference trail. ``None`` disables
+        # writing; by default it resolves to ``out/inference_log.jsonl``
+        # so the log lands beside ``audit.jsonl``. Entries are only
+        # written when ``reason()`` actually runs, never on load.
+        self._inference_log_path = (
+            Path(inference_log_path) if inference_log_path
+            else default_log_path()
+        )
+        self._inference_log: Optional[InferenceLog] = None
+        self._warned_log = False
+        # One run id per reasoner instance; the CLI can pin it so all
+        # workers of a run share it.
+        self._run_id = str(run_id) if run_id else uuid.uuid4().hex[:16]
         if not lazy:
             self._ensure_loaded()
+
+    # -----------------------------------------------------------------------
+    # Model identity — the truth is the file, never a label.
+    # -----------------------------------------------------------------------
+
+    @property
+    def model(self) -> str:
+        """The GGUF that was actually opened.
+
+        Before the model loads this is the resolved candidate path;
+        after :meth:`_ensure_loaded` succeeds it is the absolute path of
+        the file handed to ``llama_cpp.Llama``. This is the single
+        truth published to the evidence graph, the inference log and
+        ``diagnostics()``.
+        """
+        return self._model_file or str(self.model_path)
+
+    @property
+    def model_label(self) -> str:
+        """Operator-supplied alias. Informational only, never reported."""
+        return self._model_label
+
+    def model_sha256(self) -> Optional[str]:
+        """sha256 of the loaded weights, or ``None`` if unreadable.
+
+        Cached on (path, size, mtime) — see
+        :func:`silos.slm.inference_log.sha256_file`.
+        """
+        return sha256_file(self.model)
 
     # -----------------------------------------------------------------------
 
@@ -523,6 +587,12 @@ class SemanticReasoner:
                     verbose=False,
                 )
                 logger.info("LLM loaded")
+                # v0.8.0: pin the identity of the weights that were
+                # ACTUALLY opened. Everything published downstream
+                # (inference log, compliance annex, evidence extras)
+                # reads ``self.model``, which now resolves through
+                # here instead of through a hardcoded alias.
+                self._model_file = os.path.abspath(self.model_path)
             except ReasonerUnavailable:
                 self._load_error = ReasonerUnavailable("model not found")
                 raise
@@ -550,8 +620,15 @@ class SemanticReasoner:
                 "ready": self._llama is not None,
                 "reason": None,
                 "hint": None,
-                "model_path": str(self.model_path),
+                # v0.8.0: ``model`` and ``model_path`` are now the same
+                # value on purpose. They were different before (a label
+                # vs a path), which let the annex claim one model while
+                # diagnostics reported another.
+                "model": self.model,
+                "model_path": self.model,
+                "model_sha256": self.model_sha256(),
                 "model_present": os.path.isfile(self.model_path),
+                "run_id": self._run_id,
             }
         except ReasonerUnavailable as e:
             detail = str(self._load_error) if self._load_error else str(e)
@@ -559,8 +636,11 @@ class SemanticReasoner:
                 "ready": False,
                 "reason": _classify_failure(detail),
                 "hint": _hint_for(detail),
-                "model_path": str(self.model_path),
+                "model": self.model,
+                "model_path": self.model,
+                "model_sha256": None,
                 "model_present": os.path.isfile(self.model_path),
+                "run_id": self._run_id,
             }
 
     def diagnostics_report(self) -> str:
@@ -600,6 +680,20 @@ class SemanticReasoner:
                     raw_output=cached.raw_output,
                     extras={**cached.extras, "cache": "hit"},
                 )
+                # v0.8.0: a cache hit is still a decision handed back
+                # to the orchestrator, so it is logged too — flagged
+                # ``cache="hit"`` so an auditor can discount it. A
+                # decision with no trace is the exact failure mode
+                # MASTER §2.8 exists to prevent.
+                self._log_inference(
+                    left, right,
+                    prompt=_render_chat_template(build_reasoning_prompt(left, right)),
+                    output=hit.raw_output,
+                    verdict=hit.verdict,
+                    confidence=hit.confidence,
+                    elapsed=hit.elapsed_seconds,
+                    cache="hit",
+                )
                 return hit
             self._cache_misses += 1
 
@@ -633,13 +727,106 @@ class SemanticReasoner:
         verdict = parse_reasoner_output(raw)
         verdict.elapsed_seconds = time.time() - t0
         verdict.extras["model"] = self.model
-        verdict.extras["model_path"] = self.model_path
+        verdict.extras["model_path"] = self.model
+        verdict.extras["run_id"] = self._run_id
+        self._log_inference(
+            left, right,
+            prompt=prompt,
+            output=raw,
+            verdict=verdict.verdict,
+            confidence=verdict.confidence,
+            elapsed=verdict.elapsed_seconds,
+            cache="miss",
+        )
         # Store in cache.
         if self._cache_size > 0:
             self._cache[cache_key] = verdict
             while len(self._cache) > self._cache_size:
                 self._cache.popitem(last=False)
         return verdict
+
+    # -----------------------------------------------------------------------
+    # Inference trail (MASTER §2.8).
+    # -----------------------------------------------------------------------
+
+    @staticmethod
+    def _impact_for(verdict: str) -> str:
+        """What this inference changed, from the reasoner's own view.
+
+        The orchestrator applies the promotion rules after this call,
+        so the reasoner cannot name the resulting promotion. It can
+        state exactly what it contributed: ``SemanticWorker`` drops
+        UNCERTAIN to avoid diluting the graph, so an UNCERTAIN verdict
+        changes nothing, while MATCH/NO produce a SEMANTIC evidence
+        that is eligible to drive a promotion.
+        """
+        if verdict == VERDICT_UNCERTAIN:
+            return "none"
+        return f"evidence:{verdict}"
+
+    def _log_inference(
+        self,
+        left: dict,
+        right: dict,
+        *,
+        prompt: str,
+        output: str,
+        verdict: str,
+        confidence: float,
+        elapsed: float,
+        cache: str,
+    ) -> None:
+        """Append one entry to the hash-chained inference log.
+
+        Never raises: an unwritable log must not take the mapping run
+        down with it. The failure is reported once on stderr and the
+        inference proceeds, so the worst case is a missing trail rather
+        than a missing crosswalk.
+        """
+        if self._inference_log is None:
+            try:
+                self._inference_log = InferenceLog(self._inference_log_path)
+            except Exception as e:  # noqa: BLE001
+                self._warn_once(f"inference log unavailable: {type(e).__name__}: {e}")
+                return
+        try:
+            size = None
+            try:
+                size = os.path.getsize(self.model)
+            except OSError:
+                pass
+            self._inference_log.record(
+                run_id=self._run_id,
+                input_sha256=canonical_input_sha256(left, right),
+                prompt=prompt,
+                output=output,
+                model=self.model,
+                model_sha256=self.model_sha256(),
+                model_size_bytes=size,
+                verdict=verdict,
+                confidence=float(confidence),
+                elapsed_seconds=float(elapsed),
+                impact=self._impact_for(verdict),
+                cache=cache,
+            )
+        except Exception as e:  # noqa: BLE001
+            self._warn_once(f"inference not recorded: {type(e).__name__}: {e}")
+
+    def _warn_once(self, message: str) -> None:
+        if getattr(self, "_warned_log", False):
+            return
+        self._warned_log = True
+        print(f"[semantic_reasoner] {message}", file=sys.stderr, flush=True)
+
+    @property
+    def inference_log_path(self) -> Path:
+        return self._inference_log_path
+
+    def inference_log(self) -> InferenceLog:
+        """Open the log read/write (creates it if absent)."""
+        if self._inference_log is None:
+            self._inference_log = InferenceLog(self._inference_log_path)
+        return self._inference_log
 
     @staticmethod
     def _cache_key(left: dict, right: dict) -> tuple:
@@ -687,10 +874,16 @@ class SemanticReasoner:
 class DisabledReasoner:
     """Stand-in reasoner that always returns UNCERTAIN.
 
-    The orchestrator uses this when ``$SILOS_LLM_DISABLED=1`` is set
-    so the existing algorithmic promotion keeps working without the
-    LLM model file.
+    Used when the operator has not opted in, or has hit the
+    ``$SILOS_LLM_DISABLED=1`` kill-switch. Because the verdict is
+    UNCERTAIN the worker emits no evidence at all, so the algorithmic
+    promotion path behaves exactly as if the SLM did not exist — which
+    is the point: the default run is decided by rules alone.
     """
+
+    def __init__(self, reason: str = "no explicit LLM opt-in") -> None:
+        # NB: not ``self.reason`` — that would shadow ``reason()``.
+        self.reason_label = reason
 
     def health(self) -> bool:
         return False
@@ -699,15 +892,53 @@ class DisabledReasoner:
         return SemanticVerdict(
             verdict=VERDICT_UNCERTAIN,
             confidence=0.0,
-            rationale="reasoner disabled (SILOS_LLM_DISABLED=1)",
+            rationale=f"reasoner disabled ({self.reason_label})",
         )
 
 
-def make_default_reasoner() -> "SemanticReasoner | DisabledReasoner":
-    """Factory: returns a :class:`SemanticReasoner` unless disabled.
+#: Environment spellings that count as "the operator said yes/no".
+_TRUTHY: frozenset = frozenset({"1", "true", "yes", "on"})
 
-    Honours ``$SILOS_LLM_DISABLED=1`` for tests / air-gap runs.
+
+def _is_truthy(value: Optional[str]) -> bool:
+    return str(value or "").strip().lower() in _TRUTHY
+
+
+def llm_opted_in(env: Optional[dict] = None) -> bool:
+    """Has the operator *explicitly* opted into LLM adjudication?
+
+    This is the determinism switch for MASTER_PROMPT §2.5 ("deterministic
+    orchestrator, SLM as arbiter"). It used to be implicit: the
+    ``SemanticWorker`` scanned the disk for a GGUF and loaded whatever it
+    found, so the same command produced 23 MATCH on a laptop without the
+    model and 143 MATCH with it — the disk, not the operator, decided
+    the product.
+
+    Resolution order:
+
+    1. ``$SILOS_LLM_DISABLED=1`` — emergency kill-switch. Always wins,
+       including over ``$SILOS_LLM_ENABLED=1`` and ``--with-llm``.
+    2. ``$SILOS_LLM_ENABLED=1`` — opt-in for unattended/CI runs that
+       cannot pass a CLI flag.
+    3. Otherwise **off**. Silence is not consent.
+
+    Note this deliberately does *not* consult the filesystem. Whether a
+    GGUF happens to be present is a fact about the machine, not an
+    instruction from the operator, and treating it as one is the bug.
     """
-    if os.environ.get("SILOS_LLM_DISABLED", "").strip().lower() in {"1", "true", "yes"}:
+    env = os.environ if env is None else env
+    if _is_truthy(env.get("SILOS_LLM_DISABLED")):
+        return False
+    return _is_truthy(env.get("SILOS_LLM_ENABLED"))
+
+
+def make_default_reasoner() -> "SemanticReasoner | DisabledReasoner":
+    """Factory: returns a :class:`SemanticReasoner` only on explicit opt-in.
+
+    Honours ``$SILOS_LLM_ENABLED=1``; ``$SILOS_LLM_DISABLED=1`` overrides
+    it. With neither set, the model stays off and the algorithmic
+    workers decide — see :func:`llm_opted_in`.
+    """
+    if not llm_opted_in():
         return DisabledReasoner()
     return SemanticReasoner()

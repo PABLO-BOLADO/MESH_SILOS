@@ -9,6 +9,33 @@ The generators never phone home — every claim is sourced from the
 local evidence graph and the in-process state. An auditor can
 inspect the chain by following SHA-256 hashes from
 ``artefacts.sha256`` to the per-decision ``Evidence`` record.
+
+## Claim honesty (v0.7.6)
+
+An audit found this bundle asserting, in the present tense, two controls
+the product does not implement — AES-256-GCM encryption at rest, and a
+``silos wipe`` command — while ``annex_iv.json`` in the same directory
+said "planned Sprint 0.2". One document lied and its sibling told the
+truth, which is the worst possible state for a tool whose whole purpose
+is to be believed by a DPO.
+
+So the rule here is mechanical rather than editorial:
+
+* :data:`VERIFIED_CONTROLS` is the **allow-list**. A control may be
+  written in the present tense only if it appears here, with the
+  file:line that implements it.
+* :data:`NOT_IMPLEMENTED` holds the statutory controls SILOS does *not*
+  implement. They are rendered with the same "planned Sprint 0.2"
+  wording Annex IV already used, and they stay in the document: a
+  requirement that disappears from the report is a requirement nobody
+  ever implements.
+* Anything a document cannot measure is reported as **not assessed**,
+  never as a green tick.
+
+``tests/unit/test_compliance_claims.py`` walks the rendered bundle and
+fails if a claim outside the allow-list is asserted, if a not-implemented
+control is stated as present, or if any ``silos <subcommand>`` mentioned
+in the prose is not a real subcommand.
 """
 
 from __future__ import annotations
@@ -19,11 +46,160 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from ..core import CandidatePair
+from ..core import STRONG_EVIDENCE, CandidatePair, EvidenceType
+
+# ---------------------------------------------------------------------------
+# Claim registry — the single place that decides what may be asserted.
+# ---------------------------------------------------------------------------
+
+#: Wording used for every control that is required by law but absent from
+#: the code base. Kept as a constant so the DPIA, the DPA and Annex IV
+#: cannot drift apart and contradict each other again.
+PLANNED = "planned Sprint 0.2 — not implemented"
+
+#: Controls these documents may assert as implemented, each mapped to the
+#: mechanism that backs it. If a claim is not in here, it does not get
+#: written in the present tense.
+VERIFIED_CONTROLS: dict[str, str] = {
+    "read_only_silos": (
+        "`silos/connectors/sqlite_connector.py:41` opens every SQLite silo as "
+        "`file:<path>?mode=ro`; the connector contract raises `ReadOnlyError` "
+        "on any mutation (`silos/connectors/base.py:9`). CLI commands open "
+        "silos read-only and write only under `--out-dir`."
+    ),
+    "air_gap": (
+        "`silos/security/air_gap.py:251` patches `socket.create_connection`, "
+        "`socket.socket.connect`, `connect_ex` and `getaddrinfo` (loopback and "
+        "`AF_UNIX` excepted). `probe()` (`silos/security/air_gap.py:417`) "
+        "exercises the **live** callables and only an `AirGapViolation` counts "
+        "as blocked, so the answer can be `no`. The `$SILOS_ALLOW_NETWORK=1` "
+        "escape hatch is reported by the probe rather than hidden."
+    ),
+    "signed_audit_log": (
+        "`silos/compliance/signed_audit_log.py:100` signs each entry with "
+        "Ed25519 and chains `sha256(json + \"\\n\" + signature)`. The signing "
+        "key is generated per process unless `$SILOS_AUDIT_PRIVATE_KEY_PEM` is "
+        "set (`silos/compliance/signed_audit_log.py:61`) — an ephemeral key "
+        "still detects tampering, but only by whoever holds the public key "
+        "printed in the record."
+    ),
+    "artefact_manifest": (
+        "`silos/cli.py:547` writes `artefacts.sha256` over the artefact list "
+        "declared at `silos/cli.py:520`. The compliance bundle itself is *not* "
+        "in that list, so these documents are not covered by it."
+    ),
+    "signature_cache": (
+        "`silos/profilers/cache.py:77` fingerprints each source file as "
+        "`(mtime_ns, sha256)` and keys the profile cache on that pair."
+    ),
+    "payroll_exclusion": (
+        "`EXCLUDED_PATTERNS` (`silos/core.py:84`) flags a payroll-class header; "
+        "`silos/profilers/pii.py:27` maps the match to `PII.PAYROLL`; "
+        "`CandidatePair.promotion` short-circuits to `EXCLUDED` "
+        "(`silos/core.py:290`) whatever the other evidence says. Detection is "
+        "**header-based**: a payroll column with an uninformative header is "
+        "not detected."
+    ),
+    "art9_blocking": (
+        "`SPECIAL_PATTERNS` (`silos/core.py:116`) → `PII.SPECIAL` "
+        "(`silos/profilers/pii.py:33`) → promotion `REDUCED` "
+        "(`silos/core.py:292`). The exporters only ever receive the promoted "
+        "subset (`silos/cli.py:484`), so `REDUCED` pairs never reach an "
+        "artefact. They are blocked, *not* pseudonymised."
+    ),
+    "promotion_rules": (
+        "`STRONG_EVIDENCE` / `MEDIUM_EVIDENCE` / `NEGATIVE_EVIDENCE` are declared "
+        "at `silos/core.py:171-193` and applied in `CandidatePair.promotion` "
+        "(`silos/core.py:275`). MATCH requires strong evidence "
+        "(IDENTIFIER, FK_STRUCTURAL, VALUE_OVERLAP) or a local-LLM SEMANTIC "
+        "verdict corroborated by at least one algorithmic medium "
+        "(`silos/core.py:322`)."
+    ),
+    "backend_rbac": (
+        "`VALID_ROLES = (steward, engineer, reviewer, auditor)` "
+        "(`backend/auth.py:112`) and the single-source role × endpoint matrix at "
+        "`backend/auth.py:554`, enforced by `require_role()` and regression-"
+        "tested cell by cell. Applies to the **HTTP backend only** — the CLI "
+        "has no authentication of any kind."
+    ),
+    "in_process_metrics": (
+        "`backend/observability.py:104` keeps in-process counters "
+        "(`http_requests_total`, `reasoner_calls_total`, `connector_open_total`) "
+        "served at `GET /metrics`. In-memory only: nothing is persisted across "
+        "restarts and no failed-job counter exists."
+    ),
+    "eupl_licence": "The repository ships `LICENSE` (EUPL-1.2) and declares the same licence in `pyproject.toml`.",
+}
+
+#: Statutory controls SILOS does **not** implement. Rendered with
+#: :data:`PLANNED`; never asserted in the present tense.
+NOT_IMPLEMENTED: dict[str, str] = {
+    "encryption_at_rest": (
+        "**RGPD Art. 32(1)(a) / Art. 28(3)(c) — required, not implemented.** "
+        "No component of SILOS encrypts silo payloads, caches or emitted "
+        "artefacts; artefacts land on disk in cleartext. The only "
+        "cryptography in the code base is the Ed25519 signature on the audit "
+        "log (`silos/compliance/signed_audit_log.py`), which protects the log, "
+        "not the data. Until this ships, encryption at rest must come from the "
+        "Controller's volume / full-disk encryption, outside SILOS. AES-256-GCM "
+        f"is {PLANNED}."
+    ),
+    "secure_erasure": (
+        "**RGPD Art. 17 and Art. 28(3)(g) — required, not implemented.** There "
+        "is no `silos wipe` subcommand: `python -m silos --help` lists "
+        "`init, silo, inspect, weave, export, map, demos, fixtures, "
+        "check-air-gap, model, verify, train`. Derived state is removed by the "
+        "operator deleting `out/` by hand — no secure overwrite, no key "
+        "destruction, no registry of what a run created. An optional "
+        "fine-tuned model (`silos train merge`) and the profile cache "
+        "`out/cache.sqlite` are removed by the same manual step."
+    ),
+    "rbac_on_cli": (
+        "**RGPD Art. 32(1)(b) — required, not implemented for the CLI.** "
+        "Role-based access control exists in the HTTP backend "
+        "(`backend/auth.py:112`, `:554`), but `silos weave`, "
+        "`silos verify` and `silos export` authenticate nobody and authorise "
+        "nothing: anyone with filesystem access to a silo can run them."
+    ),
+    "knowledge_framework": (
+        "**RGPD Art. 30 — required as the record of processing, not "
+        "implemented as a classifier input.** The Knowledge Framework YAML is "
+        "stored by `POST /api/intake/save` (`backend/app.py:1533`) but "
+        "**nothing reads it**: no worker, profiler or exporter consumes "
+        "`framework.yml`, so it determines no classification today. "
+        "Classification comes from the content profilers and the hard-coded "
+        "pattern catalogues."
+    ),
+    "pseudonymisation": (
+        "**RGPD Art. 32(1)(a) / Art. 4(5) — required, not implemented.** "
+        "Art. 9 columns are blocked from promotion "
+        "(`REDUCED`); they are not pseudonymised. No pseudonymisation routine "
+        "exists anywhere in the code base, so the only available mitigation is "
+        "exclusion."
+    ),
+}
+
+
+def _control_register() -> dict[str, dict[str, str]]:
+    """Machine-readable ``{key: {status, evidence}}`` for the whole bundle.
+
+    The DPIA renders it as a table and ``annex_iv.json`` carries it under
+    §7 (Cybersecurity), so a machine consumer can check a claim without
+    parsing prose.
+    """
+    reg: dict[str, dict[str, str]] = {}
+    for key, ev in VERIFIED_CONTROLS.items():
+        reg[key] = {"status": "implemented", "evidence": ev}
+    for key, why in NOT_IMPLEMENTED.items():
+        reg[key] = {"status": "not_implemented", "evidence": why}
+    return reg
+
 
 # ---------------------------------------------------------------------------
 # Helpers.
 # ---------------------------------------------------------------------------
+
+_DIGEST_PLACEHOLDER = "__SHA256_PLACEHOLDER__"
 
 
 def _now_iso() -> str:
@@ -34,6 +210,239 @@ def _sha256(payload: str | bytes) -> str:
     if isinstance(payload, str):
         payload = payload.encode("utf-8")
     return hashlib.sha256(payload).hexdigest()
+
+
+def _seal(body: str) -> str:
+    """Replace the digest placeholder with the SHA-256 of the body.
+
+    The digest covers the document with the digest field set to
+    :data:`_DIGEST_PLACEHOLDER`, so anyone can recompute it. v0.7.5 hashed
+    ``_now_iso()`` instead — the timestamp — and printed
+    "any modification invalidates the SHA-256 above" underneath it, which
+    was an integrity claim the document could not honour.
+
+    Only the first occurrence is substituted: the second one explains the
+    recipe and must keep naming the literal placeholder.
+    """
+    return body.replace(_DIGEST_PLACEHOLDER, _sha256(body), 1)
+
+
+def _repo_root() -> Path:
+    return Path(__file__).resolve().parents[2]
+
+
+def _licence_path() -> Path:
+    return _repo_root() / "LICENSE"
+
+
+def _has_licence() -> bool:
+    try:
+        return _licence_path().is_file()
+    except OSError:
+        return False
+
+
+def _air_gap_facts() -> dict[str, Any]:
+    """Live air-gap posture. Never guesses; never raises.
+
+    The guard is installed first when it is not already in place, so the
+    probe tests the control SILOS actually ships rather than a process
+    that simply never guarded anything.
+    """
+    from ..security import air_gap
+
+    try:
+        installed = air_gap.install_air_gap_guard()
+        report = air_gap.probe()
+    except Exception as exc:  # noqa: BLE001 — a probe must not break the bundle
+        return {
+            "status": "not assessed",
+            "detail": f"the air-gap probe could not run ({type(exc).__name__}: {exc})",
+            "blocked": None,
+            "escapees": [],
+            "guard_installed": None,
+            "evidence": "silos/security/air_gap.py:417 (probe)",
+        }
+    if report.blocked:
+        status, detail = "verified", report.detail
+    else:
+        status = "NOT ENFORCED"
+        detail = report.detail
+    return {
+        "status": status,
+        "detail": detail,
+        "blocked": report.blocked,
+        "escapees": list(report.escapees),
+        "guard_installed": bool(installed and report.guard_installed),
+        "evidence": "silos/security/air_gap.py:417 (probe) — live callables, "
+                    "only an AirGapViolation counts as blocked",
+    }
+
+
+def _signed_audit_facts(out_dir: Path) -> dict[str, Any]:
+    """Verify the signed audit log this run produced, if there is one.
+
+    ``silos verify`` writes ``<out>/audit.jsonl`` before the bundle, so
+    the compliance documents live one level below it.
+    """
+    candidates = [Path(out_dir).parent / "audit.jsonl", Path(out_dir) / "audit.jsonl"]
+    log_path = next((p for p in candidates if p.is_file()), None)
+    if log_path is None:
+        return {
+            "status": "not assessed",
+            "detail": "no signed audit log found next to this bundle "
+                      "(expected audit.jsonl in the parent output directory)",
+            "entries": 0,
+            "chain_intact": None,
+            "path": None,
+        }
+    try:
+        from .signed_audit_log import SignedAuditLog
+
+        ok, n = SignedAuditLog(log_path).verify()
+        return {
+            "status": "verified" if ok else "BROKEN CHAIN",
+            "detail": f"{n} entr{'y' if n == 1 else 'ies'}; signature + hash "
+                      f"chain {'verified' if ok else 'did NOT verify'}",
+            "entries": n,
+            "chain_intact": bool(ok),
+            "path": str(log_path),
+        }
+    except Exception as exc:  # noqa: BLE001
+        return {
+            "status": "not assessed",
+            "detail": f"the signed audit log could not be verified "
+                      f"({type(exc).__name__}: {exc})",
+            "entries": 0,
+            "chain_intact": None,
+            "path": str(log_path),
+        }
+
+
+def _inference_log_facts(out_dir: Path) -> dict[str, Any]:
+    """Summarise the SLM inference log this run produced, if any.
+
+    MASTER §2.8: the reasoner's decisions must be logged (input hash,
+    prompt, output, model version, impact). The log is written next to
+    the audit log by ``silos/slm/reasoner.py``, so it is looked for in
+    the same places as ``audit.jsonl``.
+
+    Mirrors :func:`_signed_audit_facts` deliberately — an auditor
+    should not have to learn two shapes of "was this run's evidence
+    sound?".
+    """
+    candidates = [
+        Path(out_dir).parent / "inference_log.jsonl",
+        Path(out_dir) / "inference_log.jsonl",
+    ]
+    log_path = next((p for p in candidates if p.is_file()), None)
+    if log_path is None:
+        return {
+            "status": "no inferences recorded",
+            "detail": (
+                "no inference_log.jsonl next to this bundle — expected it "
+                "in the parent output directory when the SLM reasoner ran"
+            ),
+            "inferences": 0,
+            "runs": 0,
+            "chain_intact": None,
+            "models": [],
+            "path": None,
+            "entries": [],
+        }
+    try:
+        from ..slm.inference_log import InferenceLog
+
+        log = InferenceLog(log_path)
+        s = log.summary()
+        return {
+            "status": "verified" if s["chain_intact"] else "BROKEN CHAIN",
+            "detail": (
+                f"{s['inferences']} inference(s) across {s['runs']} run(s); "
+                f"Ed25519 signature + SHA-256 chain "
+                f"{'verified' if s['chain_intact'] else 'did NOT verify'}"
+            ),
+            "inferences": s["inferences"],
+            "runs": s["runs"],
+            "chain_intact": s["chain_intact"],
+            "models": s["models"],
+            "path": str(log_path),
+            "entries": list(log.inferences()),
+        }
+    except Exception as exc:  # noqa: BLE001
+        return {
+            "status": "not assessed",
+            "detail": f"the inference log could not be verified ({type(exc).__name__}: {exc})",
+            "inferences": 0,
+            "runs": 0,
+            "chain_intact": None,
+            "models": [],
+            "path": str(log_path),
+            "entries": [],
+        }
+
+
+def _promoted_has_evidence(pairs: list[CandidatePair], promo: str, *types: EvidenceType) -> int:
+    """How many pairs promoted to ``promo`` carry at least one of ``types``."""
+    return sum(
+        1 for p in pairs
+        if p.promotion == promo and any(e.evidence_type in types for e in p.evidence)
+    )
+
+
+def _risk_status(pairs: list[CandidatePair], promo: str, *types: EvidenceType) -> tuple[str, str]:
+    """Derive a risk status from the run instead of colouring it by hand.
+
+    Used for the "must never be promoted" risks: any pair that reaches
+    ``promo`` while still carrying one of ``types`` is a stop-the-line
+    FAIL, and their presence is the FAIL condition.
+
+    Returns ``(status, reason)``; the reason is printed next to the status.
+    """
+    labels = " / ".join(t.value for t in types)
+    n = _promoted_has_evidence(pairs, promo, *types)
+    if n == 0:
+        return "OK", f"no {promo} pair carries {labels} evidence"
+    return "FAIL", f"{n} {promo} pair(s) carry {labels} evidence"
+
+
+def _reidentification_status(pairs: list[CandidatePair]) -> tuple[str, str]:
+    """Re-identification risk, read as a control rather than as evidence.
+
+    Carrying IDENTIFIER evidence is the *desired* state for a MATCH — so
+    the check is inverted relative to :func:`_risk_status`. What matters
+    is whether every MATCH rests on STRONG evidence, or whether any pair
+    was promoted on weaker grounds (a SEMANTIC verdict, or shape alone).
+    """
+    matches = [p for p in pairs if p.promotion == "MATCH"]
+    if not matches:
+        return "NOT ASSESSED", "no MATCH pair was promoted on this run"
+    weak = [p for p in matches if not any(e.evidence_type in STRONG_EVIDENCE for e in p.evidence)]
+    if not weak:
+        return (
+            "OK",
+            f"all {len(matches)} MATCH pair(s) rest on STRONG evidence "
+            f"({' / '.join(sorted(t.value for t in STRONG_EVIDENCE))})",
+        )
+    return (
+        "ATTENTION",
+        f"{len(weak)} of {len(matches)} MATCH pair(s) were promoted without "
+        f"STRONG evidence — check whether an LLM SEMANTIC verdict carried them",
+    )
+
+
+def _register_table() -> str:
+    """The claim register as a Markdown table — the DPIA's audit trail."""
+    reg = _control_register()
+    rows = []
+    for key in sorted(reg):
+        item = reg[key]
+        if item["status"] == "implemented":
+            claim, ev = "implemented", item["evidence"]
+        else:
+            claim, ev = "**required, not implemented**", NOT_IMPLEMENTED[key]
+        rows.append(f"| `{key}` | {claim} | {ev} |")
+    return "\n".join(rows)
 
 
 # ---------------------------------------------------------------------------
@@ -50,26 +459,50 @@ def write_dpia(
 ) -> Path:
     """Render a DPIA in Markdown.
 
-    Sections follow AEPD's template. Each section is filled from the
-    project state; missing inputs become ``__TODO__`` placeholders so
-    the operator knows what to verify.
+    Sections follow AEPD's template. Every control is either verified
+    (with the file:line that implements it) or explicitly reported as
+    required-but-absent; nothing is asserted because it reads well.
     """
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     out = out_dir / "DPIA.md"
 
+    n_total = len(pairs)
     n_match = sum(1 for p in pairs if p.promotion == "MATCH")
     n_excluded = sum(1 for p in pairs if p.promotion == "EXCLUDED")
     n_reduced = sum(1 for p in pairs if p.promotion == "REDUCED")
     silos = sorted({ref.silo for p in pairs for ref in (p.left, p.right)})
 
+    # -- derived risk statuses -------------------------------------------
+    ident_status, ident_why = _reidentification_status(pairs)
+    payroll_status, payroll_why = _risk_status(pairs, "MATCH", EvidenceType.EXCLUSION)
+    special_status, special_why = _risk_status(pairs, "MATCH", EvidenceType.SPECIAL)
+    air_gap = _air_gap_facts()
+    air_status = air_gap["status"]
+
+    generated = _now_iso()
+
     body = f"""# Data Protection Impact Assessment (DPIA)
 *Article 35 RGPD · LOPDGDD §77*
 
 - **Project**: {getattr(project, "name", "default")}
-- **Generated**: {_now_iso()}
-- **SHA-256 (this document)**: `{_sha256(_now_iso())}`
-- **Silos in scope**: {len(silos)} ({", ".join(silos)})
+- **Generated**: {generated}
+- **SHA-256 (this document)**: `{_DIGEST_PLACEHOLDER}` — SHA-256 of this file
+  with the digest field set to the literal `{_DIGEST_PLACEHOLDER}`.
+- **Silos in scope**: {len(silos)} ({", ".join(silos) if silos else "none"})
+- **Pairs assessed**: {n_total} (MATCH={n_match}, EXCLUDED={n_excluded}, REDUCED={n_reduced})
+
+## 0. How to read this document
+
+Every technical claim below is one of two things:
+
+* **verified** — implemented, with the file and line that implements it;
+* **required, not implemented** — demanded by a regulation, absent from the
+  code, and named as such.
+
+Section 6 is the full register, and `annex_iv.json` carries the same list
+under §7 as `control_register`. A control that this document cannot
+measure is reported as **not assessed**, not as a pass.
 
 ## 1. Description of the processing
 
@@ -78,60 +511,116 @@ SILOS reads from {len(silos)} user-controlled silo(s) to produce a
 rules and golden records — exported as CSV / Parquet / SQL / dbt /
 Neo4j / Power BI / Tableau / Looker artefacts.
 
-The tool never materialises data; it never executes anything in the
-user's infrastructure; it never phones home.
+What "virtual" means precisely, because the boundary matters:
+
+* the artefacts carry **column-level metadata** — silo, asset, column,
+  inferred type, PII level, evidence types and scores — never row data;
+* the tool never executes anything in the user's infrastructure;
+* the tool never phones home, subject to the air-gap result in §3.
+
+Scope limit: `write_translation_tables()`
+(`silos/outputs/real_artefacts.py:90`) **can** emit sampled source values
+into CSV when a caller supplies a `fetch_values` provider. No shipped CLI
+path does (`silos/cli.py:383`, `:502`), so `silos verify` and `silos export`
+write metadata only. An integrator who passes a provider inherits the
+obligation to treat those CSVs as personal data.
 
 ## 2. Necessity & proportionality
 
 The tool's purpose is to consolidate reporting across internal silos
 without buying a datalake or running a multi-year MDM project. The
-proportionality test passes because:
+proportionality test rests on:
 
-* the orchestrator is **read-only** on user data (SQLite ``mode=ro``);
-* every artefact is **opt-in** per output;
-* payroll data is **hard-excluded** by default;
-* GDPR Art. 9 categories are detected and reduced to pseudonymised
-  statistics.
+* the orchestrator is **read-only** on user data — SQLite silos are opened
+  `mode=ro` and the connector contract raises `ReadOnlyError`
+  (`VERIFIED_CONTROLS.read_only_silos`);
+* payroll-class columns are **hard-excluded** from promotion
+  (`VERIFIED_CONTROLS.payroll_exclusion`) — detection is header-based, which
+  is a detection limit, not a guarantee;
+* Art. 9 categories are **blocked** from promotion
+  (`VERIFIED_CONTROLS.art9_blocking`). They are **not** pseudonymised; exclusion is a weaker measure than pseudonymisation (see §5).
 
 ## 3. Risks to data subjects
 
-| Risk | Mitigation | Status |
-|---|---|---|
-| Re-identification via JOINed identifiers | Only STRONG ctype matches; no embedding-based joins | {"green" if n_match else "yellow"} |
-| Payroll disclosure | `EXCLUDED_PATTERNS` catalogue; promotion short-circuits to ``EXCLUDED`` | {"green" if n_excluded == 0 else "red"} |
-| Special-category disclosure | `SPECIAL_PATTERNS` + `REDUCED` promotion | {"green" if n_reduced == 0 else "yellow"} |
-| Outbound network exfiltration | Air-gap guard (`socket.create_connection` patched) | green |
+Status is derived from this run, not asserted:
+
+* **OK** — the control held on this run.
+* **ATTENTION** — a promoted pair rests on weaker evidence than intended;
+  a human should look at the named pairs.
+* **FAIL** — a pair was promoted while carrying evidence that must block
+  promotion (payroll, Art. 9). Stop-the-line, not a formatting nit.
+* **NOT ASSESSED** — nothing on this run settles the question.
+
+| Risk | Mitigation | Status | Derived from |
+|---|---|---|---|
+| Re-identification via JOINed identifiers | MATCH requires STRONG evidence (IDENTIFIER / FK_STRUCTURAL / VALUE_OVERLAP) or an LLM verdict corroborated by ≥1 algorithmic medium | {ident_status} | {ident_why} |
+| Payroll disclosure | `EXCLUDED_PATTERNS`; promotion short-circuits to `EXCLUDED` | {payroll_status} | {payroll_why} ({n_excluded} pair(s) excluded this run) |
+| Special-category (Art. 9) disclosure | `SPECIAL_PATTERNS` → promotion `REDUCED`, never promoted | {special_status} | {special_why} ({n_reduced} pair(s) reduced this run) |
+| Outbound network exfiltration | Air-gap guard, probed live at generation time | {air_status} | {air_gap["detail"]} |
+
+Not covered by this table: an LLM SEMANTIC verdict can promote a pair on
+its own when one algorithmic medium corroborates it
+(`silos/core.py:322`). That is a real re-identification path and it is
+**not** measured here.
 
 ## 4. Measures envisaged
 
-* **Technical**: read-only SQLite, signature cache keyed on file mtime
-  + sha256, Ed25519-signed audit log (master prompt §2.10), chain-of-custody
-  manifest with SHA-256 of every artefact.
-* **Organisational**: the operator runs the orchestrator on a hardened
-  workstation or container with no internet access.
+**Implemented** (evidence in §6):
 
-## 5. Safeguards
+* read-only silo access; `silos weave` / `verify` / `export` write only
+  under `--out-dir`;
+* profile cache keyed on `(mtime_ns, sha256)` — a changed source is
+  re-profiled;
+* Ed25519-signed, hash-chained audit log written per promoted pair;
+* `artefacts.sha256` manifest over the artefact list declared in
+  `silos/cli.py:520` — the compliance bundle is **not** in that list;
+* role-based access control in the HTTP backend (not in the CLI).
 
-* Payloads are encrypted at rest with AES-256-GCM (Sprint 0.2).
-* Documents, audit log, embeddings cache and user-trained models
-  are wiped on user request (§2.12).
-* Access control: per-role (steward / reviewer / engineer / auditor).
+**Organisational** — the operator runs the orchestrator on a hardened
+workstation or container. Until §5's at-rest control ships, encryption is
+**not** SILOS's job: it must come from volume-level encryption applied by
+the Controller.
 
-## 6. Annex
+## 5. Safeguards — Art. 32 requirements, implemented or not
 
-* **Silo manifest**: {len(silos)} source(s); see `compliance/silo_manifest.json`.
-* **Processing inventory**: every ``Evidence`` record references the
-  originating column by ``(silo, asset, column)``.
-* **Transfers outside EEA**: none (air-gap guard).
+{chr(10).join("* " + NOT_IMPLEMENTED[k] for k in ("encryption_at_rest", "secure_erasure", "rbac_on_cli", "knowledge_framework", "pseudonymisation"))}
+
+Art. 32's other measures are not complete either. **Availability and
+integrity** are only partially covered, by the signed audit chain and the
+SHA-256 manifest. **The ability to restore availability** (RGPD Art.
+32(1)(c), (d)) is not implemented at all: there is no backup or restore
+path in the product.
+
+## 6. Claim register
+
+Every control asserted anywhere in this bundle, and what backs it.
+
+| Control | Status | Evidence / basis |
+|---|---|---|
+{_register_table()}
+
+## 7. Annex
+
+* **Processing inventory**: every `Evidence` record hangs off a
+  `CandidatePair`, and every pair references its originating columns by
+  `(silo, asset, column)` — so any promotion can be walked back to the
+  column it came from.
+* **Transfers outside the EEA**: none by the tool itself. This rests on
+  the air-gap result in §3 (**{air_status}** in this run) and assumes
+  `$SILOS_ALLOW_NETWORK` is not set. Cloud warehouse silos
+  (`silos/connectors/cloud.py`) are read from the Controller's own
+  accounts, so their residency follows the account, not this document.
+* **Silo manifest**: not emitted. `silos verify` does not write
+  `silo_manifest.json`; the inventory above is the substitute.
 
 ---
 
 **Reviewer**: ______________________  **Date**: ______________
 
-*This document is auto-generated from the local evidence graph. Any
-modification invalidates the SHA-256 above.*
+*This document is auto-generated from the local evidence graph. Recompute
+the SHA-256 above to detect modification.*
 """
-    out.write_text(body, encoding="utf-8")
+    out.write_text(_seal(body), encoding="utf-8")
     return out
 
 
@@ -148,7 +637,10 @@ def write_dpa(
     processor: str = "PABLO-BOLADO",
 ) -> Path:
     out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
     out = out_dir / "DPA.md"
+    air_gap = _air_gap_facts()
+
     body = f"""# Data Processing Agreement (DPA)
 *RGPD Article 28*
 
@@ -157,45 +649,72 @@ def write_dpa(
 - **Subject matter**: local execution of the SILOS orchestrator against
   the Controller's data silos.
 - **Duration**: as long as the Controller maintains a SILOS project.
+- **Generated**: {_now_iso()}
 
 ## 1. Subject matter & duration
 
 The Processor executes SILOS on the Controller's infrastructure
-under the Controller's sole authority. No data leaves the Controller's
-infrastructure: the Processor commits to a hard air-gap.
+under the Controller's sole authority. The tool ships an air-gap guard
+that closes every egress vector CPython exposes, with a documented,
+**reported** escape hatch (`$SILOS_ALLOW_NETWORK=1`).
+
+At generation time the live probe answered: **{air_gap["status"]}** —
+{air_gap["detail"]}. If that is not `verified`, the Controller must not
+treat this installation as air-gapped.
 
 ## 2. Nature & purpose
 
 Produce a *virtual* mapping of the Controller's silos. Output artefacts
-(``id_crosswalk``, ``golden_records``, ``validation_rules``, etc.) are
-deployed by the Controller; the Processor never executes them in the
-Controller's infrastructure.
+(`id_crosswalk`, `golden_records`, `validation_rules`, etc.) carry
+column-level metadata — silo, asset, column, inferred type, PII level,
+evidence and scores — and are deployed by the Controller. The Processor
+never executes them in the Controller's infrastructure.
 
 ## 3. Categories of data
 
-Determined by the Controller via the Knowledge Framework YAML
-(``framework.yml``). The Processor's classifiers profile content to
-assign a ``CType`` and a ``PII`` level; the Controller is responsible
-for the final classification.
+Assigned by the Processor's content profilers, which emit a `CType` and
+a `PII` level from the values themselves, plus two hard-coded pattern
+catalogues (`EXCLUDED_PATTERNS`, `SPECIAL_PATTERNS` in `silos/core.py`).
+
+The Knowledge Framework YAML is **not** used to determine categories:
+it is stored by `POST /api/intake/save` and nothing reads it. The
+Controller remains responsible for the final classification.
 
 ## 4. Sub-processors
 
 None. The Processor operates the tool exclusively on the Controller's
-infrastructure.
+infrastructure. If the Controller registers a cloud warehouse silo, that
+vendor becomes a sub-processor of the Controller's own choosing, not of
+the Processor.
 
 ## 5. Security measures
 
-* Read-only access to source silos (SQLite ``mode=ro``, connector
-  protocol forbids writes).
-* Outbound network blocked at the Python interpreter level.
-* Ed25519-signed append-only audit log.
-* SHA-256 chain-of-custody for every emitted artefact.
+Implemented — evidence in `DPIA.md` §6:
+
+* read-only access to source silos (SQLite `mode=ro`; the connector
+  contract raises `ReadOnlyError` on mutation);
+* outbound network blocked at the Python interpreter level, probed live
+  at generation time (result above);
+* Ed25519-signed, hash-chained audit log, one entry per promoted pair;
+* SHA-256 chain-of-custody manifest over the artefacts listed in
+  `silos/cli.py:520`.
+
+**Required by Art. 32 / Art. 28 but NOT implemented** — the Processor
+makes no representation on these, and the Controller must cover them
+contractually or technically on its own side:
+
+* encryption of personal data at rest — **not implemented**; SILOS writes
+  artefacts in cleartext;
+* erasure on request — **not implemented**; no `silos wipe` subcommand
+  exists, and neither shredding nor key destruction is provided.
 
 ## 6. Data-subject rights
 
 The Controller remains the sole point of contact for data subjects.
-The Processor provides tooling (``silos wipe``) for the Controller to
-purge all derived state at any time.
+
+For erasure (Art. 17), SILOS provides **no tooling**. The Controller's
+procedure today is a manual deletion of the run's output directory; the
+Processor will not certify that procedure as secure erasure.
 
 ---
 
@@ -226,11 +745,26 @@ def write_eu_ai_act_annex_iv(
     n_excluded = sum(1 for p in pairs if p.promotion == "EXCLUDED")
     n_reduced = sum(1 for p in pairs if p.promotion == "REDUCED")
     silos = sorted({ref.silo for p in pairs for ref in (p.left, p.right)})
-    audit_size = sum(1 for _ in (getattr(project, "audit_entries", []) or []))
+    audit = _signed_audit_facts(out_dir)
+    air_gap = _air_gap_facts()
+    reg = _control_register()
+    # MASTER §2.8: the SLM inference trail for THIS run.
+    inferences = _inference_log_facts(out_dir)
+
+    cybersecurity = [
+        "Read-only SQLite (mode=ro) — silos/connectors/sqlite_connector.py:41",
+        f"Air-gap guard, probed live at generation time — silos/security/air_gap.py:417 "
+        f"→ {air_gap['status']}: {air_gap['detail']}",
+        f"Ed25519 audit-log signing — silos/compliance/signed_audit_log.py:100 "
+        f"→ {audit['status']}: {audit['detail']}",
+        f"AES-256-GCM at rest — NOT IMPLEMENTED, {PLANNED}. "
+        f"Required by RGPD Art. 32(1)(a); artefacts are written in cleartext.",
+    ]
 
     payload = {
-        "schema_version": "0.1",
+        "schema_version": "0.2",
         "generated_at": _now_iso(),
+        "control_register": reg,
         "annex_iv": [
             {
                 "id": 1,
@@ -238,7 +772,11 @@ def write_eu_ai_act_annex_iv(
                 "purpose": (
                     "SILOS produces a virtual mapping of the Controller's "
                     "internal silos. The orchestrator is deterministic and "
-                    "rule-based; SLMs are advisory only and not in production."
+                    "rule-based. An optional local LLM reasoner can act as a "
+                    "tie-breaker: a SEMANTIC verdict promotes a pair only "
+                    "when at least one algorithmic medium corroborates it "
+                    "(silos/core.py:322). No model is loaded unless the "
+                    "operator supplies one locally."
                 ),
                 "stakeholders": ["Data Architects", "BI Leads", "Compliance Officers"],
                 "scope": list(silos),
@@ -252,17 +790,31 @@ def write_eu_ai_act_annex_iv(
                     {"name": "Workers", "path": "silos/matching/workers/", "license": "EUPL-1.2"},
                     {"name": "Orchestrator", "path": "silos/matching/orchestrator.py", "license": "EUPL-1.2"},
                     {"name": "Evidence graph", "path": "silos/matching/evidence_graph.py", "license": "EUPL-1.2"},
+                    {"name": "Air-gap guard", "path": "silos/security/air_gap.py", "license": "EUPL-1.2"},
                 ],
             },
             {
                 "id": 3,
                 "topic": "Data and data governance",
-                "training_data": "No training data — orchestrator is rule-based.",
-                "validation_data": "Synthetic bank fixture (60 customers, 6 silos) in tests/fixtures/synthetic_bank/.",
+                "training_data": (
+                    "None for the orchestrator: it is rule-based. The optional "
+                    "SLM pipeline (silos/slm/train/) builds its SFT dataset "
+                    "from this tool's own weave.json — it does not read the "
+                    "source silos, but the resulting dataset.jsonl contains "
+                    "column names and metadata."
+                ),
+                "validation_data": (
+                    "Synthetic bank fixture (60 customers, 6 silos) built by "
+                    "silos/fixtures/synthetic_bank/build_fixture.py "
+                    "(N_CUSTOMERS=60). It is synthetic: no real personal data "
+                    "is involved in validation."
+                ),
                 "data_governance": (
                     "All data stays on the Controller's infrastructure. "
-                    "Payroll and Art. 9 special categories are reduced before "
-                    "any artefact is emitted."
+                    "Payroll columns and Art. 9 special categories are blocked "
+                    "from promotion before any artefact is emitted "
+                    "(silos/core.py:290, silos/core.py:292). Art. 9 columns are "
+                    "excluded, not pseudonymised."
                 ),
             },
             {
@@ -274,10 +826,35 @@ def write_eu_ai_act_annex_iv(
             {
                 "id": 5,
                 "topic": "Logging (automatic event logs)",
-                "automatic_logs": True,
-                "audit_log_size": audit_size,
-                "audit_log_signed": True,
-                "evidence": "silos/compliance/audit_log.py + per-artefact SHA-256",
+                "automatic_logs": audit["entries"] > 0,
+                "audit_log_size": audit["entries"],
+                "audit_log_signed": audit["chain_intact"],
+                "evidence": (
+                    f"silos/compliance/signed_audit_log.py — {audit['status']}: "
+                    f"{audit['detail']}"
+                    + (f" (log: {audit['path']})" if audit["path"] else "")
+                ),
+                # MASTER §2.8 — every LLM adjudication of this run, with
+                # input hash, prompt, output, model identity and impact.
+                # Prompts and outputs are PII-redacted before they reach
+                # disk; prompt_sha256 / output_sha256 keep the verbatim
+                # text provable without storing it.
+                "inference_log": {
+                    "status": inferences["status"],
+                    "detail": inferences["detail"],
+                    "path": inferences["path"],
+                    "chain_intact": inferences["chain_intact"],
+                    "runs": inferences["runs"],
+                    "models": inferences["models"],
+                    "redaction": (
+                        "emails, DNI/NIE/NIF, IBAN, SIP, card numbers and ES "
+                        "phone numbers are replaced by truncated-SHA-256 "
+                        "pseudonyms (silos/slm/inference_log.py:redact); the "
+                        "verbatim text is proven by prompt_sha256 / "
+                        "output_sha256, not stored"
+                    ),
+                    "inferences": inferences["entries"],
+                },
             },
             {
                 "id": 6,
@@ -288,29 +865,54 @@ def write_eu_ai_act_annex_iv(
                         "mitigation": "Distribution + Temporal corroboration; CANDIDATE_LIKELY before MATCH.",
                     },
                     {
-                        "risk": "Payroll disclosure",
-                        "mitigation": "EXCLUDED_PATTERNS catalogue; promotion short-circuit.",
+                        "risk": "LLM tie-breaker promotes a pair",
+                        "mitigation": "A SEMANTIC verdict alone cannot promote: at least one "
+                                      "algorithmic medium must corroborate (silos/core.py:322). "
+                                      "Not separately measured in this file.",
                     },
-                    {"risk": "Outbound exfiltration", "mitigation": "socket.create_connection patched."},
+                    {
+                        "risk": "Payroll disclosure",
+                        "mitigation": "EXCLUDED_PATTERNS catalogue; promotion short-circuit. "
+                                      "Detection is header-based.",
+                    },
+                    {
+                        "risk": "Outbound exfiltration",
+                        "mitigation": f"create_connection / socket.connect / getaddrinfo patched; "
+                                      f"live probe at generation time → {air_gap['status']}.",
+                    },
+                    {
+                        "risk": "Art. 9 leakage into artefacts",
+                        "mitigation": "SPECIAL evidence forces promotion REDUCED; the exporters "
+                                      "only receive the promoted subset (silos/cli.py:484).",
+                    },
                 ],
             },
             {
                 "id": 7,
                 "topic": "Cybersecurity",
-                "measures": [
-                    "Read-only SQLite (mode=ro)",
-                    "Air-gap guard (outbound sockets blocked)",
-                    "Ed25519 audit-log signing (master prompt §2.10)",
-                    "AES-256-GCM at rest (planned Sprint 0.2)",
+                "measures": cybersecurity,
+                "not_implemented": [
+                    {"control": key, "basis": NOT_IMPLEMENTED[key]}
+                    for key in NOT_IMPLEMENTED
                 ],
+                "control_register": reg,
             },
             {
                 "id": 8,
                 "topic": "Post-market monitoring",
                 "monitoring": [
-                    "Failed-job counter (observability dashboard)",
-                    "Air-gap probe on every request",
-                    "Chain-of-custody SHA-256 manifest per release",
+                    "In-process Prometheus counters for HTTP requests, reasoner "
+                    "calls and connector opens, served at GET /metrics "
+                    "(backend/observability.py:104). In-memory only; nothing is "
+                    "persisted across restarts.",
+                    "NOT IMPLEMENTED: a failed-job counter. Connector and "
+                    "reasoner outcomes are labelled but no job-level failure "
+                    "metric exists.",
+                    "Air-gap probe on demand (GET /air-gap, "
+                    "silos check-air-gap, silos/security/air_gap.py:417) — not "
+                    "on every request, as this file previously claimed.",
+                    "Chain-of-custody SHA-256 manifest per `silos verify` run "
+                    "(silos/cli.py:547), not per release.",
                 ],
             },
         ],
@@ -331,10 +933,16 @@ def write_eu_ai_act_annex_iv(
         f"# EU AI Act · Annex IV technical file\n\n"
         f"- Generated: {payload['generated_at']}\n"
         f"- Pairs analysed: **{n_total}** (MATCH={n_match}, "
-        f"CANDIDATE_LIKELY={n_likely}, EXCLUDED={n_excluded}, REDUCED={n_reduced})\n\n"
+        f"CANDIDATE_LIKELY={n_likely}, EXCLUDED={n_excluded}, REDUCED={n_reduced})\n"
+        f"- Air-gap at generation time: **{air_gap['status']}** — {air_gap['detail']}\n"
+        f"- Signed audit log: **{audit['status']}** — {audit['detail']}\n"
+        f"- SLM inference log: **{inferences['status']}** — {inferences['detail']}\n"
+        f"- Controls required but **not implemented**: "
+        f"{', '.join(sorted(NOT_IMPLEMENTED))}\n\n"
         f"## Section index\n\n"
         f"| § | Topic | Detail |\n|---|---|---|\n{rows}"
-        f"\n\nSee `annex_iv.json` for the full machine-readable record.\n",
+        f"\n\nSee `annex_iv.json` for the full machine-readable record, "
+        f"including `control_register`.\n",
         encoding="utf-8",
     )
     return out_md
@@ -356,40 +964,108 @@ def write_ens_readiness(
 
     n_total = len(pairs)
     n_match = sum(1 for p in pairs if p.promotion == "MATCH")
-    air_gap = True  # always — the air-gap guard is module-level.
-    has_signed_audit = True  # the audit log always has a hash chain.
 
-    score = sum(
-        [
-            0.20 if n_match > 0 else 0.0,  # core functionality
-            0.20 if air_gap else 0.0,  # air-gap
-            0.20 if has_signed_audit else 0.0,  # audit trail
-            0.20,  # EUPL-1.2 licence
-            0.20,  # open source
-        ]
+    # v0.7.5 hardcoded `air_gap = True` and `has_signed_audit = True` and
+    # then added 0.20 + 0.20 for licence and open source — a floor of 80/100
+    # that no run could ever drop below. Every dimension is now measured,
+    # and an unmeasurable one is excluded from the denominator instead of
+    # counted as a pass.
+    dims: list[tuple[str, float, str, str, str]] = [
+        (
+            "Functional match",
+            0.20,
+            ("OK" if n_match else "NOT ASSESSED"),
+            f"{n_match} / {n_total} pairs promoted to MATCH",
+            "out/id_crosswalk.csv",
+        ),
+    ]
+
+    air_gap = _air_gap_facts()
+    air_status = ("verified" if air_gap["blocked"] else air_gap["status"])
+    dims.append((
+        "Air-gap",
+        0.20,
+        air_status,
+        air_gap["detail"],
+        "silos/security/air_gap.py:417 (probe, live callables)",
+    ))
+
+    audit = _signed_audit_facts(out_dir)
+    dims.append((
+        "Signed audit trail",
+        0.20,
+        audit["status"],
+        audit["detail"],
+        "silos/compliance/signed_audit_log.py + audit.jsonl",
+    ))
+
+    licence_ok = _has_licence()
+    dims.append((
+        "Licence",
+        0.20,
+        "OK" if licence_ok else "NOT ASSESSED",
+        "EUPL-1.2, source available" if licence_ok else "LICENSE not found in the package",
+        "LICENSE",
+    ))
+    dims.append((
+        "Open source",
+        0.20,
+        "OK" if licence_ok else "NOT ASSESSED",
+        "EUPL-1.2 copyleft source" if licence_ok else "LICENSE not found in the package",
+        "LICENSE, pyproject.toml",
+    ))
+
+    # A dimension earns its weight on any positive result, not only on the
+    # literal "OK": "verified" is the air-gap probe and the signed-chain
+    # check holding, which is a pass. Scoring only "OK" reported a run whose
+    # two strongest controls had just been verified as 60/100.
+    PASSING = ("OK", "verified")
+    assessed = [d for d in dims if d[2] in PASSING + ("FAIL", "NOT ENFORCED", "BROKEN CHAIN")]
+    unassessed = [d for d in dims if d not in assessed]
+    total_weight = sum(d[1] for d in assessed)
+    earned = sum(d[1] for d in assessed if d[2] in PASSING)
+    score = (earned / total_weight) if total_weight > 0 else 0.0
+
+    rows = "\n".join(
+        f"| {name} | {status} | {detail} | `{ev}` |"
+        for name, _w, status, detail, ev in dims
     )
+    gaps = [
+        "**ENS-alto**: required for public-sector deployments; not implemented.",
+        "**Operational runbook**: missing; produce before production cutover.",
+        "**Disaster recovery**: not exercised. The orchestrator is stateless, "
+        "but the profile cache (`out/cache.sqlite`) and any fine-tuned model "
+        "are not replicated, and the product ships no backup or restore path.",
+        "**Encryption at rest**: not implemented (RGPD Art. 32(1)(a)) — "
+        "artefacts land in cleartext.",
+        "**Erasure on request**: not implemented — there is no `silos wipe` "
+        "subcommand.",
+        "**Access control on the CLI**: none. RBAC exists in the HTTP backend "
+        "(`backend/auth.py:112`), not in `silos weave` / `verify` / `export`.",
+    ]
     body = f"""# ENS-media readiness — Spain
 
 - **Project**: {getattr(project, "name", "default")}
 - **Generated**: {_now_iso()}
-- **Score**: **{score * 100:.0f} / 100**
+- **Score**: **{score * 100:.0f} / 100** over {len(assessed)} assessed dimension(s)
+  ({total_weight * 100:.0f} of 100 weighted points)
+
+> This is **not** a CCN certification assessment. It measures only the
+> dimensions below, on this run. A dimension that could not be measured is
+> excluded from the score and listed as such — it is never counted as a
+> pass.
 
 ## Dimension coverage
 
-| Dimension | Coverage | Evidence |
-|---|---|---|
-| Functional match | {n_match} / {n_total} promoted | `out/id_crosswalk.csv` |
-| Air-gap | enforced | `socket.create_connection` patched |
-| Signed audit trail | yes | `silos/compliance/audit_log.py` |
-| Licence | EUPL-1.2 | `LICENSE` |
-| Open source | yes | this repository |
+| Dimension | Result | Detail | Evidence |
+|---|---|---|---|
+{rows}
+
+{'**Excluded from the score (not measurable from this run):** ' + ', '.join(d[0] for d in unassessed) if unassessed else 'Every dimension above was measurable on this run.'}
 
 ## Gaps (operator action required)
 
-* **ENS-alto**: required for public-sector deployments; future work.
-* **Operational runbook**: missing; produce before production cutover.
-* **Disaster-recovery**: not exercised; the orchestrator is stateless,
-  but the signature cache (`out/cache.sqlite`) is not yet replicated.
+{chr(10).join("* " + g for g in gaps)}
 
 ---
 
