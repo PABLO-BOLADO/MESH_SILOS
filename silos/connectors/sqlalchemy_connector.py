@@ -31,7 +31,6 @@ except ImportError as exc:  # pragma: no cover - guarded by import side-effect
 
 from .registry import register
 
-
 #: Engine-level read-only enforcement (v0.7.9).
 #:
 #: SQLAlchemy expresses read-only sessions two ways and **both** are

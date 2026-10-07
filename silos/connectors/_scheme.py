@@ -2,8 +2,6 @@ from __future__ import annotations
 
 import os
 
-from pathlib import Path
-
 #: scheme -> the prefixes that may precede a path for it. Each is
 #: checked longest-first so ``file+csv:`` is never mistaken for ``csv:``.
 PREFIXES: dict[str, tuple[str, ...]] = {

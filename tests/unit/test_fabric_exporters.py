@@ -271,33 +271,77 @@ def test_looker_generates_project_views_and_explores(tmp_path):
     assert list(looker_dir.glob("explores/*.explore.lkml"))
 
 
-def test_looker_every_lkml_parses_and_declares_its_root_object(tmp_path):
+def _lkml_braces_balanced(text: str) -> bool:
+    """Brace balance, ignoring braces inside a quoted string or ``${…}``.
+
+    LookML is a brace dialect, so this is the minimum a file must satisfy
+    before any grammar question is worth asking.
+    """
+    depth = 0
+    in_str = False
+    in_ref = False
+    i = 0
+    while i < len(text):
+        ch = text[i]
+        if in_str:
+            if ch == "\\":
+                i += 2
+                continue
+            if ch == '"':
+                in_str = False
+        elif in_ref:
+            if ch == "}":
+                in_ref = False
+        elif ch == '"':
+            in_str = True
+        elif text.startswith("${", i):
+            in_ref = True
+            i += 1
+        elif ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth < 0:
+                return False
+        i += 1
+    return depth == 0 and not in_str and not in_ref
+
+
+def test_looker_every_lkml_declares_a_lookml_root_object(tmp_path):
+    """Every ``.lkml`` must be LookML, not YAML.
+
+    v0.8.5: this test used to assert ``yaml.safe_load`` succeeded. That
+    was asserting the defect — LookML is a brace-delimited dialect
+    Looker parses itself and never reads as YAML, so a file that parsed
+    as YAML was a file Looker could not load.
+    """
     out = get_exporter("looker").load()(_pairs(), tmp_path)
     parsed = {}
     for name, path in out.items():
         if not name.endswith(".lkml"):
             continue
-        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
-        assert isinstance(doc, dict), f"{name} did not parse to a mapping"
-        parsed[name] = doc
+        text = path.read_text(encoding="utf-8")
+        assert _lkml_braces_balanced(text), f"{name} has unbalanced LookML braces"
+        parsed[name] = text
 
     views = {n: d for n, d in parsed.items() if ".view.lkml" in n}
     explores = {n: d for n, d in parsed.items() if ".explore.lkml" in n}
     assert views and explores
-    for name, doc in views.items():
-        assert "view" in doc, f"{name} has no view declaration"
-    for name, doc in explores.items():
-        assert "explore" in doc, f"{name} has no explore declaration"
-        assert doc.get("joins"), f"{name} declares no joins"
+
+    for name, text in views.items():
+        assert "view:" in text, f"{name} has no view declaration"
+        assert "sql_table_name:" in text, f"{name} view has no sql_table_name"
+        assert "dimension:" in text, f"{name} view exposes no dimension"
+    for name, text in explores.items():
+        assert "explore:" in text, f"{name} has no explore declaration"
+        assert "join_" in text, f"{name} declares no joins"
 
     assert "connection" in parsed["connections/silos.connection.lkml"]
     assert "project" in parsed["silos.project.lkml"]
 
-    # A view must expose the crosswalk columns as dimensions. Note the
-    # root object maps to its *name*; the parameters are siblings.
-    view_doc = parsed[[n for n in views if "customers_es" in n][0]]
-    dim_names = {d["name"] for d in view_doc["dimensions"]}
-    assert "dni" in dim_names and "column_fqn" in dim_names
+    # A view must expose the crosswalk columns as dimensions.
+    view_text = parsed[[n for n in views if "customers_es" in n][0]]
+    assert "dni" in view_text and "column_fqn" in view_text
 
 
 def test_looker_manifest_json_is_parseable(tmp_path):
@@ -309,11 +353,45 @@ def test_looker_manifest_json_is_parseable(tmp_path):
     assert manifest["crosswalk"]["pairs"] > 0
 
 
-def test_looker_hostile_name_does_not_break_yaml_structure(tmp_path):
+def test_looker_hostile_name_does_not_break_the_block_structure(tmp_path):
+    """A hostile asset name must not be able to open or close a block.
+
+    Each ``.lkml`` file must still declare exactly ONE root object, and
+    the root must be the one its filename promises. A hostile name that
+    injects a second ``view:`` or an unterminated brace would show up
+    here as either a brace imbalance or an extra root.
+    """
+    expected_root = {
+        ".project.lkml": "project:",
+        ".model.lkml": None,          # include_model may be off by default
+        ".connection.lkml": "connection:",
+        ".view.lkml": "view:",
+        ".explore.lkml": "explore:",
+    }
     out = get_exporter("looker").load()(_hostile_pairs(), tmp_path)
+    checked = 0
     for name, path in out.items():
-        if name.endswith(".lkml"):
-            assert yaml.safe_load(path.read_text(encoding="utf-8")) is not None, name
+        if not name.endswith(".lkml"):
+            continue
+        text = path.read_text(encoding="utf-8")
+        assert _lkml_braces_balanced(text), f"{name} lost brace balance under a hostile name"
+
+        suffix = next((s for s in expected_root if name.endswith(s)), None)
+        if suffix is None:
+            continue
+        want = expected_root[suffix]
+        roots = [
+            line.strip()
+            for line in text.splitlines()
+            if line.strip().startswith(("view:", "explore:", "connection:", "project:"))
+        ]
+        if want is None:
+            assert len(roots) <= 1, f"{name} declares {len(roots)} root objects"
+        else:
+            assert len(roots) == 1, f"{name} declares {len(roots)} root objects: {roots[:3]}"
+            assert roots[0].startswith(want), f"{name} root is {roots[0][:40]!r}, expected {want!r}"
+        checked += 1
+    assert checked, "no .lkml produced, so nothing was actually checked"
 
 
 # ---------------------------------------------------------------------------
@@ -563,34 +641,59 @@ def test_unknown_exporter_name_raises_with_the_known_names():
 # ---------------------------------------------------------------------------
 
 
-def test_report_documents_unverified_tool_fidelity():
+def test_report_documents_unverified_tool_fidelity(tmp_path):
     """Pin the honest boundary of this suite.
 
     Every test above proves the artefact is *generated and parses*. It does
     not prove Power BI Desktop, Tableau Desktop, Looker, OpenMetadata, GE
-    or Soda can open it — none of those are installed in CI. Two concrete
-    structural risks are recorded here so they are not lost:
+    or Soda can open it — none of those are installed in CI, and the
+    air-gap forbids fetching one.
 
-    * the ``.lkml`` files are emitted as plain YAML (``dimensions:`` /
-      ``- name:``) whereas LookML is a brace-delimited dialect Looker
-      parses itself — it is never read as YAML;
-    * ``model.tmdl`` emits ``measure`` blocks at model scope
-      (``routes_to_powerbi.write_powerbi_tmdl``), whereas TMDL nests
-      measures inside their table.
+    What this suite DID find and fix, recorded here so the claim is not
+    quietly widened back:
 
-    The TMSL ``model.bim`` and the Tableau XML are the artefacts whose
-    structure was checked most strictly, because both are unambiguous,
-    schema-defined formats.
+    * the ``.lkml`` files used to be emitted as plain YAML
+      (``dimensions:`` / ``- name:``) whereas LookML is a brace-delimited
+      dialect Looker parses itself — it was never read as YAML at all;
+    * ``model.tmdl`` used to emit ``measure`` blocks at model scope,
+      whereas TMDL nests measures inside their table;
+    * OpenMetadata's ``joins[].joinTable`` used to be a list where the
+      entity schema declares a string.
+
+    Those are now real LookML, real containment and a real string. What
+    remains unproven is whether the target applications accept them —
+    that needs the applications, not a structural parser.
+
+    Note: this test previously read from ``out/expt_fabric/``, a
+    gitignored scratch directory that does not exist in a clean checkout,
+    so the assertion it guarded never actually ran. It now generates the
+    artefacts itself.
     """
     names = {s.name for s in EXPORTERS}
     assert names >= {"powerbi", "tableau", "looker"}
-    # Re-read a real generated view to keep the claim above anchored to
-    # the current generator output rather than to this comment.
-    doc = yaml.safe_load(
-        (REPO_ROOT / "out/expt_fabric/looker/views/silos_crosswalk.view.lkml")
-        .read_text(encoding="utf-8")
-    ) if (REPO_ROOT / "out/expt_fabric/looker/views/silos_crosswalk.view.lkml").exists() else None
-    if doc is not None:
-        # Looker expects `dimension: name { ... }`; a `dimensions:` list is
-        # YAML and would not load. Asserted as a fact about the output.
-        assert "dimensions" in doc
+
+    # 1. LookML is a brace dialect, not YAML. Assert on the generated text.
+    out = get_exporter("looker").load()(_pairs(), tmp_path)
+    view_files = [(n, p) for n, p in out.items() if n.endswith(".view.lkml")]
+    assert view_files, "the Looker exporter produced no .view.lkml at all"
+    text = view_files[0][1].read_text(encoding="utf-8")
+    assert "view:" in text and "{" in text and "dimension:" in text, (
+        "the .lkml no longer looks like LookML"
+    )
+    # A bare YAML key/value dump is the bug this guards against.
+    assert not text.lstrip().startswith("dimensions:"), (
+        ".lkml is YAML again, not LookML"
+    )
+    assert _lkml_braces_balanced(text), "generated .lkml has unbalanced braces"
+
+    # 2. TMDL measures live inside their table.
+    out = get_exporter("powerbi").load()(_pairs(), tmp_path)
+    model_text = out["tmdl_model"].read_text(encoding="utf-8")
+    assert "measure " not in model_text, (
+        "model.tmdl declares a measure at model scope again"
+    )
+    table_files = sorted(out["tmdl_tables"].glob("*.tmdl"))
+    assert table_files, "no table .tmdl files were emitted"
+    assert any("measure " in p.read_text(encoding="utf-8") for p in table_files), (
+        "the measures disappeared entirely instead of moving into a table"
+    )

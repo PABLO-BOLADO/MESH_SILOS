@@ -205,9 +205,13 @@ def _schema_yaml(model: RouteModel, *, prefix: str, assets: Sequence[tuple[str, 
     out.append("models:")
     for silo, asset in assets:
         name = _staging_name(silo, asset)
+        desc = (
+            f"Thin pass-through of {asset} from silo {silo}; "
+            "the route models join it with ref()."
+        )
         out += [
             f"  - name: {_yaml(name)}",
-            f"    description: {_yaml(f'Thin pass-through of {asset} from silo {silo}; the route models join it with ref().')}",
+            f"    description: {_yaml(desc)}",
         ]
     for concept in model.concepts:
         name = _model_name(prefix, concept)
