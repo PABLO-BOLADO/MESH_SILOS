@@ -15,8 +15,8 @@ export type Promotion = "MATCH" | "CANDIDATE_LIKELY" | "NO" | "EXCLUDED" | "REDU
 
 export type EvidenceType =
   | "IDENTIFIER" | "DISTRIBUTION" | "EMBEDDING" | "TEMPORAL"
-  | "FK_STRUCTURAL" | "LATERAL_2HOP" | "FRAMEWORK_GUIDED" | "PATTERN"
-  | "SPECIAL" | "EXCLUSION";
+  | "FK_STRUCTURAL" | "PATTERN" | "VALUE_OVERLAP" | "VALUE_DISJOINT"
+  | "SPECIAL" | "EXCLUSION" | "SEMANTIC";
 
 export interface ColumnRef {
   silo: string;

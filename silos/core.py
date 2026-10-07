@@ -139,15 +139,26 @@ SPECIAL_PATTERNS: tuple[str, ...] = (
 
 
 class EvidenceType(str, Enum):
-    """Origin of a piece of evidence in a CandidatePair."""
+    """Origin of a piece of evidence in a CandidatePair.
+
+    v0.7.5: ``LATERAL_2HOP`` and ``FRAMEWORK_GUIDED`` were removed. Both
+    were listed in :data:`STRONG_EVIDENCE` — so either would have
+    promoted a pair on its own — but no worker ever emitted them, and
+    nothing read the Knowledge Framework that ``FRAMEWORK_GUIDED`` was
+    meant to describe.
+
+    A declared strong signal that can never fire is worse than an
+    absent one: it inflates the promotion table and tells a reader the
+    tool does something it does not. Both may return as real
+    implementations — a genuine two-hop traversal, and a worker that
+    consumes the framework YAML — but as code, not as declarations.
+    """
 
     IDENTIFIER = "IDENTIFIER"
     DISTRIBUTION = "DISTRIBUTION"
     EMBEDDING = "EMBEDDING"
     TEMPORAL = "TEMPORAL"
     FK_STRUCTURAL = "FK_STRUCTURAL"
-    LATERAL_2HOP = "LATERAL_2HOP"
-    FRAMEWORK_GUIDED = "FRAMEWORK_GUIDED"
     PATTERN = "PATTERN"
     SPECIAL = "SPECIAL"  # GDPR Art. 9 hit
     EXCLUSION = "EXCLUSION"  # payroll hit
@@ -160,8 +171,6 @@ class EvidenceType(str, Enum):
 STRONG_EVIDENCE: frozenset[EvidenceType] = frozenset(
     {
         EvidenceType.IDENTIFIER,
-        EvidenceType.LATERAL_2HOP,
-        EvidenceType.FRAMEWORK_GUIDED,
         EvidenceType.FK_STRUCTURAL,
         EvidenceType.VALUE_OVERLAP,
     }

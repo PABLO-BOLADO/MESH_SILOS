@@ -263,18 +263,25 @@ sqlite drivers may open sockets internally.
 Everything in this section is verified against the current tree. It is listed
 because a project that hides this is worth less than one that publishes it.
 
-### 8.1 Two `EvidenceType` members are unreachable
+### 8.1 Two `EvidenceType` members were unreachable — now removed
 
-`LATERAL_2HOP` and `FRAMEWORK_GUIDED` are declared in
-`silos/core.py:149-150` and are both listed in `STRONG_EVIDENCE`
-(`core.py:163-164`) — so they *count* as strong evidence in promotion. But no
-code anywhere constructs an `Evidence` with either type.
+*(Resolved in v0.7.5. Kept because the reasoning still applies.)*
 
-`LateralWorker` does not do what its own docstring says. It claims to emit
-`LATERAL_2HOP` (`lateral_worker.py:4-11`) but `evidence()` unconditionally
-yields a `PATTERN` record with `score=0.0` (`lateral_worker.py:37-49`). It also
-yields for *every* pair with no gating, which means it contributes one blanket
-medium to all pairs and inflates the `medium_count >= 2` threshold. A
+`LATERAL_2HOP` and `FRAMEWORK_GUIDED` were declared in `silos/core.py`
+and both listed in `STRONG_EVIDENCE` — so they *counted* as strong
+evidence in promotion. No code anywhere constructed an `Evidence` with
+either type, and nothing read the Knowledge Framework that
+`FRAMEWORK_GUIDED` was meant to describe.
+
+A strong evidence type that can never fire is worse than an absent
+one: it inflates the promotion table, and it tells a reader the tool
+does something it does not. Both were removed rather than left as
+promises.
+
+`LateralWorker` was the related problem. It claimed to emit
+`LATERAL_2HOP` but yielded a `PATTERN` record with `score=0.0` for
+*every* pair with no gating, which contributed one blanket medium to
+all pairs and inflated the `medium_count >= 2` threshold.
 promotion-count improvement caused by `LateralWorker` is an artefact, not
 signal.
 

@@ -256,8 +256,9 @@ request.
 
 Stated plainly, because you will find them anyway:
 
-* `LATERAL_2HOP` and `FRAMEWORK_GUIDED` are declared evidence types
-  that no worker currently emits.
+* `LateralWorker` still contributes a blanket, ungated medium to every
+  pair, which inflates the `medium_count >= 2` threshold. It is not a
+  real two-hop traversal.
 * The cloud connectors are covered by tests against fake cursors; the
   real drivers are not exercised here.
 * The LLM tie-breaker costs 3–60 s per call on CPU. It is a tie-breaker
