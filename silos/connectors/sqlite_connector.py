@@ -21,7 +21,9 @@ class SQLiteConnector:
 
     The connector never executes an ``INSERT`` / ``UPDATE`` / ``DELETE``
     / ``CREATE``. If you need to write back, do it in your own tooling,
-    not in silos.
+    not in silos. ``mode=ro`` covers the *main* database only —
+    ``ATTACH`` on the same handle writes a second one, hence the
+    guarded :class:`_ReadOnlyConnection`.
 
     Reads are wrapped in :func:`with_retry` and :func:`with_timeout`
     so a corrupt page / disk hiccup doesn't kill a 1 M-row weave:
@@ -34,15 +36,19 @@ class SQLiteConnector:
         path = self._path_from_uri(uri)
         if not Path(path).exists():
             raise FileNotFoundError(path)
-        # ``check_same_thread=False`` is safe here because every cursor
-        # call only reads; we never share the connection across threads
-        # mutably. We use ``uri=True`` to honour the read-only mode flag.
+        # ``factory`` makes the handle itself refuse to write.
         self._conn = sqlite3.connect(
             f"file:{path}?mode=ro",
             uri=True,
             check_same_thread=False,
+            factory=_ReadOnlyConnection,
         )
         self._conn.row_factory = sqlite3.Row
+        # Layer 3, applied via the base class so the guard need not exempt itself.
+        sqlite3.Connection.execute(self._conn, "PRAGMA query_only=1")
+        # Layer 4: default-deny authorizer. Measured blind spot — an ATTACH
+        # of ':memory:' fires no callback — so this never carries alone.
+        self._conn.set_authorizer(_read_authorizer)
         # v0.6.0: sqlite3 connections are NOT safe for concurrent use
         # even with check_same_thread=False. Two threads calling
         # ``conn.execute()`` at the same time can interleave cursor
@@ -187,6 +193,266 @@ class SQLiteConnector:
             return int(cur.fetchone()[0])
         except sqlite3.DatabaseError:
             return -1
+
+
+# ---------------------------------------------------------------------------
+# Read-only enforcement, shared with the SQL connectors.
+#
+# This lives here, not in ``sqlalchemy_connector``, because the SQLite
+# handle needs the same classifier and that module raises SystemExit on
+# import when SQLAlchemy is absent. ``sqlalchemy_connector`` imports
+# these names from here, so there is exactly one copy of the control.
+# ---------------------------------------------------------------------------
+
+
+class ReadOnlyViolationError(RuntimeError):
+    """Raised when something tries to write through a SILOS connector.
+
+    A distinct type so the refusal cannot be mistaken for an ordinary
+    database error, and so a caller can tell "this tool will not write"
+    from "the database was unhappy".
+    """
+
+
+#: Anything that changes data or schema. SELECT is absent, and so are
+#: the introspection verbs SILOS legitimately needs.
+_WRITE_KEYWORDS: tuple[str, ...] = (
+    "INSERT", "UPDATE", "DELETE", "MERGE", "UPSERT", "REPLACE",
+    "DROP", "ALTER", "CREATE", "TRUNCATE", "GRANT", "REVOKE",
+    "VACUUM", "ATTACH", "DETACH",
+)
+
+#: PRAGMAs that may be issued, because a bare query of them returns
+#: information about the database and writes nothing.
+#:
+#: Every entry is introspection-only. The previous list also carried
+#: connection *settings* (``cache_size``, ``mmap_size``,
+#: ``synchronous``, ``foreign_keys``, ``query_only``, ...) which are not
+#: introspection at all: permitting a caller to issue them means
+#: permitting a caller to change how SILOS' own handle behaves.
+#:
+#: ``journal_mode``, ``user_version``, ``application_id`` and
+#: ``schema_version`` are header fields with both a read form and a
+#: write form. They stay here **for the read form only**; the write
+#: form is refused by :func:`_segment_verdict` on sight of the ``=``,
+#: without consulting this set at all.
+_READ_ONLY_PRAGMAS: frozenset[str] = frozenset({
+    "table_info", "table_xinfo", "index_list", "index_info",
+    "foreign_key_list", "database_list", "table_list", "collation_list",
+    "function_list", "compile_options", "page_count", "freelist_count",
+    "encoding", "integrity_check", "quick_check", "data_version",
+    "journal_mode", "user_version", "application_id", "schema_version",
+})
+
+#: PRAGMAs SQLite can persist into the database file. Kept as an
+#: explicit, testable inventory rather than a comment, because the
+#: original defect was exactly a name-only allow-list that silently
+#: included two of these: ``PRAGMA journal_mode=WAL`` and
+#: ``PRAGMA user_version=42`` both rewrote the customer's silo header
+#: and were observable as a sha256 change.
+_WRITE_CAPABLE_PRAGMAS: frozenset[str] = frozenset({
+    "journal_mode", "user_version", "application_id", "schema_version",
+    "auto_vacuum", "page_size", "max_page_count", "secure_delete",
+    "locking_mode", "writable_schema",
+})
+
+
+def _segments(sql: str) -> list[str]:
+    """Split a statement on top-level ``;``, dropping comments and literals.
+
+    Three things this buys, each of which was a bypass before:
+
+    * **Comments.** ``/*x*/INSERT`` and ``--\\nUPDATE`` put something
+      other than the verb first, so a ``statement.split()[0]`` check
+      classified them as reads.
+    * **Every statement.** ``SeLeCt 1; DROP TABLE t`` put the write in
+      the second statement, where only the first was ever looked at.
+    * **Literals are discarded, not preserved.** A legitimate read such
+      as ``SELECT 'DROP TABLE t'`` must not be refused on the strength
+      of text inside a quoted string — and a write can never hide
+      inside one either.
+    """
+    out: list[str] = []
+    cur: list[str] = []
+    i, n, quote = 0, len(sql), None
+    while i < n:
+        ch = sql[i]
+        if quote is not None:
+            if ch == quote:
+                # A doubled quote is an escaped quote, not a close.
+                if i + 1 < n and sql[i + 1] == quote:
+                    i += 2
+                    continue
+                quote = None
+            i += 1
+            continue
+        if ch in ("'", '"', "`"):
+            quote = ch
+            i += 1
+            continue
+        if ch == "[":
+            close = sql.find("]", i + 1)
+            i = n if close == -1 else close + 1
+            continue
+        # SQL line comments are ``--`` + whitespace, or ``#``.
+        if sql.startswith("--", i) and (i + 2 >= n or sql[i + 2].isspace()):
+            nl = sql.find("\n", i)
+            i = n if nl == -1 else nl + 1
+            continue
+        if ch == "#":
+            nl = sql.find("\n", i)
+            i = n if nl == -1 else nl + 1
+            continue
+        if sql.startswith("/*", i):
+            # SQLite does not nest block comments.
+            close = sql.find("*/", i + 2)
+            i = n if close == -1 else close + 2
+            continue
+        if ch == ";":
+            out.append("".join(cur))
+            cur = []
+            i += 1
+            continue
+        cur.append(ch)
+        i += 1
+    out.append("".join(cur))
+    return out
+
+
+def _segment_verdict(segment: str) -> str | None:
+    """Return the offending verb if this statement would mutate, else None.
+
+    Returns the verb rather than a bool so the refusal can name it.
+    """
+    head = segment.strip().split(None, 1)
+    if not head:
+        return None
+    verb = head[0].upper()
+    # A leading CTE can still contain a write; scan the whole statement
+    # rather than trusting the first word.
+    if verb == "WITH":
+        for kw in _WRITE_KEYWORDS:
+            if kw in segment.upper():
+                return kw
+        return None
+    if verb == "PRAGMA":
+        rest = head[1] if len(head) > 1 else ""
+        # Drop any argument list: table_info(t) / integrity_check(10).
+        head_arg = rest.split("(", 1)[0]
+        # A PRAGMA that assigns is a write whatever its name. This is the
+        # rule that the old name-only allow-list lacked: SQLite PRAGMAs
+        # mostly have a read form and a write form, so a name cannot
+        # decide safety.
+        if "=" in head_arg:
+            return "PRAGMA assignment"
+        name = head_arg.strip().lower()
+        # Drop a schema qualifier: main.table_info(t).
+        if "." in name:
+            name = name.rsplit(".", 1)[1]
+        return None if name in _READ_ONLY_PRAGMAS else "PRAGMA"
+    return verb if verb in _WRITE_KEYWORDS else None
+
+
+def _is_write(statement: str) -> str | None:
+    """Classify a whole statement, refusing if *any* part of it writes."""
+    for segment in _segments(statement or ""):
+        verdict = _segment_verdict(segment)
+        if verdict is not None:
+            return verdict
+    return None
+
+
+#: Action codes the read pipeline actually asks about, measured by
+#: recording every authorizer callback while ``assets()``,
+#: ``iter_rows()`` and ``values()`` run: SQLITE_PRAGMA (only
+#: ``table_info``), SQLITE_READ, SQLITE_SELECT and SQLITE_FUNCTION.
+#: The rest are read-introspection codes kept for forward
+#: compatibility; anything not listed is denied.
+_READ_AUTHORIZER_CODES: frozenset[int] = frozenset(
+    code
+    for code in (
+        getattr(sqlite3, name, None)
+        for name in (
+            "SQLITE_SELECT", "SQLITE_SELECT_COLUMN", "SQLITE_READ",
+            "SQLITE_READ_INDEX", "SQLITE_FUNCTION", "SQLITE_RECURSIVE",
+            "SQLITE_INDEX_INFO", "SQLITE_INDEX_XINFO", "SQLITE_INDEX_NULL",
+            "SQLITE_DATABASE_LIST", "SQLITE_TABLE_INFO", "SQLITE_COLUMN_INFO",
+        )
+    )
+    if code is not None
+)
+
+
+def _read_authorizer(
+    action: int, arg1: str | None, arg2: str | None, db_name: str | None, trigger: str | None
+) -> int:
+    """Default-deny authorizer: allow reads, refuse everything else."""
+    if action == sqlite3.SQLITE_PRAGMA:
+        return (
+            sqlite3.SQLITE_OK
+            if (arg1 or "").lower() in _READ_ONLY_PRAGMAS
+            else sqlite3.SQLITE_DENY
+        )
+    return sqlite3.SQLITE_OK if action in _READ_AUTHORIZER_CODES else sqlite3.SQLITE_DENY
+
+
+class _ReadOnlyCursor(sqlite3.Cursor):
+    """Cursor that classifies before SQLite parses.
+
+    Overriding ``Connection.execute`` alone would not be enough:
+    ``conn.cursor()`` hands back a plain ``Cursor`` whose ``execute``
+    bypasses the connection's override entirely.
+    """
+
+    def execute(self, sql, parameters=()):
+        _guard(sql)
+        return super().execute(sql, parameters)
+
+    def executemany(self, sql, parameters):
+        _guard(sql)
+        return super().executemany(sql, parameters)
+
+    def executescript(self, sql_script):
+        _guard(sql_script)
+        return super().executescript(sql_script)
+
+
+class _ReadOnlyConnection(sqlite3.Connection):
+    """Connection that refuses to write, whoever is holding it.
+
+    This is deliberately a property of the *handle* and not of the
+    call sites. Hiding ``_conn`` would make the escape awkward rather
+    than impossible, and would also cost the operator a diagnostic tool
+    they legitimately use; a connection that raises is both.
+    """
+
+    def execute(self, sql, parameters=()):
+        _guard(sql)
+        return super().execute(sql, parameters)
+
+    def executemany(self, sql, parameters):
+        _guard(sql)
+        return super().executemany(sql, parameters)
+
+    def executescript(self, sql_script):
+        _guard(sql_script)
+        return super().executescript(sql_script)
+
+    def cursor(self, factory=None):
+        if factory is None:
+            factory = _ReadOnlyCursor
+        return super().cursor(factory)
+
+
+def _guard(sql: str) -> None:
+    verb = _is_write(sql)
+    if verb is not None:
+        raise ReadOnlyViolationError(
+            f"SILOS is read-only by contract and refused to execute "
+            f"{verb!r}. A data-governance run must never mutate the "
+            f"silos it reads; connect with a read-only database role "
+            f"as a second layer."
+        )
 
 
 def _factory(uri: str, name: str) -> Connector:

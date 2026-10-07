@@ -21,10 +21,13 @@ Security hardening (0.1.1 → 0.5.0):
   enough to stop a write flood.
 * Security headers middleware: CSP, HSTS, X-Content-Type-Options,
   X-Frame-Options, Referrer-Policy, Permissions-Policy, COOP, CORP.
-* URI scheme allowlist on ``POST /silos`` — only ``csv``, ``tsv``,
-  ``json``, ``parquet``, ``sqlite``, ``file+csv``, ``postgres``,
-  ``mysql``, ``mssql``, ``oracle`` — and path traversal is blocked
-  via :func:`Path.resolve` against ``./data``.
+* URI scheme allowlist on ``POST /silos``, derived from the connector
+  registry rather than a second hand-written list, and a data-root check
+  applied to every registered scheme that names a local file — resolved
+  via :func:`Path.resolve` against ``$SILOS_DATA_ROOT`` (or
+  ``$SILOS_DATA_ROOTS``) before the connector is opened, so a warehouse
+  DSN still works and ``file+json:`` / ``jsonl:`` / ``pq:`` /
+  ``sqlalchemy:sqlite:///`` can no longer read outside the root.
 * CSRF double-submit token on every state-changing endpoint.
 * Request body size limit (default 5 MiB) so a single curl can't
   exhaust memory.
@@ -64,6 +67,7 @@ from collections import defaultdict, deque
 from pathlib import Path
 from threading import Lock
 from typing import Any, Callable
+from urllib.parse import unquote, urlsplit
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -886,6 +890,239 @@ _ALLOWED_SCHEMES = _known_schemes()
 _SAFE_SCHEME_PATH = re.compile(r"^([a-z][a-z0-9+.\-]*):(.*)$", re.IGNORECASE)
 
 
+# ---------------------------------------------------------------------------
+# Which registered schemes carry a local file.
+#
+# This used to be a hand-written set of eight scheme literals —
+# ``{"csv", "tsv", "json", "parquet", "sqlite", "file+csv", "xlsx",
+# "excel"}`` — held in a second list that duplicated the connector
+# registry and drifted from it. Every scheme it forgot was an unchecked
+# local read: ``file+json:``, ``jsonl:``, ``ndjson:``, ``file+parquet:``,
+# ``pq:``, ``xlsx+file:`` and ``sqlalchemy:sqlite:///`` each answered
+# ``201`` with the parsed contents of a file outside the data root.
+#
+# The decision is now derived from the registry itself. For a scheme we
+# ask the registry which factory handles it
+# (:func:`silos.connectors.registry.register` stores the factory, and a
+# factory knows the module that registered it) and classify by module:
+#
+#   ``remote``  a warehouse connector (Snowflake / BigQuery / Databricks).
+#              Its URI addresses a server; there is no local file for a
+#              data root to govern, so the check does not apply.
+#   ``dsn``     a SQLAlchemy connector. The remainder is itself a URL, so
+#              its *database* component is checked rather than the whole
+#              string — that is the difference between
+#              ``sqlalchemy:sqlite:///C:\data\x.db`` (a local file) and
+#              ``sqlalchemy+postgresql://user@host/db`` (a server).
+#   ``path``    everything else: the remainder is a filesystem path.
+#
+# The default is ``path``. A connector registered tomorrow, from a module
+# nobody has classified, is a path scheme and inherits the check with no
+# edit here. To be exempt a scheme must be positively declared remote in
+# ``_REMOTE_DSN_MODULES``, and
+# ``tests/integration/test_data_root_boundary.py`` fails if that
+# declaration and the registry stop agreeing.
+# ---------------------------------------------------------------------------
+
+#: Modules whose factories open a *remote* warehouse, never a local file.
+_REMOTE_DSN_MODULES = frozenset({"silos.connectors.cloud"})
+
+#: Modules whose factories take a DSN that may embed a local file
+#: (SQLAlchemy). Checked through :func:`_dsn_database`.
+_DSN_MODULES = frozenset({"silos.connectors.sqlalchemy_connector"})
+
+#: SQLAlchemy drivers whose database component is a local file. Matched
+#: against the driver half of ``driver+dialect`` (``sqlite+pysqlite`` ->
+#: ``sqlite``). A new file-backed driver belongs here; anything not
+#: listed falls back to the authority test in :func:`_dsn_database`.
+_FILE_BACKED_DRIVERS = frozenset({"sqlite"})
+
+#: ``sqlite://C:/data/x.db`` — a bare drive letter is a path, not a host.
+_DRIVE_HOST_RE = re.compile(r"^[A-Za-z]:$")
+
+
+def _connector_factories() -> dict[str, Callable[[str, str], Any]]:
+    """``scheme -> factory``, read out of the connector registry.
+
+    ``registered_schemes()`` is the registry's public view and is what
+    :func:`_known_schemes` allow-lists; this is the same module's own
+    mapping from scheme to factory, which is the only thing that knows
+    *what a scheme opens*. Both come from
+    ``silos.connectors.registry`` — there is no second list in this
+    module for them to fall out of step with.
+    """
+    from silos.connectors import registry as connector_registry
+
+    factories = getattr(connector_registry, "_REGISTRY", None)
+    return dict(factories) if isinstance(factories, dict) else {}
+
+
+def _scheme_kind(scheme: str) -> str:
+    """``"remote"``, ``"dsn"`` or ``"path"`` for a registered scheme.
+
+    Unknown scheme, unknown factory or an unreadable registry all answer
+    ``"path"``: the safe answer, because it puts the scheme *inside* the
+    data-root boundary.
+    """
+    factory = _connector_factories().get(scheme)
+    if factory is None:
+        return "path"
+    module = getattr(factory, "__module__", "") or ""
+    if module in _REMOTE_DSN_MODULES:
+        return "remote"
+    if module in _DSN_MODULES:
+        return "dsn"
+    return "path"
+
+
+def _remote_dsn_schemes() -> frozenset[str]:
+    """The registered schemes the data-root check does not apply to."""
+    return frozenset(s for s in _allowed_schemes() if _scheme_kind(s) == "remote")
+
+
+def _allowed_schemes() -> frozenset[str]:
+    """Schemes this install can open, resolved against the live registry.
+
+    :data:`_ALLOWED_SCHEMES` is the snapshot taken at import. It stays as
+    the fast path and as the fallback for a registry that failed to
+    load, but membership is answered here so a connector registered after
+    the app was imported is accepted — and, because :func:`_scheme_kind`
+    reads the same live registry, it lands *inside* the data-root
+    boundary with no edit to this module.
+    """
+    live = set(_connector_factories())
+    return frozenset(live) if live else _ALLOWED_SCHEMES
+
+
+def _decoded_forms(text: str, rounds: int = 4) -> list[str]:
+    """``text`` plus every percent-decoding of it, until it settles.
+
+    Whether a given connector decodes a URI is the connector's business,
+    so the boundary does not assume: checking each layer closes
+    ``%2e%2e%2f`` and its double-encoded twin without needing to know
+    which of the two a particular connector would honour.
+    """
+    forms = [text]
+    current = text
+    for _ in range(rounds):
+        decoded = unquote(current)
+        if decoded == current:
+            break
+        forms.append(decoded)
+        current = decoded
+    return forms
+
+
+def _file_uri_text(text: str) -> str:
+    """The path inside a ``file://`` URI, else ``text`` unchanged.
+
+    Mirrors ``silos.connectors._scheme.strip_scheme`` — including its
+    Windows leading-slash rule — so this checks the path the connector
+    will actually open rather than a different one that happens to look
+    similar.
+    """
+    if "://" not in text:
+        return text
+    head, _, rest = text.partition("://")
+    if head.lower() != "file":
+        return text
+    if os.name == "nt" and rest.startswith("/"):
+        rest = rest[1:]
+    return rest
+
+
+def _path_forms(text: str) -> list[str]:
+    """Every string a connector could plausibly turn into a path."""
+    forms: list[str] = []
+    seen: set[str] = set()
+    for variant in _decoded_forms(text):
+        for candidate in (variant, _file_uri_text(variant)):
+            if candidate and candidate not in seen:
+                seen.add(candidate)
+                forms.append(candidate)
+    return forms
+
+
+def _outside_root(uri: str) -> SilosError:
+    """The typed refusal: ``SILOS_E001`` / HTTP 400, naming the root.
+
+    v0.6.3 audit finding F7: the message must not enumerate the allowed
+    roots — that hands an authenticated caller the server's filesystem
+    layout. It is scrubbed again at the HTTP boundary by
+    :func:`_redact_paths`.
+    """
+    return SilosError(
+        "SILOS_E001",
+        f"Path outside the configured data root(s): {uri!r}",
+        http_status=400,
+    )
+
+
+def _require_within_root(uri: str, text: str, roots: list[Path]) -> Path:
+    """Resolve ``text`` and refuse it if any reading of it escapes.
+
+    Every form in :func:`_path_forms` is resolved *before* the
+    containment test, so ``..``, a symlink pointing out of the root, a
+    ``file://`` URI and a percent-encoded spelling of the same escape are
+    all caught by one comparison. Returns the resolved form of ``text``
+    itself (the first one), which the caller rewrites the URI to.
+    """
+    if "\x00" in text:
+        raise _outside_root(uri)
+    resolved: Path | None = None
+    for form in _path_forms(text):
+        p = Path(form)
+        # ``is_absolute`` covers POSIX and Windows drive/UNC forms; the
+        # second clause catches ``C:relative``, which is drive-relative
+        # on Windows and would otherwise be joined onto the root.
+        if p.is_absolute() or (len(form) > 1 and form[1] == ":"):
+            candidate = p.resolve()
+        else:
+            candidate = (roots[0] / form).resolve()
+        if not _is_within(candidate, roots):
+            raise _outside_root(uri)
+        if resolved is None:
+            resolved = candidate
+    return resolved if resolved is not None else Path(text)
+
+
+def _dsn_database(inner: str) -> str | None:
+    """The local file a SQLAlchemy DSN points at, or ``None`` if remote.
+
+    ``inner`` is the DSN with the ``sqlalchemy:`` / ``sqlalchemy+``
+    wrapper already removed — the same string
+    ``SQLAlchemyConnector`` hands to :func:`sqlalchemy.create_engine`.
+
+    ``None`` means "this DSN names a server": it carries a real
+    authority, so no local file is involved and no data root applies.
+    Everything else is a path and is returned for checking.
+    """
+    inner = inner.strip()
+    if "://" not in inner:
+        # A bare path handed to a SQLAlchemy factory. It will fail on
+        # the missing dialect, but check it anyway: fail closed.
+        return inner
+    split = urlsplit(inner)
+    driver = split.scheme.split("+", 1)[0].lower()
+    host = split.netloc.rpartition("@")[2]
+    if driver in _FILE_BACKED_DRIVERS:
+        # A file-backed driver opens a local file whatever the authority
+        # claims to be: ``sqlite://C:/data/x.db`` carries a drive letter,
+        # not a host.
+        path = host + split.path if _DRIVE_HOST_RE.match(host) else split.path
+    elif not host or _DRIVE_HOST_RE.match(host):
+        # No authority at all (``sqlite:///db``, ``postgresql:///db``)
+        # means a local socket or file, not a server.
+        path = split.path
+    else:
+        return None
+    # SQLAlchemy drops the leading slash of a file URL on Windows (the
+    # ``sqlite:///C:/...`` form); on POSIX it is a real absolute path.
+    if os.name == "nt" and path.startswith("/"):
+        path = path[1:]
+    return path
+
+
 def _data_roots() -> list[Path]:
     """Directories under which a local silo file may live.
 
@@ -940,11 +1177,15 @@ def _validate_uri(uri: str, *, root: Path | None = None) -> tuple[str, str]:
     """Validate a connector URI.
 
     Returns ``(scheme, remainder)``. Raises :class:`SilosError`
-    ``SILOS_E001`` on:
+    ``SILOS_E001`` (HTTP 400) on:
 
     * unknown scheme (not in :data:`_ALLOWED_SCHEMES`);
     * a local path that escapes every configured data root after
       :meth:`pathlib.Path.resolve`.
+
+    Which schemes get the second check is *not* decided here: it comes
+    from :func:`_scheme_kind`, which reads the connector registry, so a
+    newly registered scheme is inside the boundary by default.
 
     ``root`` (when passed) narrows the allowed set to that single
     directory — used by tests. Otherwise the roots come from
@@ -953,54 +1194,50 @@ def _validate_uri(uri: str, *, root: Path | None = None) -> tuple[str, str]:
     Local paths may be absolute or relative to the first data root.
     Absolute paths are accepted on both POSIX (``/srv/...``) and
     Windows (``C:\\data\\...``, ``\\\\server\\share\\...``); they simply
-    must resolve inside a configured root.
+    must resolve inside a configured root. A ``path`` scheme is rewritten
+    to that resolved absolute form, so a relative in-root URI keeps
+    working whichever alias the caller typed (``jsonl:``,
+    ``file+json:``, ``pq:``…). A ``dsn`` scheme is returned verbatim —
+    the DSN is SQLAlchemy's to parse, and rewriting it would change its
+    meaning.
     """
     roots = [root.resolve()] if root is not None else _data_roots()
     m = _URI_SCHEME_RE.match(uri)
     if not m:
         raise SilosError("SILOS_E001", f"Invalid URI (no scheme): {uri!r}", http_status=400)
     scheme = m.group(1).lower()
-    if scheme not in _ALLOWED_SCHEMES:
+    if scheme not in _allowed_schemes():
         raise SilosError(
             "SILOS_E001",
-            f"Scheme {scheme!r} not allowed. Known: {sorted(_ALLOWED_SCHEMES)}",
+            f"Scheme {scheme!r} not allowed. Known: {sorted(_allowed_schemes())}",
             http_status=400,
         )
     rest = uri[m.end() :]
-    if scheme in {"csv", "tsv", "json", "parquet", "sqlite", "file+csv", "xlsx", "excel"}:
-        # Local file path. Accept an absolute path as-is; otherwise treat
-        # it as relative to the first configured root.
-        raw = rest.strip()
-        if not raw:
-            raise SilosError("SILOS_E001", f"Empty path in URI: {uri!r}", http_status=400)
-        p = Path(raw)
-        # ``is_absolute`` covers POSIX and Windows drive/UNC forms; the
-        # second clause catches ``C:relative`` which is drive-relative
-        # on Windows and would otherwise be joined onto the root.
-        if p.is_absolute() or (len(raw) > 1 and raw[1] == ":"):
-            candidate = p.resolve()
-        else:
-            candidate = (roots[0] / raw).resolve()
-        # The real check: does the fully-resolved path escape? This
-        # catches "..", symlinks pointing outside, and Windows drive
-        # escapes in one place, instead of string-matching the input.
-        if not _is_within(candidate, roots):
-            # v0.6.3 audit finding F7: the old message appended
-            # ``Allowed roots: [...]``, handing an authenticated caller
-            # the absolute layout of the server filesystem (data root,
-            # OS user name, install drive). A rejected path needs no
-            # explanation of where the allowed ones are — the operator
-            # configures those, the client does not get to enumerate
-            # them. ``_redact_paths`` below is the belt to this braces:
-            # any *other* SilosError that embeds an absolute path is
-            # scrubbed at the HTTP boundary too.
-            raise SilosError(
-                "SILOS_E001",
-                f"Path outside the configured data root(s): {uri!r}",
-                http_status=400,
-            )
-        return scheme, str(candidate)
-    return scheme, rest
+    kind = _scheme_kind(scheme)
+    if kind == "remote":
+        # A warehouse DSN addresses a server. There is no local file, so
+        # the data root has nothing to say about it.
+        return scheme, rest
+    if kind == "dsn":
+        # The remainder alone is not a DSN — ``_URI_SCHEME_RE`` already
+        # consumed ``sqlalchemy:`` / ``sqlalchemy+postgresql:``. Strip the
+        # wrapper the way ``SQLAlchemyConnector`` does, so the string
+        # parsed here is the one SQLAlchemy will parse.
+        inner = uri
+        for prefix in ("sqlalchemy+", "sqlalchemy:"):
+            if inner.lower().startswith(prefix):
+                inner = inner[len(prefix):]
+                break
+        database = _dsn_database(inner)
+        if database is not None and database.strip():
+            _require_within_root(uri, database, roots)
+        return scheme, rest
+    # ``path``: the remainder is a filesystem path. Accept it absolute
+    # as-is; otherwise treat it as relative to the first configured root.
+    raw = rest.strip()
+    if not raw:
+        raise SilosError("SILOS_E001", f"Empty path in URI: {uri!r}", http_status=400)
+    return scheme, str(_require_within_root(uri, raw, roots))
 
 
 # ---------------------------------------------------------------------------
@@ -1264,14 +1501,28 @@ def register_silo(req: SiloRegisterRequest, _: Principal = Depends(get_principal
     scheme, remainder = _validate_uri(req.uri)
     # _validate_uri rewrites local paths to absolute; rebuild the URI.
     final_uri = f"{scheme}:{remainder}"
+    conn = None
     try:
         conn = open_silo(final_uri, name=req.name)
-    except Exception as e:
-        raise SilosError("SILOS_E001", f"Connector URI invalid: {e}", http_status=400)
-    try:
+        # assets() was called outside this try and raised straight through
+        # to the generic 500 handler: a malformed file (a truncated SQLite
+        # database raises sqlite3.DatabaseError) answered an authenticated
+        # caller with an unhandled server error. Opening and reading are one
+        # step here, and both failures are the caller's bad URI, so both
+        # answer 400 with the same typed code.
         assets = [a.to_dict() for a in conn.assets()]
+    except (Exception, SystemExit) as e:
+        # SystemExit is caught deliberately: the optional-dependency
+        # connectors (pyarrow, sqlalchemy, snowflake) raise it on import,
+        # and it is a BaseException, so ``except Exception`` let it escape
+        # the request entirely.
+        raise SilosError("SILOS_E001", f"Connector URI invalid: {e}", http_status=400)
     finally:
-        conn.close()
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:  # noqa: BLE001 - close must not mask the result
+                pass
     _state.project.register_silo(final_uri, req.name, assets)
     _state.project.append_audit("silo.register", {"name": req.name, "uri": final_uri, "scheme": scheme})
     return {"name": req.name, "uri": final_uri, "assets": assets}

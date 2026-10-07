@@ -17,17 +17,20 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Iterator
 
+from ._scheme import strip_scheme as _strip_scheme
 from .base import SiloAsset
 from .registry import register
 
 
 def _strip(uri: str) -> str:
-    """Strip the ``scheme://`` (or ``scheme:``) prefix from a connector URI."""
-    if "://" in uri:
-        return uri.split("://", 1)[1]
-    if ":" in uri:
-        return uri.split(":", 1)[1]
-    return uri
+    """Strip the ``scheme://`` (or ``scheme:``) prefix from a connector URI.
+
+    v0.8.19: delegates to the shared alias table instead of splitting on
+    the first ``:`` itself. The local split was the last copy of the
+    POSIX-only rule that made ``xlsx:///C:/data/book.xlsx`` (and every
+    ``file+...://`` form) unopenable on Windows. See ``_scheme.py``.
+    """
+    return _strip_scheme(uri, format="xlsx")
 
 
 class XlsxConnector:
@@ -149,3 +152,7 @@ def _factory(uri: str, silo_name: str) -> XlsxConnector:
 register("xlsx", _factory)
 register("excel", _factory)
 register("xlsx+file", _factory)
+# v0.8.19: keeps the shared prefix table honest — ``file+xlsx:`` is
+# listed there for symmetry with file+csv/json/parquet, so it has to
+# resolve or the table is advertising a scheme that raises.
+register("file+xlsx", _factory)

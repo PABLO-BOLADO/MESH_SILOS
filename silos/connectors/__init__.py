@@ -30,7 +30,7 @@ for the formats that *are* available.
 """
 
 from .base import Connector, ReadOnlyError, SiloAsset
-from .registry import open_silo, register, registered_schemes
+from .registry import inferred_schemes, open_silo, register, registered_schemes
 
 # Register every connector shipped with silos. Wrapped per-module so a
 # missing optional dependency degrades to "that scheme is unavailable"
@@ -76,5 +76,6 @@ __all__ = [
     "open_silo",
     "register",
     "registered_schemes",
+    "inferred_schemes",
     "unavailable_schemes",
 ]

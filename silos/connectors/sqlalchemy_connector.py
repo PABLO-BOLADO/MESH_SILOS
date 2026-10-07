@@ -12,6 +12,32 @@ Streaming is supported via ``iter_rows(chunk_size=...)`` and the
 Requires the optional dependency ``sqlalchemy`` (>= 1.4). The
 connector is *not* imported at package load time; it registers itself
 on import. Callers that don't need it pay no cost.
+
+Read-only is enforced twice, because either mechanism alone has a gap.
+
+* **The driver.** ``postgresql_readonly=True`` for PostgreSQL, and
+  ``mode=ro`` forced onto SQLite URLs, so SQLite refuses the write
+  itself rather than a Python hook.
+* **The statement hook.** :func:`_refuse_write` fires inside
+  ``before_cursor_execute`` for every path that reaches the engine,
+  including the introspection SQLAlchemy emits on connect.
+
+The hook classifies with the same :func:`_is_write` the SQLite
+connector uses, imported from :mod:`.sqlite_connector`: one copy of
+the control, not two that can drift.
+
+Why PRAGMAs are refused by rule, not by name
+--------------------------------------------
+The previous allow-list matched the PRAGMA *name* and never looked at
+the argument, so PRAGMAs SQLite persists into the database file were
+classified as reads. Measured on a real silo by sha256 before/after:
+``PRAGMA journal_mode=WAL`` rewrote the header and created
+``-wal``/``-shm`` sidecars, ``user_version=42`` rewrote it again, and
+``application_id`` / ``schema_version`` do the same. A name cannot
+decide safety, because most SQLite PRAGMAs have both a read and a
+write form. So the rule is structural: **a PRAGMA that assigns is
+refused on sight of the ``=``, whatever its name**, and only bare
+introspection queries reach the allow-list.
 """
 
 from __future__ import annotations
@@ -25,105 +51,79 @@ logger = logging.getLogger(__name__)
 
 try:
     from sqlalchemy import create_engine, event, inspect, text
-    from sqlalchemy.engine import Engine
+    from sqlalchemy.engine import Engine, make_url
 except ImportError as exc:  # pragma: no cover - guarded by import side-effect
     raise SystemExit("SQLAlchemy is required for the SQL connector. Install with `uv pip install sqlalchemy`.") from exc
 
 from .registry import register
 
-#: Engine-level read-only enforcement (v0.7.9).
-#:
-#: SQLAlchemy expresses read-only sessions two ways and **both** are
-#: needed, because neither alone covers every driver:
-#:
-#: * ``postgresql_readonly=True`` — the PostgreSQL dialect's own
-#:   read-only transaction. Strongest where available.
-#: * ``sqlite`` cannot do a read-only *transaction*, so the guard
-#:   below covers it.
+#: The classifier, the error and the allow-list live in
+#: ``sqlite_connector`` so both handles share one implementation;
+#: re-exported because callers and the DPIA name them against this one.
+from .sqlite_connector import (  # noqa: F401  (re-exported)
+    _READ_ONLY_PRAGMAS,
+    _WRITE_CAPABLE_PRAGMAS,
+    _WRITE_KEYWORDS,
+    ReadOnlyViolationError,
+    _is_write,
+)
+
+#: Engine-level read-only enforcement (v0.7.9). SQLAlchemy expresses
+#: read-only sessions two ways and **both** are needed, because neither
+#: alone covers every driver: ``postgresql_readonly=True`` is the
+#: PostgreSQL dialect's own read-only transaction (strongest where
+#: available), and ``sqlite`` cannot do a read-only *transaction* so it
+#: is opened ``mode=ro`` at the URI instead — see
+#: :func:`_force_readonly_sqlite`.
 _READ_ONLY_OPTIONS: dict = {
     "postgresql_readonly": True,
 }
 
 
-class ReadOnlyViolationError(RuntimeError):
-    """Raised when something tries to write through a SILOS connector.
+def _force_readonly_sqlite(uri: str) -> str:
+    """Open a SQLite URL ``mode=ro`` at the driver level.
 
-    A distinct type so the refusal cannot be mistaken for an ordinary
-    database error, and so a caller can tell "this tool will not write"
-    from "the database was unhappy".
+    ``sqlite:///path`` is read-write as far as SQLite is concerned, so
+    the engine-level hook was the only thing refusing a write there;
+    adding ``mode=ro`` makes SQLite refuse it first, which is what
+    "enforced by the driver" has to mean.
+
+    The database part must become a ``file:`` URI: SQLAlchemy hands it
+    to ``sqlite3.connect`` verbatim and only honours the query when
+    ``uri=true`` is present, so ``sqlite:///path?mode=ro`` silently
+    warns and stays writable (measured). Hence the URL API rather than
+    string surgery — the leading slash of ``sqlite:///`` is easy to
+    mangle. Left alone: a URL that already carries a ``mode`` (the
+    operator's choice wins) and in-memory databases, which have no
+    file to protect.
     """
-
-
-#: Anything that changes data or schema. SELECT is absent, and so are
-#: the introspection verbs SILOS legitimately needs.
-_WRITE_KEYWORDS: tuple[str, ...] = (
-    "INSERT", "UPDATE", "DELETE", "MERGE", "UPSERT", "REPLACE",
-    "DROP", "ALTER", "CREATE", "TRUNCATE", "GRANT", "REVOKE",
-    "VACUUM", "ATTACH", "DETACH",
-)
-
-#: PRAGMA is mostly reads (``table_info``, ``foreign_key_list``) and
-#: SQLite's driver issues some on connect, but a handful of PRAGMAs
-#: write (``journal_mode``, ``foreign_keys``, ``writable_schema``,
-#: ``ignore_check_constraints``). The read-only ones are allowed
-#: through; the mutating ones are refused.
-_READ_ONLY_PRAGMAS: frozenset[str] = frozenset({
-    "table_info", "table_xinfo", "index_list", "index_info",
-    "foreign_key_list", "database_list", "table_list", "collation_list",
-    "function_list", "compile_options", "user_version", "schema_version",
-    "application_id", "page_count", "page_size", "freelist_count",
-    "encoding", "integrity_check", "quick_check", "journal_mode",
-    "synchronous", "auto_vacuum", "cache_size", "foreign_keys",
-    "case_sensitive_like", "cell_size_check", "data_version",
-    "defer_foreign_keys", "legacy_alter_table", "recursive_triggers",
-    "secure_delete", "query_only", "read_uncommitted",
-    "locking_mode", "max_page_count", "mmap_size",
-})
-
-
-def _is_write(statement: str) -> str | None:
-    """Return the offending verb if ``statement`` would mutate, else None.
-
-    Returns the verb rather than a bool so the refusal can name it.
-    """
-    head = (statement or "").lstrip().split(None, 1)
-    if not head:
-        return None
-    verb = head[0].upper()
-    # A leading CTE can still contain a write; scan the whole statement
-    # rather than trusting the first word.
-    if verb == "WITH":
-        for kw in _WRITE_KEYWORDS:
-            if kw in (statement or "").upper():
-                return kw
-        return None
-    if verb == "PRAGMA":
-        name = ""
-        if len(head) > 1:
-            rest = head[1]
-            # Drop an assignment: "PRAGMA journal_mode=WAL".
-            rest = rest.split("=", 1)[0]
-            # Drop a schema qualifier: "PRAGMA main.table_info(t)".
-            rest = rest.lstrip().split(None, 1)[0] if " " in rest else rest
-            if "." in rest:
-                rest = rest.rsplit(".", 1)[1]
-            # And any argument list: table_info(t).
-            name = rest.split("(", 1)[0].strip().lower()
-        return None if name in _READ_ONLY_PRAGMAS else "PRAGMA"
-    return verb if verb in _WRITE_KEYWORDS else None
+    try:
+        url = make_url(uri)
+    except Exception:  # pragma: no cover - let create_engine report it
+        return uri
+    if url.get_backend_name() != "sqlite" or "mode" in url.query:
+        return uri
+    database = url.database or ""
+    if not database or ":memory:" in database:
+        return uri
+    if not database.startswith("file:"):
+        url = url.set(database=f"file:{database}")
+    return url.update_query_dict({"mode": "ro", "uri": "true"}).render_as_string(
+        hide_password=False
+    )
 
 
 def _refuse_write(conn, cursor, statement: str, parameters, context, executemany):
     """``before_cursor_execute`` hook: refuse to write, whatever asked.
 
-    Hooked on the engine rather than on this connector's methods, so
-    it holds for any code path that reaches the engine — including the
+    Hooked on the engine rather than on this connector's methods, so it
+    holds for every path that reaches the engine — including the
     introspection SQLAlchemy emits on connect, which is why the
-    allow-list is explicit rather than a blunt "reject anything that is
-    not a SELECT".
+    allow-list is explicit rather than a blunt "reject anything that
+    is not a SELECT". This is the second line, not the only one: it
+    classifies text, and text classification is a heuristic.
     """
-    verb = _is_write(statement)
-    if verb is not None:
+    if (verb := _is_write(statement)) is not None:
         raise ReadOnlyViolationError(
             f"SILOS is read-only by contract and refused to execute "
             f"{verb!r}. A data-governance run must never mutate the "
@@ -131,7 +131,6 @@ def _refuse_write(conn, cursor, statement: str, parameters, context, executemany
             f"as a second layer."
         )
     return None
-
 
 class SQLAlchemyConnector:
     """Wraps any SQLAlchemy-supported database in read-only mode.
@@ -168,8 +167,13 @@ class SQLAlchemyConnector:
         # resting on a comment. An engine-level guard closes the path:
         # it fires inside the driver, so it holds even for code that
         # bypasses this class.
+        #
+        # SQLite engines are additionally opened ``mode=ro``, because
+        # for them the hook is the *only* layer: ``sqlite:///path`` is
+        # a read-write database as far as SQLite is concerned, and a
+        # text classifier is a heuristic while the driver is a fact.
         self._engine: Engine = create_engine(
-            uri,
+            _force_readonly_sqlite(uri),
             future=True,
             echo=False,
             execution_options=_READ_ONLY_OPTIONS,

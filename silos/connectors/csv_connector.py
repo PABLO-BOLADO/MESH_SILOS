@@ -116,3 +116,8 @@ def _factory(uri: str, name: str) -> Connector:
 register("csv", _factory)
 register("file+csv", _factory)
 register("tsv", _factory)
+# v0.8.19: ``file+tsv:`` is in the shared prefix table and was
+# advertised there, but never registered, so ``open_silo("file+tsv:x")``
+# raised while ``file+csv:x`` worked. Registering it is the half of the
+# fix that made the table a contract.
+register("file+tsv", _factory)

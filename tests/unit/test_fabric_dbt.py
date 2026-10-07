@@ -208,18 +208,42 @@ def test_relationships_tests_cover_every_joined_column():
 
 
 def test_match_tests_are_hard_and_candidate_tests_only_warn():
-    """Severity follows the evidence, not optimism."""
+    """Severity follows the evidence, not optimism -- per test.
+
+    v0.8.19: this used to assert that *every* test on a MATCH concept was
+    hard, which is how a project whose first ``dbt build`` fails got
+    generated: ``unique`` on a many-side anchor declares a property that
+    does not hold, and uniqueness is not something silos can check at
+    export time.
+
+    The rule is now per test:
+
+    * ``unique`` is always ``warn`` -- a property of the source data that
+      the generator cannot establish;
+    * ``not_null`` and ``relationships`` are hard on a MATCH concept and
+      warn on a CANDIDATE_LIKELY one.
+    """
     schema = yaml.safe_load(_project()["models/schema.yml"])
     model = build_route_model(_pairs())
+    assert model.concepts, "no concepts built; this test would pass vacuously"
+
+    seen_unique_as_hard = False
     for concept in model.concepts:
         entry = _model_entry(schema, f"silos_{concept.key}")
         for t in entry["data_tests"]:
-            body = next(iter(t.values()))   # config lives inside the test body
+            (name, body), = t.items()
             severity = (body.get("config") or {}).get("severity")
-            if concept.promotion == "MATCH":
-                assert severity != "warn"
+            if name == "unique":
+                assert severity == "warn", (
+                    f"{concept.key}: unique must never gate a build -- silos cannot "
+                    "verify it and a many-side anchor makes it false"
+                )
+                seen_unique_as_hard = True
+            elif concept.promotion == "MATCH":
+                assert severity != "warn", f"{concept.key}: {name} should be hard on a MATCH"
             else:
-                assert severity == "warn"
+                assert severity == "warn", f"{concept.key}: {name} should warn on a candidate"
+    assert seen_unique_as_hard, "no unique test was emitted, so this proved nothing"
 
 
 def test_no_package_dependency_on_a_test_we_do_not_ship():

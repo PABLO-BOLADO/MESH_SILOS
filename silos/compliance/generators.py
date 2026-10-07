@@ -62,19 +62,30 @@ PLANNED = "planned Sprint 0.2 — not implemented"
 #: written in the present tense.
 VERIFIED_CONTROLS: dict[str, str] = {
     "read_only_silos": (
-        "Enforcement is by the driver, not by a guard function. "
-        "`silos/connectors/sqlite_connector.py:41` opens every SQLite silo "
-        "as `file:<path>?mode=ro`, so a write fails inside SQLite itself. "
-        "SQL-backed silos go through a `before_cursor_execute` hook that "
-        "raises `ReadOnlyViolationError` on any statement the write "
-        "classifier matches (`silos/connectors/sqlalchemy_connector.py:127`). "
-        "The file connectors (CSV / JSON / Parquet) have no write path to "
-        "guard at all. `ReadOnlyError` "
-        "(`silos/connectors/base.py:9`) is the *declared* contract every "
-        "connector must honour (`silos/connectors/base.py:50`) — no "
-        "connector in the tree currently raises it, because each one is "
-        "closed by a stronger mechanism instead. CLI commands open silos "
-        "read-only and write only under `--out-dir`."
+        "Read-only is enforced in independent layers, and the layer named "
+        "here was not sufficient alone. SQLite silos are opened "
+        "`file:<path>?mode=ro` "
+        "(`silos/connectors/sqlite_connector.py:41`), but `mode=ro` covers "
+        "the *main* database only: on that same handle `ATTACH` opens a "
+        "second database read-write, and CREATE/INSERT/COMMIT through it "
+        "wrote a new file on disk (measured), with a relative path "
+        "resolving outside the silo directory entirely. The connector's "
+        "handle is therefore a read-only connection that refuses every "
+        "statement before SQLite parses it, and SQL-backed silos raise "
+        "`ReadOnlyViolationError` from a `before_cursor_execute` hook "
+        "(`silos/connectors/sqlalchemy_connector.py:127`); SQLite-backed "
+        "engines additionally open `mode=ro`. That hook's PRAGMA "
+        "allow-list matches introspection names only, and **a PRAGMA that "
+        "assigns a value is refused whatever its name** — a name-only list "
+        "let `journal_mode=WAL` and `user_version=42` rewrite the customer "
+        "silo's header, observed as a sha256 change. The file connectors "
+        "(CSV / JSON / Parquet) have no write path to guard at all. "
+        "`ReadOnlyError` (`silos/connectors/base.py:9`) is the *declared* "
+        "contract every connector must honour "
+        "(`silos/connectors/base.py:50`) — no connector in the tree "
+        "currently raises it, because each one is closed by a stronger "
+        "mechanism instead. CLI commands open silos read-only and write "
+        "only under `--out-dir`."
     ),
     "air_gap": (
         "`silos/security/air_gap.py:300` patches `socket.create_connection`, "
@@ -703,9 +714,14 @@ Assigned by the Processor's content profilers, which emit a `CType` and
 a `PII` level from the values themselves, plus two hard-coded pattern
 catalogues (`EXCLUDED_PATTERNS`, `SPECIAL_PATTERNS` in `silos/core.py`).
 
-The Knowledge Framework YAML is **not** used to determine categories:
-it is stored by `POST /api/intake/save` and nothing reads it. The
-Controller remains responsible for the final classification.
+The Knowledge Framework YAML **is** read, by `FrameworkWorker`, as context
+for classification — it resolves the `entidades_criticas` /
+`identificadores_esperados` map into `FRAMEWORK_GUIDED` strong evidence.
+It emits nothing unless `data/intake/framework.yml` exists, so a project
+that never ran the intake classifies exactly as it did before: it is an
+input to the Controller's decision, never a substitute for it, and never
+the last word. The Controller remains responsible for the final
+classification.
 
 ## 4. Sub-processors
 

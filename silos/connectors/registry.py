@@ -59,18 +59,45 @@ def _looks_like_windows_path(uri: str) -> bool:
     return len(uri) >= 3 and uri[1] == ":" and uri[2] in ("/", "\\") and uri[0].isalpha()
 
 
+#: Extension -> scheme, for a bare path with no explicit prefix.
+#:
+#: v0.8.19: this was a chain of ``if``s covering six extensions while the
+#: module docstring promised inference from the extension. `.jsonl`,
+#: `.ndjson`, `.xlsx`, `.xlsm`, `.sqlite3` and `.db` all raised "Cannot
+#: infer connector" -- so the docstring described a capability that did
+#: not exist for exactly the formats where guessing matters most.
+#:
+#: Kept as a table rather than more ``if``s: the thing that goes wrong
+#: here is an extension added to a connector but not to its inference,
+#: and a table is where that is visible. Every value must be a registered
+#: scheme; `tests/unit/test_scheme_resolution.py` asserts that.
+_SUFFIX_SCHEMES: dict[str, str] = {
+    "csv": "file+csv",
+    "tsv": "file+csv",
+    "json": "file+json",
+    "jsonl": "file+json",
+    "ndjson": "file+json",
+    "parquet": "file+parquet",
+    "pq": "file+parquet",
+    "xlsx": "file+xlsx",
+    "xlsm": "file+xlsx",
+    "sqlite": "sqlite",
+    "sqlite3": "sqlite",
+    "db": "sqlite",
+}
+
+
 def _guess_scheme(uri: str) -> str:
     p = Path(uri)
     suffix = p.suffix.lower().lstrip(".")
-    if suffix == "sqlite":
-        return "sqlite"
-    if suffix in ("csv", "tsv"):
-        return "file+csv"
-    if suffix == "json":
-        return "file+json"
-    if suffix in ("parquet", "pq"):
-        return "file+parquet"
-    raise ValueError(f"Cannot infer connector for {uri!r}; pass an explicit URI scheme.")
+    scheme = _SUFFIX_SCHEMES.get(suffix)
+    if scheme is not None:
+        return scheme
+    known = ", ".join(f".{s}" for s in sorted(_SUFFIX_SCHEMES))
+    raise ValueError(
+        f"Cannot infer connector for {uri!r}; pass an explicit URI scheme. "
+        f"Inferred from these extensions: {known}."
+    )
 
 
 def _default_name(uri: str) -> str:
@@ -80,6 +107,18 @@ def _default_name(uri: str) -> str:
 
 def known_schemes() -> Iterable[str]:
     return tuple(sorted(_REGISTRY))
+
+
+def inferred_schemes() -> dict[str, str]:
+    """``{'.csv': 'file+csv', ...}`` -- the bare-path inference table.
+
+    Exposed so a test can assert that every scheme it names is actually
+    registered. The failure this guards against is a connector gaining a
+    format without the inference table learning the extension, which
+    presents to a user as "Cannot infer connector" on a file that looks
+    perfectly ordinary.
+    """
+    return {f".{suffix}": scheme for suffix, scheme in _SUFFIX_SCHEMES.items()}
 
 
 #: Alias kept for callers that prefer a list-returning accessor.

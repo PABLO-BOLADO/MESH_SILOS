@@ -26,7 +26,13 @@ class JSONConnector:
         self._payload = self._load()
 
     def _load(self) -> Any:
-        text = self._path.read_text(encoding="utf-8")
+        # v0.8.19: ``utf-8-sig``, not ``utf-8``. Excel and most EU
+        # government portals still export JSON with a UTF-8 BOM, and the
+        # CSV connector already tolerated one via its ``utf-8-sig``
+        # encoding fallback — the same bytes were readable as CSV and
+        # unreadable as JSON. ``utf-8-sig`` also decodes BOM-less UTF-8,
+        # so it changes nothing for files that never had one.
+        text = self._path.read_text(encoding="utf-8-sig")
         try:
             return json.loads(text)
         except json.JSONDecodeError as exc:
