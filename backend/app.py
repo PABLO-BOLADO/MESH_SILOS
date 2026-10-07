@@ -43,18 +43,21 @@ Security hardening (0.1.1 → 0.5.0):
   ``engineer`` cannot ``POST /review``: engineers build candidate
   pairs, reviewers grade them.
 
-Air-gap guard: same ``socket.create_connection`` patch the CLI uses.
+Air-gap guard: ``silos.security.air_gap.install_air_gap_guard`` closes all
+three egress vectors (``socket.create_connection``, ``socket.socket.connect``
+and ``socket.getaddrinfo``) before any connector is imported, and
+``GET /air-gap`` reports what the *live* guard does rather than a
+self-fulfilling stub.
 """
 
 from __future__ import annotations
 
 import ipaddress
 import json
+import logging
 import os
 import re
 import secrets
-import socket
-import sys
 import time
 from collections import defaultdict, deque
 from pathlib import Path
@@ -66,14 +69,30 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field, field_validator
 
-# Air-gap guard: same hook the CLI uses. Tests set
-# SILOS_ALLOW_NETWORK=1 to opt out.
+# Air-gap guard: the single implementation lives in
+# ``silos.security.air_gap`` so the backend, the CLI and the
+# ``GET /air-gap`` self-report all agree about what is blocked.
+#
+# v0.6.3 audit finding F3: this used to patch only
+# ``socket.create_connection``, leaving ``socket.socket().connect()``
+# and ``socket.getaddrinfo()`` open, and the self-report installed its
+# own raising stub so it could never fail. All three vectors are closed
+# now, and ``probe()`` exercises the live callables.
+#
+# Tests set SILOS_ALLOW_NETWORK=1 to opt out; that hatch is reported by
+# /air-gap and /version instead of being invisible.
+#
+# Aliased: the ``/air-gap`` endpoint below is a function called
+# ``air_gap``, which would rebind the module-level name at import time.
+from silos.security import air_gap as air_gap_guard
+
+# Installed inside an ``if`` on purpose: the late imports below are the
+# security mechanism (a connector must not be imported before the guard
+# is in place), which is the pattern ruff's E402 exception is for —
+# ``silos/cli.py`` relies on it too. ``install_air_gap_guard`` re-checks
+# the hatch itself, so the two conditions cannot disagree.
 if os.environ.get("SILOS_ALLOW_NETWORK") != "1":
-
-    def _hardened_create_connection(*a, **kw):
-        raise OSError("silos: outbound sockets are blocked")
-
-    socket.create_connection = _hardened_create_connection  # type: ignore
+    air_gap_guard.install_air_gap_guard()
 
 # Late imports so the air-gap guard is installed first.
 from silos import __version__
@@ -917,9 +936,18 @@ def _validate_uri(uri: str, *, root: Path | None = None) -> tuple[str, str]:
         # catches "..", symlinks pointing outside, and Windows drive
         # escapes in one place, instead of string-matching the input.
         if not _is_within(candidate, roots):
+            # v0.6.3 audit finding F7: the old message appended
+            # ``Allowed roots: [...]``, handing an authenticated caller
+            # the absolute layout of the server filesystem (data root,
+            # OS user name, install drive). A rejected path needs no
+            # explanation of where the allowed ones are — the operator
+            # configures those, the client does not get to enumerate
+            # them. ``_redact_paths`` below is the belt to this braces:
+            # any *other* SilosError that embeds an absolute path is
+            # scrubbed at the HTTP boundary too.
             raise SilosError(
                 "SILOS_E001",
-                f"Path outside the configured data root(s): {uri!r}. Allowed roots: {[str(r) for r in roots]}",
+                f"Path outside the configured data root(s): {uri!r}",
                 http_status=400,
             )
         return scheme, str(candidate)
@@ -931,14 +959,66 @@ def _validate_uri(uri: str, *, root: Path | None = None) -> tuple[str, str]:
 # ---------------------------------------------------------------------------
 
 
+# Absolute paths, Windows (drive + UNC) and POSIX, as they appear inside
+# error messages. v0.6.3 audit finding F7: error text is attacker-visible
+# and used to hand out ``C:\Users\<operator>\...`` — the data root, the OS
+# account name and the install layout.
+_ABS_PATH_RE = re.compile(
+    r"(?:[A-Za-z]:[\\/]|\\\\)[^\s'\"<>|]*"  # C:\... or \\server\share\...
+    r"|(?<![\w.])/(?:[\w.\-]+/)+[\w.\-]*"  # /etc/passwd, /var/lib/...
+)
+
+
+def _redact_paths(message: str) -> str:
+    """Strip server filesystem layout out of a client-visible message.
+
+    Only the *shape* of the path is removed, never the sentence around
+    it, so an operator reading the log (which keeps the original) still
+    has context while a client cannot enumerate the filesystem.
+    """
+    return _ABS_PATH_RE.sub("<path redacted>", message)
+
+
 @app.exception_handler(SilosError)
 async def _silos_error_handler(_request: Request, exc: SilosError) -> JSONResponse:
     return JSONResponse(
         status_code=exc.http_status,
         content={
             "code": exc.code,
-            "message": exc.message,
-            "details": exc.details or {},
+            "message": _redact_paths(exc.message),
+            "details": {k: _redact_paths(str(v)) for k, v in (exc.details or {}).items()},
+        },
+    )
+
+
+@app.exception_handler(Exception)
+async def _unhandled_error_handler(request: Request, exc: Exception) -> JSONResponse:
+    """Never let a traceback reach the client (v0.6.3 finding F7).
+
+    FastAPI/Starlette already answers an unhandled exception with a bare
+    500 when ``debug`` is off, but that answer is produced by
+    ``ServerErrorMiddleware`` *after* our own handlers, and the raw
+    exception is still re-raised into the ASGI server — which, under
+    ``--reload`` or a development proxy, renders the traceback into the
+    HTTP response. Registering the handler explicitly makes the
+    contract ours: a generic 500 with a request id, and the traceback on
+    the server log where an operator can reach it.
+
+    ``$SILOS_TRACEBACKS=1`` restores the raw behaviour for local
+    debugging only; it is never the default.
+    """
+    if _env_flag("SILOS_TRACEBACKS", False):
+        raise exc
+    logging.getLogger("silos.api").exception(
+        "unhandled error on %s %s", request.method, request.url.path, exc_info=exc
+    )
+    return JSONResponse(
+        status_code=500,
+        content={
+            "error": {
+                "code": "SILOS_E500",
+                "message": "Internal server error. The incident was logged server-side.",
+            }
         },
     )
 
@@ -1003,11 +1083,23 @@ def metrics_endpoint() -> str:
 
 @app.get("/version")
 def version() -> dict[str, Any]:
+    """Build + air-gap posture, deliberately minimal (v0.6.3 finding F7).
+
+    This endpoint stays **public** on purpose: ``ROLE_MATRIX`` declares
+    it public, the launcher polls it before the frontend is up, and
+    monitoring needs a route that answers before login. What changes is
+    the payload — it used to publish ``python`` (an exact patch version
+    and therefore a CVE-targeting hint) and ``platform`` for free. The
+    two fields an operator actually needs are the build number and
+    whether egress is closed; the interpreter build is ``pip``'s job,
+    not an unauthenticated GET's.
+
+    ``outbound_network_blocked`` now reports what the guard *is*, not
+    what ``$SILOS_ALLOW_NETWORK`` was set to.
+    """
     return {
         "version": __version__,
-        "python": sys.version.split(" ")[0],
-        "platform": sys.platform,
-        "outbound_network_blocked": os.environ.get("SILOS_ALLOW_NETWORK") != "1",
+        "outbound_network_blocked": air_gap_guard.air_gap_enforced(),
     }
 
 
@@ -1417,10 +1509,54 @@ def save_intake(
 
 @app.get("/air-gap")
 def air_gap(_: Principal = Depends(get_principal)) -> dict[str, Any]:
-    from silos.security.air_gap import probe
+    """Evidence endpoint for the air-gap control (ENS media).
 
-    rep = probe()
-    return {"ok": rep.ok, "detail": rep.detail}
+    v0.6.3 finding F3: this used to return ``{"ok": true}`` from a probe
+    that installed its own raising stub, so it could not fail — an
+    auditor reading it was reading a control that reported success by
+    construction. It now exercises the *live* callables and reports, per
+    vector, whether the guard intercepted the attempt, plus the escape
+    hatch if one is open. ``ok`` is still the summary bit an auditor
+    wants, but it is now derived from the three vectors.
+    """
+    rep = air_gap_guard.probe()
+    return {**rep.to_dict(), "status": air_gap_guard.status()}
+
+
+# ---------------------------------------------------------------------------
+# F7 — the API schema is not a public document.
+# ---------------------------------------------------------------------------
+# FastAPI auto-registers ``GET /openapi.json`` (17 KB of the whole route
+# surface, every field name, every enums) plus the Swagger and ReDoc
+# shells with no auth at all. Route surgery rather than constructor
+# kwargs on purpose: ``silos/launcher.py`` already rewrites
+# ``application.router.routes``, and dropping the routes here cannot be
+# silently undone by a later edit to the FastAPI(...) call.
+_UNAUTH_SCHEMA_ROUTES = frozenset({"/openapi.json", "/docs", "/docs/oauth2-redirect", "/redoc"})
+app.router.routes[:] = [r for r in app.router.routes if getattr(r, "path", "") not in _UNAUTH_SCHEMA_ROUTES]
+
+
+@app.get("/openapi.json", include_in_schema=False)
+def openapi_json(_: Principal = Depends(get_principal)) -> dict[str, Any]:
+    """The OpenAPI document, behind the same auth as every other route.
+
+    ``include_in_schema=False`` keeps it out of itself, and keeps
+    ``ROLE_MATRIX`` parity intact: the matrix governs *API operations*,
+    and the schema is a description of them rather than one.
+    ``/docs`` and ``/redoc`` are gone rather than re-added behind auth:
+    they are browser pages whose fetch of the schema carries no bearer
+    token, so a "protected" docs page is a page that silently fails. An
+    operator with a token can still curl this endpoint.
+    """
+    from fastapi.openapi.utils import get_openapi
+
+    return get_openapi(
+        title=app.title,
+        version=app.version,
+        description=app.description,
+        routes=app.routes,
+        tags=app.openapi_tags,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1453,7 +1589,7 @@ def _compliance_payload(project) -> dict[str, Any]:
         "payroll_refused": True,
         "gdpr_art9_reduced": True,
         "audit_log_signed": has_signed,
-        "air_gap_enforced": os.environ.get("SILOS_ALLOW_NETWORK") != "1",
+        "air_gap_enforced": air_gap_guard.air_gap_enforced(),
         "sbom_present": has_sbom,
         "chain_of_custody_present": has_chain,
     }

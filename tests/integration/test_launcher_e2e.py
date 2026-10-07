@@ -121,7 +121,13 @@ class TestLauncherEndToEnd(unittest.TestCase):
         self.assertEqual(status, 200)
         data = json.loads(body)
         self.assertIn("version", data)
-        self.assertIn("python", data)
+        # v0.6.3 audit finding F7: /version stays public for the launcher
+        # and for monitoring, so it now publishes the two fields an
+        # operator needs instead of the interpreter build and OS, which
+        # handed an unauthenticated caller a CVE-targeting fingerprint.
+        self.assertIn("outbound_network_blocked", data)
+        self.assertNotIn("python", data)
+        self.assertNotIn("platform", data)
 
     def test_security_headers(self):
         status, _ = _http_get(f"{self.base}/healthz")

@@ -267,11 +267,18 @@ def healthcheck_deep() -> dict:
         checks["llm"] = {"ok": True, "available": False, "reason": "probe_failed", "hint": f"{type(e).__name__}: {e}"}
 
     # ---- air-gap posture -----------------------------------------------
-    allowed_net = os.environ.get("SILOS_ALLOW_NETWORK") == "1"
+    # v0.6.3 audit finding F3: this section reported
+    # ``enforced: not $SILOS_ALLOW_NETWORK`` — the *intent*, never
+    # checked whether a guard was actually installed. It now asks the
+    # guard itself and says so when the escape hatch is open.
+    from silos.security.air_gap import air_gap_enforced, escape_hatch, guard_installed
+
     checks["air_gap"] = {
         "ok": True,
-        "enforced": not allowed_net,
-        "SILOS_ALLOW_NETWORK": allowed_net,
+        "enforced": air_gap_enforced(),
+        "guard_installed": guard_installed(),
+        "escape_hatch": escape_hatch(),
+        "SILOS_ALLOW_NETWORK": escape_hatch() is not None,
     }
 
     # ---- filesystem -----------------------------------------------------
