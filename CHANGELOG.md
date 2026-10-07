@@ -51,6 +51,81 @@ exists to prevent, one line up and still unguarded.
 
 Both files are now left alone and reported when they already exist.
 
+### 0.8.17 — the compliance report explains its own numbers
+
+**No tag.**
+
+`silos verify` reported RGPD 100.0% and `silos export` 60.0% from the
+identical `weave.json`, with no explanation on the page. A reader
+comparing the two had no way to tell which was right.
+
+The explanation was already in the data and the writer dropped it: the
+export path computes a `note` about what this run could and could not
+measure, and `readiness.notes` carries the `pii_flags` asymmetry — 0
+means "no PII detected" under verify and "not measured" under export.
+
+Three layers on the page now: a `Scope of this run` box, a
+`How to read this report` section naming the two commands' differing
+inputs, and a `Notes from the scoring run` block. A not-assessed control
+shows `NOT ASSESSED — excluded from the score` with its full note, and
+its framework row says how many controls were assessed, so "100%" can no
+longer be read as "everything was measured".
+
+**A real bug in the rewritten block:** the writer looked up `ens_score`
+while readiness publishes `ens_media_score`, so ENS rendered "not
+assessed" on *every* run — flattening a genuinely measured control. It
+now renders 100.0% under verify and 0.0% under export, and export writes
+no `audit.jsonl`, so 0.0% is honest rather than a rendering artefact.
+
+Scores did not move; the `scores` and `controls` dicts diff identically.
+
+### 0.8.16 — what the second release gate found, after the P0s
+
+**No tag.**
+
+The gate that returned DO NOT SHIP confirmed all seven P0 findings fixed,
+by execution and with its own fixtures rather than by reading the tests
+that claimed to cover them. Five things were still wrong.
+
+* **The README overstated the exporter count.** "nine route exporters"
+  did not say how you reach them: nine implementations across eight
+  modules, of which `silos export --emit` accepts three (sql, dbt,
+  cypher); the other six are registered for programmatic use.
+* **Two citations in `readiness.py` named nothing.** `silos/cli.py:484`
+  is a `reduced = sum(...)` accumulator and `:502` a closing
+  parenthesis, both cited as proof that the CLI path is metadata-only.
+* **`run_tests.py` verified 650 of 945 tests.** unittest's discoverer
+  cannot see a module-level `def test_*` or `@pytest.mark.parametrize`,
+  and the docstring claimed otherwise — false by 184 functions.
+  `Dockerfile` builds with `.[all]`, which excludes pytest, so
+  `docker build` gated on the quiet subset while looking thorough.
+* **The Art. 9 residual was real and undocumented.** `promoted_pairs()`
+  reads `p.promotion` and nothing else, so a pair built outside
+  `weave()` promotes and the filter keeps it.
+* Promoting a docstring in `cli.py` shifted every citation below it, and
+  the symbol table caught all three at once.
+
+### 0.8.15 — the UI build command the README gives you failed on Windows
+
+**No tag.**
+
+`python scripts/build_ui.py` — the command a reader follows to get the web
+UI into the wheel — raised `PermissionError: [WinError 5]` from
+`shutil.rmtree`, because the staged tree sits under OneDrive and Windows
+will not unlink a directory anything has open.
+
+The failure was worse than a traceback: it aborted *before* staging, so
+the previous copy stayed and the wheel shipped whatever was already there,
+silently. `_force_rmtree` now clears the read-only bit, deletes file by
+file tolerating the offending directory, retries while the handle is
+released, and verifies the tree is really gone.
+
+Verified after the fix: `npm run build` 12 static routes, 112 files
+staged, `--check` current, and served from a fake site-packages tree —
+`/` 200, a hashed asset 200, `/results` 200, and `/docs` **still 404**,
+which is the first proof that mounting the UI does not re-expose the
+OpenAPI shells.
+
 ### 0.8.14 — a security assertion was failing for the wrong reason
 
 **No tag.**

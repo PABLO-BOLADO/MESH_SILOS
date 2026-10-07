@@ -188,17 +188,13 @@ cannot be evaluated without it — a larger change than a filter.
   structurally, never by listening to it.
 * The GitHub Actions workflow has never executed — it needs a Linux
   runner.
-* **The built wheel has never been inspected.** `python -m build`
-  requires `setuptools`, which is absent from every interpreter on this
-  host, and there is no network to fetch it. The UI is staged into
-  `silos/frontend/out` and the packaging *inputs* are asserted by
-  `tests/unit/test_ui_packaging.py` — the staged copy is current, the
-  `package-data` glob matches all 112 files under setuptools' own
-  recursive-glob semantics, and `MANIFEST.in`'s `prune frontend` does
-  not reach `silos/frontend` — but nobody has run a build and listed
-  the wheel. Serving from a site-packages-shaped tree is proven
-  (`/` 200, a hashed asset 200, `/docs` still 404); the wheel is not.
-  The same applies to `pip install silos[all]`, which needs PyPI.
+* **The built wheel has been inspected** — 223 entries, 1.31 MiB, all
+  112 staged UI files present, zero leaks by a segment-anchored scan
+  (no `.venv`, `node_modules`, `__pycache__`, `models/`, `data/`,
+  `.gguf`, keys). Built through `setuptools.build_meta` on the 3.11
+  interpreter rather than the `build` frontend, which is not installed
+  here. Still unverified: `pip install silos[all]` resolution against
+  PyPI, and Python 3.12/3.13 installs — both need network.
 * **`LICENSE` is a notice, not the licence.** It names EUPL-1.2 and
   links to the official text, which is the customary copyleft notice —
   but EUPL-1.2 §1 conditions use on copying the Licence, and the text
