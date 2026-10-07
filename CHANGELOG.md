@@ -51,6 +51,90 @@ exists to prevent, one line up and still unguarded.
 
 Both files are now left alone and reported when they already exist.
 
+### 0.8.20 — read-only is now true, and the data-root boundary is closed
+
+**No tag.**
+
+**`mode=ro` was not sufficient.** It covers the main database only: on
+that same handle `ATTACH` opens a second database read-write, and
+CREATE/INSERT/COMMIT through it wrote a new file on disk — with a
+relative path, outside the silo directory. The handle is now a read-only
+connection that refuses statements before SQLite parses them.
+`set_authorizer` fires no callback for `ATTACH ':memory:'`, so it is
+defence-in-depth, never the load-bearing layer.
+
+**The PRAGMA allow-list was name-only.** `journal_mode=WAL` and
+`user_version=42` rewrote the customer silo's header, sha256 changed. Now
+*any PRAGMA that assigns a value is refused whatever its name*; only bare
+introspection queries reach the list. Measured first — SQLAlchemy's whole
+read pipeline emits exactly one PRAGMA and depends on no dual-form
+pragma — so it costs the operator nothing. Sixteen connection settings
+left the allow-list outright.
+
+**The write classifier had five bypasses.** Comments stripped, every
+`;`-separated statement checked, literals discarded.
+
+**The data-root boundary was bypassable.** `backend/app.py` decided
+"does this scheme carry a path?" from a second, hand-written set of eight
+literals; every scheme it omitted was an unchecked local read.
+`file+json:`, `jsonl:`, `ndjson:`, `file+parquet:`, `pq:`, `xlsx+file:`
+and `sqlalchemy:sqlite:///` all returned 201 with the file's contents,
+including payroll SSNs outside the root. The decision now derives from
+the connector registry and fails closed, so a connector registered later
+inherits the boundary instead of escaping it.
+
+**Connector schemes.** `file+tsv:` was advertised but unregistered;
+`.jsonl`, `.ndjson`, `.xlsx`, `.xlsm`, `.sqlite3` and `.db` raised
+"Cannot infer connector" on a bare path; `file+…://C:/…` and every
+triple-slash form broke on Windows; a UTF-8 BOM was fatal to JSON but
+tolerated by CSV.
+
+**Exporters.** The default `--emit sql` documented five of six relations
+wrongly and produced SQL that could not run (`no such table:
+main.accounts.parquet`). The dbt project shipped a `unique` test that
+failed on silos' own fixture — `silos_branch_id` anchors a view of 8
+branches across 60 customers, and uniqueness is a property of the source
+data that the generator cannot check at export time. It is now `warn`
+throughout; `not_null` stays `error` on a MATCH concept.
+
+1084 passed, 9 skipped, 2 xfailed. ruff clean.
+
+### 0.8.19 — the default SQL exporter documented five of six relations wrongly
+
+**No tag.**
+
+A smoke pass generated the federated views, read their own header to
+learn which tables to create, created them, and got `OperationalError:
+no such table: main.accounts.parquet`.
+
+`_header` iterated silos and called `_relation(silo, silo, sources)`,
+assuming each silo's asset name equalled the silo's name, while the FROM
+and JOIN clauses used the real `(silo, asset)` pairs. The header is what a
+deployment engineer trusts when wiring physical tables.
+
+It now enumerates the pairs the concepts actually read, so it cannot
+drift from the statements again. It survived this long because every
+other execution test passed a `--source-map`, which is exactly the path
+that hides it.
+
+### 0.8.18 — the profile cache had never worked, and weave is 42% faster
+
+**No tag.**
+
+`SignatureCache` opened its SQLite connection without
+`check_same_thread=False`, so every call from the orchestrator's thread
+pool raised `ProgrammingError` — and two `except Exception: pass` blocks
+swallowed it. The cache wrote **zero rows and read zero rows** for its
+whole life while the DPIA listed it as a verified control.
+
+`_overlap` summed bitcounts over a 131,072-byte sketch in a Python loop:
+6.2 s of a 7.5 s traced run. `int.from_bytes` + `bit_count` is the same
+arithmetic in C — `weave` 1285.8 → 440.2 ms, `silos verify` 2.018 →
+1.164 s, with the evidence graph bit-identical.
+
+Also: `tests/unit/test_ui_packaging.py` used `Path.glob("**")`, which
+yields files only on Python 3.13+. It failed on 3.11 and 3.12.
+
 ### 0.8.17 — the compliance report explains its own numbers
 
 **No tag.**
@@ -154,7 +238,21 @@ order the suite runs in — pytest collects `tests/integration` before
 `tests/unit`, so a plain `pytest tests` never reproduced the ordering that
 exposed this.
 
-### 0.8.13 — the Art. 9 control is per column, and citations verify by symbol
+### 0.8.12 — a field called `sample_redacted` was not redacted
+
+**No tag.**
+
+`DistSignature.sample_redacted` holds verbatim customer values. That name
+is the trap that let 88 raw emails, phones, NIFs and IBANs reach
+`weave.json`: a reader trusts the name. The rationale that leaked them was
+fixed in 0.8.11, but the name still lied to the next reader — and in a
+project whose value is not overstating, a field advertising a protection
+it does not perform is the same defect one layer down.
+
+Renamed to `sample_values` across 27 files. `from_dict` still accepts the
+old key so an existing profile cache keeps loading.
+
+### 0.8.13 - the Art. 9 control is per column, and citations verify by symbol
 
 **No tag.**
 
