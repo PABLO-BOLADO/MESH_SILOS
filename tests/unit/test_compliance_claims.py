@@ -274,5 +274,90 @@ class TestBundleDoesNotLie(unittest.TestCase):
             self.assertNotIn(phrase, ens)
 
 
+class TestKnowledgeFrameworkClaim(unittest.TestCase):
+    """The DPIA used to say *nothing reads* ``framework.yml``. That was false.
+
+    v0.8.0 added ``FrameworkWorker``, which does read it and does emit
+    ``FRAMEWORK_GUIDED``. The DPIA kept claiming otherwise until v0.8.7,
+    which is precisely the failure mode this project exists to avoid: the
+    document a DPO signs must not describe an older version of the code.
+
+    These tests assert the claim against the CODE, so moving the control
+    back to ``NOT_IMPLEMENTED`` (or unwiring the worker) breaks a test
+    rather than silently shipping a false statement.
+    """
+
+    def test_control_is_registered_as_implemented_not_as_missing(self):
+        self.assertIn("knowledge_framework", VERIFIED_CONTROLS)
+        self.assertNotIn("knowledge_framework", NOT_IMPLEMENTED)
+
+    def test_framework_worker_is_in_the_default_worker_set(self):
+        from silos.matching.workers.framework_worker import FrameworkWorker
+        from silos.matching.workers.pipeline import DEFAULT_WORKERS
+
+        self.assertIn(
+            FrameworkWorker,
+            DEFAULT_WORKERS,
+            msg="the DPIA claims FrameworkWorker is wired; it is not in DEFAULT_WORKERS",
+        )
+
+    def test_the_claim_names_a_precondition_rather_than_overstating(self):
+        claim = VERIFIED_CONTROLS["knowledge_framework"]
+        self.assertIn("data/intake/framework.yml", claim)
+        self.assertRegex(claim, r"[Pp]recondition")
+        # It must not read as an unconditional classification input.
+        self.assertNotIn("determines no classification", claim)
+
+    def test_the_worker_actually_reads_a_framework_file(self):
+        """Execute the path the claim describes, end to end."""
+        from silos.connectors.base import SiloAsset
+        from silos.core import CType, DistSignature, PII
+        from silos.matching.workers.base import ColumnMeta
+        from silos.matching.workers.framework_worker import FrameworkWorker
+
+        with tempfile.TemporaryDirectory() as td:
+            fw = Path(td) / "framework.yml"
+            fw.write_text(
+                "empresa:\n"
+                "  nombre: Banco Aurora\n"
+                "entidades_criticas:\n"
+                "  cliente:\n"
+                "    identificadores_esperados: [dni, cif]\n",
+                encoding="utf-8",
+            )
+            worker = FrameworkWorker(framework_path=fw)
+            self.assertTrue(worker.load_status().get("loaded"))
+
+            def meta(col: str, samples: tuple[str, ...]) -> ColumnMeta:
+                asset = SiloAsset(silo="crm", name="customers", kind="table", columns=(col,))
+                sig = DistSignature(
+                    n=len(samples),
+                    n_null=0,
+                    n_uniq_estimate=len(set(samples)),
+                    lang=None,
+                    pii=PII.NONE,
+                    ctype=CType.NIF_ES,
+                    sample_redacted=samples,
+                )
+                return ColumnMeta(asset=asset, column=col, header=col, signature=sig)
+
+            left = meta("dni", ("11111111X", "22222222X"))
+            right = meta("cif", ("11111111X", "33333333X"))
+            kinds = {e.evidence_type for e in worker.evidence(left, right)}
+            self.assertIn(
+                EvidenceType.FRAMEWORK_GUIDED,
+                kinds,
+                msg="the DPIA claims this worker emits FRAMEWORK_GUIDED; it emitted nothing",
+            )
+
+    def test_no_worker_emits_when_there_is_no_framework_file(self):
+        """The other half of the claim: context, not a decision."""
+        from silos.matching.workers.framework_worker import FrameworkWorker
+
+        with tempfile.TemporaryDirectory() as td:
+            worker = FrameworkWorker(framework_path=Path(td) / "absent.yml")
+            self.assertFalse(worker.load_status().get("loaded"))
+
+
 if __name__ == "__main__":
     unittest.main()

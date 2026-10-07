@@ -129,6 +129,20 @@ VERIFIED_CONTROLS: dict[str, str] = {
         "restarts and no failed-job counter exists."
     ),
     "eupl_licence": "The repository ships `LICENSE` (EUPL-1.2) and declares the same licence in `pyproject.toml`.",
+    "knowledge_framework": (
+        "`FrameworkWorker` (`silos/matching/workers/framework_worker.py:42`) "
+        "reads the analyst's draft written by `POST /api/intake/save` "
+        "(`backend/app.py:1540`), resolves the `entidades_criticas` / "
+        "`identificadores_esperados` map "
+        "(`silos/matching/workers/framework_worker.py:122`) and emits "
+        "`FRAMEWORK_GUIDED` strong evidence "
+        "(`silos/matching/workers/framework_worker.py:264`). It is wired into "
+        "the default worker set (`silos/matching/workers/pipeline.py:54`). "
+        "**Precondition:** it emits nothing unless "
+        "`data/intake/framework.yml` exists, so a project that never ran the "
+        "intake classifies exactly as it did before v0.8.0 — the framework is "
+        "an input to classification, never a substitute for it."
+    ),
 }
 
 #: Statutory controls SILOS does **not** implement. Rendered with
@@ -160,15 +174,6 @@ NOT_IMPLEMENTED: dict[str, str] = {
         "(`backend/auth.py:112`, `:554`), but `silos weave`, "
         "`silos verify` and `silos export` authenticate nobody and authorise "
         "nothing: anyone with filesystem access to a silo can run them."
-    ),
-    "knowledge_framework": (
-        "**RGPD Art. 30 — required as the record of processing, not "
-        "implemented as a classifier input.** The Knowledge Framework YAML is "
-        "stored by `POST /api/intake/save` (`backend/app.py:1533`) but "
-        "**nothing reads it**: no worker, profiler or exporter consumes "
-        "`framework.yml`, so it determines no classification today. "
-        "Classification comes from the content profilers and the hard-coded "
-        "pattern catalogues."
     ),
     "pseudonymisation": (
         "**RGPD Art. 32(1)(a) / Art. 4(5) — required, not implemented.** "
@@ -574,7 +579,11 @@ its own when one algorithmic medium corroborates it
 * Ed25519-signed, hash-chained audit log written per promoted pair;
 * `artefacts.sha256` manifest over the artefact list declared in
   `silos/cli.py:520` — the compliance bundle is **not** in that list;
-* role-based access control in the HTTP backend (not in the CLI).
+* role-based access control in the HTTP backend (not in the CLI);
+* the analyst's Knowledge Framework draft is consumed by
+  `FrameworkWorker` as `FRAMEWORK_GUIDED` strong evidence — but only when
+  `data/intake/framework.yml` exists, so it is an input to classification
+  and never a substitute for the profilers.
 
 **Organisational** — the operator runs the orchestrator on a hardened
 workstation or container. Until §5's at-rest control ships, encryption is
@@ -583,7 +592,7 @@ the Controller.
 
 ## 5. Safeguards — Art. 32 requirements, implemented or not
 
-{chr(10).join("* " + NOT_IMPLEMENTED[k] for k in ("encryption_at_rest", "secure_erasure", "rbac_on_cli", "knowledge_framework", "pseudonymisation"))}
+{chr(10).join("* " + NOT_IMPLEMENTED[k] for k in ("encryption_at_rest", "secure_erasure", "rbac_on_cli", "pseudonymisation"))}
 
 Art. 32's other measures are not complete either. **Availability and
 integrity** are only partially covered, by the signed audit chain and the
