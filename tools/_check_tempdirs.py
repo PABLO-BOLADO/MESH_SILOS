@@ -2,10 +2,19 @@
 
 import glob
 import json
+import os
+import tempfile
 
-for f in glob.glob(r"C:/Users/josep/AppData/Local/Temp/silos-bench-on-*/out/weave.json"):
+#: This used to glob a literal absolute path into one developer's temp
+#: directory, so it silently matched nothing on every other machine. The
+#: scratch root is now resolved from the environment, defaulting to the
+#: platform temp dir the bench scripts actually use.
+_TEMP = os.environ.get("SILOS_BENCH_TEMP_ROOT") or tempfile.gettempdir()
+
+for f in glob.glob(f"{_TEMP}/silos-bench-on-*/out/weave.json"):
     try:
-        data = json.load(open(f))
+        with open(f, encoding="utf-8") as fh:
+            data = json.load(fh)
     except Exception as e:
         print(f"{f} -> error: {e}")
         continue

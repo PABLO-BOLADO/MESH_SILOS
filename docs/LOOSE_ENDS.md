@@ -1,6 +1,6 @@
-# silos — Open items
+# silos - Open items
 
-> What is **not** done, as of v0.7.5. Every item below was checked
+> What is **not** done, as of v0.8.8. Every item below was checked
 > against the code; nothing here is carried forward from a plan.
 >
 > This file previously claimed "everything in Sprints 1–6 is

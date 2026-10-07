@@ -13,7 +13,10 @@ import sys
 import tempfile
 from pathlib import Path
 
-PROJECT = Path("C:/Users/josep/OneDrive/Escritorio/MINIMAX/SILOS").resolve()
+#: Repository root, derived rather than hard-coded. This used to be a
+#: literal absolute path into one developer's home directory, which broke
+#: the moment anyone else cloned it.
+PROJECT = Path(__file__).resolve().parents[1]
 os.chdir(PROJECT)
 sys.path.insert(0, str(PROJECT))
 os.environ.setdefault("SILOS_AUTH_RATELIMIT_DISABLE", "1")

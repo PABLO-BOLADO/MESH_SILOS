@@ -215,7 +215,7 @@ this machine:
 
 ```
 [auth] bootstrap admin created: user='admin'; credentials written to
-C:\Users\josep\AppData\Local\Temp\silos_probe\bootstrap-credentials.txt
+<temp>/silos_probe/bootstrap-credentials.txt
 (mode 0600). Delete this file after first login.
 ```
 
