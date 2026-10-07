@@ -35,7 +35,10 @@ A star schema whose fact table *is* the crosswalk:
 - one relationship per promoted cross-silo pair, on the two columns the
   crosswalk says are the same. Those relationships are the crosswalk,
   expressed in the vocabulary Power BI has for it.
-- DAX measures: pair counts, silo coverage, evidence strength.
+- DAX measures: pair counts, silo coverage, evidence strength. In TMDL
+  a measure is a child of its table, so they are written inside the
+  ``SilosCrosswalk`` block rather than at model scope, which is not a
+  position TMDL allows.
 
 Because SILOS never moves data, the tables are *descriptions* backed by
 CSV extracts this exporter writes next to the model
@@ -135,26 +138,49 @@ def _m_csv_partition(table_file: str, columns: Sequence[tuple[str, str]]) -> str
     )
 
 
+def _doc_comment(text: str) -> str:
+    r"""One ``///`` documentation line, safe to interpolate.
+
+    A table description carries the customer's own silo and asset names
+    (``Relation.qualified``). A TMDL doc comment ends at the newline, so
+    an asset called ``t\n\tmeasure 'x' = 1`` would close the comment early
+    and have the rest of the name read as TMDL structure. Folding every
+    run of whitespace into a single space keeps the text readable and
+    keeps it on one line.
+    """
+    return " ".join(str(text).split())
+
+
 def _table_block(name: str, columns: Sequence[tuple[str, str, str]],
-                 description: str, csv_name: str) -> str:
+                 description: str, csv_name: str, measures: str = "") -> str:
     """Render one TMDL table block.
 
     Property syntax follows TMDL: ``name: value`` for scalars,
     ``/// <summary>`` doc comments, tab indentation.
+
+    ``measures`` is the text of this table's ``measure`` children, already
+    indented one level in. In TMDL a measure is a *child of a table*: a
+    ``measure`` written at model scope is not valid, and Power BI
+    Desktop's TMDL parser rejects the model outright. The caller therefore
+    decides which table owns which measures, and this function only places
+    them inside the block.
     """
     lines: list[str] = []
     lines.append(f"table {quote_tmdl(name)}")
     lines.append("\t/// Description")
-    lines.append(f"\t/// {description}")
+    lines.append(f"\t/// {_doc_comment(description)}")
     lines.append("\tdataCategory: Uncategorized")
     lines.append("")
     for col_name, dax_type, col_description in columns:
         lines.append(f"\tcolumn {quote_tmdl(col_name)}")
         lines.append("\t\t/// Description")
-        lines.append(f"\t\t/// {col_description}")
+        lines.append(f"\t\t/// {_doc_comment(col_description)}")
         lines.append(f"\t\tdataType: {dax_type}")
         lines.append(f"\t\tsourceColumn: {quote_tmdl(col_name)}")
         lines.append("\t\tsummaryBy: none")
+        lines.append("")
+    if measures:
+        lines.extend(measures.split("\n"))
         lines.append("")
     lines.append(f"\tpartition {quote_tmdl(name)} = m")
     lines.append("\t\tmode: import")
@@ -164,48 +190,65 @@ def _table_block(name: str, columns: Sequence[tuple[str, str, str]],
     return "\n".join(lines)
 
 
-def _measures_block() -> str:
-    """DAX measures over the crosswalk fact table.
+def _dax_table(name: str) -> str:
+    """A DAX table reference: ``'SilosCrosswalk'``.
+
+    DAX quotes a table name in single quotes and escapes an embedded quote
+    by doubling it, the way SQL does.
+    """
+    return "'" + str(name).replace("'", "''") + "'"
+
+
+def _measures_block(table: str) -> str:
+    """DAX measures over the crosswalk fact table, as TMDL table children.
 
     These are the questions a steward actually asks of a crosswalk:
     how many pairs, how strong, which silo is the best connected hub.
+
+    Every line is indented one level in from a ``table`` header, because
+    that is where these blocks belong: :func:`_table_block` splices this
+    text into the body of the table named by ``table``, and it is never
+    written onto ``model.tmdl``. A measure at model scope is not valid
+    TMDL — Power BI Desktop refuses to load the model — so the placement
+    is the whole point of this function's indentation.
     """
-    return """\tmeasure 'Crosswalk Row Count' = COUNTROWS('SilosCrosswalk')
-\t\tdisplayFolder: crosswalk
-\t\tformatString: 0
+    template = """\t\tmeasure 'Crosswalk Row Count' = COUNTROWS({t})
+\t\t\tdisplayFolder: crosswalk
+\t\t\tformatString: 0
 
-\tmeasure 'Matched Pairs' =
-\t\tCALCULATE(
-\t\t\tCOUNTROWS('SilosCrosswalk'),
-\t\t\t'SilosCrosswalk'[promotion] = "MATCH"
-\t\t)
-\t\tdisplayFolder: crosswalk
-\t\tformatString: 0
+\t\tmeasure 'Matched Pairs' =
+\t\t\tCALCULATE(
+\t\t\t\tCOUNTROWS({t}),
+\t\t\t\t{t}[promotion] = "MATCH"
+\t\t\t)
+\t\t\tdisplayFolder: crosswalk
+\t\t\tformatString: 0
 
-\tmeasure 'Candidate Pairs' =
-\t\tCALCULATE(
-\t\t\tCOUNTROWS('SilosCrosswalk'),
-\t\t\t'SilosCrosswalk'[promotion] = "CANDIDATE_LIKELY"
-\t\t)
-\t\tdisplayFolder: crosswalk
-\t\tformatString: 0
+\t\tmeasure 'Candidate Pairs' =
+\t\t\tCALCULATE(
+\t\t\t\tCOUNTROWS({t}),
+\t\t\t\t{t}[promotion] = "CANDIDATE_LIKELY"
+\t\t\t)
+\t\t\tdisplayFolder: crosswalk
+\t\t\tformatString: 0
 
-\tmeasure 'Average Best Score' = AVERAGE('SilosCrosswalk'[best_score])
-\t\tdisplayFolder: crosswalk
-\t\tformatString: 0.00
+\t\tmeasure 'Average Best Score' = AVERAGE({t}[best_score])
+\t\t\tdisplayFolder: crosswalk
+\t\t\tformatString: 0.00
 
-\tmeasure 'Paired Columns' =
-\t\tDISTINCTCOUNT('SilosCrosswalk'[pair_key])
-\t\tdisplayFolder: crosswalk
-\t\tformatString: 0
+\t\tmeasure 'Paired Columns' =
+\t\t\tDISTINCTCOUNT({t}[pair_key])
+\t\t\tdisplayFolder: crosswalk
+\t\t\tformatString: 0
 
-\tmeasure 'High PII Paired Columns' =
-\t\tCALCULATE(
-\t\t\tDISTINCTCOUNT('SilosCrosswalk'[pair_key]),
-\t\t\t'SilosCrosswalk'[left_pii] = "high" || 'SilosCrosswalk'[right_pii] = "high"
-\t\t)
-\t\tdisplayFolder: compliance
-\t\tformatString: 0"""
+\t\tmeasure 'High PII Paired Columns' =
+\t\t\tCALCULATE(
+\t\t\t\tDISTINCTCOUNT({t}[pair_key]),
+\t\t\t\t{t}[left_pii] = "high" || {t}[right_pii] = "high"
+\t\t\t)
+\t\t\tdisplayFolder: compliance
+\t\t\tformatString: 0"""
+    return template.format(t=_dax_table(table))
 
 
 def _tmdl_relationship(rel: Relation, side: str, active: bool) -> str:
@@ -231,7 +274,8 @@ def _tmdl_relationship(rel: Relation, side: str, active: bool) -> str:
             f"\ttoColumn: {quote_tmdl(_table_name(rel))}.{quote_tmdl('column_fqn')}",
             "\tfromCardinality: many",
             "\ttoCardinality: one",
-            f"\t/// silos: the crosswalk's {side} column resolves to {rel.qualified}.",
+            f"\t/// silos: the crosswalk's {side} column resolves to "
+            f"{_doc_comment(rel.qualified)}.",
             "\t/// Only MATCH pairs became relationships; CANDIDATE_LIKELY pairs",
             "\t/// stay in SilosCrosswalk, where a steward reviews the score.",
             "\tcrossFilteringBehavior: oneDirection",
@@ -293,6 +337,10 @@ def write_powerbi_tmdl(cw: Crosswalk, out_dir: Path) -> Path:
     )
 
     # -- tables/*.tmdl --------------------------------------------------
+    # The DAX measures belong to the crosswalk fact table, so they are
+    # written *inside* that table's block. TMDL has no model-scope
+    # `measure`: writing them next to the `table` declarations in
+    # model.tmdl produces a model Power BI Desktop's TMDL parser rejects.
     (tables_dir / "SilosCrosswalk.tmdl").write_text(
         _table_block(
             "SilosCrosswalk",
@@ -300,6 +348,7 @@ def write_powerbi_tmdl(cw: Crosswalk, out_dir: Path) -> Path:
             "One row per promoted crosswalk pair, as decided by the silos "
             "master prompt §6 algorithm.",
             "data/SilosCrosswalk.csv",
+            _measures_block("SilosCrosswalk"),
         )
         + "\n",
         encoding="utf-8",
@@ -335,6 +384,9 @@ def write_powerbi_tmdl(cw: Crosswalk, out_dir: Path) -> Path:
     )
 
     # -- model.tmdl ------------------------------------------------------
+    # Table declarations only. The measures live in the table they
+    # aggregate (see above): TMDL nests them, it has no model scope for
+    # them.
     table_refs = ["\ttable SilosCrosswalk"] + [
         f"\ttable {_table_name(r)}" for r in cw.relations
     ]
@@ -351,8 +403,6 @@ def write_powerbi_tmdl(cw: Crosswalk, out_dir: Path) -> Path:
                 "\t\t\treturnErrorValuesAsNull: true",
                 "",
                 *table_refs,
-                "",
-                _measures_block(),
                 "",
             ]
         ),
