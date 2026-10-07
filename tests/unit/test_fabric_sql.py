@@ -8,15 +8,18 @@ the join is correct.
 
 from __future__ import annotations
 
+import re
 import sqlite3
 
 import pytest
 
 from silos.core import CandidatePair, ColumnRef, Evidence, EvidenceType
 from silos.fabric.identifiers import UnsafeIdentifierError
+from silos.fabric.route_model import build_route_model
 from silos.fabric.routes_to_sql import (
     DIALECTS,
     SqlDialect,
+    _header,
     build_route_model_sql,
     build_view_sql,
     get_dialect,
@@ -24,7 +27,6 @@ from silos.fabric.routes_to_sql import (
     view_name,
     write_sql_bundle,
 )
-from silos.fabric.route_model import build_route_model
 
 
 def _pair(
@@ -381,6 +383,64 @@ def test_sql_executes_and_returns_expected_rows():
         for other in (crm, kyc):
             if other is not None:
                 assert es == other
+
+
+def test_header_names_the_relations_the_statements_really_use():
+    """v0.8.19 — the header documented five of six relations wrongly.
+
+    ``_header`` iterated silos and called ``_relation(silo, silo, ...)``,
+    assuming each silo's asset name equalled the silo's name, while the
+    FROM and JOIN clauses used the real ``(silo, asset)`` pairs. The
+    header is what a deployment engineer reads to know which physical
+    tables to create, so a wrong entry sends them to the wrong DDL.
+    """
+    model = build_route_model(_fixture_pairs())
+    header = _header(model, get_dialect("sqlite"), materialized=False, sources=None)
+    documented = {
+        m.group(2).strip('"')
+        for line in header
+        if (m := re.match(r"^--\s+(\S+)\s+->\s+(.+?)\s*$", line))
+    }
+    assert documented == {"customers_es", "crm_export", "kyc_records"}
+
+    # And every relation the SQL text actually reads must be documented.
+    sql = "\n".join(build_view_sql(c, dialect="sqlite") for c in model.concepts)
+    used = set(re.findall(r'(?:FROM|JOIN)\s+"([^"]+)"', sql))
+    assert used, "no relations found in the generated SQL"
+    assert used <= documented, f"SQL reads {used - documented}, which the header does not declare"
+
+
+def test_default_bundle_runs_without_a_source_map():
+    """The DEFAULT path must execute.
+
+    Every other execution test passed ``sources=`` (a --source-map), which
+    is why the broken header survived: with a map, ``_relation`` returns
+    the mapped pair for every silo, so guessing the asset name could not
+    show. This builds the tables the header declares, names taken from the
+    header, and executes against them -- which is exactly the sequence a
+    deployment engineer follows.
+    """
+    conn = sqlite3.connect(":memory:")
+    sources = _load_fixture(conn)
+    model = build_route_model(_fixture_pairs())
+    header = _header(model, get_dialect("sqlite"), materialized=False, sources=None)
+    documented = {
+        m.group(2).strip('"')
+        for line in header
+        if (m := re.match(r"^--\s+(\S+)\s+->\s+(.+?)\s*$", line))
+    }
+    assert documented == {"customers_es", "crm_export", "kyc_records"}
+
+    # No --source-map anywhere in this test.
+    for concept in model.concepts:
+        conn.execute(build_view_sql(concept, dialect="sqlite"))
+
+    view = view_name(_concept_for(model, "dni"))
+    rows = conn.execute(
+        f'SELECT "customers_es__dni", "crm_export__contact_nif" FROM "{view}" ORDER BY 1'
+    ).fetchall()
+    assert [r[0] for r in rows] == ["11111111A", "22222222B", "33333333C"]
+    assert sources  # the fixture is loaded; unused here but keeps intent clear
 
 
 def test_materialized_sqlite_bundle_runs():
