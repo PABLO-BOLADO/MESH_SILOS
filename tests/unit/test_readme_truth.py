@@ -1,0 +1,133 @@
+"""The README's headline numbers must be true today, not when it was written.
+
+This session found three classes of documentation defect, all of the same
+shape: a number or a capability frozen in prose at the moment it was true.
+
+* the README said the nine route exporters did not exist;
+* it said 510 tests when the suite collected 839;
+* it said eight workers when ``DEFAULT_WORKERS`` had nine.
+
+Each was found by hand, after the fact. These tests make the hand-check
+unnecessary: if the suite grows, or a worker is added, or the version
+moves, the README cannot silently keep the old figure.
+
+The rule they enforce is deliberately narrow — do not assert that a
+document is *good*, only that the claims this project has already been
+burned by are still true.
+"""
+
+from __future__ import annotations
+
+import re
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+README = REPO / "README.md"
+
+#: ``pytest tests   # 858 tests collected ...``
+_COUNT_IN_README = re.compile(r"#\s*([\d,]+)\s+tests collected")
+_COUNT_LINE = re.compile(r"^(\d+) tests collected", re.MULTILINE)
+
+
+def _collected_test_count() -> int:
+    """Ask pytest how many tests it collects, in this tree only.
+
+    Deliberately ``tests`` and not bare ``pytest``: a bare run also walks
+    ``out/pkgcheck/sdist_rebuild/`` and reports hundreds of phantom
+    collection errors, which is the first thing that misled the audit.
+    """
+    proc = subprocess.run(
+        [sys.executable, "-m", "pytest", "tests", "--collect-only", "-q"],
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        timeout=300,
+    )
+    match = _COUNT_LINE.search(proc.stdout)
+    if not match:
+        raise AssertionError(
+            "could not read a test count from pytest --collect-only -q:\n"
+            + proc.stdout[-2000:]
+        )
+    return int(match.group(1))
+
+
+class TestReadmeNumbers(unittest.TestCase):
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.text = README.read_text(encoding="utf-8")
+
+    def test_stated_test_count_matches_reality(self):
+        match = _COUNT_IN_README.search(self.text)
+        self.assertIsNotNone(
+            match,
+            msg="README no longer states a test count; if you removed the claim, "
+            "delete this test too, but do not let the number drift silently",
+        )
+        stated = int(match.group(1).replace(",", ""))
+        actual = _collected_test_count()
+        self.assertEqual(
+            stated,
+            actual,
+            msg=(
+                f"README claims {stated} tests; `pytest tests --collect-only -q` "
+                f"collects {actual}. Fix the number or fix the claim."
+            ),
+        )
+
+    def test_worker_count_matches_default_workers(self):
+        from silos.matching.workers.pipeline import DEFAULT_WORKERS
+
+        n = len(DEFAULT_WORKERS)
+        self.assertTrue(
+            re.search(rf"\b{_number_word(n)} workers\b", self.text),
+            msg=(
+                f"README does not say '{_number_word(n)} workers' where "
+                f"DEFAULT_WORKERS has {n}. A reader counting the worker table "
+                f"in the README must get the same answer as the code."
+            ),
+        )
+
+    def test_version_is_coherent_across_the_three_places_it_lives(self):
+        import silos
+
+        pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
+        declared = re.search(r'^version\s*=\s*"([^"]+)"', pyproject, re.MULTILINE)
+        self.assertIsNotNone(declared, msg="pyproject.toml declares no version")
+
+        self.assertEqual(
+            silos.__version__,
+            declared.group(1),
+            msg="pyproject.toml and silos.__version__ disagree; the installed "
+            "package would understate what it contains",
+        )
+
+    def test_readme_does_not_deny_a_shipped_capability(self):
+        """The specific denial that shipped for months and was pure fiction."""
+        lower = self.text.lower()
+        for denial in (
+            "route exporters do not exist",
+            "no `frameworkworker`",
+            "exporters are a stub",
+        ):
+            self.assertNotIn(
+                denial,
+                lower,
+                msg=f"README still denies a shipped capability: {denial!r}",
+            )
+
+
+def _number_word(n: int) -> str:
+    words = {
+        1: "one", 2: "two", 3: "three", 4: "four", 5: "five",
+        6: "six", 7: "seven", 8: "eight", 9: "nine", 10: "ten",
+    }
+    return words.get(n, str(n))
+
+
+if __name__ == "__main__":
+    unittest.main()
