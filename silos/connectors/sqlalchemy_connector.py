@@ -16,9 +16,12 @@ on import. Callers that don't need it pay no cost.
 
 from __future__ import annotations
 
+import logging
 from typing import Any, Iterator
 
 from .base import Connector, SiloAsset
+
+logger = logging.getLogger(__name__)
 
 try:
     from sqlalchemy import create_engine, text
@@ -56,10 +59,27 @@ class SQLAlchemyConnector:
             with self._engine.connect() as conn:
                 cols = insp.get_columns(t, conn)
                 col_names = tuple(c["name"] for c in cols)
-                try:
-                    count = int(conn.execute(text(f'SELECT COUNT(*) FROM "{t}"')).scalar() or -1)
-                except Exception:
-                    count = -1
+                # v0.6.1 security: the table name comes from a remote
+                # database we do not control, so it is untrusted input.
+                # SQLAlchemy's text() binds values, not identifiers, so
+                # the name still has to be validated before it is
+                # interpolated. A name with a quote broke the query and
+                # lost the whole silo.
+                count = -1
+                if _is_safe_ident(t):
+                    try:
+                        count = int(
+                            conn.execute(text(f'SELECT COUNT(*) FROM "{t}"')).scalar()
+                            or -1
+                        )
+                    except Exception:
+                        count = -1
+                else:
+                    logger.warning(
+                        "silos sqlalchemy: table %r skipped — identifier "
+                        "contains characters outside [A-Za-z0-9_] and the "
+                        "row count cannot be safely quoted", t,
+                    )
             out.append(
                 SiloAsset(
                     silo=self._silo,

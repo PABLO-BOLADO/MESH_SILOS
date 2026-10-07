@@ -185,5 +185,64 @@ class TestValueOverlapWorker(unittest.TestCase):
         self.assertIn(ValueOverlapWorker, DEFAULT_WORKERS)
 
 
+    def test_disjoint_identifier_populations_are_vetoed(self):
+        """Two identifier columns sharing zero values are disjoint populations.
+
+        This is the MATCH-level false positive the worker existed to
+        fix. IdentifierWorker promotes two columns purely because both
+        profile as the same CType, never checking a shared value, so a
+        managers-email column used to MATCH every customer email column
+        with zero overlap in either direction.
+
+        The dimension guard cannot reach it: high-cardinality identifier
+        columns have density 1.0, so they are never dimensions.
+        """
+        a = _meta("manager_email",
+                  [f"manager.{i}@bank.example" for i in range(20)],
+                  n=20, ctype=CType.EMAIL)
+        b = _meta("customer_email",
+                  [f"cliente.{i}@crm.example" for i in range(60)],
+                  n=60, ctype=CType.EMAIL)
+        evs = list(self.w.evidence(a, b))
+        self.assertEqual(len(evs), 1)
+        self.assertEqual(evs[0].evidence_type, EvidenceType.VALUE_DISJOINT)
+        self.assertEqual(evs[0].extras["reason"],
+                         "disjoint_identifier_populations")
+
+    def test_identifiers_sharing_one_value_survive(self):
+        """A subset silo still overlaps and must NOT be vetoed.
+
+        Requiring exact zero is deliberate: a crosswalk covering only
+        some customers shares a few identifiers, and that pair is
+        exactly the case a reviewer needs to see.
+        """
+        shared_vals = ["12345678A", "23456789B"]
+        a = _meta("nif_a", shared_vals + ["34567890C", "45678901D",
+                                          "56789012E", "67890123F",
+                                          "78901234G", "89012345H"],
+                  n=60, ctype=CType.NIF_ES)
+        b = _meta("nif_b", shared_vals + ["11111111J", "22222222K",
+                                          "33333333L", "44444444M",
+                                          "55555555N", "66666666P"],
+                  n=60, ctype=CType.NIF_ES)
+        self.assertNotIn(EvidenceType.VALUE_DISJOINT,
+                         self._types(a, b))
+
+    def test_dimension_guard_is_unbounded_by_jaccard(self):
+        """Two lookups overlapping fully stay vetoed.
+
+        The guard and the match threshold answer different questions: a
+        dimension overlap is structurally uninformative at ANY
+        magnitude, so it must not be bounded by the match threshold.
+        """
+        a = _meta("branch_country", ["ES"] * 60, n=60)
+        b = _meta("customer_country", ["ES"] * 60, n=60)
+        evs = list(self.w.evidence(a, b))
+        self.assertEqual(len(evs), 1)
+        self.assertEqual(evs[0].evidence_type, EvidenceType.VALUE_DISJOINT)
+        self.assertEqual(evs[0].extras["reason"],
+                         "shared_dimension_not_identity")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import sqlite3
 import threading
@@ -11,6 +12,8 @@ from typing import Any, Iterator
 from .base import Connector, SiloAsset
 from .registry import register
 from .resilience import validate_columns, with_retry, with_timeout
+
+logger = logging.getLogger(__name__)
 
 
 class SQLiteConnector:
@@ -69,7 +72,17 @@ class SQLiteConnector:
             tables = [r[0] for r in cur.fetchall()]
         out: list[SiloAsset] = []
         for t in tables:
-            cols, count = self._probe_table(t)
+            # v0.6.1: one unreadable table must not cost the operator the
+            # whole silo. A hostile or simply awkward name is skipped
+            # and logged; the safe tables around it still register.
+            try:
+                cols, count = self._probe_table(t)
+            except ValueError as e:
+                logger.warning(
+                    "sqlite silo %r: skipping table %r — %s",
+                    self.silo_name, t, e,
+                )
+                continue
             out.append(
                 SiloAsset(
                     silo=self.silo_name,
@@ -79,6 +92,13 @@ class SQLiteConnector:
                     location=self._uri,
                     row_count=count,
                 )
+            )
+        if not out and tables:
+            logger.warning(
+                "sqlite silo %r: all %d table(s) were unreadable under the "
+                "identifier policy (quotes/spaces in table names); the silo "
+                "will register no assets",
+                self.silo_name, len(tables),
             )
         return out
 
@@ -121,11 +141,33 @@ class SQLiteConnector:
 
     @staticmethod
     def _validate_identifier(kind: str, name: str) -> None:
+        """Reject identifiers that are not plain alphanumeric/underscore.
+
+        v0.6.1 — this is now applied to *table names discovered from the
+        file*, not only to names the caller passes in. Table names come
+        from ``sqlite_master``, i.e. from the third-party .sqlite file the
+        user pointed SILOS at, which is untrusted input. Interpolating
+        such a name into ``PRAGMA table_info("{table}")`` is a real
+        injection: a table called ``inj"`` produced
+        ``OperationalError: unrecognized token: "")"`` and aborted
+        ``assets()`` for the whole silo.
+
+        SQLite cannot bind identifiers as parameters, so the only safe
+        options are to reject or to quote correctly. We reject: a
+        legitimate business table essentially never needs a quote,
+        space or punctuation in its name, and silently skipping such a
+        table would hide data the operator believes they connected.
+        """
         if not name.replace("_", "").isalnum():
-            raise ValueError(f"Refusing {kind} name {name!r}; must be alphanumeric/_")
+            raise ValueError(
+                f"Refusing {kind} name {name!r}; must be alphanumeric/_"
+            )
 
     def _probe_table(self, table: str) -> tuple[list[str], int]:
         """Read columns + row count with retry + timeout."""
+        # v0.6.1: validate the untrusted, file-derived table name BEFORE
+        # it reaches any interpolated SQL statement.
+        self._validate_identifier("table", table)
 
         def _do() -> tuple[list[str], int]:
             with self._lock:

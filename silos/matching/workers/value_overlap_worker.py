@@ -173,6 +173,22 @@ class ValueOverlapWorker:
         # identifier columns hold one value per entity, so a shared
         # value there does mean "same entity".
         if l_dimension and r_dimension and not both_instance:
+            # No Jaccard bound here, deliberately. This branch answers a
+            # different question from the match branch below: when both
+            # columns are lookup dimensions, their overlap is *structurally
+            # uninformative* at any magnitude, because two columns
+            # listing the same ten cities share them by construction.
+            # The 0.5 country_iso / country_residence pair is therefore
+            # correctly vetoed too — a branch's country and a customer's
+            # country of residence are different concepts even when the
+            # values coincide.
+            #
+            # By contrast the branch below answers "do these columns
+            # carry the same real data?", where magnitude *is* the
+            # signal and _OVERLAP_STRONG is the right cut. The two
+            # branches do not contradict each other: one says "this
+            # number cannot discriminate", the other says "this number
+            # is strong evidence".
             yield Evidence(
                 worker_id=self.worker_id,
                 score=1.0 - jaccard,
@@ -191,6 +207,49 @@ class ValueOverlapWorker:
                     "left_cardinality": len(lvals),
                     "right_cardinality": len(rvals),
                     "reason": "shared_dimension_not_identity",
+                },
+            )
+            return
+
+        # ---- zero-overlap identifier guard (v0.6.1) --------------------
+        # This is the false positive the worker's own docstring claims
+        # to attack, and which the dimension guard structurally cannot
+        # reach: IdentifierWorker promotes two columns purely because
+        # both profile as the same CType, never checking a shared value.
+        # So ``branches.manager_email`` (8 directors) matched every
+        # customer ``email`` column (60 customers) with *zero* shared
+        # values — four wrong MATCHes in one fixture.
+        #
+        # High-cardinality identifier columns are never dimensions
+        # (density 1.0), so the guard above is blind to them. But the
+        # test is even stronger here and needs no dimension rule: two
+        # columns that both hold instance identifiers and share NO
+        # value at all describe disjoint populations. A crosswalk maps
+        # the same people, so it must share at least one value.
+        #
+        # Requires exact zero, not a low threshold: a silo holding a
+        # subset of the customers still shares some identifiers, and
+        # that pair must survive.
+        if (both_instance and not shared
+                and len(lvals) >= _MIN_SAMPLES
+                and len(rvals) >= _MIN_SAMPLES):
+            yield Evidence(
+                worker_id=self.worker_id,
+                score=1.0,
+                rationale=(
+                    f"Both columns hold instance identifiers but share no "
+                    f"value whatsoever ({len(lvals)} vs {len(rvals)} "
+                    f"distinct, 0 common). They describe disjoint "
+                    "populations — a crosswalk between them would link "
+                    "nothing. Matching them on CType alone is a shape "
+                    "mistake, not an identity."
+                ),
+                evidence_type=EvidenceType.VALUE_DISJOINT,
+                extras={
+                    "jaccard": 0.0,
+                    "left_cardinality": len(lvals),
+                    "right_cardinality": len(rvals),
+                    "reason": "disjoint_identifier_populations",
                 },
             )
             return

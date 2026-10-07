@@ -27,10 +27,13 @@ DSN format examples::
 
 from __future__ import annotations
 
+import logging
 import urllib.parse
 from typing import Any, Iterator
 
 from .base import Connector, SiloAsset
+
+logger = logging.getLogger(__name__)
 
 
 class CloudConnectorBase:
@@ -70,14 +73,26 @@ class CloudConnectorBase:
     def assets(self) -> list[SiloAsset]:
         out: list[SiloAsset] = []
         for t in self._list_tables():
+            # v0.6.1 security: one unreadable table must not cost the
+            # operator the whole silo. An identifier we cannot safely
+            # quote is skipped and logged; the safe tables register.
+            try:
+                cols = tuple(self._columns_of(t))
+                count = self._count_of(t)
+            except ValueError as e:
+                logger.warning(
+                    "silos cloud silo %r: skipping table %r — %s",
+                    self._silo, t, e,
+                )
+                continue
             out.append(
                 SiloAsset(
                     silo=self._silo,
                     name=t,
                     kind="table",
-                    columns=tuple(self._columns_of(t)),
+                    columns=cols,
                     location=self._uri,
-                    row_count=self._count_of(t),
+                    row_count=count,
                 )
             )
         return out
@@ -146,11 +161,25 @@ class SnowflakeConnector(CloudConnectorBase):
         return [r[1] for r in cur.fetchall()]
 
     def _columns_of(self, table: str) -> list[str]:
+        # v0.6.1 security: the table name comes from SHOW TABLES on a
+        # warehouse we do not control, so it is untrusted input and the
+        # Snowflake driver cannot bind identifiers. Validate before it
+        # reaches any interpolated statement.
+        if not _safe(table):
+            raise ValueError(
+                f"Refusing table name {table!r}; identifier must be "
+                "alphanumeric/_"
+            )
         cur = self._conn.cursor()
         cur.execute(f'DESCRIBE TABLE "{table}"')
         return [r[0] for r in cur.fetchall()]
 
     def _count_of(self, table: str) -> int:
+        if not _safe(table):
+            raise ValueError(
+                f"Refusing table name {table!r}; identifier must be "
+                "alphanumeric/_"
+            )
         cur = self._conn.cursor()
         cur.execute(f'SELECT COUNT(*) FROM "{table}"')
         return int(cur.fetchone()[0])
@@ -243,6 +272,14 @@ class DatabricksConnector(CloudConnectorBase):
         return [r.COLUMN_NAME for r in cur.fetchall()]
 
     def _count_of(self, table: str) -> int:
+        # v0.6.1 security: this statement had no quoting at all, so a
+        # table name came straight from a remote catalog into the SQL
+        # text. Validate before interpolating.
+        if not _safe(table):
+            raise ValueError(
+                f"Refusing table name {table!r}; identifier must be "
+                "alphanumeric/_"
+            )
         cur = self._conn.cursor()
         cur.execute(f"SELECT COUNT(*) FROM {table}")
         return int(cur.fetchone()[0])

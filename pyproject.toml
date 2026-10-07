@@ -123,6 +123,10 @@ ignore = ["B008", "B904", "B905", "B007"]
 # Launchers resolve the FastAPI app lazily (see silos/launcher.py) so a
 # module reload cannot desynchronise the mounted routes.
 "silos/launcher.py" = ["E402"]
+# SQLAlchemy is an optional dependency imported inside try/except so a
+# missing driver degrades to "this scheme is unavailable" instead of
+# breaking the connector package for the formats that do work.
+"silos/connectors/sqlalchemy_connector.py" = ["E402"]
 
 [tool.setuptools]
 packages = [

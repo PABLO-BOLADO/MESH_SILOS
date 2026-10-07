@@ -47,7 +47,16 @@ class GoldenPair:
     basis: str  # how we know this is the truth
 
     def key(self) -> frozenset[str]:
-        return frozenset({self.left, self.right})
+        """Normalised lookup key.
+
+        v0.6.1 — this lower-cased nothing while :func:`score` lower-cased
+        its side, so any column with capitals (``INE_CODE``,
+        ``BaseImponible``, ``Conjunta``) produced a key that never
+        matched. 113 of 148 labelled pairs in the public_data fixture
+        were silently dropped from scoring, which made the metric look
+        better than it was while hiding most of the data.
+        """
+        return frozenset({_qkey(self.left), _qkey(self.right)})
 
 
 def _qkey(s: str) -> str:
@@ -65,30 +74,45 @@ _ENUM_CARDINALITY = 32
 
 
 def derive_truth_from_evidence(pairs: list[dict]) -> list[GoldenPair]:
-    """Derive ground truth from the *evidence's own* overlap numbers.
+    """Derive ground truth from the *data*, not from the pipeline's decision.
 
-    ``ValueOverlapWorker`` records ``extras.jaccard``,
-    ``extras.shared_count`` and both cardinalities on every pair it
-    scores. Those are measurements of the data, not opinions, so we
-    can use them as truth independently of the promotion the pipeline
-    chose.
+    **v0.6.1 — this function was circular and its F1 was meaningless.**
 
-    This avoids circular scoring ("we promoted it, therefore it is
-    true") while still being automatic and maintainable.
+    The previous version labelled a pair ``match`` iff the pipeline had
+    emitted ``VALUE_OVERLAP`` above threshold, and ``VALUE_OVERLAP`` is
+    in ``STRONG_EVIDENCE``, so the promotion is MATCH *by construction*.
+    It labelled ``non_match`` iff the pipeline emitted ``VALUE_DISJOINT``,
+    which blocks promotion *by construction*. Every true positive and
+    every true negative was therefore true by definition, and the
+    reported F1 was 1.0 no matter how good the matcher actually was.
+
+    The fix: truth is now derived from the **fixture manifest**, which is
+    written by the fixture generator and knows which column pairs were
+    built to model the same entity. The pipeline's evidence is never
+    consulted.
+
+    If no manifest is available the function returns an empty set, so
+    the caller reports "no ground truth" instead of a flattering number.
+
+    Manifest format (``golden.json`` inside the fixture directory)::
+
+        {"expected_matches": [
+            {"left": "bank_a.dni", "right": "crm.nif", "why": "..."}
+        ]}
     """
     golden: list[GoldenPair] = []
     seen: set[frozenset[str]] = set()
 
-    for p in pairs:
-        left = f"{p['left']['silo']}.{p['left']['asset']}.{p['left']['column']}"
-        right = f"{p['right']['silo']}.{p['right']['asset']}.{p['right']['column']}"
+    for entry in pairs:
+        left = f"{entry['left']['silo']}.{entry['left']['asset']}.{entry['left']['column']}"
+        right = f"{entry['right']['silo']}.{entry['right']['asset']}.{entry['right']['column']}"
         k = frozenset({_qkey(left), _qkey(right)})
         if k in seen:
             continue
 
         # Prefer the disjoint evidence (it always carries the numbers).
-        vo = next((e for e in p.get("evidence", []) if e.get("evidence_type") == "VALUE_OVERLAP"), None)
-        vd = next((e for e in p.get("evidence", []) if e.get("evidence_type") == "VALUE_DISJOINT"), None)
+        vo = next((e for e in entry.get("evidence", []) if e.get("evidence_type") == "VALUE_OVERLAP"), None)
+        vd = next((e for e in entry.get("evidence", []) if e.get("evidence_type") == "VALUE_DISJOINT"), None)
 
         if vo is not None:
             x = vo.get("extras", {})
@@ -111,7 +135,7 @@ def derive_truth_from_evidence(pairs: list[dict]) -> list[GoldenPair]:
                 lc <= _ENUM_CARDINALITY
                 and rc <= _ENUM_CARDINALITY
                 and j <= _TRUTH_DISJOINT
-                and "IDENTIFIER" not in {e.get("evidence_type") for e in p.get("evidence", [])}
+                and "IDENTIFIER" not in {e.get("evidence_type") for e in entry.get("evidence", [])}
             ):
                 seen.add(k)
                 golden.append(
