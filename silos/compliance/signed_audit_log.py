@@ -72,6 +72,30 @@ class SignedAuditLog(AuditLog):
             )
             .hex()
         )
+        # v0.7.1: the inherited ``_load_prev_hash`` hashes the LAST
+        # PHYSICAL LINE of the file. A signed entry occupies two lines
+        # (json + signature) plus a blank separator, so on reopen it
+        # hashed the signature hex alone, while ``verify()`` hashes
+        # json + "\n" + sig. The two recipes disagree, so the very first
+        # append after reopening a log produced a chain that could
+        # never verify — and ``verify()`` returning False is exactly
+        # what the ENS integrity control reports. Rebuild the true
+        # chain head here instead.
+        self._prev_hash = self._chain_head()
+
+    def _chain_head(self) -> str:
+        """Hash of the last entry, using the same recipe as ``verify``."""
+        if not self._path.exists():
+            return "0" * 64
+        try:
+            text = self._path.read_text(encoding="utf-8")
+        except OSError:
+            return "0" * 64
+        prev = "0" * 64
+        for json_part, sig_hex in _iter_entries(text):
+            prev = hashlib.sha256(
+                (json_part + "\n" + sig_hex).encode("utf-8")).hexdigest()
+        return prev
 
     def append(self, kind: str, payload: dict) -> str:
         """Append a signed entry; returns ``(sha256, signature_hex)``."""

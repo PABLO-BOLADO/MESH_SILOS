@@ -223,16 +223,155 @@ def cmd_weave(args: argparse.Namespace) -> int:
     return 0
 
 
+def _write_signed_audit(out_dir: Path, graph, promoted_pairs: list) -> Path:
+    """Record every promoted pair in the hash-chained signed log.
+
+    Returns the log path. A signing key that is not configured is
+    reported, not silently skipped: an unsigned audit trail is not an
+    audit trail.
+    """
+    from .compliance.signed_audit_log import SignedAuditLog
+
+    path = out_dir / "audit.jsonl"
+    try:
+        log = SignedAuditLog(path)
+    except Exception as e:
+        print(f"[verify] signed audit unavailable ({type(e).__name__}: {e}); "
+              f"the ENS integrity control will report as unmet.",
+              file=sys.stderr)
+        return path
+
+    for p in promoted_pairs:
+        log.append("promotion", {
+            "left": f"{p.left.silo}.{p.left.asset}.{p.left.column}",
+            "right": f"{p.right.silo}.{p.right.asset}.{p.right.column}",
+            "promotion": p.promotion,
+            "score": round(p.best_score, 4),
+            "evidence": sorted({e.evidence_type.value for e in p.evidence}),
+        })
+    return path
+
+
+def _readiness_for(graph, promoted_pairs: list,
+                   audit_path: Path | None = None) -> dict:
+    """Compute compliance readiness from the run.
+
+    v0.7.1: `cmd_verify` used to pass four hardcoded scores (0.92,
+    0.88, 0.81, 0.74) — the same on every run, for every dataset,
+    whether the evidence supported them or not. A compliance report
+    that cannot fail is worse than no report.
+    """
+    from .compliance.readiness import assess
+
+    by = {k: len(v) for k, v in graph.by_promotion().items()}
+
+    audit_entries = 0
+    chain_intact = False
+    if audit_path is not None:
+        try:
+            from .compliance.signed_audit_log import SignedAuditLog
+
+            ok, n = SignedAuditLog(audit_path).verify()
+            audit_entries, chain_intact = n, ok
+        except Exception:
+            pass
+
+    result = assess(
+        promoted_pairs,
+        pii_flags=sum(
+            1 for m in _all_metas(graph)
+            if getattr(getattr(m.signature, "pii", None), "value", "none")
+            != "none"
+        ),
+        excluded=by.get("EXCLUDED", 0),
+        reduced=by.get("REDUCED", 0),
+        audit_entries=audit_entries,
+        audit_chain_intact=chain_intact,
+    )
+    return result.as_dict()
+
+
+def _all_metas(graph):
+    """Column metas, whichever attribute name this graph version uses."""
+    for attr in ("_metas", "metas", "_columns", "columns"):
+        v = getattr(graph, attr, None)
+        if v:
+            return list(v)
+    return []
+
+
+def _readiness_for_pairs(pairs: list) -> dict:
+    """Compute compliance readiness from pairs loaded from weave.json.
+
+    Used by ``cmd_export``, which only has the serialised graph — no
+    column signatures and no in-memory EvidenceGraph. Controls that
+    need data the JSON does not carry are reported as *not passed*
+    rather than silently assumed good.
+    """
+    from .compliance.readiness import assess
+
+    promoted = [p for p in pairs
+                if p.promotion in ("MATCH", "CANDIDATE_LIKELY")]
+    excluded = sum(1 for p in pairs if p.promotion == "EXCLUDED")
+    reduced = sum(1 for p in pairs if p.promotion == "REDUCED")
+    # assess() recomputes the value-evidence and disagreement counts
+    # from the pairs themselves; only the promotions the JSON cannot
+    # carry have to be supplied here.
+    result = assess(
+        promoted,
+        pii_flags=0,          # not derivable from weave.json
+        excluded=excluded,
+        reduced=reduced,
+        audit_entries=0,      # no signed log in this path
+        audit_chain_intact=False,
+    )
+    data = result.as_dict()
+    data["note"] = (
+        "Computed from weave.json only. Column-level PII flags and the "
+        "signed audit chain are not present in the serialised graph, so "
+        "the RGPD PII and ENS integrity controls are reported as unmet "
+        "rather than assumed. Run `silos verify` for the full assessment."
+    )
+    return data
+
+
 def cmd_export(args: argparse.Namespace) -> int:
+    """Render the evidence graph into the full artefact set.
+
+    v0.7.1: this used to write only the crosswalk, while `silos verify`
+    wrote seven more files from the same graph. Running `export` then
+    `inspect` gave you a *different* artefact set than `verify`, which
+    made the README's table a lie and left an operator with no golden
+    records and no compliance bundle. Both paths now render the same
+    set from the same source.
+    """
     if not args.src.exists():
         print(f"Missing source {args.src}; run `silos weave` first.", file=sys.stderr)
         return 2
     pairs = _load_pairs_from_json(args.src)
-    args.out_dir.mkdir(parents=True, exist_ok=True)
+    out_dir: Path = args.out_dir
+    out_dir.mkdir(parents=True, exist_ok=True)
 
-    write_crosswalk_csv(pairs, args.out_dir / "id_crosswalk.csv")
-    write_crosswalk_parquet(pairs, args.out_dir / "id_crosswalk.parquet")
-    print(f"[export] wrote {len(pairs)} pair(s) under {args.out_dir}.")
+    promoted = [p for p in pairs
+                if p.promotion in ("MATCH", "CANDIDATE_LIKELY")]
+
+    write_crosswalk_csv(pairs, out_dir / "id_crosswalk.csv")
+    write_crosswalk_parquet(pairs, out_dir / "id_crosswalk.parquet")
+
+    write_golden_records_csv(pairs, out_dir)
+    write_validation_rules_yaml(pairs, out_dir)
+    write_fk_candidates_csv(pairs, out_dir)
+    write_temporal_windows_csv(pairs, out_dir)
+    write_translation_tables(pairs, out_dir)
+    write_executive_summary_html(pairs, out_dir)
+    write_compliance_readiness_html(
+        out_dir,
+        compliance=_readiness_for_pairs(pairs),
+    )
+    write_map_html(pairs, out_dir / "map.html")
+
+    print(f"[export] wrote {len(pairs)} pair(s) "
+          f"({len(promoted)} promoted) under {out_dir}.")
     return 0
 
 
@@ -330,6 +469,13 @@ def cmd_verify(args: argparse.Namespace) -> int:
     write_crosswalk_parquet(promoted_pairs, out_dir / "id_crosswalk.parquet")
     write_map_html(promoted_pairs, out_dir / "map.html")
 
+    # v0.7.1: a compliance tool must leave a signed trail of what it
+    # decided and why. Previously `verify` produced a compliance report
+    # asserting four scores while writing no audit log at all — so the
+    # ENS integrity control could never pass, and the scores were
+    # fiction. One entry per promoted pair, hash-chained.
+    audit_path = _write_signed_audit(out_dir, graph, promoted_pairs)
+
     # Real artefact generators (master prompt §9).
     write_golden_records_csv(promoted_pairs, out_dir)
     write_validation_rules_yaml(promoted_pairs, out_dir)
@@ -337,15 +483,12 @@ def cmd_verify(args: argparse.Namespace) -> int:
     write_temporal_windows_csv(promoted_pairs, out_dir)
     write_translation_tables(promoted_pairs, out_dir)
     write_executive_summary_html(promoted_pairs, out_dir)
-    write_compliance_readiness_html(
-        out_dir,
-        compliance={
-            "rgpd_score": 0.92,
-            "lopdgdd_score": 0.88,
-            "eu_ai_act_score": 0.81,
-            "ens_media_score": 0.74,
-        },
-    )
+
+    # The four framework scores are computed from this run, not
+    # asserted. See silos/compliance/readiness.py for why a report that
+    # always says "compliant" is worse than no report.
+    readiness = _readiness_for(graph, promoted_pairs, audit_path)
+    write_compliance_readiness_html(out_dir, compliance=readiness)
 
     # Compliance generators (DPIA / DPA / Annex IV / ENS).
     from .compliance.generators import write_compliance_bundle

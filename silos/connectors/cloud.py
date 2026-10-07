@@ -100,15 +100,23 @@ class CloudConnectorBase:
     def iter_rows(self, asset: str, *, chunk_size: int = 10_000) -> Iterator[dict[str, Any]]:
         if not _safe(asset):
             raise ValueError(asset)
-        for batch in self._execute(f'SELECT * FROM "{asset}"'):
-            yield {k: v for k, v in zip(_COL_NAMES_FROM_BATCH, batch)}
+        # v0.6.1 bug fix, two defects in one method:
+        #  * ``_COL_NAMES_FROM_BATCH`` is an empty tuple that nothing
+        #    ever populated, so ``zip`` produced ``{}`` for every row —
+        #    warehouse tables silently profiled as empty. Ask the
+        #    subclass for the column names instead.
+        #  * ``_execute`` is declared as yielding rows, but Snowflake
+        #    and Databricks yielded *batches*, so a 10k-row batch was
+        #    zipped against the column names as if it were one row.
+        cols: tuple[str, ...] = _COL_NAMES_FROM_BATCH or tuple(self._columns_of(asset))
+        for row in self._execute(f'SELECT * FROM "{asset}"'):
+            yield dict(zip(cols, row))
 
     def values(self, asset: str, column: str) -> Iterator[Any]:
         if not _safe(asset) or not _safe(column):
             raise ValueError((asset, column))
-        for batch in self._execute(f'SELECT "{column}" FROM "{asset}"'):
-            for row in batch:
-                yield row[0]
+        for row in self._execute(f'SELECT "{column}" FROM "{asset}"'):
+            yield row[0]
 
     def close(self) -> None:
         try:
@@ -121,7 +129,8 @@ class CloudConnectorBase:
         return self._silo
 
 
-# Subclass-specific DSN shape — we capture columns from the first batch.
+# Optional override: a subclass that already knows its column names can
+# set this to skip the ``_columns_of`` round-trip in ``iter_rows``.
 _COL_NAMES_FROM_BATCH: tuple[str, ...] = ()
 
 
@@ -189,11 +198,13 @@ class SnowflakeConnector(CloudConnectorBase):
         cur.execute(sql)
         # snowflake-connector-python already streams via fetchmany, but we
         # use the SDK's ``fetch_pandas_batches`` API where available.
+        # Yield rows, not batches: the base class declares Iterator[tuple].
         while True:
             batch = cur.fetchmany(10_000)
             if not batch:
                 break
-            yield batch
+            for row in batch:
+                yield row
 
 
 # ---------------------------------------------------------------------------
@@ -228,6 +239,16 @@ class BigQueryConnector(CloudConnectorBase):
         return [s.name for s in t.schema]
 
     def _count_of(self, table: str) -> int:
+        # v0.6.1 security: BigQuery talks to the SDK, but this method
+        # still emits SQL text, so the remote table name reached the
+        # query unquoted-and-unvalidated. A name containing a backtick
+        # closed the identifier and appended its own SQL. Validate
+        # before interpolating, exactly like Snowflake and Databricks.
+        if not _safe(table):
+            raise ValueError(
+                f"Refusing table name {table!r}; identifier must be "
+                "alphanumeric/_"
+            )
         job = self._conn.query(f"SELECT COUNT(*) FROM `{self._dataset}.{table}`")
         return int(job.result().to_dataframe().iloc[0, 0])
 
@@ -287,11 +308,13 @@ class DatabricksConnector(CloudConnectorBase):
     def _execute(self, sql: str) -> Iterator[tuple]:
         cur = self._conn.cursor()
         cur.execute(sql)
+        # Yield rows, not batches: the base class declares Iterator[tuple].
         while True:
             batch = cur.fetchmany(10_000)
             if not batch:
                 break
-            yield batch
+            for row in batch:
+                yield row
 
 
 # ---------------------------------------------------------------------------

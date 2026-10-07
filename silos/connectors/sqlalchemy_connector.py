@@ -24,7 +24,7 @@ from .base import Connector, SiloAsset
 logger = logging.getLogger(__name__)
 
 try:
-    from sqlalchemy import create_engine, text
+    from sqlalchemy import create_engine, inspect, text
     from sqlalchemy.engine import Engine
 except ImportError as exc:  # pragma: no cover - guarded by import side-effect
     raise SystemExit("SQLAlchemy is required for the SQL connector. Install with `uv pip install sqlalchemy`.") from exc
@@ -51,13 +51,19 @@ class SQLAlchemyConnector:
         self._uri = uri
 
     def assets(self) -> list[SiloAsset]:
-        insp = self._engine.dialect.inspector  # type: ignore[attr-defined]
-        with self._engine.connect() as conn:
-            tables = insp.get_table_names(conn)
+        # v0.6.1 bug fix: this used ``self._engine.dialect.inspector``,
+        # which does not exist on a SQLAlchemy 2.x dialect, and passed
+        # the Connection *positionally* to ``get_table_names`` — whose
+        # first positional parameter is ``schema``, not a bind. The
+        # result was an ``AttributeError`` on every database, so
+        # ``assets()`` had never worked: the quote guard below was
+        # unreachable code. Reflect through the engine-level inspector.
+        insp = inspect(self._engine)
+        tables = insp.get_table_names()
         out: list[SiloAsset] = []
         for t in tables:
             with self._engine.connect() as conn:
-                cols = insp.get_columns(t, conn)
+                cols = insp.get_columns(t)
                 col_names = tuple(c["name"] for c in cols)
                 # v0.6.1 security: the table name comes from a remote
                 # database we do not control, so it is untrusted input.

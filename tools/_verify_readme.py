@@ -1,0 +1,111 @@
+"""Verify every command the README tells a user to run actually works.
+
+A README that lies is worse than no README, so each snippet is
+executed against a throwaway project directory.
+"""
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+
+
+def run(args: list[str], cwd: Path) -> tuple[int, str, str]:
+    env = {**os.environ, "PYTHONPATH": str(REPO)}
+    r = subprocess.run(
+        [sys.executable, "-m", "silos", *args],
+        cwd=str(cwd), env=env, capture_output=True, text=True, timeout=300)
+    return r.returncode, r.stdout, r.stderr
+
+
+def main() -> int:
+    failures: list[str] = []
+
+    def check(label: str, cond: bool, detail: str = "") -> None:
+        print(f"  [{'OK ' if cond else 'FAIL'}] {label}")
+        if not cond:
+            if detail:
+                print(f"         {detail.strip()[:300]}")
+            failures.append(label)
+
+    print("=== README command verification ===\n")
+
+    rc, out, err = run(["--version"], REPO)
+    check("silos --version", rc == 0 and "0.7.0" in out, out + err)
+
+    # A clean project directory.
+    proj = Path(tempfile.mkdtemp(prefix="silos-readme-"))
+    rc, out, err = run(["init"], proj)
+    check("silos init", rc == 0, out + err)
+
+    # Build a fixture we can register.
+    rc, out, err = run(["fixtures"], proj)
+    check("silos fixtures", rc == 0, out + err)
+
+    fx = proj / "out" / "fixtures"
+    csv_path = None
+    if fx.exists():
+        for p in sorted(fx.rglob("*")):
+            if p.is_file() and p.suffix.lower() == ".csv":
+                csv_path = p
+                break
+    check("fixture csv exists", csv_path is not None, str(fx))
+
+    if csv_path is not None:
+        rc, out, err = run(
+            ["silo", "add", f"csv:{csv_path}", "--name", "crm"], proj)
+        check("silos silo add csv:", rc == 0, out + err)
+
+        sq = next((p for p in sorted(fx.rglob("*"))
+                   if p.is_file() and p.suffix.lower() == ".sqlite"), None)
+        if sq is not None:
+            rc, out, err = run(
+                ["silo", "add", f"sqlite:{sq}", "--name", "bank"], proj)
+            check("silos silo add sqlite:", rc == 0, out + err)
+
+    rc, out, err = run(["weave"], proj)
+    check("silos weave", rc == 0, out + err)
+
+    rc, out, err = run(["export"], proj)
+    check("silos export", rc == 0, out + err)
+
+    rc, out, err = run(["map"], proj)
+    check("silos map", rc == 0, out + err)
+
+    rc, out, err = run(["verify"], REPO)
+    check("silos verify", rc == 0, out + err)
+
+    rc, out, err = run(["check-air-gap"], REPO)
+    check("silos check-air-gap", rc == 0, out + err)
+
+    rc, out, err = run(["demos"], REPO)
+    check("silos demos", rc == 0 and "synthetic_bank" in out, out + err)
+
+    rc, out, err = run(["model", "info"], REPO)
+    check("silos model info (may report unavailable)", rc in (0, 1), out + err)
+
+    # Artefacts the README claims exist.
+    produced = {p.name for p in (proj / "out").rglob("*") if p.is_file()}
+    print(f"\n  artefacts produced in {proj/'out'}:")
+    for name in sorted(produced):
+        print(f"    {name}")
+    for claim in ("id_crosswalk.csv", "golden_records.csv",
+                  "fk_candidates.csv", "temporal_windows.csv",
+                  "validation_rules.yaml", "map.html"):
+        check(f"artefact {claim}", claim in produced)
+
+    print()
+    print("=" * 62)
+    if failures:
+        print(f"FAILURES ({len(failures)}): " + ", ".join(failures))
+        return 1
+    print("EVERY README COMMAND WORKS")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
