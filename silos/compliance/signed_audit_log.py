@@ -1,12 +1,10 @@
 """Ed25519-signed audit log.
 
-The plain :mod:`silos.compliance.audit_log` records a SHA-256 hash
-chain but does not cryptographically sign entries. For production
-deployment we need an external auditor to be able to verify that the
-operator did not tamper with the log — a hash chain alone does not
-suffice (a malicious operator can recompute the chain).
-
-This module adds Ed25519 signatures on top of the existing chain:
+The plain :mod:`silos.compliance.audit_log` chains SHA-256 hashes but
+does not sign them: a malicious operator can recompute a bare chain.
+For production deployment an external auditor must be able to check
+that the log was not tampered with, so this module adds Ed25519
+signatures on top of the existing chain::
 
     record = { ts, kind, payload, prev }
     line   = json(record, sort_keys=True)
@@ -14,10 +12,12 @@ This module adds Ed25519 signatures on top of the existing chain:
     line   = line + sig.hex()
     chain  = sha256(line_with_sig)         # next prev
 
-The signing key is loaded from ``$SILOS_AUDIT_PRIVATE_KEY_PEM`` (PEM-
-encoded Ed25519 key). For dev / CI we generate an ephemeral key per
-process and log the public key alongside the chain so the auditor can
-verify.
+The signing key comes from ``$SILOS_AUDIT_PRIVATE_KEY_PEM``; without
+it we generate an ephemeral key per process and record the public key
+in each entry, so the auditor can verify what is on disk.
+
+The log is append-only and spans runs — a chain of custody, not a
+per-run transcript; see :meth:`verify` for what it counts.
 """
 
 from __future__ import annotations
@@ -121,7 +121,23 @@ class SignedAuditLog(AuditLog):
     def verify(self) -> tuple[bool, int]:
         """Re-verify every entry.
 
-        Returns ``(ok, line_count)``.
+        Returns ``(ok, entry_count)``.
+
+        ``entry_count`` counts **entries**, not physical lines — a signed
+        entry occupies two of them — and it counts every entry in the
+        file, i.e. the whole chain including every earlier run that
+        wrote to this path. ``append`` is append-only by design: this
+        log is a chain of custody, so a second ``silos verify`` into the
+        same ``--out`` adds entries rather than replacing them, and
+        deliberately so — truncating it would delete signed decisions
+        from the record.
+
+        That makes this count the wrong number to publish as "what this
+        run did", and it was published as exactly that: the second run's
+        compliance document reported ``entries=56`` for a run that wrote
+        28. The log was right and the report was not, so callers must
+        label the total or report their own delta instead. See
+        ``silos/compliance/readiness.py`` for the published scope.
         """
         prev = "0" * 64
         n = 0

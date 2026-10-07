@@ -39,6 +39,22 @@ this signature observes whether silo data was written anywhere.
 A control that is not assessed is **excluded from the denominator**, never
 silently counted as a pass. See ``generators.VERIFIED_CONTROLS`` for the
 document-side counterpart: the DPIA says which claims are backed by code.
+
+## v0.8.30 — what ``audit_entries`` counts
+
+``audit.jsonl`` is a chain of custody, not a per-run transcript: it is
+append-only, it spans runs, and truncating it would delete signed
+decisions. So ``silos verify`` run twice into the same ``--out`` leaves
+28 entries then 56 then 84, and the caller reads the count back with
+``SignedAuditLog.verify()``, which counts **every entry in the chain**.
+
+Reported bare, that number answers a question nobody asked: the second
+run's document said ``entries=56`` for a run that promoted 28 pairs, and
+a DPO signing it was signing a number that does not describe the run it
+accompanies. The fix is not to change the log — it is to stop the
+report implying the total is the run's own output. Every audit number
+published here therefore carries ``*_scope``, and the this-run figure
+is published beside it as ``promoted_this_run``.
 """
 
 from __future__ import annotations
@@ -125,6 +141,16 @@ def _score(controls: list[Control]) -> float:
     return sum(c.weight for c in scored if c.passed) / total
 
 
+#: Published next to every audit-log number this module emits. The audit
+#: log is append-only and spans runs, so the count a caller reads back is
+#: the whole chain in the output directory — true, and not what a reader
+#: assumes when a number sits in a document titled after one run.
+_CHAIN_SCOPE = (
+    "every signed entry in this output directory's audit.jsonl, "
+    "cumulative across runs, not this run's entries"
+)
+
+
 def assess(pairs: list[Any], *, pii_flags: int = 0,
            excluded: int = 0, reduced: int = 0,
            audit_entries: int = 0,
@@ -170,8 +196,13 @@ def assess(pairs: list[Any], *, pii_flags: int = 0,
         "rgpd.lawful_basis_traceable",
         audit_entries > 0,
         1.0,
-        "Decisions are traceable to an audit trail an auditor can read.",
-        {"audit_entries": audit_entries},
+        "Decisions are traceable to an audit trail an auditor can read. "
+        "audit_entries counts the whole signed chain, so it does not "
+        "change when this run adds nothing; promoted_this_run is this "
+        "run's own decision count.",
+        {"audit_entries": audit_entries,
+         "audit_entries_scope": _CHAIN_SCOPE,
+         "promoted_this_run": n_promoted},
     ))
 
     # -- EU AI Act -----------------------------------------------------
@@ -242,8 +273,12 @@ def assess(pairs: list[Any], *, pii_flags: int = 0,
         audit_chain_intact,
         1.5,
         "The signed audit log verifies end to end; a broken chain is "
-        "never reported as compliant.",
-        {"verified": audit_chain_intact, "entries": audit_entries},
+        "never reported as compliant. Integrity is a property of the "
+        "whole chain, which is why entries counts every run and not "
+        "this one.",
+        {"verified": audit_chain_intact, "entries": audit_entries,
+         "entries_scope": _CHAIN_SCOPE,
+         "promoted_this_run": n_promoted},
     ))
     # v0.7.5: `passed=True` with no evidence — a guaranteed 1.0 of free
     # credit in every ENS score. Nothing in this signature observes
@@ -297,6 +332,16 @@ def assess(pairs: list[Any], *, pii_flags: int = 0,
                 "path and 'not measured' in the `silos export` path, which "
                 "reads no signatures: the filter it uses "
                 "(silos/cli.py:143) tests `p.promotion` and nothing else."
+            ),
+            "audit_entries": (
+                "audit_entries / entries count EVERY signed entry in this "
+                "output directory's audit.jsonl. The log is an append-only "
+                "chain of custody that spans runs, so running `silos verify` "
+                "twice into the same --out leaves 28 entries then 56: the "
+                "chain grows, the log is not rewritten, and the number grows "
+                "with it. It is published with that scope attached rather "
+                "than as this run's output, and promoted_this_run is this "
+                "run's own decision count beside it."
             ),
         },
     )
