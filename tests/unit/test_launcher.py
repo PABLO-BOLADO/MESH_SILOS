@@ -102,7 +102,27 @@ class TestMountStaticIsIdempotent(unittest.TestCase):
     one. Starlette matches routes in registration order, so the FIRST
     mount kept serving forever: re-mounting after a frontend rebuild
     silently served the stale build instead of the new one.
+
+    v0.8.14: these tests also mutated the process-wide app and never put
+    it back. ``_mount_static`` appends ``StaticFiles(html=True)`` at ``/``
+    -- a catch-all -- to the *global* application, and the tempdir these
+    tests mount is deleted on exit. Every later test in the process
+    inherited a dead catch-all, and ``test_f7_exposure`` (which asserts
+    the OpenAPI shells answer 404) answered 500 instead.
+
+    That is the worst shape a security assertion can take: it reported
+    the control failing when the ordering had broken the control, and
+    would have reported it *passing* had the stale mount happened to
+    404. The route table is now restored in tearDown.
     """
+
+    def setUp(self):
+        self._routes_backup = list(_app().router.routes)
+        self._middleware_backup = list(_app().user_middleware)
+
+    def tearDown(self):
+        _app().router.routes[:] = self._routes_backup
+        _app().user_middleware[:] = self._middleware_backup
 
     @staticmethod
     def _mounts():

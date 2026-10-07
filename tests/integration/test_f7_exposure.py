@@ -138,6 +138,35 @@ class TestOpenApiIsNotPublic:
         r = TestClient(app_mod.app).get(docs_path)
         assert r.status_code == 404, f"{docs_path} still answers {r.status_code}"
 
+    def test_nothing_shadows_the_removed_routes(self):
+        """The 404 above must come from the route being absent.
+
+        v0.8.14: ``silos.launcher._mount_static`` appends a
+        ``StaticFiles(html=True)`` catch-all at ``/`` to the *global* app.
+        ``tests/unit/test_launcher.py`` mounts into a tempdir and deletes
+        it without restoring the route table, so under some orderings
+        ``/docs`` stopped answering 404 and started answering 500 from a
+        dead mount -- the assertion failed for the wrong reason, and would
+        have passed for the wrong reason too had the stale mount 404'd.
+
+        This checks the invariant directly rather than through a status
+        code, so it holds whatever order the suite runs in. pytest
+        collects ``tests/integration`` before ``tests/unit``, so a plain
+        ``pytest tests`` never reproduced the ordering that exposed this.
+        """
+        from starlette.routing import Mount
+
+        catch_alls = sorted(
+            getattr(r, "path", "")
+            for r in app_mod.app.router.routes
+            if isinstance(r, Mount) and getattr(r, "path", "") in ("", "/")
+        )
+        assert catch_alls == [], (
+            "a StaticFiles catch-all is mounted on the global app; the OpenAPI "
+            "shells are unreachable by accident rather than by design. If a test "
+            "mounted it, that test has to restore app.router.routes in tearDown."
+        )
+
     def test_schema_is_not_reachable_through_a_prefix_alias(self, client):
         """No unauthenticated copy may survive the re-mount."""
         for path in ("/api/openapi.json", "/api/openapi.json"):
