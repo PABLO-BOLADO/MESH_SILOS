@@ -103,31 +103,31 @@ VERIFIED_CONTROLS: dict[str, str] = {
     ),
     "payroll_exclusion": (
         "`EXCLUDED_PATTERNS` (`silos/core.py:84`) flags a payroll-class header; "
-        "`silos/profilers/pii.py:27` maps the match to `PII.PAYROLL`; "
+        "`silos/profilers/pii.py:31` maps the match to `PII.PAYROLL`; "
         "`CandidatePair.promotion` short-circuits to `EXCLUDED` "
-        "(`silos/core.py:290`) whatever the other evidence says. Detection is "
+        "(`silos/core.py:295`) whatever the other evidence says. Detection is "
         "**header-based**: a payroll column with an uninformative header is "
         "not detected."
     ),
     "art9_blocking": (
         "`SPECIAL_PATTERNS` (`silos/core.py:116`) → `PII.SPECIAL` "
-        "(`silos/profilers/pii.py:33`) → promotion `REDUCED` "
-        "(`silos/core.py:292`). The exporters only ever receive the promoted "
+        "(`silos/profilers/pii.py:36`) → promotion `REDUCED` "
+        "(`silos/core.py:297`). The exporters only ever receive the promoted "
         "subset (`silos/cli.py:430`), so `REDUCED` pairs never reach an "
         "artefact. They are blocked, *not* pseudonymised."
     ),
     "promotion_rules": (
         "`STRONG_EVIDENCE` / `MEDIUM_EVIDENCE` / `NEGATIVE_EVIDENCE` are declared "
-        "at `silos/core.py:171-193` and applied in `CandidatePair.promotion` "
-        "(`silos/core.py:275`). MATCH requires strong evidence "
+        "at `silos/core.py:175-193` and applied in `CandidatePair.promotion` "
+        "(`silos/core.py:281`). MATCH requires strong evidence "
         "(IDENTIFIER, FK_STRUCTURAL, VALUE_OVERLAP) or a local-LLM SEMANTIC "
         "verdict corroborated by at least one algorithmic medium "
-        "(`silos/core.py:322`)."
+        "(`silos/core.py:327`)."
     ),
     "backend_rbac": (
         "`VALID_ROLES = (steward, engineer, reviewer, auditor)` "
-        "(`backend/auth.py:112`) and the single-source role × endpoint matrix at "
-        "`backend/auth.py:554`, enforced by `require_role()` and regression-"
+        "(`backend/auth.py:87`) and the single-source role × endpoint matrix at "
+        "`backend/auth.py:621`, enforced by `require_role()` and regression-"
         "tested cell by cell. Applies to the **HTTP backend only** — the CLI "
         "has no authentication of any kind."
     ),
@@ -180,7 +180,7 @@ NOT_IMPLEMENTED: dict[str, str] = {
     "rbac_on_cli": (
         "**RGPD Art. 32(1)(b) — required, not implemented for the CLI.** "
         "Role-based access control exists in the HTTP backend "
-        "(`backend/auth.py:112`, `:554`), but `silos weave`, "
+        "(`backend/auth.py:87`, `:554`), but `silos weave`, "
         "`silos verify` and `silos export` authenticate nobody and authorise "
         "nothing: anyone with filesystem access to a silo can run them."
     ),
@@ -574,7 +574,7 @@ Status is derived from this run, not asserted:
 
 Not covered by this table: an LLM SEMANTIC verdict can promote a pair on
 its own when one algorithmic medium corroborates it
-(`silos/core.py:322`). That is a real re-identification path and it is
+(`silos/core.py:327`). That is a real re-identification path and it is
 **not** measured here.
 
 ## 4. Measures envisaged
@@ -793,7 +793,7 @@ def write_eu_ai_act_annex_iv(
                     "rule-based. An optional local LLM reasoner can act as a "
                     "tie-breaker: a SEMANTIC verdict promotes a pair only "
                     "when at least one algorithmic medium corroborates it "
-                    "(silos/core.py:322). No model is loaded unless the "
+                    "(silos/core.py:327). No model is loaded unless the "
                     "operator supplies one locally."
                 ),
                 "stakeholders": ["Data Architects", "BI Leads", "Compliance Officers"],
@@ -831,7 +831,7 @@ def write_eu_ai_act_annex_iv(
                     "All data stays on the Controller's infrastructure. "
                     "Payroll columns and Art. 9 special categories are blocked "
                     "from promotion before any artefact is emitted "
-                    "(silos/core.py:290, silos/core.py:292). Art. 9 columns are "
+                    "(silos/core.py:295, silos/core.py:297). Art. 9 columns are "
                     "excluded, not pseudonymised."
                 ),
             },
@@ -885,7 +885,7 @@ def write_eu_ai_act_annex_iv(
                     {
                         "risk": "LLM tie-breaker promotes a pair",
                         "mitigation": "A SEMANTIC verdict alone cannot promote: at least one "
-                                      "algorithmic medium must corroborate (silos/core.py:322). "
+                                      "algorithmic medium must corroborate (silos/core.py:327). "
                                       "Not separately measured in this file.",
                     },
                     {
@@ -1059,7 +1059,7 @@ def write_ens_readiness(
         "**Erasure on request**: not implemented — there is no `silos wipe` "
         "subcommand.",
         "**Access control on the CLI**: none. RBAC exists in the HTTP backend "
-        "(`backend/auth.py:112`), not in `silos weave` / `verify` / `export`.",
+        "(`backend/auth.py:87`), not in `silos weave` / `verify` / `export`.",
     ]
     body = f"""# ENS-media readiness — Spain
 
