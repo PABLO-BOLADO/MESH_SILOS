@@ -106,7 +106,7 @@ class Metrics:
 
     http_requests_total: Counter_ = field(
         default_factory=lambda: Counter_(
-            "silos_http_requests_total",
+            "silos_http_requests",
             "Number of HTTP requests handled by the SILOS backend.",
             ("method", "path", "status"),
         )
@@ -120,14 +120,14 @@ class Metrics:
     )
     reasoner_calls_total: Counter_ = field(
         default_factory=lambda: Counter_(
-            "silos_reasoner_calls_total",
+            "silos_reasoner_calls",
             "Number of LLM reasoner invocations and their outcome.",
             ("outcome",),  # hit | miss | error | cache_hit
         )
     )
     connector_open_total: Counter_ = field(
         default_factory=lambda: Counter_(
-            "silos_connector_open_total",
+            "silos_connector_open",
             "Connector-open outcomes.",
             ("scheme", "outcome"),  # ok | error
         )

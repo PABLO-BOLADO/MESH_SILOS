@@ -11,7 +11,25 @@ import type {
 export type { SiloAsset, SiloSummary };
 import { DEMO_OVERVIEW, DEMO_PAIRS, DEMO_AUDIT, DEMO_SILOS, DEMO_JOBS } from "./fixtures";
 
-const BACKEND_BASE = (typeof process !== "undefined" && process.env.NEXT_PUBLIC_SILOS_API_URL) || "/api";
+/**
+ * Base URL for API calls.
+ *
+ * v0.6.2 — this defaulted to `/api`, but the FastAPI backend serves
+ * every route at the **root** (`/overview`, `/silos`, `/pairs`, …);
+ * there is no `/api` prefix anywhere in `backend/app.py`. Every call
+ * therefore 404'd, `tryFetch` swallowed the error, and the UI silently
+ * rendered demo fixtures forever. The product looked connected and
+ * was not — which is precisely the failure mode the demo-data banner
+ * exists to prevent, undermined from the other end.
+ *
+ * The default is now same-origin (empty string): `silos.launcher`
+ * serves the API and the built UI from one port, so no prefix is
+ * needed. Set `NEXT_PUBLIC_SILOS_API_URL` only when running
+ * `npm run dev` against a backend on another port, e.g.
+ * `http://127.0.0.1:8000`.
+ */
+const BACKEND_BASE =
+  (typeof process !== "undefined" && process.env.NEXT_PUBLIC_SILOS_API_URL) || "";
 
 async function tryFetch<T>(path: string, fallback: T): Promise<T> {
   try {

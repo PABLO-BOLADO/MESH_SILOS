@@ -1,0 +1,637 @@
+# SILOS production runbook
+
+Scope: how to install, start, observe, diagnose, back up and harden a SILOS
+deployment. Every command and every output block below was executed against
+this repository before being written down. Where something is *not*
+verified, it is labelled **[unverified]** rather than asserted.
+
+- Version of the tree this was written against: `pyproject.toml` → `0.6.0`,
+  `silos.__version__` → `0.1.0` (they disagree; see [Known limits](#7-hardening--known-limits)).
+- Verified on: Windows 11, Python 3.11.15 (`.venv`) and Python 3.14.6
+  (system), Node 24.19.0 / npm 11.17.0.
+- CI gate: [`tools/ci.py`](../tools/ci.py) — run `python tools/ci.py all`.
+
+---
+
+## 1. Prerequisites
+
+### 1.1 Python
+
+`pyproject.toml` sets `requires-python = ">=3.11"`, and the classifiers list
+3.11 / 3.12 / 3.13. **Python 3.11 is the minimum.** The CI matrix runs
+3.11, 3.12 and 3.13.
+
+### 1.2 Install
+
+```powershell
+python -m pip install -e .
+```
+
+That resolves the four declared runtime dependencies: `pyarrow`, `PyYAML`,
+`SQLAlchemy`, `argon2-cffi`.
+
+**These are imported by the runtime but are NOT declared in
+`[project.dependencies]`** — install them explicitly or the backend will not
+import:
+
+```powershell
+python -m pip install fastapi uvicorn httpx cryptography openpyxl
+```
+
+| Package | Imported by | Needed for |
+| --- | --- | --- |
+| `fastapi` (pulls `starlette`) | `backend/app.py`, `silos/launcher.py` | the API |
+| `uvicorn` | `silos/launcher.py:34` | the API server |
+| `httpx` | `starlette.testclient` | `TestClient` in the integration tests |
+| `cryptography` | `silos/compliance/signed_audit_log.py` | Ed25519 audit-log signatures |
+| `openpyxl` | `silos/connectors/xlsx_connector.py` | Excel silos |
+
+> This is a packaging gap, not a documentation trick: `pip install silos`
+> alone gives you a package that cannot serve the API. Fixing it means
+> adding a `server` extra to `pyproject.toml`.
+
+### 1.3 Optional: the local LLM
+
+```powershell
+python -m pip install llama-cpp-python   # or: pip install ".[reasoner]"
+```
+
+`llama-cpp-python` has no wheel for every Python/OS pair and otherwise needs
+**CMake plus a C compiler**. It is strictly optional.
+
+If it is missing:
+
+* SILOS still runs; only the semantic (LLM) worker is skipped.
+* `python tools/ci.py unit` automatically deselects the 4 unit tests that
+  `mock.patch("llama_cpp.Llama")` — `mock.patch` must import the module to
+  resolve the target, so without it those tests error with
+  `ModuleNotFoundError` instead of skipping.
+
+If it is present, every test runs (245 unit tests green on 3.11 here).
+
+### 1.4 Node.js (frontend only)
+
+Node 22+ (CI uses 22). Then:
+
+```powershell
+cd frontend
+npm ci --no-audit --no-fund
+```
+
+### 1.5 Not needed
+
+No database server, no message queue, no Redis. The user store is a SQLite
+file and the job queue is in-process.
+
+---
+
+## 2. Environment variables
+
+Every variable below was read out of the source (file:line references). If
+you are not sure whether a name still exists, grep for it: `SILOS_[A-Z_]+`.
+
+### 2.1 Security / authentication
+
+| Variable | Default | Source | What it does | Required in production |
+| --- | --- | --- | --- | --- |
+| `SILOS_API_SECRET` | random per process | `backend/auth.py:77` | HMAC key for the HS256 tokens. Unset ⇒ a random secret is generated at import, so **every restart invalidates every issued token**. | **Yes.** |
+| `SILOS_AUTH_DB` | `./.silos/auth.sqlite` | `backend/auth.py:112` | SQLite file holding usernames + Argon2id hashes. | Set it (outside the source tree). |
+| `SILOS_BOOTSTRAP_USER` | unset | `backend/auth.py:311` | Username of the seeded first admin. Only read on first run, and only if a user already exists → returns `None` otherwise. | Recommended. |
+| `SILOS_BOOTSTRAP_PASSWORD` | unset | `backend/auth.py:312` | Password of the seeded first admin. | Recommended. |
+| `SILOS_BOOTSTRAP_PASSWORD_FILE` | `<dir of SILOS_AUTH_DB>/bootstrap-credentials.txt` | `backend/auth.py:323` | Where the *generated* password is written, mode `0600`. Only used when the two variables above are unset. | Optional (default is fine). |
+| `SILOS_AUTH_RATELIMIT_MAX` | `5` | `backend/app.py:300` | Max `/auth/token` attempts per window per IP. | Set for your policy. |
+| `SILOS_AUTH_RATELIMIT_WINDOW` | `60` (seconds) | `backend/app.py:301` | Length of that window. | Set for your policy. |
+| `SILOS_AUTH_RATELIMIT_DISABLE` | unset (= enabled) | `backend/app.py:302` | `1` turns the limiter off. **Never in production.** | No. |
+
+### 2.2 Network / air-gap
+
+| Variable | Default | Source | What it does |
+| --- | --- | --- | --- |
+| `SILOS_ALLOW_NETWORK` | unset ⇒ **air-gap enforced** | `backend/app.py:50`, `silos/cli.py:469` | Unless this is set, importing the app (or running the CLI) replaces `socket.create_connection` with a function that raises `OSError("silos: outbound sockets are blocked")`. `backend/app.py` only accepts the literal `1`; the CLI also accepts `true`/`yes`. |
+
+Check your posture with `GET /version` → `outbound_network_blocked: true`.
+
+### 2.3 Data locations
+
+| Variable | Default | Source | What it does |
+| --- | --- | --- | --- |
+| `SILOS_DATA_ROOT` | `./data` | `backend/app.py:475-481` | Single root under which local silo files may live. Path traversal outside every configured root is rejected with `SILOS_E001`. Also searched for `models/*.gguf`. |
+| `SILOS_DATA_ROOTS` | unset | `backend/app.py:469` | `os.pathsep`-separated (`;` on Windows, `:` on POSIX) list of roots. Added on top of `SILOS_DATA_ROOT`. |
+| `SILOS_OUT_DIR` | `./out/api` for the job queue (`backend/app.py:77`); `./out` for the healthcheck (`backend/observability.py:262`) | `backend/app.py:77` | Where job artefacts are written. **The two defaults differ** — set it explicitly so you know where artefacts land. |
+| `SILOS_INTAKE_DIR` | `./data/intake` | `backend/app.py:931` | Where `POST /intake/save` writes YAML drafts. |
+| `SILOS_AUDIT_PRIVATE_KEY_PEM` | unset ⇒ a fresh Ed25519 key per process | `silos/compliance/signed_audit_log.py:61` | PEM-encoded private key used to sign the audit log. Unset means old signatures cannot be verified after a restart. |
+
+### 2.4 HTTP surface
+
+| Variable | Default | Source | What it does |
+| --- | --- | --- | --- |
+| `SILOS_CORS_ORIGINS` | `http://localhost:3000` | `backend/app.py:381` | Comma-separated allow-list, also used as the CSRF origin allow-list. |
+| `SILOS_CSRF_DISABLE` | unset (= enabled) | `backend/app.py:164` | `1` disables double-submit CSRF. Tests use it; do not. |
+| `SILOS_REQUEST_MAX_BYTES` | `5242880` (5 MiB) | `backend/app.py:234,941` | Request body cap. Over it → `SILOS_E003`. |
+| `SILOS_PORT` | `0` (= pick a free port) | `silos/launcher.py:146` | Port for `python -m silos.launcher`. |
+| `SILOS_FRONTEND_OUT` | unset ⇒ auto-detect `<repo>/frontend/out` | `silos/launcher.py:78` | Explicit static-export directory. If set but unusable the launcher does **not** fall back — the API runs headless. |
+
+### 2.5 LLM (all optional)
+
+| Variable | Default | Source |
+| --- | --- | --- |
+| `SILOS_LLM_MODEL_PATH` | unset ⇒ search `./models/*.gguf`, then `$SILOS_DATA_ROOT/models/...` | `silos/slm/reasoner.py:387-413` |
+| `SILOS_LLM_MODEL` | `OpenEuroLLM-1B-Instruct` | `silos/slm/reasoner.py:442` |
+| `SILOS_LLM_CTX` | `2048` | `silos/slm/reasoner.py:445` |
+| `SILOS_LLM_THREADS` | `max(1, cpu_count // 2)` | `silos/slm/reasoner.py:447` |
+| `SILOS_LLM_MAX_TOKENS` | `80` | `silos/slm/reasoner.py:450` |
+| `SILOS_LLM_TEMPERATURE` | `0.0` | `silos/slm/reasoner.py:452` |
+| `SILOS_LLM_CACHE_SIZE` | `256` (in-process LRU) | `silos/slm/reasoner.py:454` |
+| `SILOS_LLM_MAX_CALLS` | `256` per run | `silos/matching/workers/semantic_worker.py:63` |
+| `SILOS_LLM_DISABLED` | unset | `silos/slm/reasoner.py:692`, `semantic_worker.py:78` — `1`/`true`/`yes` forces the no-op reasoner |
+
+### 2.6 Connectors
+
+| Variable | Default | Source |
+| --- | --- | --- |
+| `SILOS_CONNECTOR_RETRIES` | `3` | `silos/connectors/sqlite_connector.py:52` |
+| `SILOS_CONNECTOR_TIMEOUT` | `60` seconds | `silos/connectors/sqlite_connector.py:53` |
+
+### 2.7 Frontend
+
+| Variable | Default | Source |
+| --- | --- | --- |
+| `NEXT_PUBLIC_SILOS_API_URL` | `/api` | `frontend/lib/api.ts:14`, `frontend/components/data-source-provider.tsx:47` |
+
+**This one bites.** The API serves `/overview`, `/silos`, … with **no `/api`
+prefix**, and the launcher mounts the static UI at `/`. With the default
+value the fetch goes to `/api/overview` → 404 → `tryFetch` silently falls
+back to the bundled demo fixtures. The UI then looks plausible but is not
+showing your data. See [Known limits](#7-hardening--known-limits).
+
+---
+
+## 3. First start
+
+### 3.1 Backend only
+
+```powershell
+$env:SILOS_API_SECRET = 'a-long-random-value'   # REQUIRED for anything real
+$env:SILOS_AUTH_DB   = 'C:\silos-data\auth.sqlite'
+$env:SILOS_OUT_DIR   = 'C:\silos-data\out'
+$env:SILOS_DATA_ROOT = 'C:\silos-data\data'
+python -m uvicorn backend.app:app --host 127.0.0.1 --port 8000
+```
+
+Verified: `/healthz` answered `ok` on this command.
+
+### 3.2 One-click launcher (API + prebuilt UI, one origin)
+
+```powershell
+cd frontend; npm ci --no-audit --no-fund; npm run build; cd ..
+python -m silos.launcher
+```
+
+The launcher picks a free port (or `SILOS_PORT`), mounts `frontend/out` and
+opens the browser. Verified output:
+
+```
+[silos] UI mounted from <repo>\frontend\out
+[silos] Backend listening on http://127.0.0.1:8743/
+[silos] Auth:  POST /auth/token  (set $SILOS_BOOTSTRAP_USER + $SILOS_BOOTSTRAP_PASSWORD first)
+[silos] Press Ctrl+C to stop.
+```
+
+and `GET /healthz` → `ok`, `GET /` → `200` with the built HTML.
+
+Without a built frontend it degrades to API-only and says so:
+
+```
+[silos] No built frontend found. API only on :<port>.
+      To see the UI, run `cd frontend && npm run dev` in another shell
+```
+
+### 3.3 First token — where the credential actually lands
+
+On first run, if `SILOS_BOOTSTRAP_USER` / `SILOS_BOOTSTRAP_PASSWORD` are
+unset and no user exists, SILOS generates a random password and **writes it
+to a `0600` file**. It is never printed to stdout/stderr. Real message on
+this machine:
+
+```
+[auth] bootstrap admin created: user='admin'; credentials written to
+C:\Users\josep\AppData\Local\Temp\silos_probe\bootstrap-credentials.txt
+(mode 0600). Delete this file after first login.
+```
+
+File contents:
+
+```
+username=admin
+password=<32-character token_urlsafe(24)>
+```
+
+If the file cannot be written you get a loud failure instead
+(`... the credentials could NOT be persisted to <path>: ...`), because a
+silently lost admin password is worse than a failed start.
+
+Then:
+
+```powershell
+$body = @{ username = 'admin'; password = '<from the file>' } | ConvertTo-Json
+$tok  = (Invoke-RestMethod -Uri http://127.0.0.1:8000/auth/token -Method Post `
+           -Body $body -ContentType 'application/json').access_token
+$tok.Length   # 297 on this machine
+```
+
+```bash
+curl -s -XPOST localhost:8000/auth/token \
+  -H 'content-type: application/json' \
+  -d '{"username":"admin","password":"<from the file>"}'
+```
+
+`POST /auth/token` is rate limited to 5/minute per IP; exceeding it returns
+`429` with `SILOS_E004`. After logging in, **delete the credentials file**.
+
+Programmatic clients (no `Origin` header) skip CSRF. Browser clients must
+send the `silos_csrf` cookie value in the `X-CSRF-Token` header on every
+`POST`/`PUT`/`DELETE` whose `Origin` is in `SILOS_CORS_ORIGINS`
+(`backend/app.py:145-206`).
+
+### 3.4 Frontend in development
+
+```powershell
+cd frontend
+$env:NEXT_PUBLIC_SILOS_API_URL = 'http://127.0.0.1:8000'
+npm run dev
+```
+
+**[unverified]** — `npm run dev` was not started in this environment; the
+variable's behaviour is read from `frontend/lib/api.ts:14`.
+
+### 3.5 CLI smoke test (no server)
+
+```powershell
+python -m silos --help
+python -m silos check-air-gap
+python -m silos verify --out-dir out\probe
+```
+
+Verified `check-air-gap` output (note: the CLI guard blocks the call and the
+command asserts it did):
+
+```
+[air-gap] network call refused as expected: URLError
+[air-gap] OK — silos refused the network call.
+```
+
+Verified `verify` output on a machine without `llama_cpp`:
+
+```
+semantic reasoner unavailable: model load failed: No module named 'llama_cpp'
+[verify] promotion counts: {'NO': 506, 'MATCH': 23, 'CANDIDATE_LIKELY': 66}
+[verify] OK — 23 MATCH pair(s), 4 artefact(s) + sha256 written.
+```
+
+Artefacts written to the out-dir: `weave.json`, `id_crosswalk.csv`,
+`id_crosswalk.parquet`, `golden_records.csv`, `fk_candidates.csv`,
+`temporal_windows.csv`, `validation_rules.yaml`, `map.html`,
+`executive_summary.html`, `compliance_readiness.html`, `artefacts.sha256`,
+plus `compliance/` (DPA, DPIA, annex_iv, ens_readiness) and
+`fixtures/`.
+
+---
+
+## 4. Health checks
+
+All three were executed against a live `uvicorn` on `127.0.0.1:8731`.
+
+### 4.1 `GET /healthz` — liveness, no auth
+
+Plain text. Verbatim:
+
+```
+ok
+```
+
+It always returns the literal string `ok` (`backend/app.py:608`). It proves
+the process is serving; it proves nothing about dependencies.
+
+### 4.2 `GET /version` — build + posture, no auth
+
+```json
+{"version":"0.1.0","python":"3.14.6","platform":"win32","outbound_network_blocked":true}
+```
+
+`outbound_network_blocked: false` means `SILOS_ALLOW_NETWORK` is set.
+
+### 4.3 `GET /healthz/deep` — dependency health, **auth required**
+
+Without a token it answers `401` (verified). With one, verbatim:
+
+```json
+{
+  "status": "ok",
+  "version": "0.1.0",
+  "checks": {
+    "connectors": {
+      "ok": true,
+      "schemes": ["bigquery","csv","databricks","excel","file+csv","file+json",
+                  "file+parquet","json","jsonl","ndjson","parquet","pq",
+                  "snowflake","sqlite","tsv","xlsx","xlsx+file"],
+      "unavailable": {
+        "sqlalchemy_connector": "SQLAlchemy is required for the SQL connector. Install with `uv pip install sqlalchemy`."
+      }
+    },
+    "llm": {
+      "ok": true,
+      "available": false,
+      "reason": "llama_cpp_not_installed",
+      "hint": "install with 'pip install llama-cpp-python' (needs CMake + a C compiler). SILOS still runs without it; only the semantic worker is skipped.",
+      "model_present": true
+    },
+    "air_gap": { "ok": true, "enforced": true, "SILOS_ALLOW_NETWORK": false },
+    "out_dir": { "ok": true, "path": "...\\out", "writable": true },
+    "auth": {
+      "ok": true,
+      "db": "...\\auth.sqlite",
+      "db_exists": true,
+      "secret_pinned": true,
+      "note": null
+    }
+  }
+}
+```
+
+How to read it (`backend/observability.py:205-297`):
+
+* `status` is `degraded` only when the **connector registry is empty** or
+  **the out-dir is not writable**. An absent LLM is *not* degraded.
+* `llm.available=false` with `model_present=true` means the GGUF is on disk
+  and the Python binding is missing. `model_present=false` means the file is
+  missing too.
+* `auth.note` is the warning you most want in an alert: it is non-null when
+  `SILOS_API_SECRET` is unset, i.e. tokens die on every restart.
+* Every probe degrades to data; the endpoint never 500s.
+
+### 4.4 `GET /metrics` — Prometheus text, **no auth**
+
+Verbatim (abridged in the middle; the shape is the point):
+
+```
+# HELP silos_http_requests_total Number of HTTP requests handled by the SILOS backend.
+# TYPE silos_http_requests_total counter
+silos_http_requests_total_total{method="GET",path="/healthz",status="200"} 1
+silos_http_requests_total_total{method="GET",path="/version",status="200"} 1
+silos_http_requests_total_total{method="GET",path="/healthz/deep",status="401"} 1
+silos_http_requests_total_total{method="POST",path="/auth/token",status="200"} 1
+silos_http_requests_total_total{method="GET",path="/healthz/deep",status="200"} 1
+# HELP silos_http_request_duration_seconds Latency of HTTP requests handled by the SILOS backend.
+# TYPE silos_http_request_duration_seconds histogram
+silos_http_request_duration_seconds_bucket{method="GET",path="/healthz",le="0.005"} 0
+...
+silos_http_request_duration_seconds_bucket{method="GET",path="/healthz",le="inf"} 1
+silos_http_request_duration_seconds_sum{method="GET",path="/healthz"} 0.029969
+silos_http_request_duration_seconds_count{method="GET",path="/healthz"} 1
+# HELP silos_reasoner_calls_total Number of LLM reasoner invocations and their outcome.
+# TYPE silos_reasoner_calls_total counter
+# HELP silos_connector_open_total Connector-open outcomes.
+# TYPE silos_connector_open_total counter
+```
+
+Counters with no observations are **not** emitted as series (the last two
+headers have no samples) — alert on absence-with-age, not on zero.
+
+Note the exported name is `silos_http_requests_total_total`: the metric is
+named `..._total` and the renderer appends `_total` again. Prometheus will
+reject that name as invalid if you point a real scraper at it. This is a
+bug in `backend/observability.py`, recorded here rather than fixed.
+
+Metrics are **in-process counters** (`backend/observability.py:1-16`): they
+reset on restart and are not shared between workers.
+
+### 4.5 Suggested monitoring
+
+| Alert | Source |
+| --- | --- |
+| process alive | `GET /healthz` != `200` |
+| degraded | `GET /healthz/deep` → `status != "ok"` |
+| secret not pinned | `/healthz/deep` → `checks.auth.note != null` |
+| artefacts unwritable | `/healthz/deep` → `checks.out_dir.writable == false` |
+| air-gap off | `/version` → `outbound_network_blocked == false` |
+
+---
+
+## 5. Diagnosis
+
+| Symptom | Likely cause | Action |
+| --- | --- | --- |
+| `ModuleNotFoundError: No module named 'fastapi'` | `backend` imported without the server deps | `pip install fastapi uvicorn httpx cryptography openpyxl` (§1.2) |
+| `ModuleNotFoundError: No module named 'llama_cpp'` | optional LLM binding absent | Expected. Either `pip install llama-cpp-python` or ignore: the semantic worker is skipped. See §5.1. |
+| `OSError: silos: outbound sockets are blocked` | air-gap guard is working as designed | Do nothing. If you genuinely need egress (cloud connectors), set `SILOS_ALLOW_NETWORK=1` and accept the loss of the air-gap property. |
+| `429` on `/auth/token` | 5 attempts/min/IP exceeded | Wait 60 s, or raise `SILOS_AUTH_RATELIMIT_MAX`. |
+| `401` on `/healthz/deep` | no/invalid bearer token | Re-issue the token. If tokens stop working after every restart, `SILOS_API_SECRET` is unset. |
+| `403 {"error":{"code":"SILOS_E008"...}}` | CSRF token missing/invalid | Browser client: send the `silos_csrf` cookie value in `X-CSRF-Token`. See §3.3. |
+| `401 {"error":{"code":"SILOS_E004"...}}` | missing/invalid `Authorization` header | `Authorization: Bearer <token>`, not the raw token. |
+| `400 SILOS_E001` "Path outside the configured data root(s)" | silo path escapes `SILOS_DATA_ROOT(S)` | Add the real root to `SILOS_DATA_ROOTS` (`;`-separated on Windows). |
+| `400 SILOS_E001` "Scheme ... not allowed" | connector URI scheme not in the allow-list | `csv tsv json parquet sqlite file+csv xlsx excel postgres postgresql mysql mssql oracle snowflake bigquery databricks` (`backend/app.py:443-447`). |
+| `SQLAlchemy is required for the SQL connector...` in `/healthz/deep` | `SQLAlchemy` import failed | Usually a genuine install problem despite being a declared dep. `pip install "SQLAlchemy>=2.0"`. |
+| `Model load failed` / no semantic worker | LLM unusable | See §5.1. |
+| The UI renders data but it is **not yours** | `NEXT_PUBLIC_SILOS_API_URL` unset → `/api/...` 404 → silent fallback to demo fixtures | Set the variable and rebuild (`frontend/lib/api.ts:16-24`). |
+| Launcher says "No built frontend found" | `frontend/out` absent | `cd frontend && npm run build` (needs `output: "export"`, already set in `next.config.ts`). |
+| `python -m silos.launcher` prints "API only on :<port>" despite a build | `SILOS_FRONTEND_OUT` is set but the path has no `index.html` | Fix the variable or unset it (`silos/launcher.py:78-85`). |
+| `413` / `SILOS_E003` on intake | body over `SILOS_REQUEST_MAX_BYTES` (5 MiB) | Raise it, or split the file. |
+| `404` on `/{artefact}` | artefacts not generated yet, or wrong `SILOS_OUT_DIR` | `GET /artifacts` lists what exists. |
+| Tests fail with `NameError: app` in `tests/unit/test_launcher.py` | ordering-dependent test, only when another module reloads `backend.app` and you also export `SILOS_ALLOW_NETWORK` in the shell | Unset `SILOS_ALLOW_NETWORK` for the unit run, or run the file on its own. Verified: 238 passed with it unset. |
+
+### 5.1 "The LLM does not load"
+
+`GET /healthz/deep` → `checks.llm`, or from Python:
+
+```python
+from silos.slm.reasoner import SemanticReasoner
+r = SemanticReasoner()
+print(r.diagnostics())          # machine-readable
+print(r.diagnostics_report())   # one line for humans
+```
+
+Real output on this machine (`llama_cpp` absent, GGUF present):
+
+```
+LLM unavailable: llama_cpp_not_installed | install with 'pip install llama-cpp-python' (needs CMake + a C compiler). SILOS still runs without it; only the semantic worker is skipped.
+```
+
+```python
+{'ready': False,
+ 'reason': 'llama_cpp_not_installed',
+ 'hint': "install with 'pip install llama-cpp-python' (needs CMake + a C compiler). SILOS still runs without it; only the semantic worker is skipped.",
+ 'model_path': './models/EuroLLM-1.7B-Instruct.Q4_K_M.gguf',
+ 'model_present': True}
+```
+
+The five `reason` values and their fixes (`silos/slm/reasoner.py:73-104`):
+
+| `reason` | Meaning | Fix |
+| --- | --- | --- |
+| `llama_cpp_not_installed` | the binding is not importable | `pip install llama-cpp-python` |
+| `llama_cpp_no_wheel` | no prebuilt wheel for this Python/OS | use a supported Python, or build from source with CMake + a C toolchain |
+| `build_toolchain_missing` | the build failed on missing CMake/compiler | install CMake and a C compiler |
+| `model_file_missing` | the GGUF is not where the search expects it | place the GGUF at `model_path`, or set `SILOS_LLM_MODEL_PATH` (see `tools/download_model.py`) |
+| `model_load_failed` | anything else | read `model_path` and the backend log |
+
+`silos model info` gives the short form (verified):
+
+```
+model_path = ./models/EuroLLM-1.7B-Instruct.Q4_K_M.gguf
+exists     = True
+health     = False
+```
+
+It does **not** print the reason — use `diagnostics_report()` for that.
+
+---
+
+## 6. Backups and recovery
+
+### 6.1 What is state
+
+| Path | Default | What lives there | Backup? |
+| --- | --- | --- | --- |
+| `SILOS_AUTH_DB` | `./.silos/auth.sqlite` | users, Argon2id hashes, roles | **Yes — this is the only irreplaceable state.** |
+| `SILOS_OUT_DIR` | `./out/api` | weave results, crosswalks, compliance docs, `*.sha256` | **Yes if the artefacts matter.** Regenerable, but expensive. |
+| `SILOS_INTAKE_DIR` | `./data/intake` | operator-written YAML drafts | Yes if operators use `/intake/save`. |
+| `silos.json` | `./silos.json` | registered silos for the CLI | Yes (small). |
+| `<SILOS_AUTH_DB dir>/bootstrap-credentials.txt` | — | the generated first password | **No.** Delete after first login. |
+| `SILOS_DATA_ROOT` | `./data` | **the customer's source data** | Not SILOS's job. |
+
+Everything else is derived: `weave.json`, crosswalks and the map are
+recomputable from the silos.
+
+### 6.2 Backup
+
+SQLite is a single file; use SQLite's own backup so you never copy a torn
+page. With the server **stopped** a plain copy is fine; with it running:
+
+```powershell
+$env:SILOS_AUTH_DB = 'C:\silos-data\auth.sqlite'
+python -c "import sqlite3,os; src=sqlite3.connect(os.environ['SILOS_AUTH_DB']); dst=sqlite3.connect(r'C:\backup\auth.sqlite'); src.backup(dst); dst.close(); src.close()"
+Copy-Item -Recurse C:\silos-data\out C:\backup\out-<date>
+```
+
+Verify before you trust it:
+
+```powershell
+python -c "import sqlite3; c=sqlite3.connect(r'C:\backup\auth.sqlite'); print(c.execute('PRAGMA integrity_check').fetchone()); print(c.execute('SELECT username,role FROM users').fetchall())"
+```
+
+### 6.3 Restore
+
+1. Stop the service.
+2. Put `auth.sqlite` back at `SILOS_AUTH_DB`.
+3. Restore `SILOS_OUT_DIR`.
+4. **Restore `SILOS_API_SECRET` exactly.** Tokens are signed with it; a
+   different value does not invalidate the users, it just makes every
+   previously issued token invalid (users log in again). Nothing is lost —
+   but if you changed it, say so in the handover.
+5. Start, then confirm `/healthz/deep` reports `checks.auth.db_exists: true`
+   and `secret_pinned: true`.
+
+Losing `auth.sqlite` is not catastrophic: delete it, restart, and bootstrap
+again with a fresh `admin` + a new password file.
+
+---
+
+## 7. Hardening / known limits
+
+### 7.1 What is already enforced
+
+* Air-gap by default: outbound sockets are blocked at import unless
+  `SILOS_ALLOW_NETWORK=1`.
+* Argon2id password hashing (`time_cost=3`, `memory_cost=64 MiB`,
+  `parallelism=4` — `backend/auth.py:91-93`).
+* HS256 tokens with `iat`/`nbf`/`exp`/`aud`/`iss`/`jti`.
+* Security headers on every response: CSP, HSTS, `nosniff`,
+  `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`,
+  `Permissions-Policy`, COOP, CORP (`backend/app.py:86-135`).
+* URI scheme allow-list + path-traversal containment via
+  `Path.resolve()`/`relative_to` (`backend/app.py:451-553`).
+* 5 MiB request cap; rate-limited login; CSRF double-submit for browsers.
+* SHA-256 chain-of-custody over emitted artefacts (`*.sha256`), optional
+  Ed25519 signing of the audit log.
+
+### 7.2 Known limits — read before you promise this to anyone
+
+1. **Single process only.** The job queue, the auth rate limiter, the
+   metrics registry and the reasoner cache are all in-process
+   (`backend/jobs.py`, `backend/app.py:300`, `backend/observability.py`,
+   `silos/slm/reasoner.py`). Run exactly **one** uvicorn worker. The
+   in-memory rate limiter and the counters do not survive `--workers N`.
+2. **Not multi-tenant.** One `users` table, one project, one `silos.json`.
+   There is no row-level scoping; every authenticated user sees the same
+   project. `backend/auth.py:105-107` says to swap the store for your IdP.
+   Roles are only `steward` vs read.
+3. **The air-gap guard is a monkey-patch, not a sandbox.**
+   `socket.create_connection` is replaced in-process. Code that uses
+   `socket.socket().connect()` directly bypasses it, and it does not stop a
+   child process. It is a strong smell-test, not a security boundary —
+   run the box on an isolated network if that matters.
+4. **Secrets in the environment.** `SILOS_API_SECRET` and
+   `SILOS_BOOTSTRAP_PASSWORD` are plain env vars; they land in
+   `/proc/<pid>/environ`, `docker inspect`, and CI logs if you are careless.
+   `SILOS_AUDIT_PRIVATE_KEY_PEM` is PEM-in-an-env-var — the same problem.
+5. **`SILOS_AUDIT_PRIVATE_KEY_PEM` unset ⇒ the audit-log key is regenerated
+   on every restart** (`signed_audit_log.py:61-66`), so previously signed
+   entries cannot be verified after a restart. Pin it.
+6. **The frontend cannot reach the API in the default launcher setup.**
+   The UI calls `/api/...` by default, the API serves `/...`, and the
+   launcher mounts the UI at `/`. Verified under the launcher:
+   `GET /api/overview` → `404`, `GET /overview` → `401` (i.e. the backend
+   route exists, the `/api` prefix does not). Because `tryFetch` swallows
+   the failure, **the UI silently shows demo fixtures**. Until there is a
+   rewrite/proxy, build with
+   `NEXT_PUBLIC_SILOS_API_URL=http://127.0.0.1:<port>` or run
+   `npm run dev` pointed at the backend. The UI does display an
+   "unverified" badge when it falls back, but it is easy to miss.
+7. **`ruff format --check` on a OneDrive-synced checkout.** Line endings
+   churn under OneDrive sync and ruff's formatter is line-ending aware, so
+   this check can flip without any code changing. If `python tools/ci.py
+   lint` fails on files nobody touched, check `git diff --stat` for
+   whitespace-only churn before "fixing" anything.
+8. **The exported Prometheus counter name is malformed**
+   (`silos_http_requests_total_total`), so a real Prometheus scrape will
+   reject it. `/metrics` is fine for eyeballing and for a text-file
+   collector; it is not drop-in compatible today.
+9. **`pyproject.toml` version (0.6.0) ≠ `silos.__version__` (0.1.0).**
+   `/version` and `/healthz/deep` report `0.1.0`. Do not use those
+   endpoints for fleet inventory until they are reconciled.
+10. **Five runtime dependencies are undeclared** (§1.2) and the optional
+    `llama-cpp-python` may need a compiler. Air-gapped installs should
+    pre-build wheels (`pip wheel -w vendor .`) — the repo already ships a
+    `vendor/` directory for this purpose.
+11. **`SILOS_DATA_ROOTS` uses `os.pathsep`** — `;` on Windows, `:` on POSIX.
+    A Windows path containing `:` (`C:\data`) is fine as a *value* but the
+    separator is the platform's.
+
+---
+
+## 8. CI gate
+
+```powershell
+python tools/ci.py lint          # ruff check + ruff format --check
+python tools/ci.py unit          # pytest tests/unit
+python tools/ci.py integration   # pytest tests/integration
+python tools/ci.py frontend      # npm run lint + tsc --noEmit + npm run build
+python tools/ci.py all           # lint + unit + integration
+python tools/ci.py all --keep-going
+```
+
+The same script is what `.github/workflows/ci.yml` runs, so a green laptop
+run is the same computation as a green CI run. It exits non-zero on the first
+failing step; there is no `|| true` and no `continue-on-error`.
+
+Verified on this machine:
+
+* `python tools/ci.py unit integration` → `PASS unit (exit 0)`,
+  `PASS integration (exit 0)` — 238 passed / 4 deselected (no `llama_cpp`),
+  86 integration passed.
+* `.venv\Scripts\python.exe -m pytest tests/unit -q` (Python 3.11.15, with
+  `llama_cpp` installed) → `245 passed`.
+* `npx tsc --noEmit` → exit 0. `npm run build` → exit 0, 13 static routes
+  prerendered.
+* `npm run lint` → **exit 1**, 13 problems (5 errors, 8 warnings).
+  The gate reports this as a failure; that is the gate working.

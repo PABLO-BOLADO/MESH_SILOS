@@ -1,0 +1,226 @@
+#!/usr/bin/env python3
+"""SILOS local-first CI gate.
+
+One entry point, usable from three places:
+
+  * locally, from a checkout:      ``python tools/ci.py all``
+  * from the Makefile-style habit: ``python tools/ci.py lint unit``
+  * from CI (GitHub Actions):      ``python tools/ci.py lint``
+
+The script deliberately shells out to the *real* tools (ruff, pytest,
+npm) instead of re-implementing them, so a green local run and a green
+CI run execute byte-for-byte the same commands.
+
+Design rules for this gate:
+
+* **It fails when a step fails.** There is no ``|| true``, no
+  ``allow_failure``, no error swallowing. ``main()`` returns 1 on the
+  first failing step and the process exit code is what CI reads.
+* **Unit and integration are separate steps** so a slow end-to-end
+  regression is distinguishable from a pure-logic break.
+* **The LLM is optional.** ``llama-cpp-python`` needs CMake plus a C
+  toolchain to build, so it is not installable everywhere. The four
+  tests that ``mock.patch("llama_cpp.Llama", ...)`` cannot even collect
+  a patch target without it are deselected *only* when the module is
+  genuinely absent; when it is installed, every test runs.
+* **The frontend is a separate job** (needs Node, not Python).
+
+Subcommands::
+
+    lint         ruff check + ruff format --check (repo policy: F,E,I,B)
+    unit         pytest tests/unit
+    integration  pytest tests/integration
+    frontend     npm run lint + tsc --noEmit + npm run build
+    all          lint + unit + integration
+
+Flags::
+
+    --keep-going  run every step even if an earlier one failed
+                  (default: stop at the first failure)
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+FRONTEND = ROOT / "frontend"
+
+# ``backend`` is not listed in [tool.setuptools] packages, so it is not
+# importable from an installed wheel -- only from the source tree.
+# Every child process therefore gets the repo root on PYTHONPATH.
+CHILD_ENV = {
+    **os.environ,
+    "PYTHONPATH": str(ROOT) + os.pathsep + os.environ.get("PYTHONPATH", ""),
+    # Prevents pyc writes into the tree on read-only CI mounts and keeps
+    # test collection deterministic across runs.
+    "PYTHONDONTWRITEBYTECODE": "1",
+}
+
+# Tests that require a *real* importable ``llama_cpp`` module. They mock
+# ``llama_cpp.Llama``, and ``mock.patch`` resolves the target by importing
+# it -- without the module the patch target cannot be resolved and the
+# test errors out with ModuleNotFoundError instead of skipping.
+# These live in silos/slm/reasoner.py's own unit tests; nothing else.
+LLAMA_CPP_TESTS = (
+    "tests/unit/test_semantic_reasoner.py::TestSemanticReasonerInProcess::test_health_returns_true_after_load",
+    "tests/unit/test_semantic_reasoner.py::TestSemanticReasonerInProcess::test_successful_response_is_parsed",
+    "tests/unit/test_semantic_reasoner.py::TestSemanticReasonerInProcess::test_inference_failure_raises_reasoner_error",
+    "tests/unit/test_semantic_reasoner.py::TestReasonerCache::test_cache_hit_on_second_call",
+)
+
+
+def have_module(name: str) -> bool:
+    """True if ``name`` is importable by *this* interpreter."""
+    import importlib.util
+
+    try:
+        return importlib.util.find_spec(name) is not None
+    except (ImportError, ValueError):
+        return False
+
+
+def run(argv: list[str], *, cwd: Path = ROOT) -> int:
+    """Run a command, stream its output, return its exit code."""
+    printable = " ".join(argv)
+    print(f"\n$ {printable}", flush=True)
+    return subprocess.call(argv, cwd=str(cwd), env=CHILD_ENV)
+
+
+def npm(*args: str) -> int:
+    """Run an npm subcommand with the flags CI also uses."""
+    npm_exe = shutil.which("npm")
+    if npm_exe is None:
+        print("ERROR: npm not found on PATH. Node 22+ is required.", file=sys.stderr)
+        return 127
+    return run([npm_exe, *args], cwd=FRONTEND)
+
+
+# ---------------------------------------------------------------------------
+# Steps.
+# ---------------------------------------------------------------------------
+
+
+def step_lint() -> int:
+    """ruff check + ruff format --check, using the repo's pyproject policy.
+
+    ``pyproject.toml`` already sets ``select = ["F", "E", "I", "B"]``,
+    ``line-length = 120`` and the excludes, so no flags are re-declared
+    here -- the gate cannot drift away from the project config.
+    """
+    ruff = [sys.executable, "-m", "ruff"] if have_module("ruff") else None
+    if ruff is None:
+        exe = shutil.which("ruff")
+        if exe is None:
+            print(
+                "ERROR: ruff is not installed. Install it with:\n"
+                "    python -m pip install ruff\n"
+                "The gate refuses to skip the lint step.",
+                file=sys.stderr,
+            )
+            return 127
+        ruff = [exe]
+
+    rc = run([*ruff, "check", "."])
+    if rc != 0:
+        return rc
+    return run([*ruff, "format", "--check", "."])
+
+
+def step_unit() -> int:
+    """pytest tests/unit, deselecting the llama-cpp-only tests if needed."""
+    argv = [sys.executable, "-m", "pytest", "tests/unit", "-q"]
+    if not have_module("llama_cpp"):
+        print(
+            "\n[ci] llama_cpp is not installed -- deselecting "
+            f"{len(LLAMA_CPP_TESTS)} LLM tests that cannot mock an absent module.",
+        )
+        for node_id in LLAMA_CPP_TESTS:
+            argv += ["--deselect", node_id]
+    return run(argv)
+
+
+def step_integration() -> int:
+    """pytest tests/integration (end-to-end: fixtures, weave, backend)."""
+    return run([sys.executable, "-m", "pytest", "tests/integration", "-q"])
+
+
+def step_frontend() -> int:
+    """ESLint + typecheck + production build of the Next.js app.
+
+    ``npm ci`` is *not* run here on purpose: CI installs it explicitly so
+    the npm cache (setup-node ``cache: npm``) is actually used, and a
+    local developer runs it once by hand.
+    """
+    rc = npm("run", "lint")
+    if rc != 0:
+        return rc
+
+    npx = shutil.which("npx")
+    if npx is None:
+        print("ERROR: npx not found on PATH (Node 22+ required).", file=sys.stderr)
+        return 127
+    rc = run([npx, "tsc", "--noEmit"], cwd=FRONTEND)
+    if rc != 0:
+        return rc
+
+    return npm("run", "build")
+
+
+STEPS = {
+    "lint": step_lint,
+    "unit": step_unit,
+    "integration": step_integration,
+    "frontend": step_frontend,
+}
+
+
+def report(results: dict[str, int]) -> None:
+    """Print a machine-readable summary; always valid JSON on one line."""
+    print("\n--- silos ci summary ---")
+    for name, rc in results.items():
+        print(f"{'PASS' if rc == 0 else 'FAIL'}  {name}  (exit {rc})")
+    failed = [n for n, rc in results.items() if rc != 0]
+    print(json.dumps({"steps": results, "failed": failed}))
+
+
+ALL_STEPS = ("lint", "unit", "integration")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="SILOS local-first CI gate.")
+    parser.add_argument(
+        "steps",
+        nargs="*",
+        choices=[*STEPS, "all"],
+        help="steps to run; 'all' = the three Python steps (the default)",
+    )
+    parser.add_argument(
+        "--keep-going",
+        action="store_true",
+        help="run every requested step even after one fails",
+    )
+    args = parser.parse_args(argv)
+
+    selected = list(ALL_STEPS) if not args.steps or "all" in args.steps else args.steps
+    results: dict[str, int] = {}
+    for name in selected:
+        rc = STEPS[name]()
+        results[name] = rc
+        if rc != 0 and not args.keep_going:
+            report(results)
+            print(f"\n[ci] FAILED at step '{name}' (exit {rc}).", file=sys.stderr)
+            return 1
+
+    report(results)
+    return 1 if any(rc != 0 for rc in results.values()) else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
