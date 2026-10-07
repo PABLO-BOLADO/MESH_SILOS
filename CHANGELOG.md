@@ -28,18 +28,28 @@ installed package understated what it contained.
 
 ## [Unreleased]
 
-### Fixed
-
-* `cmd_init` still overwrites an existing `README.md` - the bug that keeps
-  eating the repository README on every full test run
-  (`silos/cli.py:141-149`, `tests/integration/test_cli.py:51-54`).
-
 ### Documentation
 
 * Added `CONTRIBUTING.md` and `docs/ARCHITECTURE.md`, the latter including a
   verified list of outstanding technical debt.
 * Rewrote the README to describe what the tool actually does, with measured
   numbers instead of aspirations.
+
+> The `cmd_init` README-overwrite entry that used to sit here was stale: that
+> bug was fixed in v0.7.3. Its sibling — `silos init` overwriting `silos.json`
+> and wiping every silo registration — was still open and is fixed in v0.8.9.
+
+### 0.8.9 - `silos init` no longer wipes a configured project
+
+**No tag.**
+
+`cmd_init` wrote `silos.json` unconditionally before the README guard that
+was added in v0.7.3. Running `silos init` inside an already-configured
+project therefore replaced the silo registry with `{"silos": []}`, silently
+destroying every registration — the identical defect the README guard
+exists to prevent, one line up and still unguarded.
+
+Both files are now left alone and reported when they already exist.
 
 ### 0.8.8 - air-gap was leaking a real DNS query
 

@@ -232,7 +232,17 @@ def build_parser() -> argparse.ArgumentParser:
 
 def cmd_init(args: argparse.Namespace) -> int:
     root = Path.cwd()
-    (root / "silos.json").write_text(json.dumps({"silos": []}, indent=2), encoding="utf-8")
+
+    # v0.8.9: ``silos.json`` was overwritten unconditionally, so running
+    # ``silos init`` inside an already-configured project silently wiped
+    # every silo registration. That is the same defect the README guard
+    # below was written to stop, one line up and still unguarded.
+    config = root / "silos.json"
+    if config.exists():
+        print(f"[init] kept the existing {config} "
+              f"({config.stat().st_size} bytes).")
+    else:
+        config.write_text(json.dumps({"silos": []}, indent=2), encoding="utf-8")
 
     # v0.7.3: this used to overwrite README.md unconditionally. Two
     # consequences, both observed: running `silos init` inside the SILOS
