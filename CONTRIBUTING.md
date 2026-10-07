@@ -308,31 +308,61 @@ derived from something the pipeline actually did, and it must fail closed.
 
 ---
 
-## 8. A warning that will cost you an afternoon
+## 8. `silos init` no longer eats your README
 
-**Do not run the test suite in a checkout whose `README.md` you care about.**
+**This used to be a trap and is not any more.** `cmd_init` used to write
+`README.md` unconditionally, and `tests/integration/test_cli.py:51-54` still
+runs `silos init` with the **repository root as the working directory**
+(`_run` pins `cwd=str(ROOT)`, line 27) — so the README really is in the blast
+radius. What changed is the other side: as of **v0.7.3** `cmd_init` leaves a
+pre-existing `README.md` alone and reports that it did
+(`silos/cli.py:363-366`). It used to replace a 10 KB README with a two-line
+stub on every full run, repeatedly; that was recorded as B-01 in
+[docs/AUDIT.md](docs/AUDIT.md) and it destroyed the README three times.
+`silos.json` got the same guard in v0.8.9.
 
-`cmd_init` writes `README.md` unconditionally (`silos/cli.py:141-149`) into
-`Path.cwd()`. The integration test `test_init_creates_project` runs
-`silos init` with the repository as the working directory
-(`tests/integration/test_cli.py:27,51-54`), so **every full test run overwrites
-the repository `README.md` with a three-line stub.** This is a known, unfixed
-bug — it is recorded as B-01 in [docs/AUDIT.md](docs/AUDIT.md) and it has
-already destroyed the README three times.
+Verified here — with a `README.md` already in the directory:
 
-Until it is fixed: `git checkout -- README.md` after a full test run, and do not
-run `silos init` in a directory whose `README.md` matters to you.
+```
+$ silos init
+[init] kept the existing C:\...\out\docfix_init\README.md (27 bytes).
+Created silos project at C:\...\out\docfix_init.
+```
+
+The file was still 27 bytes with its original contents afterwards. Run the
+suite as often as you like; there is nothing to restore.
+
+What *is* still true: `silos init` creates `silos.json` and a README stub in
+any directory that has neither. Do not run it in a directory you care about
+and have not looked at.
 
 ---
 
 ## 9. Honest state of the project
 
 SILOS is **not** "production ready", and a contributor should not make it sound
-like that. As of 0.7.2:
+like that. The evidence-type items below were re-measured against the working
+tree; the rest are carried forward from 0.7.2 and have not been re-checked
+here.
 
-- Two declared evidence types (`LATERAL_2HOP`, `FRAMEWORK_GUIDED`) are never
-  emitted by any worker, and `FK_STRUCTURAL` never fires in the pipeline because
-  the bloom pre-pass that would enable it was never written.
+- ~~Two declared evidence types are never emitted~~ — **resolved, and it was
+  never as bad as it sounded.** `LATERAL_2HOP` was not "declared but never
+  emitted": it was *deleted* from `silos/core.py` in v0.7.5, along with
+  `FRAMEWORK_GUIDED`, precisely because a declared strong signal that can never
+  fire is worse than an absent one (`silos/core.py:144-157`). A test pins it
+  out (`tests/unit/test_evidence_types_reachable.py:76`). `FRAMEWORK_GUIDED`
+  came back in v0.7.8 **as an implementation** — `FrameworkWorker` reads the
+  intake's Knowledge Framework and emits it at
+  `silos/matching/workers/framework_worker.py:264`. Measured on the bundled
+  fixture with a `framework.yml` declaring `dni` and `contact_nif` as two
+  identifiers of the critical entity `cliente`: **1 `FRAMEWORK_GUIDED`
+  record.** It emits nothing when no framework exists, which is the correct
+  behaviour and not a defect.
+- ~~`FK_STRUCTURAL` never fires because the bloom pre-pass was never
+  written~~ — **resolved in v0.7.4.** The pre-pass is
+  `silos/matching/orchestrator.py:136-142`: it sketches only identifier-like
+  columns with real cardinality. Measured on the bundled fixture:
+  **21 `FK_STRUCTURAL` records** from `structural_worker_v1`.
 - `backend/` is shipped as a top-level package and collides with anything else
   installed as `backend`.
 - The golden set is circular (§7.2).

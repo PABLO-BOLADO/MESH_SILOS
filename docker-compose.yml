@@ -43,7 +43,7 @@ services:
 
   orchestrator:
     build: .
-    image: silos:0.8.8
+    image: silos:0.8.26
     environment:
       SILOS_ALLOW_NETWORK: "0"
       SILOS_OUT_DIR: /app/out

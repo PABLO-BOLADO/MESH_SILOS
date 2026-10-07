@@ -8,9 +8,9 @@
 # at the Python interpreter level. The operator can flip
 # ``SILOS_ALLOW_NETWORK=1`` for *test* deployments only.
 #
-# Build:    docker build -t silos:0.8.8 .
-# Run:      docker run --rm -p 8000:8000 -v $PWD/out:/app/out silos:0.8.8
-# Verify:   docker run --rm -v $PWD/out:/app/out silos:0.8.8 python -m silos verify --out-dir /app/out
+# Build:    docker build -t silos:0.8.26 .
+# Run:      docker run --rm -p 8000:8000 -v $PWD/out:/app/out silos:0.8.26
+# Verify:   docker run --rm -v $PWD/out:/app/out silos:0.8.26 python -m silos verify --out-dir /app/out
 #
 # Two things worth knowing before you build this:
 #
@@ -23,6 +23,13 @@
 #     design. Run ``python scripts/build_ui.py`` on the host before
 #     ``docker build`` so the staged export lands in ``silos/frontend/out``
 #     and ships as package data; the launcher then mounts it at ``/``.
+#
+# [unverified] These commands were NOT executed when this file was last
+# edited: no Docker daemon is available in the authoring environment. What
+# *was* verified is the premise behind the ``COPY data/`` removal below --
+# ``.gitignore:32`` excludes ``data/`` and ``git ls-files data`` is empty --
+# so a fresh clone has no ``data/`` directory to copy. Please run the Build
+# line above once on a clean clone before trusting it.
 
 FROM python:3.11-slim AS builder
 
@@ -44,7 +51,12 @@ COPY scripts/ ./scripts/
 COPY tools/ ./tools/
 COPY tests/ ./tests/
 COPY docs/ ./docs/
-COPY data/ ./data/
+# No `COPY data/ ./data/`: `.gitignore` excludes `data/` (it is user data,
+# never committed), so `git ls-files data` is empty and the directory does
+# not exist in a fresh clone. That COPY made `docker build` fail outright for
+# anyone who had not run the tool locally first. Nothing in the image needs
+# it -- the runtime stage never reads ./data, and the orchestrator creates
+# its own dirs. Mount your real data with -v instead (see the header).
 COPY .coveragerc ./
 COPY LICENSE README.md ./
 
@@ -97,5 +109,5 @@ EXPOSE 8000
 
 # Default: serve the FastAPI REST surface.
 # Operators who want to run the CLI instead override CMD:
-#   docker run --rm silos:0.8.8 python -m silos verify --out-dir /app/out
+#   docker run --rm silos:0.8.26 python -m silos verify --out-dir /app/out
 CMD ["uvicorn", "backend.app:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]

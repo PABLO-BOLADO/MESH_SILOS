@@ -5,10 +5,15 @@ deployment. Every command and every output block below was executed against
 this repository before being written down. Where something is *not*
 verified, it is labelled **[unverified]** rather than asserted.
 
-- Version of the tree this was written against: `pyproject.toml` → `0.6.0`,
-  `silos.__version__` → `0.1.0` (they disagree; see [Known limits](#7-hardening--known-limits)).
-- Verified on: Windows 11, Python 3.11.15 (`.venv`) and Python 3.14.6
-  (system), Node 24.19.0 / npm 11.17.0.
+- Version of the tree this was written against: `pyproject.toml` and
+  `silos.__version__` **agree** — both read `0.8.26` when re-measured. The
+  number moves with every release bump; the *agreement* is the durable fact,
+  and this document used to be wrong about it (it claimed `0.6.0` vs `0.1.0`).
+  For the live value, run
+  `python -c "import silos; print(silos.__version__)"` and diff it against
+  `pyproject.toml` yourself.
+- Verified on: Windows 11, Python 3.14.6 (system). Python 3.11 was used for
+  the CI figures in §8.
 - CI gate: [`tools/ci.py`](../tools/ci.py) — run `python tools/ci.py all`.
 
 ---
@@ -27,28 +32,34 @@ verified, it is labelled **[unverified]** rather than asserted.
 python -m pip install -e .
 ```
 
-That resolves the four declared runtime dependencies: `pyarrow`, `PyYAML`,
-`SQLAlchemy`, `argon2-cffi`.
-
-**These are imported by the runtime but are NOT declared in
-`[project.dependencies]`** — install them explicitly or the backend will not
-import:
-
-```powershell
-python -m pip install fastapi uvicorn httpx cryptography openpyxl
-```
+That is the whole runtime dependency story. `[project.dependencies]` declares
+**ten** packages, and everything the server imports is among them:
 
 | Package | Imported by | Needed for |
 | --- | --- | --- |
-| `fastapi` (pulls `starlette`) | `backend/app.py`, `silos/launcher.py` | the API |
-| `uvicorn` | `silos/launcher.py:34` | the API server |
-| `httpx` | `starlette.testclient` | `TestClient` in the integration tests |
+| `pyarrow` | `silos/connectors/parquet_connector.py` | Parquet silos and crosswalk output |
+| `PyYAML` | `silos/outputs/real_artefacts.py` | validation rules, the Knowledge Framework |
+| `SQLAlchemy` | `silos/connectors/sqlalchemy_connector.py` | SQL silos |
+| `argon2-cffi` | `backend/auth.py` | Argon2id password hashing |
 | `cryptography` | `silos/compliance/signed_audit_log.py` | Ed25519 audit-log signatures |
 | `openpyxl` | `silos/connectors/xlsx_connector.py` | Excel silos |
+| `fastapi` | `backend/app.py` | the API |
+| `starlette` | `silos/launcher.py` | imported directly, not via fastapi |
+| `pydantic` | `backend/app.py` | request/response models |
+| `uvicorn` | `silos/launcher.py` | the API server |
 
-> This is a packaging gap, not a documentation trick: `pip install silos`
-> alone gives you a package that cannot serve the API. Fixing it means
-> adding a `server` extra to `pyproject.toml`.
+`python -m silos` with no arguments boots the app through
+`silos/launcher.py`, which imports `uvicorn` at module scope. That is why the
+server stack is a hard requirement rather than a `server` extra: the default
+entry point needs it. **The packaging gap this section used to warn about is
+closed** — `pip install silos` alone gives you a package that can serve the
+API.
+
+One package is deliberately *not* in that list: `httpx`. It is needed only by
+`starlette.testclient` (`TestClient`), which the test suite uses and the
+shipped package never does, so it lives in the `dev` extra
+(`pyproject.toml:113-124`). If you are running the tests and only then,
+`pip install -e ".[dev]"`.
 
 ### 1.3 Optional: the local LLM
 
@@ -99,7 +110,7 @@ you are not sure whether a name still exists, grep for it: `SILOS_[A-Z_]+`.
 | `SILOS_BOOTSTRAP_USER` | unset | `backend/auth.py:311` | Username of the seeded first admin. Only read on first run, and only if a user already exists → returns `None` otherwise. | Recommended. |
 | `SILOS_BOOTSTRAP_PASSWORD` | unset | `backend/auth.py:312` | Password of the seeded first admin. | Recommended. |
 | `SILOS_BOOTSTRAP_PASSWORD_FILE` | `<dir of SILOS_AUTH_DB>/bootstrap-credentials.txt` | `backend/auth.py:323` | Where the *generated* password is written, mode `0600`. Only used when the two variables above are unset. | Optional (default is fine). |
-| `SILOS_AUTH_RATELIMIT_MAX` | `5` | `backend/app.py:300` | Max `/auth/token` attempts per window per IP. | Set for your policy. |
+| `SILOS_AUTH_RATELIMIT_MAX` | `5` | `backend/app.py:300` | Max `/api/auth/token` attempts per window per IP. | Set for your policy. |
 | `SILOS_AUTH_RATELIMIT_WINDOW` | `60` (seconds) | `backend/app.py:301` | Length of that window. | Set for your policy. |
 | `SILOS_AUTH_RATELIMIT_DISABLE` | unset (= enabled) | `backend/app.py:302` | `1` turns the limiter off. **Never in production.** | No. |
 
@@ -199,6 +210,11 @@ opens the browser. Verified output:
 
 and `GET /healthz` → `ok`, `GET /` → `200` with the built HTML.
 
+> **The banner's `POST /auth/token` is stale.** It is printed verbatim by
+> `silos/launcher.py:292`, but the route moved to `/api/auth/token` and the
+> old path 404s (verified). Treat that one line of the banner as wrong until
+> the launcher is fixed; everything else in the block was observed.
+
 Without a built frontend it degrades to API-only and says so:
 
 ```
@@ -234,19 +250,29 @@ Then:
 
 ```powershell
 $body = @{ username = 'admin'; password = '<from the file>' } | ConvertTo-Json
-$tok  = (Invoke-RestMethod -Uri http://127.0.0.1:8000/auth/token -Method Post `
+$tok  = (Invoke-RestMethod -Uri http://127.0.0.1:8000/api/auth/token -Method Post `
            -Body $body -ContentType 'application/json').access_token
-$tok.Length   # 297 on this machine
+$tok.Length   # 304 for an 11-character username on this machine
 ```
 
 ```bash
-curl -s -XPOST localhost:8000/auth/token \
+curl -s -XPOST localhost:8000/api/auth/token \
   -H 'content-type: application/json' \
   -d '{"username":"admin","password":"<from the file>"}'
 ```
 
-`POST /auth/token` is rate limited to 5/minute per IP; exceeding it returns
-`429` with `SILOS_E004`. After logging in, **delete the credentials file**.
+**The route is `/api/auth/token`.** The bare `/auth/token` path returns `404`
+(verified) — it is one of the routes that moved under the `/api` prefix.
+Watch out for the launcher banner, which still prints the old path
+(`silos/launcher.py:292`); the banner is wrong, the route is not.
+
+The token length is not a constant — it carries the username, so `admin` is
+shorter than the 304 measured for an 11-character user. Treat it as "a few
+hundred characters", not a number to assert.
+
+`POST /api/auth/token` is rate limited to 5/minute per IP; exceeding it
+returns `429` with `SILOS_E004`. After logging in, **delete the credentials
+file**.
 
 Programmatic clients (no `Origin` header) skip CSRF. Browser clients must
 send the `silos_csrf` cookie value in the `X-CSRF-Token` header on every
@@ -280,20 +306,36 @@ command asserts it did):
 [air-gap] OK — silos refused the network call.
 ```
 
-Verified `verify` output on a machine without `llama_cpp`:
+Verified `verify` output on this machine. Note that the reasoner is off by
+default now, so the run is decided by the deterministic workers alone and does
+not depend on whether a GGUF happens to be on disk (the `DISABLED` banner is
+coloured red in a real terminal):
 
 ```
-semantic reasoner unavailable: model load failed: No module named 'llama_cpp'
-[verify] promotion counts: {'NO': 506, 'MATCH': 23, 'CANDIDATE_LIKELY': 66}
-[verify] OK — 23 MATCH pair(s), 4 artefact(s) + sha256 written.
+[semantic_worker] semantic reasoner is DISABLED — no SEMANTIC evidence will be emitted and every promotion is decided by the deterministic workers alone.
+                  To enable it: `silos weave --with-llm` (or set SILOS_LLM_ENABLED=1).
+                  Emergency kill-switch: SILOS_LLM_DISABLED=1.
+[verify] promotion counts: {'NO': 335, 'MATCH': 23, 'CANDIDATE_LIKELY': 5}
+[verify] SLM arbitration: OFF (0 SEMANTIC evidence record(s)).
+[verify] OK - 23 MATCH pair(s), 10 artefact(s) + sha256 written.
 ```
 
-Artefacts written to the out-dir: `weave.json`, `id_crosswalk.csv`,
-`id_crosswalk.parquet`, `golden_records.csv`, `fk_candidates.csv`,
-`temporal_windows.csv`, `validation_rules.yaml`, `map.html`,
-`executive_summary.html`, `compliance_readiness.html`, `artefacts.sha256`,
-plus `compliance/` (DPA, DPIA, annex_iv, ens_readiness) and
-`fixtures/`.
+Those counts are the bundled synthetic fixture, so they are the numbers to
+expect: **363 candidate pairs, 541 evidence records**, 23 of them promoted to
+`MATCH`. They are stable across runs. `verify` exits 0.
+
+Artefacts written to the out-dir (the 10 plus the chain-of-custody file):
+`weave.json`, `id_crosswalk.csv`, `id_crosswalk.parquet`, `golden_records.csv`,
+`fk_candidates.csv`, `temporal_windows.csv`, `validation_rules.yaml`,
+`map.html`, `executive_summary.html`, `compliance_readiness.html`,
+`artefacts.sha256`, plus `audit.jsonl`, `compliance/` (DPA, DPIA, annex_iv,
+ens_readiness) and `fixtures/`.
+
+Two of those are deliberately **not** byte-reproducible between runs:
+`audit.jsonl` carries a timestamp and an ephemeral Ed25519 key, and the
+`compliance/` documents embed their generation timestamp. The other 11
+top-level artefacts are byte-for-byte identical across two runs — see
+[README.md](../README.md) § Known limitations.
 
 ---
 
@@ -315,28 +357,37 @@ the process is serving; it proves nothing about dependencies.
 ### 4.2 `GET /version` — build + posture, no auth
 
 ```json
-{"version":"0.1.0","python":"3.14.6","platform":"win32","outbound_network_blocked":true}
+{"version":"0.8.26","outbound_network_blocked":true}
 ```
 
-`outbound_network_blocked: false` means `SILOS_ALLOW_NETWORK` is set.
+Two fields, deliberately. This used to publish `python` (an exact patch
+version, and therefore a CVE-targeting hint) and `platform` for free; both
+were dropped as finding F7 (`backend/app.py:1370-1389`). If you were
+inventorying a fleet from this endpoint, read the interpreter version from
+`pip`/`python -V` on the host instead.
+
+`outbound_network_blocked: false` means the air-gap guard is **not** in force
+— i.e. `SILOS_ALLOW_NETWORK` was set. It reports what the guard *is*, not what
+the variable was set to.
 
 ### 4.3 `GET /healthz/deep` — dependency health, **auth required**
 
-Without a token it answers `401` (verified). With one, verbatim:
+Without a token it answers `401` (verified). With one, captured here — the
+token is a real one from `POST /api/auth/token`, and paths are elided:
 
 ```json
 {
   "status": "ok",
-  "version": "0.1.0",
+  "version": "0.8.26",
   "checks": {
     "connectors": {
       "ok": true,
       "schemes": ["bigquery","csv","databricks","excel","file+csv","file+json",
                   "file+parquet","json","jsonl","ndjson","parquet","pq",
-                  "snowflake","sqlite","tsv","xlsx","xlsx+file"],
-      "unavailable": {
-        "sqlalchemy_connector": "SQLAlchemy is required for the SQL connector. Install with `uv pip install sqlalchemy`."
-      }
+                  "snowflake","sqlite","sqlalchemy","sqlalchemy+mssql",
+                  "sqlalchemy+mysql","sqlalchemy+oracle",
+                  "sqlalchemy+postgresql","tsv","xlsx","xlsx+file"],
+      "unavailable": {}
     },
     "llm": {
       "ok": true,
@@ -345,14 +396,20 @@ Without a token it answers `401` (verified). With one, verbatim:
       "hint": "install with 'pip install llama-cpp-python' (needs CMake + a C compiler). SILOS still runs without it; only the semantic worker is skipped.",
       "model_present": true
     },
-    "air_gap": { "ok": true, "enforced": true, "SILOS_ALLOW_NETWORK": false },
+    "air_gap": {
+      "ok": true,
+      "enforced": true,
+      "guard_installed": true,
+      "escape_hatch": null,
+      "SILOS_ALLOW_NETWORK": false
+    },
     "out_dir": { "ok": true, "path": "...\\out", "writable": true },
     "auth": {
       "ok": true,
       "db": "...\\auth.sqlite",
       "db_exists": true,
-      "secret_pinned": true,
-      "note": null
+      "secret_pinned": false,
+      "note": "SILOS_API_SECRET is unset: a random per-process secret is generated, so every restart invalidates all issued tokens. Set it for any deployment that must survive a restart."
     }
   }
 }
@@ -379,7 +436,7 @@ Verbatim (abridged in the middle; the shape is the point):
 silos_http_requests_total_total{method="GET",path="/healthz",status="200"} 1
 silos_http_requests_total_total{method="GET",path="/version",status="200"} 1
 silos_http_requests_total_total{method="GET",path="/healthz/deep",status="401"} 1
-silos_http_requests_total_total{method="POST",path="/auth/token",status="200"} 1
+silos_http_requests_total_total{method="POST",path="/api/auth/token",status="200"} 1
 silos_http_requests_total_total{method="GET",path="/healthz/deep",status="200"} 1
 # HELP silos_http_request_duration_seconds Latency of HTTP requests handled by the SILOS backend.
 # TYPE silos_http_request_duration_seconds histogram
@@ -421,10 +478,10 @@ reset on restart and are not shared between workers.
 
 | Symptom | Likely cause | Action |
 | --- | --- | --- |
-| `ModuleNotFoundError: No module named 'fastapi'` | `backend` imported without the server deps | `pip install fastapi uvicorn httpx cryptography openpyxl` (§1.2) |
+| `ModuleNotFoundError: No module named 'fastapi'` | the package was installed without its declared dependencies (e.g. `--no-deps`, or a partial wheel) | `pip install -e .` — `fastapi` is a declared runtime dependency (§1.2), so this should not happen on a clean install |
 | `ModuleNotFoundError: No module named 'llama_cpp'` | optional LLM binding absent | Expected. Either `pip install llama-cpp-python` or ignore: the semantic worker is skipped. See §5.1. |
 | `OSError: silos: outbound sockets are blocked` | air-gap guard is working as designed | Do nothing. If you genuinely need egress (cloud connectors), set `SILOS_ALLOW_NETWORK=1` and accept the loss of the air-gap property. |
-| `429` on `/auth/token` | 5 attempts/min/IP exceeded | Wait 60 s, or raise `SILOS_AUTH_RATELIMIT_MAX`. |
+| `429` on `/api/auth/token` | 5 attempts/min/IP exceeded | Wait 60 s, or raise `SILOS_AUTH_RATELIMIT_MAX`. |
 | `401` on `/healthz/deep` | no/invalid bearer token | Re-issue the token. If tokens stop working after every restart, `SILOS_API_SECRET` is unset. |
 | `403 {"error":{"code":"SILOS_E008"...}}` | CSRF token missing/invalid | Browser client: send the `silos_csrf` cookie value in `X-CSRF-Token`. See §3.3. |
 | `401 {"error":{"code":"SILOS_E004"...}}` | missing/invalid `Authorization` header | `Authorization: Bearer <token>`, not the raw token. |
@@ -596,13 +653,16 @@ again with a fresh `admin` + a new password file.
    (`silos_http_requests_total_total`), so a real Prometheus scrape will
    reject it. `/metrics` is fine for eyeballing and for a text-file
    collector; it is not drop-in compatible today.
-9. **`pyproject.toml` version (0.6.0) ≠ `silos.__version__` (0.1.0).**
-   `/version` and `/healthz/deep` report `0.1.0`. Do not use those
-   endpoints for fleet inventory until they are reconciled.
-10. **Five runtime dependencies are undeclared** (§1.2) and the optional
-    `llama-cpp-python` may need a compiler. Air-gapped installs should
-    pre-build wheels (`pip wheel -w vendor .`) — the repo already ships a
-    `vendor/` directory for this purpose.
+9. ~~**`pyproject.toml` version ≠ `silos.__version__`.**~~ — **closed.**
+   Both are bumped in the same commit and were re-measured in agreement
+   (`0.8.26`). `/version` and `/healthz/deep` now report that same value, so
+   they are usable for fleet inventory. Read the live number rather than this
+   document: `python -c "import silos; print(silos.__version__)"`.
+10. **The optional `llama-cpp-python` may need a compiler.** The five
+    "undeclared" runtime dependencies this item used to warn about are all
+    declared now (§1.2), so `pip install silos` serves the API unaided.
+    Air-gapped installs should still pre-build wheels (`pip wheel -w vendor .`)
+    — the repo already ships a `vendor/` directory for this purpose.
 11. **`SILOS_DATA_ROOTS` uses `os.pathsep`** — `;` on Windows, `:` on POSIX.
     A Windows path containing `:` (`C:\data`) is fine as a *value* but the
     separator is the platform's.

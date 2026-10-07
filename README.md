@@ -300,15 +300,19 @@ Stated plainly, because you will find them anyway. The full list,
 verified against the code, is in
 [`docs/LOOSE_ENDS.md`](docs/LOOSE_ENDS.md).
 
-* **`weave.json` is deterministic in content, not in ordering.** The
-  decisions are reproducible now that the SLM is opt-in: run the
-  bundled fixtures twice and you get the same 23 `MATCH`, the same 5
-  `CANDIDATE_LIKELY`, the same 541 evidence records, and the two files
-  are identical once the lists are sorted. The files as written are not
-  byte-identical, because the workers run in a thread pool and the graph
-  is filled in completion order. A `diff` between two runs therefore
-  shows reordering, not disagreement — sort before you compare, or hash
-  the sorted form.
+* **`weave.json` is now byte-reproducible; `audit.jsonl` cannot be.** This
+  one used to say the opposite and was wrong. Two `silos verify` runs on the
+  bundled fixtures produce **11 of the 12 top-level artefacts byte for byte
+  identical, `weave.json` included**. Before v0.8.24 the orchestrator filled
+  the evidence graph in completion order and the files genuinely did differ;
+  it now consumes the worker futures in submission order, so the ordering is
+  fixed rather than merely sortable. The twelfth is `audit.jsonl`, which
+  carries a wall-clock timestamp and an ephemeral Ed25519 signing key and
+  therefore *cannot* be byte-identical between runs — its `prev`/`pub` hash
+  chain differs even when every decision payload is identical. The
+  `compliance/` documents also embed their generation timestamp. So: compare
+  the eleven, and treat `audit.jsonl` as a chain to verify, not a file to
+  diff.
 * **`LateralWorker` is still not a two-hop traversal**, but it no longer
   claims to be one in its output. It used to emit an ungated `PATTERN`
   with `score=0.0` for all 595 pairs on the bundled fixtures, which made
@@ -316,7 +320,10 @@ verified against the code, is in
   yes, with a value of zero. It now gates on shared column shape (same
   detected type, overlapping value-length range) and says nothing when
   the gate does not pass: 33 emissions on those same fixtures instead of
-  595. A real two-hop walk still needs the partially-built evidence
+  595. Note the denominator, which has also changed: the bundled fixtures now
+  score **363 candidate pairs**, so the 595 quoted above is the old, larger
+  pair count and is history rather than the current run. A real two-hop
+  walk still needs the partially-built evidence
   graph inside `evidence()`, which the `Worker` protocol does not
   expose. That is a protocol change, not a worker change, and it has not
   been made.
