@@ -53,6 +53,28 @@ from .security.air_gap import install_air_gap_guard as _install_air_gap_guard
 
 _install_air_gap_guard()
 
+
+# ---------------------------------------------------------------------------
+# Console guard — the CLI must never die on a character it chose to print.
+# ---------------------------------------------------------------------------
+# v0.8.21: a smoke pass ran `silos inspect` on Windows and got exit code 1
+# with no output at all, because the line printed `rows≈` and the console
+# was cp1252. A user on a default Windows terminal saw a traceback instead
+# of a result, and the command that was supposed to answer "can silos read
+# this file?" was the one that crashed.
+#
+# Two `≈` and two `≥` were replaced with ASCII so the default path is
+# clean. This is the second layer, and it is the one that holds: an ASCII
+# console cannot encode non-ASCII output, so re-pointing stdout with
+# `errors="replace"` makes the next accidental `→` render as `?` instead
+# of killing the command. Losing a glyph is a cosmetic bug; losing the
+# command is not.
+try:
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+except (AttributeError, ValueError):  # pragma: no cover - exotic stdout
+    pass
+
 from . import __version__
 from .connectors import open_silo  # noqa: F401 - triggers registration
 from .fabric.routes_to_sql import DIALECTS as _FACTORY_DIALECTS  # noqa: F401
@@ -359,7 +381,7 @@ def cmd_inspect(args: argparse.Namespace) -> int:
     try:
         assets = c.assets()
         for a in assets:
-            print(f"[{a.silo}] {a.name}  ({a.kind})  rows≈{a.row_count}  cols={len(a.columns)}")
+            print(f"[{a.silo}] {a.name}  ({a.kind})  rows~{a.row_count}  cols={len(a.columns)}")
             for col in a.columns:
                 print(f"    - {col}")
     finally:
@@ -864,7 +886,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
 
     if n_match < args.expect_matches:
         print(
-            f"[verify] FAIL: only {n_match} MATCH pair(s); expected ≥ {args.expect_matches}.",
+            f"[verify] FAIL: only {n_match} MATCH pair(s); expected >= {args.expect_matches}.",
             file=sys.stderr,
         )
         return 1
