@@ -27,6 +27,11 @@ classifiers = [
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    # v0.8.33: 3.14 was omitted while being the version the suite has
+    # run on longest. An under-claimed classifier list is not a safety
+    # problem, but it is a false statement about the package, and this
+    # project's rule is that none of them should ship.
+    "Programming Language :: Python :: 3.14",
     "Topic :: Database",
     "Topic :: Office/Business :: Financial",
 ]
