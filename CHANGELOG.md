@@ -75,6 +75,50 @@ the reasoning "reproducing licence text from memory is worse than
 pointing at the source". That reasoning was right; the gap was that
 nobody fetched the source.
 
+### 0.8.29 — the data-root boundary can no longer be talked out of its job
+
+**No tag.**
+
+Two escapes, both proven by execution.
+
+**A remote-looking DSN read outside the root and wrote outside it.**
+`sqlalchemy:sqlite:///file:C:/.../victim.db?mode=rwc&uri=true` was
+ACCEPTED, then read an SSN and salary from outside the data root and
+created a file there. Mechanism, measured: `make_url(...).database` is
+`file:C:/x` — SQLAlchemy drops the leading slash as an empty authority,
+which is why `file:` survived to reach SQLite as a URI filename. The
+check joined that string onto the root while the driver opened the path
+it named. The boundary now decides on the driver's actual file and
+**rewrites the DSN to the path it checked**, so the two readings cannot
+diverge.
+
+**A remote scheme was treated as "there is no local file to govern".**
+That reason was wrong: `cloud.py` reads `credentials_path` (bigquery)
+and `private_key_path` (snowflake) straight out of the URI. The
+parameter list is now declared in `cloud.py`, next to the reads, and
+`app.py` reads the declaration instead of assuming.
+
+Before, both cloud vectors were refused by a **missing driver**. After,
+by the **boundary** — and the tests name the layer, because "the request
+failed" and "the control held" are not the same claim.
+
+### 0.8.28 — `mode=ro` is unconditional, so "enforced by the driver" is a fact
+
+**No tag.**
+
+`?mode=rwc` came back genuinely read-write because
+`_force_readonly_sqlite` returned early when the caller supplied a
+`mode`, on the reasoning that an explicit mode is the operator's
+choice. A supplied `mode` is a downgrade attempt, not a preference.
+Every SQLite URL behind this connector is now forced to
+`file:...;mode=ro&uri=true`, overriding the caller and logging what it
+overrode. Proof is taken through the raw DBAPI handle, where
+`before_cursor_execute` never fires, so only SQLite can answer.
+
+Also fixed: a caller-supplied `mode=...&uri=true` could not open the
+silo at all, and `:memory:` was exempt from the guard — a writable
+handle with a rationalisation.
+
 ### 0.8.22 - a broken source said so in the driver's vocabulary
 
 **No tag.**
