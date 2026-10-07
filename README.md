@@ -224,7 +224,7 @@ different questions:
 
 ```bash
 pip install -e .[dev]
-pytest                      # 489 tests
+pytest                      # 510 tests
 ruff check .
 cd frontend && npm install && npm run build
 ```
@@ -254,21 +254,37 @@ request.
 
 ## Known limitations
 
-Stated plainly, because you will find them anyway:
+Stated plainly, because you will find them anyway. The full list,
+verified against the code, is in
+[`docs/LOOSE_ENDS.md`](docs/LOOSE_ENDS.md).
 
-* `LateralWorker` still contributes a blanket, ungated medium to every
-  pair, which inflates the `medium_count >= 2` threshold. It is not a
-  real two-hop traversal.
-* The cloud connectors are covered by tests against fake cursors; the
-  real drivers are not exercised here.
-* The LLM tie-breaker costs 3–60 s per call on CPU. It is a tie-breaker
-  for a handful of pairs, not a matcher.
-* The rate limiter and the audit denylist live in process memory. A
+* **The orchestrator is not yet deterministic.** The semantic worker
+  auto-loads a GGUF when one exists on disk, so the same command gave
+  23 MATCH in 4 s on one machine and 143 MATCH in ~13 minutes on
+  another. The local LLM is a tie-breaker by design; making it an
+  explicit opt-in is tracked for v0.7.6.
+* `LateralWorker` is not a two-hop traversal. It emits an ungated
+  medium for every pair, which inflates the `medium_count >= 2`
+  threshold.
+* **No inference log.** Each SLM call is not recorded with its input
+  hash, prompt, output or effect on the decision.
+* **No encryption at rest, and no secure deletion.** The compliance
+  documents say so rather than claiming otherwise.
+* **The route exporters do not exist.** `silos/fabric/` and
+  `silos/extractors/` are stubs: no dbt / Cypher / Power BI output, no
+  PDF / DOCX / OCR ingestion.
+* **No `FrameworkWorker`.** The Knowledge Framework YAML is ingested
+  but nothing consumes it.
+* The cloud connectors are covered against mocked cursors; their
+  drivers are not exercised here.
+* The master prompt mandates Mistral-7B and DeepSeek-R1 as SLM-1 and
+  SLM-2. SILOS ships a 1.7B EuroLLM instead, because the mandated
+  models are heavier than a laptop-class, EU-hosted deployment. That
+  is a deliberate deviation, not a fulfilment.
+* The rate limiter and the logout denylist live in process memory; a
   multi-worker deployment needs shared state for both.
 * `backend/` is distributed as a top-level package, which is a
   namespace collision hazard in site-packages.
-
----
 
 ## Licence
 

@@ -1,87 +1,121 @@
 # silos — Open items
 
-> What is **not** done, as of v0.7.4. Regenerated from the code, not
-> carried forward from a sprint plan: every item below was checked.
+> What is **not** done, as of v0.7.5. Every item below was checked
+> against the code; nothing here is carried forward from a plan.
 >
-> Superseded entries are listed at the end so nobody re-adds them.
+> This file previously claimed "everything in Sprints 1–6 is
+> implemented", listing dbt / Cypher / Power BI / Tableau / Looker
+> route exporters and a `FrameworkWorker`. None of them existed:
+> `silos/fabric/` and `silos/extractors/` contain only an
+> `__init__.py`, and no `class FrameworkWorker` exists anywhere. A
+> false open-items file is worse than none — it invites someone to
+> rebuild what exists and to assume what does not.
 
-## Shipped since the sprint plan
+## Shipped
 
-For reference, the original sprint list in this file is obsolete.
-Everything in Sprints 1–6 is implemented:
+Everything here was verified in the working tree:
 
-* all eight matching workers (`DistributionWorker`, `TemporalWorker`,
-  `LateralWorker`, `StructuralWorker`, `EmbeddingWorker`, …)
-* SQL and cloud connectors (Postgres/MySQL/MSSQL/Oracle via
-  SQLAlchemy; Snowflake, BigQuery, Databricks)
-* Knowledge Framework intake, `FrameworkWorker`, translation tables
-* dbt / SQL / Cypher / Power BI / Tableau / Looker route exporters
-* the Next.js front-end, the FastAPI back-end, the local Cytoscape map
-* the Ed25519-signed audit log, DPIA / DPA / Annex IV generators, the
-  air-gap report
-
----
+* **Matching** — eight workers with real evidence
+  (`IdentifierWorker`, `ValueOverlapWorker`, `DistributionWorker`,
+  `TemporalWorker`, `LateralWorker`, `StructuralWorker`,
+  `EmbeddingWorker`, `SemanticWorker`), the promotion rules, and
+  negative evidence that vetoes.
+* **Connectors** — csv/tsv, json, sqlite, parquet, xlsx, and SQL
+  (Postgres/MySQL/MSSQL/Oracle via SQLAlchemy) plus Snowflake,
+  BigQuery and Databricks. All self-registering; none unavailable.
+* **Pipeline** — `weave`, `export`, `map`, `verify`, artefacts, the
+  signature cache.
+* **Compliance** — Ed25519-signed hash-chained audit log, DPIA / DPA /
+  Annex IV generators, and readiness scores computed from the run.
+* **Security** — the air-gap guard with an honest `probe()`, CSP
+  without `unsafe-inline`, RBAC with an executable role matrix,
+  token revocation, rate limiting that resists header rotation.
+* **Server** — FastAPI backend, Next.js UI in two layers, session
+  guard and sign-in, packaged fixtures.
 
 ## Not done
 
-### Declared but never emitted
+### Route exporters (§9) — `silos/fabric/` is a stub
 
-`EvidenceType` in `silos/core.py` declares two values no worker ever
-produces:
+`routes_to_dbt.py`, `routes_to_sql.py`, `routes_to_cypher.py`,
+`routes_to_powerbi.py`, `routes_to_tableau.py`,
+`routes_to_looker.py` are all absent; the package holds a 99-byte
+`__init__.py`. Likewise the OpenMetadata, Great Expectations and
+Soda exporters.
 
-* `LATERAL_2HOP` — listed in `STRONG_EVIDENCE`, so it would promote on
-  its own if it ever fired. `LateralWorker` emits `PATTERN` instead.
-* `FRAMEWORK_GUIDED` — the Knowledge Framework YAML is ingested and
-  the intake artefacts are written, but no worker consumes the
-  framework to emit this.
+### Document extractors — `silos/extractors/` is a stub
 
-Both are dead weight in the promotion table. Either implement them or
-remove them; leaving them suggests a capability the product does not
-have.
+`pdf.py`, `docx.py`, `ocr.py` do not exist.
 
-### `FK_STRUCTURAL` can only fire by accident
+### `FrameworkWorker` (§8)
 
-`StructuralWorker` needs `extras["bloom"]` on both column metas, and
-the orchestrator never computes it — the Bloom pre-pass is documented
-in the orchestrator docstring but not implemented. So the only reason
-`FK_STRUCTURAL` appears in any output is when a caller builds metas by
-hand. It is in `STRONG_EVIDENCE`, so on a real run it is unreachable.
+The Knowledge Framework YAML is ingested and its artefacts are
+written, but no worker consumes the framework to emit
+`FRAMEWORK_GUIDED` evidence. The evidence type itself was removed in
+v0.7.5 rather than left declared and unreachable.
 
-### Cloud connectors are verified against fakes
+### Determinism of the orchestrator (§2.5)
 
-Snowflake, BigQuery and Databricks have no live test: their drivers are
-not installed here and were judged too heavy to pull. What is covered
-is identifier validation, statement construction and asset iteration
-with mocked cursors. The SQLAlchemy connector *is* tested against a
-real SQLite engine, including the read-only contract.
+Being fixed in v0.7.6: the semantic worker auto-loads a GGUF when
+one exists on disk, so the same command yields 23 MATCH in 4 s on one
+machine and 143 MATCH in ~13 min on another. The orchestrator must
+be deterministic, with the LLM as an explicit opt-in referee.
+
+### `LateralWorker` is not a two-hop traversal
+
+It emits an ungated `PATTERN` record with `score=0.0` for **every**
+pair — 595 of 595 in a measured run — which contributes one blanket
+medium and inflates the `medium_count >= 2` threshold. It needs
+gating or a real implementation.
+
+### Inference logging (§2.8)
+
+No append-only record of each SLM inference: no input hash, no
+prompt, no output, no impact on the decision. The reported model
+label is an alias rather than the GGUF actually loaded.
+
+### Encrypt-at-rest and secure deletion (§2.12)
+
+Not implemented. The generated compliance documents previously
+*asserted* both; that is being corrected so the bundle stops
+claiming safeguards it cannot evidence.
+
+### Cloud connectors verified against fakes
+
+Snowflake, BigQuery and Databricks are covered with mocked cursors
+only; their drivers are not installed here. The SQLAlchemy connector
+*is* exercised against a real SQLite engine, including the read-only
+contract.
 
 ### Performance
 
 * The LLM tie-breaker costs 3–60 s per inference on CPU with the 1.7B
   GGUF. Fine for a handful of tie-breaks, useless as a matcher.
 * `llama-cpp-python` publishes no Windows wheel, so the `llm` extra
-  needs CMake and a C toolchain. `pip install silos[all]` excludes it
+  needs CMake and a C toolchain; `pip install silos[all]` excludes it
   for that reason.
 
 ### Process-shaped limits
 
-* The rate limiter and the logout denylist live in process memory. A
+* The rate limiter and the logout denylist live in process memory; a
   multi-worker deployment needs shared state for both.
 * The API secret defaults to a random per-process value, so every
-  restart invalidates every issued token. Set `SILOS_API_SECRET`.
+  restart invalidates every token. Set `SILOS_API_SECRET`.
 * `backend/` is distributed as a top-level package — a namespace
-  collision hazard in `site-packages`. Moving it under `silos/` is a
-  large but mechanical change.
+  collision hazard in `site-packages`.
 
 ### Verification still owed
 
-* No screen reader was available on this host. ARIA was verified
+* No screen reader was available on this host; ARIA was verified
   structurally, never by listening to it.
 * The GitHub Actions workflow has never executed — it needs a Linux
-  runner and the account is flagged.
-* `tools/full_report.py` predates the v0.7.x work; prefer the four
-  targeted verifiers (`_verify_wheel_install`, `_verify_readme`,
-  `_verify_audit_chain`, `_verify_csp`).
+  runner.
+* The master prompt mandates Mistral-7B (SLM-1) and DeepSeek-R1
+  (SLM-2). SILOS ships with a 1.7B EuroLLM instead, on the grounds
+  that the mandated models are heavier than a laptop-class,
+  EU-hosted deployment. That is a deliberate deviation, not a
+  fulfilment, and should be decided explicitly before any
+  procurement.
 
 ---
 
