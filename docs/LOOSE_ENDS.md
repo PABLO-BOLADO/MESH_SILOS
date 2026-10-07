@@ -193,8 +193,18 @@ cannot be evaluated without it — a larger change than a filter.
   (no `.venv`, `node_modules`, `__pycache__`, `models/`, `data/`,
   `.gguf`, keys). Built through `setuptools.build_meta` on the 3.11
   interpreter rather than the `build` frontend, which is not installed
-  here. Still unverified: `pip install silos[all]` resolution against
-  PyPI, and Python 3.12/3.13 installs — both need network.
+  here.
+
+  The extracted contents import and report `silos 0.8.17` on Python
+  3.11.15, 3.12.13 and the project `.venv` — with **stub modules**
+  standing in for the third-party dependencies, because pip cannot
+  resolve them without network. So this proves the packaging decisions
+  (what is in the wheel and where), **not** that the dependency stack
+  installs or that the app runs on a fresh machine.
+
+  Still unverified: `pip install silos[all]` resolution against PyPI,
+  and Python 3.13 — both need network or an interpreter that is not
+  installed.
 * **`LICENSE` is a notice, not the licence.** It names EUPL-1.2 and
   links to the official text, which is the customary copyleft notice —
   but EUPL-1.2 §1 conditions use on copying the Licence, and the text
