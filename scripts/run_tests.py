@@ -41,7 +41,15 @@ from pathlib import Path
 # Tests run with network access permitted for the test process itself
 # (pyarrow / sqlite drivers may touch sockets internally). The CLI's
 # air-gap guard is re-applied in the dedicated test for it.
-os.environ.setdefault("Silos_ALLOW_NETWORK", "1")
+#
+# v0.8.18: this used to set ``Silos_ALLOW_NETWORK``, which is the
+# misspelling the retired CLI guard read. The canonical guard never
+# saw it, so the line was a no-op that looked like it opened a hatch.
+# It is removed rather than corrected: setting the real
+# ``SILOS_ALLOW_NETWORK=1`` would disable the guard for the whole run
+# and ``tests/unit/test_air_gap.py`` asserts that it is installed.
+# Individual tests that need a socket already set it themselves.
+os.environ.pop("Silos_ALLOW_NETWORK", None)
 
 
 ROOT = Path(__file__).resolve().parent.parent

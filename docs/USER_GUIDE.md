@@ -34,8 +34,9 @@ silos verify                 # end-to-end check
 ```
 
 `silos` refuses outbound network connections by default.
-Set `Silos_ALLOW_NETWORK=1` in your own tooling (not in silos)
-if you really need to disable the guard for testing.
+Set `SILOS_ALLOW_NETWORK=1` in your own tooling (not in silos)
+if you really need to disable the guard for testing. The casing is
+exact — the guard reads `SILOS_ALLOW_NETWORK` and nothing else.
 
 ## Outputs
 

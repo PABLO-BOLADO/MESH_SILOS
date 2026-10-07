@@ -2,10 +2,14 @@
 
 ## Local-first
 
-`silos` never makes outbound network connections. The
-`silos.cli` module installs a guard at import time that replaces
-`socket.socket` with a hardened version that raises `OSError` on
-any attempt to open a TCP or UDP socket. To verify:
+`silos` makes no outbound network connections. The canonical guard in
+`silos/security/air_gap.py` patches four socket entry points —
+`socket.create_connection`, `socket.socket.connect`,
+`socket.socket.connect_ex` and `socket.getaddrinfo` — and raises
+`AirGapViolation` on any attempt. It is installed by importing
+`silos.cli`, before any module that could open a socket is loaded.
+
+To verify:
 
 ```
 silos check-air-gap
@@ -17,30 +21,53 @@ or programmatically:
 from silos.security.air_gap import probe
 
 report = probe()
-assert report.ok
+assert report.ok          # == report.blocked
+assert report.escape_hatch is None
 ```
+
+**What this guard does not cover, stated so the claim is not read as
+wider than it is.** `socket.gethostbyname`, `gethostbyname_ex`,
+`gethostbyaddr` and `getnameinfo` are **not** patched; they appear in
+`silos.security.air_gap.UNGUARDED_ENTRY_POINTS`, and both `probe()` and
+`status()` report them so the gap is visible rather than implied away.
+`socket.connect_ex` is patched but cannot be probed behaviourally — it
+signals refusal by returning an errno — so it is verified structurally.
 
 ## Read-only on user data
 
-Connectors are read-only by construction. The SQLite connector opens
-files with `mode=ro`; the CSV / JSON / Parquet connectors open
-files only for the duration of one `iter_rows` / `values` call.
-The connector `Protocol` (`silos/connectors/base.py`) deliberately
-omits any write method.
+Read-only is enforced by the driver, not by a guard function. The SQLite
+connector opens files with `mode=ro`, so a write fails inside SQLite
+itself; SQL-backed silos go through a `before_cursor_execute` hook that
+raises `ReadOnlyViolationError`; the CSV / JSON / Parquet connectors have
+no write path to guard at all. The connector `Protocol`
+(`silos/connectors/base.py`) deliberately omits any write method.
 
-To opt out of the network guard for tests, set
-`Silos_ALLOW_NETWORK=1` in the environment **before** importing
-`silos.cli`.
+`ReadOnlyError` is the *declared* contract every connector must honour.
+No connector currently raises it, because each one is closed by a
+stronger mechanism instead.
+
+## The escape hatch — and its spelling
+
+To opt out of the network guard for tests, set **`SILOS_ALLOW_NETWORK=1`**
+in the environment **before** importing `silos.cli`. That exact casing
+matters: the guard reads `SILOS_ALLOW_NETWORK` and nothing else.
+
+> This is worth stating because it was the bug. An earlier version of
+> this file documented `Silos_ALLOW_NETWORK`, and `silos/cli.py` shipped a
+> duplicate guard gated on that same misspelling — so the real guard was
+> never installed on the console-script path, and `getaddrinfo` performed
+> genuine DNS lookups that left the machine. Fixed in v0.8.8.
 
 ## Compliance posture (designed for, not certified to)
 
-* **RGPD + LOPDGDD**: data minimisation (we never materialise),
-  purpose limitation (artefacts are user-chosen), auditor-first
-  explanations on every match.
-* **EU AI Act**: every SLM inference is logged with input hash,
-  prompt, output, model version, decision impact. Sprint 1 has
-  no SLM; the infrastructure is in place for Sprint 3.
-* **ENS-media**: outbound network blocked, signed audit log
+* **RGPD + LOPDGDD**: purpose limitation (artefacts are user-chosen),
+  minimisation (nothing beyond the promoted crosswalk is written),
+  auditor-first explanations on every match.
+* **EU AI Act**: every SLM inference is logged with input hash, prompt,
+  output, model label and decision impact. The reasoner is **opt-in** —
+  no model, no `SEMANTIC` evidence, and every promotion decided by the
+  deterministic workers alone.
+* **ENS-media**: outbound network blocked, signed hash-chained audit log
   shipped in 0.2.
 * **ENS-alto**, **ISO 27001**, **SOC 2**: future work.
 
@@ -62,18 +89,33 @@ trabajador, empleado_rrhh
 
 Any column whose header matches a pattern is flagged `PAYROLL`. The
 `promotion()` rule in `silos/core.py` returns `EXCLUDED` for any
-pair containing `EXCLUSION` evidence.
+pair containing `EXCLUSION` evidence, and the guard is **column-level**:
+a pair with a payroll column on either side is never promoted, not
+merely a pair of the same column with itself.
 
-## GDPR Art. 9 reduction
+## GDPR Art. 9 — blocked, not pseudonymised
 
-Health, ideology, sexual orientation, biometric, criminal records,
-racial / ethnic origin — detected by combined header + content
-heuristics and reduced to pseudonymised statistics. The
-`SPECIAL_PATTERNS` catalogue in `silos/core.py` lists the keywords;
-the `pii_for()` function in `silos/profilers/pii.py` decides when
-they fire.
+Health, ideology, sexual orientation, biometric and criminal-record
+columns, plus racial or ethnic origin, are detected by combined header +
+content heuristics (`SPECIAL_PATTERNS` in `silos/core.py`, decided by
+`pii_for()` in `silos/profilers/pii.py`) and promoted as `REDUCED`.
+
+**They are blocked from promotion. They are not pseudonymised.** No
+pseudonymisation routine exists anywhere in the code base, so the only
+available mitigation is exclusion, and the compliance documents say so
+under `NOT_IMPLEMENTED.pseudonymisation` rather than implying a control
+that is not there.
+
+A `REDUCED` pair cannot reach an artefact: `silos export` and `silos map`
+route every writer through one filter, so a promoted crosswalk contains
+none — and a promoted pair's own column headers are the special-category
+signal, which is why the filter is column-level rather than value-level.
 
 ## Reporting a vulnerability
+
+**The contact address below is still a placeholder.** Replace it with a
+real monitored mailbox before publishing; a security policy with no way
+to reach you is worse than one that admits it has none.
 
 Email `security@silos.example.invalid` (placeholder) with the
 affected version, a reproducible PoC, and the impact. We aim to
