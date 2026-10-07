@@ -125,6 +125,23 @@ class SignatureCache:
         file_sha256: str,
         signature: DistSignature,
     ) -> None:
+        """Persist one signature.
+
+        P0 (2026-10) — LATENT LEAK PATH, dormant but real.
+        ``DistSignature.to_dict()`` copies ``sample_redacted`` verbatim,
+        so every row value this cache stores is written to SQLite in
+        cleartext under a field name that claims it was redacted. It is
+        not reachable from the shipped CLI today only because
+        ``OrchestratorConfig.cache_path`` defaults to ``None``; any
+        caller that sets it turns this into a file of personal data.
+
+        Not redacted here on purpose. A cache *hit* returns the
+        signature straight back to the workers, so masking on write
+        would silently degrade matching on every run after the first —
+        see the note in :mod:`silos.profilers.stats`. The durable fix is
+        the ``sample_redacted`` -> ``sample_values`` rename, after which
+        this becomes honest naming rather than a lie.
+        """
         payload = json.dumps(signature.to_dict(), sort_keys=True, ensure_ascii=False)
         with self._lock:
             self._conn.execute(

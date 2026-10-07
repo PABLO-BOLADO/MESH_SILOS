@@ -77,7 +77,7 @@ from .viz import write_map_html
 #: ``NO`` (no promotion), ``REDUCED`` (GDPR Art. 9 special category) or
 #: ``EXCLUDED`` (payroll hard exclusion).
 #:
-#: v0.9.0: ``cmd_export`` used to hand the **unfiltered** pair list to
+#: P0 (Art. 9 export leak): ``cmd_export`` used to hand the **unfiltered**
 #: every artefact writer, so a ``REDUCED`` pair on an Art. 9 column
 #: (``orientacion_sexual``, ``religion``, ``diagnostico``) and an
 #: ``EXCLUDED`` payroll pair (``nomina_bruta``, ``irpf``) were written
@@ -574,7 +574,7 @@ def cmd_export(args: argparse.Namespace) -> int:
     behaviour, and `export` never fails because a warehouse dialect is
     missing.
 
-    v0.9.0: every artefact writer below is handed `promoted`, not
+    P0 (Art. 9 export leak): every artefact writer below is handed
     `pairs`. This is the GDPR Art. 9 fix — see
     :data:`PROMOTED_PROMOTIONS`. The two places that still receive the
     full list are deliberate and each is reasoned in place below: the
@@ -678,7 +678,7 @@ def cmd_export(args: argparse.Namespace) -> int:
 def cmd_map(args: argparse.Namespace) -> int:
     """Render the offline map.html from the promoted subset only.
 
-    v0.9.0: this passed every pair, so `silos map` rendered REDUCED
+    P0 (Art. 9 export leak): this passed every pair, so `silos map` rendered REDUCED
     (Art. 9) and EXCLUDED (payroll) edges into a shareable HTML file even
     after ``cmd_export`` had been fixed. It is the second command that
     hands pairs to a writer, so it takes the same filter.

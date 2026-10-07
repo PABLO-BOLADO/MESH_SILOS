@@ -135,10 +135,23 @@ class IdentifierWorker:
                 worker_id=self.worker_id,
                 score=0.85,
                 rationale=(
-                    f"Cross-country national ID pair: {lc.value!r} ↔ {rc.value!r}. "
+                    f"Cross-country national ID pair: {lc.value!r} ↔ "
+                    f"{rc.value!r}. {self._shape(left)}; {self._shape(right)}. "
                     "Sample patterns match the same role even though the "
                     "national format differs."
                 ),
                 evidence_type=EvidenceType.IDENTIFIER,
-                extras={"kind": _CROSS[key]},
+                extras={
+                    "kind": _CROSS[key],
+                    "left_ctype": lc.value,
+                    "right_ctype": rc.value,
+                    # Same rule as the same-ctype branch above: the
+                    # rationale reaches weave.json and the map tooltip,
+                    # so it has to say which pair it is about without
+                    # quoting either column's contents.
+                    "left_column": self._ref(left),
+                    "right_column": self._ref(right),
+                    "left_value_length": [left.signature.min_len, left.signature.max_len],
+                    "right_value_length": [right.signature.min_len, right.signature.max_len],
+                },
             )
