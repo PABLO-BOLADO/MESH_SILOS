@@ -19,8 +19,11 @@ promotions are produced by ``gdpr_art9_guard`` and ``payroll_guard`` in
 Every assertion reads the file the command actually wrote.
 
 What is deliberately NOT blocked is asserted in
-``TestResidualChannel`` rather than swept up here — a test that claims
+``TestWhereTheControlLives`` rather than swept up here — a test that claims
 a control which does not exist is worse than no test.
+
+The column-level half of this control (the Art. 9 guard used to be
+self-pair only) is covered in ``tests/unit/test_art9_cross_pair_blocking.py``.
 """
 
 from __future__ import annotations
@@ -407,21 +410,32 @@ class TestRouteExportersUnaffected(_ExportFixture):
 
 
 # ---------------------------------------------------------------------------
-# 5. The residual channel, asserted as NOT fixed.
+# 5. Where the control lives — and what is still NOT blocked.
 # ---------------------------------------------------------------------------
 
 
-class TestResidualChannel(unittest.TestCase):
-    """The promotion filter closes the pair-level leak only.
+class TestWhereTheControlLives(unittest.TestCase):
+    """This class used to pin the residual channel as expected behaviour.
 
-    ``gdpr_art9_guard`` emits its SPECIAL evidence as a *self*-pair
-    (``orchestrator.py`` step 3b), so a cross-pair between two Art. 9
-    columns is an ordinary pair with ordinary evidence and can still be
-    promoted. A fixture that produces one, so this file documents the
-    limit of the control instead of hiding it.
+    It asserted that ``gdpr_art9_guard`` emitted its SPECIAL evidence as a
+    *self*-pair, so a cross-pair between two Art. 9 columns promoted
+    normally. That was true and it was the open channel. The guard is now
+    column-level (``orchestrator._guard_protected_columns``) and the measured
+    cross-pair is covered end-to-end in
+    ``tests/unit/test_art9_cross_pair_blocking.py``.
+
+    What remains true — and is asserted here rather than hidden — is that
+    ``CandidatePair.promotion`` is an *evidence* rule. It reads the evidence
+    it is given; it does not, and cannot, re-derive whether a column is
+    special-category, because a :class:`ColumnRef` carries silo/asset/column
+    and no content signature. The guard's job is to supply that evidence.
     """
 
-    def test_a_promoted_pair_can_still_carry_a_special_column(self):
+    def test_promotion_rule_does_not_reclassify_columns_itself(self):
+        """True, and deliberate: the classifier needs a content signature
+        that ``ColumnRef`` does not hold. Re-deriving it here would mean a
+        second, header-only implementation that can disagree with
+        ``pii_for`` — which requires the content type too."""
         from silos.core import CandidatePair, ColumnRef, Evidence, EvidenceType
 
         art9 = ColumnRef("rrhh", "rrhh.csv", "orientacion_sexual")
@@ -431,28 +445,57 @@ class TestResidualChannel(unittest.TestCase):
             (Evidence("identifier_worker", 1.0, "same shape",
                       EvidenceType.IDENTIFIER),),
         )
-        self.assertEqual(promoted.promotion, "MATCH")
-
+        self.assertEqual(
+            promoted.promotion, "MATCH",
+            "CandidatePair.promotion now classifies columns itself. If this "
+            "assertion now fails, the guard may have moved into core.py and "
+            "the classifier may have been duplicated — check that before "
+            "relaxing it.",
+        )
         self.assertEqual(
             [p.promotion for p in promoted_pairs_of([promoted])], ["MATCH"],
-            "promoted_pairs() would let this MATCH through - which is "
-            "correct: it is a MATCH. The Art. 9 guard is self-pair only.",
+            "promoted_pairs() correctly lets this through: the promotion "
+            "filter is not a second classifier, and must not become one.",
         )
 
-    def test_only_self_pairs_are_blocked(self):
-        """Documents exactly what the guard covers."""
-        from silos.core import ColumnRef, Evidence, EvidenceType
+    def test_supplying_the_evidence_is_what_blocks_the_pair(self):
+        from silos.core import CandidatePair, ColumnRef, Evidence, EvidenceType
 
         special = Evidence("gdpr_art9_guard", 1.0, "Art. 9",
                            EvidenceType.SPECIAL)
         ref = ColumnRef("rrhh", "rrhh.csv", "orientacion_sexual")
         other = ColumnRef("crm", "crm.csv", "nombre")
-        from silos.core import CandidatePair
 
         self.assertEqual(
             CandidatePair(ref, ref, (special,)).promotion, "REDUCED")
         self.assertEqual(
             CandidatePair(ref, other, (special,)).promotion, "REDUCED")
+
+    def test_what_is_still_not_blocked(self):
+        """The honest remainder, stated rather than narrowed away.
+
+        A ``CandidatePair`` constructed outside ``weave()`` — by a third
+        party, or by ``EvidenceGraph.from_json_file`` rehydrating a
+        ``weave.json`` written by an unpatched SILOS — carries no guard
+        evidence and will promote on its own evidence. The orchestrator
+        guard is the control; nothing downstream re-checks the column class.
+        The end-to-end blocking is asserted in
+        ``tests/unit/test_art9_cross_pair_blocking.py``; this class only
+        records that the promotion rule itself is not the control.
+        """
+        from silos.core import CandidatePair, ColumnRef, Evidence, EvidenceType
+
+        art9 = ColumnRef("rrhh", "rrhh.csv", "nomina_bruta")
+        bank = ColumnRef("banco_es", "clientes", "cliente_id")
+        hand_built = CandidatePair(
+            art9, bank,
+            (Evidence("identifier_worker", 1.0, "same shape",
+                      EvidenceType.IDENTIFIER),),
+        )
+        self.assertEqual(
+            hand_built.promotion, "MATCH",
+            "a hand-built pair is still only as protected as its evidence",
+        )
 
 
 def promoted_pairs_of(pairs: list) -> list:

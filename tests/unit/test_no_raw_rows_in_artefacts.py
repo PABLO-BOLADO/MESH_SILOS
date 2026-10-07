@@ -5,7 +5,7 @@ Why this test exists
 The DPIA §1 asserts the artefacts carry "never row data" and that
 verify/export "write metadata only". That was false.
 
-``IdentifierWorker`` rendered ``signature.sample_redacted[0]`` into its
+``IdentifierWorker`` rendered ``signature.sample_values[0]`` into its
 evidence ``rationale``. Despite the field name that sample is **verbatim
 column content** — real emails, NIFs, IBANs and phone numbers, straight
 out of the silo. ``Evidence.to_dict()`` serialises the rationale into
