@@ -80,3 +80,13 @@ def _default_name(uri: str) -> str:
 
 def known_schemes() -> Iterable[str]:
     return tuple(sorted(_REGISTRY))
+
+
+#: Alias kept for callers that prefer a list-returning accessor.
+def registered_schemes() -> list[str]:
+    """Schemes that currently have a registered factory.
+
+    Public so callers can report what this install can actually open,
+    instead of discovering the gaps through runtime errors.
+    """
+    return sorted(_REGISTRY)

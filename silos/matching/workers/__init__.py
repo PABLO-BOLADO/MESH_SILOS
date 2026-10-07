@@ -14,5 +14,4 @@ from .value_overlap_worker import ValueOverlapWorker
 
 DEFAULT_WORKERS = (IdentifierWorker, ValueOverlapWorker)
 
-__all__ = ["IdentifierWorker", "ValueOverlapWorker", "Worker",
-           "DEFAULT_WORKERS"]
+__all__ = ["IdentifierWorker", "ValueOverlapWorker", "Worker", "DEFAULT_WORKERS"]

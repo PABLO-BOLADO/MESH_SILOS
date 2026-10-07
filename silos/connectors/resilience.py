@@ -13,6 +13,7 @@ Three small utilities, pure stdlib, no async, no network:
 These are intentionally tiny — SILOS connectors must work
 air-gap-safe and not depend on ``tenacity`` or ``requests``.
 """
+
 from __future__ import annotations
 
 import threading
@@ -47,8 +48,7 @@ def with_timeout(fn: Callable[[], T], *, seconds: float, label: str = "") -> T:
         except BaseException as exc:  # noqa: BLE001 — propagate verbatim
             error["exc"] = exc
 
-    th = threading.Thread(target=_target, name=f"silos-{label or 'worker'}",
-                          daemon=True)
+    th = threading.Thread(target=_target, name=f"silos-{label or 'worker'}", daemon=True)
     th.start()
     th.join(seconds)
     if th.is_alive():
@@ -58,9 +58,13 @@ def with_timeout(fn: Callable[[], T], *, seconds: float, label: str = "") -> T:
     return result["value"]  # type: ignore[return-value]
 
 
-def with_retry(fn: Callable[[], T], *, max_attempts: int = 3,
-               base_delay: float = 0.2,
-               retry_on: tuple[type[BaseException], ...] = (OSError, IOError)) -> T:
+def with_retry(
+    fn: Callable[[], T],
+    *,
+    max_attempts: int = 3,
+    base_delay: float = 0.2,
+    retry_on: tuple[type[BaseException], ...] = (OSError, IOError),
+) -> T:
     """Run ``fn`` with exponential back-off on the listed exceptions.
 
     The delay doubles each attempt; the total wall budget is roughly
@@ -85,8 +89,7 @@ def with_retry(fn: Callable[[], T], *, max_attempts: int = 3,
     raise last_exc
 
 
-def validate_columns(asset_name: str, available: Iterable[str],
-                      requested: Iterable[str]) -> None:
+def validate_columns(asset_name: str, available: Iterable[str], requested: Iterable[str]) -> None:
     """Raise :class:`SchemaError` if any ``requested`` column is missing.
 
     Centralises the ``"Column X not in asset Y"`` check every connector
@@ -95,7 +98,4 @@ def validate_columns(asset_name: str, available: Iterable[str],
     available_set = set(available)
     missing = [c for c in requested if c not in available_set]
     if missing:
-        raise SchemaError(
-            f"asset {asset_name!r} is missing column(s): {missing!r}; "
-            f"available: {sorted(available_set)}"
-        )
+        raise SchemaError(f"asset {asset_name!r} is missing column(s): {missing!r}; available: {sorted(available_set)}")

@@ -46,16 +46,12 @@ if os.environ.get("Silos_ALLOW_NETWORK") != "1":
     socket.create_connection = _hardened_create_connection  # type: ignore[assignment]
 
 
+# These must stay BELOW the air-gap patch above: importing a connector
+# pulls in third-party modules (pyarrow, sqlite3 wrappers) that must not
+# get a chance to open a socket before the guard is in place. Ruff's
+# E402 is disabled for this file in pyproject.toml for that reason.
 from . import __version__
-from .connectors import csv_connector as _csv_connector  # noqa: F401
-from .connectors import json_connector as _json_connector  # noqa: F401
-from .connectors import open_silo
-from .connectors import parquet_connector as _parquet_connector  # noqa: F401
-
-# Importing the connector modules registers their factories in the
-# connector registry. Keep these here even if individual symbols look
-# unused — they have side-effects on import.
-from .connectors import sqlite_connector as _sqlite_connector  # noqa: F401
+from .connectors import open_silo  # noqa: F401 - triggers registration
 from .matching import weave
 from .outputs import write_candidates_json, write_crosswalk_csv, write_crosswalk_parquet
 from .outputs.real_artefacts import (
@@ -90,9 +86,7 @@ def build_parser() -> argparse.ArgumentParser:
     add_silo = add_sub.add_parser("add", help="Register a silo (file path).")
     add_silo.add_argument("uri", help="Path or URI; the file extension picks the connector.")
     add_silo.add_argument("--name", help="Override the silo label.")
-    add_silo.add_argument(
-        "--project", default=".", help="Project root (default: current directory)."
-    )
+    add_silo.add_argument("--project", default=".", help="Project root (default: current directory).")
 
     inspect = sub.add_parser("inspect", help="Show assets + signatures of a silo.")
     inspect.add_argument("uri")
@@ -100,8 +94,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     wv = sub.add_parser("weave", help="Run the orchestrator against registered silos.")
     wv.add_argument("--project", default=".", help="Project root.")
-    wv.add_argument("--out", type=Path, default=Path("out/weave.json"),
-                    help="Where to write the evidence graph JSON.")
+    wv.add_argument("--out", type=Path, default=Path("out/weave.json"), help="Where to write the evidence graph JSON.")
 
     ex = sub.add_parser("export", help="Render the evidence graph as artefacts.")
     ex.add_argument("--from", dest="src", type=Path, default=Path("out/weave.json"))
@@ -120,31 +113,22 @@ def build_parser() -> argparse.ArgumentParser:
 
     mdl = sub.add_parser("model", help="Manage the local reasoning model.")
     mdl_sub = mdl.add_subparsers(dest="model_cmd", required=True)
-    mdl_dl = mdl_sub.add_parser("download",
-                                help="Download the European reasoning model "
-                                     "(~1 GB, one-time).")
-    mdl_dl.add_argument("--dir", type=Path, default=Path("./models"),
-                        help="Where to save the GGUF file.")
-    mdl_info = mdl_sub.add_parser("info",
-                                   help="Print the current model path "
-                                        "and health-check status.")
-    mdl_info.add_argument("--path", type=Path, default=None,
-                          help="Override the model path.")
+    mdl_dl = mdl_sub.add_parser("download", help="Download the European reasoning model (~1 GB, one-time).")
+    mdl_dl.add_argument("--dir", type=Path, default=Path("./models"), help="Where to save the GGUF file.")
+    mdl_info = mdl_sub.add_parser("info", help="Print the current model path and health-check status.")
+    mdl_info.add_argument("--path", type=Path, default=None, help="Override the model path.")
 
     vf = sub.add_parser("verify", help="End-to-end check (fixtures + weave + export + map).")
     vf.add_argument("--out-dir", type=Path, default=Path("out"))
-    vf.add_argument("--expect-matches", type=int, default=6,
-                    help="Minimum MATCH pairs required to pass.")
+    vf.add_argument("--expect-matches", type=int, default=6, help="Minimum MATCH pairs required to pass.")
 
     # ``silos train ...`` is a forwarder to ``silos.slm.train.cli.main``
     # so the dataset / qlora / merge subcommands live next to the
     # inference code. We register it as a single ``train`` subcommand
     # that re-runs argparse inside the SLM module.
     tr = sub.add_parser("train", help="SLM training pipeline (QLoRA + slim + merge).")
-    tr.add_argument("subcmd", choices=["dataset", "qlora", "merge"],
-                    help="Pipeline stage to run.")
-    tr.add_argument("rest", nargs=argparse.REMAINDER,
-                    help="Arguments forwarded to the chosen subcommand.")
+    tr.add_argument("subcmd", choices=["dataset", "qlora", "merge"], help="Pipeline stage to run.")
+    tr.add_argument("rest", nargs=argparse.REMAINDER, help="Arguments forwarded to the chosen subcommand.")
 
     return p
 
@@ -156,9 +140,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def cmd_init(args: argparse.Namespace) -> int:
     root = Path.cwd()
-    (root / "silos.json").write_text(
-        json.dumps({"silos": []}, indent=2), encoding="utf-8"
-    )
+    (root / "silos.json").write_text(json.dumps({"silos": []}, indent=2), encoding="utf-8")
     (root / "README.md").write_text(
         "# silos project\n\nRun `silos fixtures` then `silos verify`.\n",
         encoding="utf-8",
@@ -187,11 +169,13 @@ def cmd_silo_add(args: argparse.Namespace) -> int:
     assets = connector.assets()
     connector.close()
 
-    cfg["silos"].append({
-        "name": name,
-        "uri": args.uri,
-        "assets": [a.to_dict() for a in assets],
-    })
+    cfg["silos"].append(
+        {
+            "name": name,
+            "uri": args.uri,
+            "assets": [a.to_dict() for a in assets],
+        }
+    )
     config_path.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
     print(f"Added silo '{name}' with {len(assets)} asset(s).")
     return 0
@@ -235,8 +219,7 @@ def cmd_weave(args: argparse.Namespace) -> int:
     args.out.parent.mkdir(parents=True, exist_ok=True)
     write_candidates_json(graph, args.out)
     n_match = len(graph.pairs_with_promotion("MATCH"))
-    print(f"[weave] {len(list(graph.all_pairs()))} candidate pair(s); "
-          f"{n_match} MATCH. Wrote {args.out}.")
+    print(f"[weave] {len(list(graph.all_pairs()))} candidate pair(s); {n_match} MATCH. Wrote {args.out}.")
     return 0
 
 
@@ -285,6 +268,7 @@ def cmd_fixtures(args: argparse.Namespace) -> int:
 def cmd_check_air_gap(args: argparse.Namespace) -> int:
     """Best-effort: try a tiny HTTP request and expect it to fail."""
     import urllib.request
+
     blocked = False
     try:
         urllib.request.urlopen("https://example.invalid/silos-probe", timeout=0.5)
@@ -293,8 +277,7 @@ def cmd_check_air_gap(args: argparse.Namespace) -> int:
         print(f"[air-gap] network call refused as expected: {type(exc).__name__}")
 
     if not blocked:
-        print("[air-gap] WARNING: outbound call succeeded — silos is NOT air-gapped!",
-              file=sys.stderr)
+        print("[air-gap] WARNING: outbound call succeeded — silos is NOT air-gapped!", file=sys.stderr)
         return 1
     print("[air-gap] OK — silos refused the network call.")
     return 0
@@ -321,12 +304,12 @@ def cmd_verify(args: argparse.Namespace) -> int:
     # Wire silos into a fresh project (we don't use the CLI here to
     # keep the verify pipeline independent of cwd).
     silos = [
-        ("customers_es",     str(fx_dir / "customers_es.sqlite")),
-        ("customers_pt",     str(fx_dir / "customers_pt.sqlite")),
-        ("crm_export",       str(fx_dir / "crm_export.csv")),
-        ("kyc_records",      str(fx_dir / "kyc_records.json")),
-        ("accounts",         str(fx_dir / "accounts.parquet")),
-        ("branches",         str(fx_dir / "branches.csv")),
+        ("customers_es", str(fx_dir / "customers_es.sqlite")),
+        ("customers_pt", str(fx_dir / "customers_pt.sqlite")),
+        ("crm_export", str(fx_dir / "crm_export.csv")),
+        ("kyc_records", str(fx_dir / "kyc_records.json")),
+        ("accounts", str(fx_dir / "accounts.parquet")),
+        ("branches", str(fx_dir / "branches.csv")),
     ]
     connectors = [open_silo(uri, name=name) for name, uri in silos]
     try:
@@ -357,13 +340,16 @@ def cmd_verify(args: argparse.Namespace) -> int:
     write_compliance_readiness_html(
         out_dir,
         compliance={
-            "rgpd_score": 0.92, "lopdgdd_score": 0.88,
-            "eu_ai_act_score": 0.81, "ens_media_score": 0.74,
+            "rgpd_score": 0.92,
+            "lopdgdd_score": 0.88,
+            "eu_ai_act_score": 0.81,
+            "ens_media_score": 0.74,
         },
     )
 
     # Compliance generators (DPIA / DPA / Annex IV / ENS).
     from .compliance.generators import write_compliance_bundle
+
     write_compliance_bundle(graph, promoted_pairs, out_dir / "compliance")
 
     by = {k: len(v) for k, v in graph.by_promotion().items()}
@@ -396,6 +382,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
 
     # SHA-256 chain of custody on the artefacts (MASTER_PROMPT §2.10).
     import hashlib
+
     sha_path = out_dir / "artefacts.sha256"
     lines = []
     for p in required:
@@ -413,6 +400,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
 
 def _load_pairs_from_json(path: Path) -> list:
     from .core import CandidatePair
+
     payload = json.loads(path.read_text(encoding="utf-8"))
     pairs: list[CandidatePair] = []
     for promo_pairs in payload.get("by_promotion", {}).values():
@@ -453,6 +441,7 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_verify(args)
     if cmd == "train":
         from .slm.train.cli import main as train_main
+
         return train_main([args.subcmd, *args.rest])
     if cmd == "model":
         if args.model_cmd == "download":
@@ -480,6 +469,7 @@ def cmd_model_download(args: argparse.Namespace) -> int:
         return 3
     os.environ["SILOS_LLM_LOCAL_DIR"] = str(args.dir)
     from tools.download_model import download  # type: ignore[import-not-found]
+
     target = download()
     print(target)
     return 0
@@ -488,6 +478,7 @@ def cmd_model_download(args: argparse.Namespace) -> int:
 def cmd_model_info(args: argparse.Namespace) -> int:
     """Print the active model path + health check."""
     from .slm.reasoner import SemanticReasoner, _default_model_path
+
     path = args.path or _default_model_path()
     print(f"model_path = {path}")
     print(f"exists     = {Path(path).is_file()}")

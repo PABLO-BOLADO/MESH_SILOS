@@ -36,14 +36,16 @@ class CSVConnector:
             except StopIteration:
                 header = []
             rows = sum(1 for _ in reader)
-        return [SiloAsset(
-            silo=self.silo_name,
-            name=self._path.name,
-            kind="csv",
-            columns=tuple(header),
-            location=str(self._path),
-            row_count=rows,
-        )]
+        return [
+            SiloAsset(
+                silo=self.silo_name,
+                name=self._path.name,
+                kind="csv",
+                columns=tuple(header),
+                location=str(self._path),
+                row_count=rows,
+            )
+        ]
 
     def iter_rows(self, asset: str) -> Iterator[dict[str, Any]]:
         with self._path.open("r", encoding=self._encoding, newline="") as f:
@@ -90,8 +92,7 @@ def _sniff(path: Path) -> tuple[type[csv.Dialect], str]:
             continue
         # Validate the sniffer: does it split the first line in 2+?
         try:
-            header_cols = next(csv.reader(sample.splitlines()[:1],
-                                          dialect=dialect))
+            header_cols = next(csv.reader(sample.splitlines()[:1], dialect=dialect))
         except (StopIteration, csv.Error):
             header_cols = []
         if len(header_cols) >= 2:
@@ -104,9 +105,9 @@ def _strip(uri: str) -> str:
     if "://" in uri:
         return uri.split("://", 1)[1]
     if uri.startswith("file+csv:"):
-        return uri[len("file+csv:"):]
+        return uri[len("file+csv:") :]
     if uri.startswith("csv:"):
-        return uri[len("csv:"):]
+        return uri[len("csv:") :]
     return uri
 
 

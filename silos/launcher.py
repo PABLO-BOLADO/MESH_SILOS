@@ -33,7 +33,26 @@ from pathlib import Path
 
 import uvicorn  # type: ignore[import-untyped]
 
-from backend.app import app
+# v0.6.1: the app object is resolved lazily, at call time, instead of
+# being bound here at import time.
+#
+# ``from backend.app import app`` froze whatever instance existed when
+# this module was first imported. If anything reloads ``backend.app``
+# afterwards — which the test suite does, to point the auth database at
+# a temp dir — every function in this module keeps mutating the dead
+# object while the server serves the new one. The visible symptom was
+# a 404 on ``/``: ``_mount_static`` had happily mounted the frontend
+# onto an app nobody was listening on.
+#
+# Nothing in production reloads the module, but resolving lazily costs
+# one dict lookup and removes a whole class of desynchronisation.
+
+
+def _current_app():
+    """The live FastAPI application instance."""
+    from backend.app import app as _app
+
+    return _app
 
 
 def _find_free_port() -> int:
@@ -76,14 +95,33 @@ def _resolve_static_dir() -> Path | None:
 
 
 def _mount_static(static_dir: Path) -> None:
-    """Mount the static frontend at / so SPA + API share origin."""
+    """Mount the static frontend at / so SPA + API share origin.
+
+    v0.6.1 — this is now idempotent. Previously calling it twice stacked
+    a second ``/`` mount behind the first, and because Starlette matches
+    routes in order the FIRST mount kept serving forever: an embedded
+    deployment that re-mounted after a frontend rebuild would silently
+    continue to serve the stale build. We now drop any previous mount
+    at the same paths before installing the new one.
+    """
     from fastapi.staticfiles import StaticFiles  # type: ignore
+    from starlette.routing import Mount
+
+    application = _current_app()
 
     # Next.js export emits assets under _next/static and the HTML at
     # index.html. The ``html=True`` flag makes StaticFiles serve
     # index.html as the fallback for unknown paths.
-    app.mount("/_next/static", StaticFiles(directory=str(static_dir / "_next" / "static")), name="next-static")
-    app.mount("/", StaticFiles(directory=str(static_dir), html=True), name="frontend")
+    for target in ("/_next/static", "/"):
+        # Starlette normalises a root mount's path to "", so a "/" mount
+        # must be matched by both spellings or the stale one survives.
+        aliases = {target, target.rstrip("/")}
+        application.router.routes[:] = [
+            r for r in application.router.routes if not (isinstance(r, Mount) and getattr(r, "path", None) in aliases)
+        ]
+
+    application.mount("/_next/static", StaticFiles(directory=str(static_dir / "_next" / "static")), name="next-static")
+    application.mount("/", StaticFiles(directory=str(static_dir), html=True), name="frontend")
 
 
 def _open_browser_when_ready(url: str) -> None:
@@ -99,6 +137,7 @@ def _open_browser_when_ready(url: str) -> None:
             webbrowser.open(url, new=2, autoraise=True)
         except Exception:  # pragma: no cover - browser not available
             pass
+
     threading.Thread(target=_worker, daemon=True).start()
 
 
@@ -124,7 +163,7 @@ def main() -> int:
     _open_browser_when_ready(url)
 
     uvicorn.run(
-        app,
+        _current_app(),
         host="127.0.0.1",
         port=_PORT,
         log_level="info",

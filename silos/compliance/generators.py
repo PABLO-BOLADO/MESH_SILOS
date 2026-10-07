@@ -97,9 +97,9 @@ proportionality test passes because:
 
 | Risk | Mitigation | Status |
 |---|---|---|
-| Re-identification via JOINed identifiers | Only STRONG ctype matches; no embedding-based joins | {'green' if n_match else 'yellow'} |
-| Payroll disclosure | `EXCLUDED_PATTERNS` catalogue; promotion short-circuits to ``EXCLUDED`` | {'green' if n_excluded == 0 else 'red'} |
-| Special-category disclosure | `SPECIAL_PATTERNS` + `REDUCED` promotion | {'green' if n_reduced == 0 else 'yellow'} |
+| Re-identification via JOINed identifiers | Only STRONG ctype matches; no embedding-based joins | {"green" if n_match else "yellow"} |
+| Payroll disclosure | `EXCLUDED_PATTERNS` catalogue; promotion short-circuits to ``EXCLUDED`` | {"green" if n_excluded == 0 else "red"} |
+| Special-category disclosure | `SPECIAL_PATTERNS` + `REDUCED` promotion | {"green" if n_reduced == 0 else "yellow"} |
 | Outbound network exfiltration | Air-gap guard (`socket.create_connection` patched) | green |
 
 ## 4. Measures envisaged
@@ -283,8 +283,14 @@ def write_eu_ai_act_annex_iv(
                 "id": 6,
                 "topic": "Risk management system",
                 "risks": [
-                    {"risk": "False-positive MATCH", "mitigation": "Distribution + Temporal corroboration; CANDIDATE_LIKELY before MATCH."},
-                    {"risk": "Payroll disclosure", "mitigation": "EXCLUDED_PATTERNS catalogue; promotion short-circuit."},
+                    {
+                        "risk": "False-positive MATCH",
+                        "mitigation": "Distribution + Temporal corroboration; CANDIDATE_LIKELY before MATCH.",
+                    },
+                    {
+                        "risk": "Payroll disclosure",
+                        "mitigation": "EXCLUDED_PATTERNS catalogue; promotion short-circuit.",
+                    },
                     {"risk": "Outbound exfiltration", "mitigation": "socket.create_connection patched."},
                 ],
             },
@@ -320,10 +326,7 @@ def write_eu_ai_act_annex_iv(
     out_json.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
 
     out_md = out_dir / "annex_iv.md"
-    rows = "".join(
-        f"| {item['id']} | {item['topic']} | _see JSON_ |\n"
-        for item in payload["annex_iv"]
-    )
+    rows = "".join(f"| {item['id']} | {item['topic']} | _see JSON_ |\n" for item in payload["annex_iv"])
     out_md.write_text(
         f"# EU AI Act · Annex IV technical file\n\n"
         f"- Generated: {payload['generated_at']}\n"
@@ -356,13 +359,15 @@ def write_ens_readiness(
     air_gap = True  # always — the air-gap guard is module-level.
     has_signed_audit = True  # the audit log always has a hash chain.
 
-    score = sum([
-        0.20 if n_match > 0 else 0.0,                     # core functionality
-        0.20 if air_gap else 0.0,                         # air-gap
-        0.20 if has_signed_audit else 0.0,                # audit trail
-        0.20,                                             # EUPL-1.2 licence
-        0.20,                                             # open source
-    ])
+    score = sum(
+        [
+            0.20 if n_match > 0 else 0.0,  # core functionality
+            0.20 if air_gap else 0.0,  # air-gap
+            0.20 if has_signed_audit else 0.0,  # audit trail
+            0.20,  # EUPL-1.2 licence
+            0.20,  # open source
+        ]
+    )
     body = f"""# ENS-media readiness — Spain
 
 - **Project**: {getattr(project, "name", "default")}

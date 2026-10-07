@@ -10,6 +10,7 @@ Reports precision/recall vs the golden set + promotion distribution
 and inference latency per pair. The two JSON outputs land in
 ``out/bench/`` for later diffing.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -25,10 +26,10 @@ def _run_weave(label: str, fixture_dir: Path) -> dict:
     """Run the orchestrator on the multi-vertical fixture and report stats."""
     import shutil
     import tempfile
+
     project_root = Path(tempfile.mkdtemp(prefix=f"silos-bench-{label}-"))
     silos_json = project_root / "silos.json"
-    silos_json.write_text(json.dumps({"silos": []}, indent=2),
-                          encoding="utf-8")
+    silos_json.write_text(json.dumps({"silos": []}, indent=2), encoding="utf-8")
     out_root = project_root / "out"
     weave_path = out_root / "weave.json"
     print(f"[bench/{label}] weaving against {fixture_dir}...", flush=True)
@@ -41,35 +42,32 @@ def _run_weave(label: str, fixture_dir: Path) -> dict:
     # `python -m silos ...` resolves the in-tree source.
     silos_root = Path(__file__).resolve().parent.parent
     existing_pp = env.get("PYTHONPATH", "")
-    env["PYTHONPATH"] = (
-        str(silos_root) + (os.pathsep + existing_pp if existing_pp else "")
-    )
+    env["PYTHONPATH"] = str(silos_root) + (os.pathsep + existing_pp if existing_pp else "")
     if label == "off":
         env["SILOS_LLM_DISABLED"] = "1"
     else:
         env.pop("SILOS_LLM_DISABLED", None)
 
     import subprocess
+
     # Register every silo from the fixture (read fixture.json's silo list).
     fixture_meta = json.loads((fixture_dir / "fixture.json").read_text(encoding="utf-8"))
     for silo_meta in fixture_meta.get("silos", []):
         uri = f"{silo_meta['format']}:{(fixture_dir / silo_meta['path']).resolve()}"
         reg = subprocess.run(
-            [sys.executable, "-m", "silos", "silo", "add", uri,
-             "--name", silo_meta["name"]],
+            [sys.executable, "-m", "silos", "silo", "add", uri, "--name", silo_meta["name"]],
             cwd=str(project_root),
             env=env,
-            capture_output=True, text=True,
+            capture_output=True,
+            text=True,
         )
         if reg.returncode != 0:
-            print(f"[bench/{label}] silo add failed for {uri}: {reg.stderr[-300:]}",
-                  file=sys.stderr)
+            print(f"[bench/{label}] silo add failed for {uri}: {reg.stderr[-300:]}", file=sys.stderr)
 
     # Help the subprocess find the GGUF model. The default path is
     # relative to cwd which is the temp project_root, so the file
     # wouldn't be found there.
-    model_path = (Path(__file__).resolve().parent.parent / "models"
-                  / "EuroLLM-1.7B-Instruct.Q4_K_M.gguf")
+    model_path = Path(__file__).resolve().parent.parent / "models" / "EuroLLM-1.7B-Instruct.Q4_K_M.gguf"
     if model_path.exists():
         env["SILOS_LLM_MODEL_PATH"] = str(model_path)
     # Cap the LLM call budget so the bench completes in a couple of
@@ -81,7 +79,8 @@ def _run_weave(label: str, fixture_dir: Path) -> dict:
         [sys.executable, "-m", "silos", "weave", "--out", str(weave_path)],
         cwd=str(project_root),
         env=env,
-        capture_output=True, text=True,
+        capture_output=True,
+        text=True,
         timeout=900,
     )
     dt = time.time() - t0
@@ -114,14 +113,8 @@ def _run_weave(label: str, fixture_dir: Path) -> dict:
         "pairs_total": len(pairs),
         "promotion_distribution": promotion_dist,
         "semantic_evidence_count": len(semantic_latencies),
-        "semantic_latency_p50_s": (
-            round(statistics.median(semantic_latencies), 3)
-            if semantic_latencies else None
-        ),
-        "semantic_latency_mean_s": (
-            round(statistics.mean(semantic_latencies), 3)
-            if semantic_latencies else None
-        ),
+        "semantic_latency_p50_s": (round(statistics.median(semantic_latencies), 3) if semantic_latencies else None),
+        "semantic_latency_mean_s": (round(statistics.mean(semantic_latencies), 3) if semantic_latencies else None),
     }
     # Copy the weave.json to out/bench/ for debugging.
     debug_dir = Path("./out/bench")
@@ -133,16 +126,15 @@ def _run_weave(label: str, fixture_dir: Path) -> dict:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--fixture-dir", type=Path,
-                        default=Path("./out/fixtures_mv"),
-                        help="multi_vertical fixture root "
-                             "(default: the build_fixture.py output)")
-    parser.add_argument("--out", type=Path, default=Path("./out/bench"),
-                        help="where to write the JSON results")
-    parser.add_argument("--skip-on", action="store_true",
-                        help="only run the 'on' branch (with LLM)")
-    parser.add_argument("--skip-off", action="store_true",
-                        help="only run the 'off' branch (no LLM)")
+    parser.add_argument(
+        "--fixture-dir",
+        type=Path,
+        default=Path("./out/fixtures_mv"),
+        help="multi_vertical fixture root (default: the build_fixture.py output)",
+    )
+    parser.add_argument("--out", type=Path, default=Path("./out/bench"), help="where to write the JSON results")
+    parser.add_argument("--skip-on", action="store_true", help="only run the 'on' branch (with LLM)")
+    parser.add_argument("--skip-off", action="store_true", help="only run the 'off' branch (no LLM)")
     args = parser.parse_args()
 
     if not args.fixture_dir.exists():

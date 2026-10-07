@@ -56,10 +56,7 @@ class EvidenceGraph:
     def to_dict(self) -> dict[str, object]:
         return {
             "pair_count": len(self._pairs),
-            "by_promotion": {
-                k: [p.to_dict() for p in v]
-                for k, v in self.by_promotion().items()
-            },
+            "by_promotion": {k: [p.to_dict() for p in v] for k, v in self.by_promotion().items()},
             "audit_size": len(self._audit),
         }
 
@@ -73,16 +70,13 @@ class EvidenceGraph:
         (exporters, bench, SFT dataset builder).
         """
         from ..core import EvidenceType
+
         data = json.loads(Path(path).read_text(encoding="utf-8"))
         g = cls()
         for promo_pairs in data.get("by_promotion", {}).values():
             for raw in promo_pairs:
-                left = ColumnRef(silo=raw["left"]["silo"],
-                                 asset=raw["left"]["asset"],
-                                 column=raw["left"]["column"])
-                right = ColumnRef(silo=raw["right"]["silo"],
-                                  asset=raw["right"]["asset"],
-                                  column=raw["right"]["column"])
+                left = ColumnRef(silo=raw["left"]["silo"], asset=raw["left"]["asset"], column=raw["left"]["column"])
+                right = ColumnRef(silo=raw["right"]["silo"], asset=raw["right"]["asset"], column=raw["right"]["column"])
                 # We re-emit a synthetic "rehydrate" evidence per pair so
                 # ``graph.all_pairs()`` returns the promoted pairs even
                 # though we lost the original evidence list.
@@ -100,6 +94,7 @@ class EvidenceGraph:
                 # We bypass ``add`` here because the original API emits
                 # fresh evidence — we want the *promotion* preserved.
                 from ..core import CandidatePair as _CP
+
                 pair = _CP(left, right, (ev,))
                 # Tag the pair's promotion via the evidence's extras so
                 # ``CandidatePair.promotion`` returns the right value.

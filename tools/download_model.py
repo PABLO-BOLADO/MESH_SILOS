@@ -14,16 +14,15 @@ The model is the smallest viable European reasoning model. ~1.05 GB
 on disk, runs on any 8 GB-RAM corporate laptop via llama-cpp's
 pure-CPU backend. No DeepSeek, no Qwen, no US closed-source model.
 """
+
 from __future__ import annotations
 
 import os
 import sys
 from pathlib import Path
 
-REPO_ID = os.environ.get("SILOS_LLM_REPO",
-                         "QuantFactory/EuroLLM-1.7B-Instruct-GGUF")
-FILENAME = os.environ.get("SILOS_LLM_FILENAME",
-                          "EuroLLM-1.7B-Instruct.Q4_K_M.gguf")
+REPO_ID = os.environ.get("SILOS_LLM_REPO", "QuantFactory/EuroLLM-1.7B-Instruct-GGUF")
+FILENAME = os.environ.get("SILOS_LLM_FILENAME", "EuroLLM-1.7B-Instruct.Q4_K_M.gguf")
 LOCAL_DIR = Path(os.environ.get("SILOS_LLM_LOCAL_DIR", "./models"))
 
 
@@ -35,8 +34,7 @@ def download() -> Path:
     LOCAL_DIR.mkdir(parents=True, exist_ok=True)
     target = LOCAL_DIR / FILENAME
     if target.is_file() and target.stat().st_size > 100_000_000:
-        print(f"[model] already present: {target} ({target.stat().st_size // 1024 // 1024} MB)",
-              file=sys.stderr)
+        print(f"[model] already present: {target} ({target.stat().st_size // 1024 // 1024} MB)", file=sys.stderr)
         return target
 
     # Lazy import — huggingface_hub is an optional dep, only needed
@@ -59,8 +57,7 @@ def download() -> Path:
             actual.unlink()
         except OSError:
             pass
-    print(f"[model] downloaded: {target} ({target.stat().st_size // 1024 // 1024} MB)",
-          file=sys.stderr)
+    print(f"[model] downloaded: {target} ({target.stat().st_size // 1024 // 1024} MB)", file=sys.stderr)
     return target
 
 

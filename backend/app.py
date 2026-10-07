@@ -48,8 +48,10 @@ from pydantic import BaseModel, Field, field_validator
 # Air-gap guard: same hook the CLI uses. Tests set
 # SILOS_ALLOW_NETWORK=1 to opt out.
 if os.environ.get("SILOS_ALLOW_NETWORK") != "1":
+
     def _hardened_create_connection(*a, **kw):
         raise OSError("silos: outbound sockets are blocked")
+
     socket.create_connection = _hardened_create_connection  # type: ignore
 
 # Late imports so the air-gap guard is installed first.
@@ -108,22 +110,26 @@ class SecurityHeadersMiddleware:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
+
         async def send_with_headers(message):
             if message["type"] == "http.response.start":
                 headers = list(message.get("headers") or [])
-                headers.extend([
-                    (b"content-security-policy", self.csp.encode()),
-                    (b"x-content-type-options", b"nosniff"),
-                    (b"x-frame-options", b"DENY"),
-                    (b"referrer-policy", b"no-referrer"),
-                    (b"permissions-policy", b"geolocation=(), microphone=(), camera=()"),
-                    (b"cross-origin-opener-policy", b"same-origin"),
-                    (b"cross-origin-resource-policy", b"same-origin"),
-                ])
+                headers.extend(
+                    [
+                        (b"content-security-policy", self.csp.encode()),
+                        (b"x-content-type-options", b"nosniff"),
+                        (b"x-frame-options", b"DENY"),
+                        (b"referrer-policy", b"no-referrer"),
+                        (b"permissions-policy", b"geolocation=(), microphone=(), camera=()"),
+                        (b"cross-origin-opener-policy", b"same-origin"),
+                        (b"cross-origin-resource-policy", b"same-origin"),
+                    ]
+                )
                 if self.hsts:
                     headers.append((b"strict-transport-security", b"max-age=31536000; includeSubDomains"))
                 message["headers"] = headers
             await send(message)
+
         await self.app(scope, receive, send_with_headers)
 
 
@@ -183,18 +189,20 @@ class CSRFMiddleware:
                 )
                 await resp(scope, receive, send)
                 return
+
         async def send_with_cookie(message):
-            if (message["type"] == "http.response.start"
-                    and not csrf_cookie_already_set(headers.get(b"cookie", b"").decode())):
+            if message["type"] == "http.response.start" and not csrf_cookie_already_set(
+                headers.get(b"cookie", b"").decode()
+            ):
                 # Refresh the cookie if it wasn't already set.
                 headers_list = list(message.get("headers") or [])
                 if csrf_cookie:
                     headers_list.append(
-                        (b"set-cookie",
-                         f"silos_csrf={csrf_cookie}; Path=/; SameSite=Strict; HttpOnly".encode()),
+                        (b"set-cookie", f"silos_csrf={csrf_cookie}; Path=/; SameSite=Strict; HttpOnly".encode()),
                     )
                 message["headers"] = headers_list
             await send(message)
+
         await self.app(scope, receive, send_with_cookie)
 
     @staticmethod
@@ -255,12 +263,14 @@ class RequestSizeLimitMiddleware:
                         "more_body": False,
                     }
             return msg
+
         await self.app(scope, safe_receive, send)
 
 
 # ---------------------------------------------------------------------------
 # Rate limiter (in-memory token bucket).
 # ---------------------------------------------------------------------------
+
 
 class RateLimiter:
     """In-memory fixed-window rate limiter, per IP + per route.
@@ -312,17 +322,17 @@ app = FastAPI(
     description="Local-first virtual silo mapping — REST surface for the SILOS frontend.",
     version=__version__,
     openapi_tags=[
-        {"name": "health",      "description": "Healthchecks & metrics."},
-        {"name": "auth",        "description": "Token issue + user administration."},
-        {"name": "silos",       "description": "Silo registry."},
-        {"name": "pairs",       "description": "Candidate pair listing."},
-        {"name": "audit",       "description": "Tamper-evident audit log."},
-        {"name": "jobs",        "description": "Weave job orchestration."},
-        {"name": "compliance",  "description": "Compliance artefacts (DPIA, DPA, ENS)."},
-        {"name": "artifacts",   "description": "Artefact download."},
-        {"name": "review",      "description": "Human reviewer decisions."},
-        {"name": "intake",      "description": "Knowledge-framework drafts."},
-        {"name": "air-gap",     "description": "Air-gap verification."},
+        {"name": "health", "description": "Healthchecks & metrics."},
+        {"name": "auth", "description": "Token issue + user administration."},
+        {"name": "silos", "description": "Silo registry."},
+        {"name": "pairs", "description": "Candidate pair listing."},
+        {"name": "audit", "description": "Tamper-evident audit log."},
+        {"name": "jobs", "description": "Weave job orchestration."},
+        {"name": "compliance", "description": "Compliance artefacts (DPIA, DPA, ENS)."},
+        {"name": "artifacts", "description": "Artefact download."},
+        {"name": "review", "description": "Human reviewer decisions."},
+        {"name": "intake", "description": "Knowledge-framework drafts."},
+        {"name": "air-gap", "description": "Air-gap verification."},
     ],
 )
 
@@ -331,21 +341,21 @@ app = FastAPI(
 # by tag, so the generated docs become a navigable table of contents
 # instead of a flat URL list.
 _TAGS_BY_PATH: list[tuple[str, str]] = [
-    ("/healthz",            "health"),
-    ("/metrics",            "health"),
-    ("/auth/",              "auth"),
-    ("/version",            "health"),
-    ("/overview",           "health"),
-    ("/silos",              "silos"),
-    ("/pairs",              "pairs"),
-    ("/audit",              "audit"),
-    ("/jobs/",              "jobs"),
-    ("/jobs/weave",         "jobs"),
-    ("/compliance",         "compliance"),
-    ("/artifacts",          "artifacts"),
-    ("/review",             "review"),
-    ("/intake/",            "intake"),
-    ("/air-gap",            "air-gap"),
+    ("/healthz", "health"),
+    ("/metrics", "health"),
+    ("/auth/", "auth"),
+    ("/version", "health"),
+    ("/overview", "health"),
+    ("/silos", "silos"),
+    ("/pairs", "pairs"),
+    ("/audit", "audit"),
+    ("/jobs/", "jobs"),
+    ("/jobs/weave", "jobs"),
+    ("/compliance", "compliance"),
+    ("/artifacts", "artifacts"),
+    ("/review", "review"),
+    ("/intake/", "intake"),
+    ("/air-gap", "air-gap"),
 ]
 
 
@@ -378,8 +388,7 @@ for route in app.routes:
         route.tags = [tag]
 
 cors_origins = [
-    o.strip() for o in os.environ.get("SILOS_CORS_ORIGINS", "http://localhost:3000").split(",")
-    if o.strip()
+    o.strip() for o in os.environ.get("SILOS_CORS_ORIGINS", "http://localhost:3000").split(",") if o.strip()
 ]
 # Never let credentials + wildcard coexist.
 if not cors_origins or "*" in cors_origins:
@@ -402,8 +411,7 @@ app.add_middleware(RequestTrackerMiddleware)
 def _oversize_handler(request: Request, exc: HTTPException) -> JSONResponse:
     return JSONResponse(
         status_code=413,
-        content={"error": {"code": "SILOS_E009",
-                           "message": f"request body exceeds cap ({exc.detail})"}},
+        content={"error": {"code": "SILOS_E009", "message": f"request body exceeds cap ({exc.detail})"}},
     )
 
 
@@ -421,14 +429,22 @@ def _client_ip(request: Request) -> str:
 
 def get_principal(authorization: str | None = Header(default=None)) -> Principal:
     if not authorization:
-        raise HTTPException(status_code=401, detail={
-            "code": "SILOS_E004", "message": "Authorization header missing",
-        })
+        raise HTTPException(
+            status_code=401,
+            detail={
+                "code": "SILOS_E004",
+                "message": "Authorization header missing",
+            },
+        )
     scheme, _, token = authorization.partition(" ")
     if scheme.lower() != "bearer" or not token:
-        raise HTTPException(status_code=401, detail={
-            "code": "SILOS_E004", "message": "Bearer scheme required",
-        })
+        raise HTTPException(
+            status_code=401,
+            detail={
+                "code": "SILOS_E004",
+                "message": "Bearer scheme required",
+            },
+        )
     try:
         return verify_token(token)
     except SilosError as e:
@@ -440,12 +456,77 @@ def get_principal(authorization: str | None = Header(default=None)) -> Principal
 # ---------------------------------------------------------------------------
 
 _URI_SCHEME_RE = re.compile(r"^([a-z][a-z0-9+.\-]*):", re.IGNORECASE)
-_ALLOWED_SCHEMES = frozenset({
-    "csv", "tsv", "json", "parquet", "sqlite", "file+csv", "xlsx", "excel",
-    "postgres", "postgresql", "mysql", "mssql", "oracle",
-    "snowflake", "bigquery", "databricks",
-})
+_ALLOWED_SCHEMES = frozenset(
+    {
+        "csv",
+        "tsv",
+        "json",
+        "parquet",
+        "sqlite",
+        "file+csv",
+        "xlsx",
+        "excel",
+        "postgres",
+        "postgresql",
+        "mysql",
+        "mssql",
+        "oracle",
+        "snowflake",
+        "bigquery",
+        "databricks",
+    }
+)
 _SAFE_SCHEME_PATH = re.compile(r"^([a-z][a-z0-9+.\-]*):(.*)$", re.IGNORECASE)
+
+
+def _data_roots() -> list[Path]:
+    """Directories under which a local silo file may live.
+
+    ``$SILOS_DATA_ROOT`` is the historical single-root setting and keeps
+    working. ``$SILOS_DATA_ROOTS`` (os.pathsep-separated) adds more,
+    which real deployments need: silos usually live on a network share
+    or a mounted volume, not inside the application directory.
+
+    v0.6.1: this also fixes a Windows bug. The previous implementation
+    only stripped a leading ``/`` (POSIX absolute), so a Windows
+    absolute path such as ``sqlite:C:\\data\\bank.sqlite`` was joined
+    onto the root as ``Path("./data") / "C:\\data\\bank.sqlite"``;
+    pathlib then discards the left operand entirely because the right
+    one carries a drive letter, so the candidate escaped the root and
+    *every* absolute Windows silo path was rejected with a bogus
+    "path traversal" error.
+    """
+    roots: list[Path] = []
+    multi = os.environ.get("SILOS_DATA_ROOTS")
+    if multi:
+        for part in multi.split(os.pathsep):
+            part = part.strip()
+            if part:
+                roots.append(Path(part).resolve())
+    single = os.environ.get("SILOS_DATA_ROOT")
+    if single:
+        p = Path(single).resolve()
+        if p not in roots:
+            roots.append(p)
+    if not roots:
+        roots.append(Path("./data").resolve())
+    return roots
+
+
+def _is_within(candidate: Path, roots: list[Path]) -> bool:
+    """True when ``candidate`` is a root itself or lives under one.
+
+    Compares resolved absolute paths with ``relative_to``, which is the
+    only reliable containment test on Windows: plain string prefix
+    matching would accept ``C:\\data-secret`` for a root of ``C:\\data``.
+    """
+    for root in roots:
+        try:
+            candidate.relative_to(root)
+            return True
+        except ValueError:
+            continue
+    return False
 
 
 def _validate_uri(uri: str, *, root: Path | None = None) -> tuple[str, str]:
@@ -455,40 +536,53 @@ def _validate_uri(uri: str, *, root: Path | None = None) -> tuple[str, str]:
     ``SILOS_E001`` on:
 
     * unknown scheme (not in :data:`_ALLOWED_SCHEMES`);
-    * non-local paths (``csv:`` / ``parquet:`` / ``sqlite:``) that
-      escape ``root`` after ``Path.resolve``.
+    * a local path that escapes every configured data root after
+      :meth:`pathlib.Path.resolve`.
 
-    ``root`` defaults to ``$SILOS_DATA_ROOT`` if set, otherwise
-    ``./data``. Operators set ``SILOS_DATA_ROOT`` to the directory
-    holding their silo files (e.g. ``/var/lib/silos/data``); tests
-    point it at a tmp dir.
+    ``root`` (when passed) narrows the allowed set to that single
+    directory — used by tests. Otherwise the roots come from
+    :func:`_data_roots`.
+
+    Local paths may be absolute or relative to the first data root.
+    Absolute paths are accepted on both POSIX (``/srv/...``) and
+    Windows (``C:\\data\\...``, ``\\\\server\\share\\...``); they simply
+    must resolve inside a configured root.
     """
-    if root is None:
-        env_root = os.environ.get("SILOS_DATA_ROOT")
-        root = Path(env_root).resolve() if env_root else Path("./data").resolve()
+    roots = [root.resolve()] if root is not None else _data_roots()
     m = _URI_SCHEME_RE.match(uri)
     if not m:
         raise SilosError("SILOS_E001", f"Invalid URI (no scheme): {uri!r}", http_status=400)
     scheme = m.group(1).lower()
     if scheme not in _ALLOWED_SCHEMES:
-        raise SilosError("SILOS_E001",
+        raise SilosError(
+            "SILOS_E001",
             f"Scheme {scheme!r} not allowed. Known: {sorted(_ALLOWED_SCHEMES)}",
             http_status=400,
         )
-    rest = uri[m.end():]
+    rest = uri[m.end() :]
     if scheme in {"csv", "tsv", "json", "parquet", "sqlite", "file+csv", "xlsx", "excel"}:
-        # local file path — must resolve under ``root``. Reject `..`,
-        # absolute Windows paths, and anything that escapes.
-        rel = rest.lstrip("/") if rest.startswith("/") else rest
-        if ".." in Path(rel).parts:
-            raise SilosError("SILOS_E001",
-                f"Path traversal blocked: {uri!r}", http_status=400)
-        candidate = (root / rel).resolve()
-        try:
-            candidate.relative_to(root)
-        except ValueError:
-            raise SilosError("SILOS_E001",
-                f"Path traversal blocked: {uri!r}", http_status=400)
+        # Local file path. Accept an absolute path as-is; otherwise treat
+        # it as relative to the first configured root.
+        raw = rest.strip()
+        if not raw:
+            raise SilosError("SILOS_E001", f"Empty path in URI: {uri!r}", http_status=400)
+        p = Path(raw)
+        # ``is_absolute`` covers POSIX and Windows drive/UNC forms; the
+        # second clause catches ``C:relative`` which is drive-relative
+        # on Windows and would otherwise be joined onto the root.
+        if p.is_absolute() or (len(raw) > 1 and raw[1] == ":"):
+            candidate = p.resolve()
+        else:
+            candidate = (roots[0] / raw).resolve()
+        # The real check: does the fully-resolved path escape? This
+        # catches "..", symlinks pointing outside, and Windows drive
+        # escapes in one place, instead of string-matching the input.
+        if not _is_within(candidate, roots):
+            raise SilosError(
+                "SILOS_E001",
+                f"Path outside the configured data root(s): {uri!r}. Allowed roots: {[str(r) for r in roots]}",
+                http_status=400,
+            )
         return scheme, str(candidate)
     return scheme, rest
 
@@ -582,8 +676,7 @@ def version() -> dict[str, Any]:
 def auth_token(req: AuthRequest, request: Request) -> AuthResponse:
     ip = _client_ip(request)
     if not _auth_limiter.check(ip):
-        raise SilosError("SILOS_E004",
-            "Rate limit exceeded on /auth/token (5/min)", http_status=429)
+        raise SilosError("SILOS_E004", "Rate limit exceeded on /auth/token (5/min)", http_status=429)
     try:
         role = _user_store.authenticate(req.username, req.password)
     except SilosError:
@@ -644,8 +737,7 @@ def register_silo(req: SiloRegisterRequest, _: Principal = Depends(get_principal
     finally:
         conn.close()
     _state.project.register_silo(final_uri, req.name, assets)
-    _state.project.append_audit("silo.register",
-                                {"name": req.name, "uri": final_uri, "scheme": scheme})
+    _state.project.append_audit("silo.register", {"name": req.name, "uri": final_uri, "scheme": scheme})
     return {"name": req.name, "uri": final_uri, "assets": assets}
 
 
@@ -658,11 +750,13 @@ def remove_silo(name: str, _: Principal = Depends(get_principal)) -> None:
 
 
 @app.get("/pairs")
-def pairs(promotion: str | None = None,
-          offset: int = 0,
-          limit: int = 100,
-          search: str | None = None,
-          _: Principal = Depends(get_principal)) -> dict[str, Any]:
+def pairs(
+    promotion: str | None = None,
+    offset: int = 0,
+    limit: int = 100,
+    search: str | None = None,
+    _: Principal = Depends(get_principal),
+) -> dict[str, Any]:
     """Return a page of candidate pairs.
 
     Query parameters:
@@ -691,15 +785,14 @@ def pairs(promotion: str | None = None,
                     continue
             items.append(raw)
     total = len(items)
-    page = items[offset: offset + limit]
+    page = items[offset : offset + limit]
     return {"items": page, "total": total, "offset": offset, "limit": limit}
 
 
 @app.get("/audit")
-def audit(offset: int = 0,
-          limit: int = 100,
-          kind: str | None = None,
-          _: Principal = Depends(get_principal)) -> dict[str, Any]:
+def audit(
+    offset: int = 0, limit: int = 100, kind: str | None = None, _: Principal = Depends(get_principal)
+) -> dict[str, Any]:
     """Return a page of audit entries.
 
     Filters: ``kind`` (substring match), ``offset`` / ``limit``.
@@ -710,7 +803,7 @@ def audit(offset: int = 0,
     if kind:
         entries = [e for e in entries if kind in str(e.get("kind", ""))]
     total = len(entries)
-    page = entries[offset: offset + limit]
+    page = entries[offset : offset + limit]
     return {"items": page, "total": total, "offset": offset, "limit": limit}
 
 
@@ -759,8 +852,7 @@ def _safe_artifact_path(name: str) -> Path:
     per-artefact download endpoint below.
     """
     if not name or ".." in name or "/" in name or "\\" in name:
-        raise SilosError("SILOS_E001",
-            f"Invalid artefact name: {name!r}", http_status=400)
+        raise SilosError("SILOS_E001", f"Invalid artefact name: {name!r}", http_status=400)
     base = _state.project.weave_json_path
     if not base:
         raise SilosError("SILOS_E001", "No artefacts yet — run a weave first", http_status=404)
@@ -769,8 +861,7 @@ def _safe_artifact_path(name: str) -> Path:
     try:
         target.relative_to(out_dir)
     except ValueError:
-        raise SilosError("SILOS_E001",
-            f"Path traversal blocked: {name!r}", http_status=400)
+        raise SilosError("SILOS_E001", f"Path traversal blocked: {name!r}", http_status=400)
     if not target.is_file():
         raise SilosError("SILOS_E007", f"Artefact not found: {name}", http_status=404)
     return target
@@ -779,10 +870,15 @@ def _safe_artifact_path(name: str) -> Path:
 @app.get("/artifacts/{name}")
 def download_artifact(name: str, _: Principal = Depends(get_principal)) -> FileResponse:
     target = _safe_artifact_path(name)
-    media = "text/markdown" if name.endswith(".md") else (
-        "text/csv" if name.endswith(".csv") else (
-        "application/json" if name.endswith(".json") else (
-        "application/octet-stream")))
+    media = (
+        "text/markdown"
+        if name.endswith(".md")
+        else (
+            "text/csv"
+            if name.endswith(".csv")
+            else ("application/json" if name.endswith(".json") else ("application/octet-stream"))
+        )
+    )
     return FileResponse(target, filename=name, media_type=media)
 
 
@@ -819,12 +915,15 @@ def submit_review(req: ReviewRequest, principal: Principal = Depends(get_princip
     reviewer's identity (so the chain of custody records who, not
     just that something happened)."""
     require_role(principal, "reviewer", "engineer", "steward")
-    _state.project.append_audit("review.decision", {
-        "pair_key": req.pair_key,
-        "decision": req.decision,
-        "rationale": req.rationale,
-        "reviewer": principal.sub,
-    })
+    _state.project.append_audit(
+        "review.decision",
+        {
+            "pair_key": req.pair_key,
+            "decision": req.decision,
+            "rationale": req.rationale,
+            "reviewer": principal.sub,
+        },
+    )
     return {"ok": True, "reviewer": principal.sub, "decision": req.decision}
 
 
@@ -882,10 +981,12 @@ def _reject_if_oversize(request: Request) -> None:
 
 
 @app.post("/intake/save", status_code=200)
-def save_intake(req: IntakeSaveRequest,
-                principal: Principal = Depends(get_principal),
-                request: Request = None,
-                _: None = Depends(_reject_if_oversize)) -> dict[str, Any]:
+def save_intake(
+    req: IntakeSaveRequest,
+    principal: Principal = Depends(get_principal),
+    request: Request = None,
+    _: None = Depends(_reject_if_oversize),
+) -> dict[str, Any]:
     """Persist the analyst's framework draft.
 
     Lives under ``$SILOS_INTAKE_DIR`` (default ``./data/intake``),
@@ -898,19 +999,24 @@ def save_intake(req: IntakeSaveRequest,
     target = _INTAKE_DIR / "framework.yml"
     target.write_text(req.framework_yaml, encoding="utf-8")
     import hashlib
+
     digest = hashlib.sha256(req.framework_yaml.encode("utf-8")).hexdigest()
-    _state.project.append_audit("intake.save", {
-        "path": str(target),
-        "bytes": len(req.framework_yaml.encode("utf-8")),
-        "sha256": digest,
-        "author": principal.sub,
-    })
+    _state.project.append_audit(
+        "intake.save",
+        {
+            "path": str(target),
+            "bytes": len(req.framework_yaml.encode("utf-8")),
+            "sha256": digest,
+            "author": principal.sub,
+        },
+    )
     return {"ok": True, "path": str(target), "sha256": digest, "bytes": len(req.framework_yaml)}
 
 
 @app.get("/air-gap")
 def air_gap(_: Principal = Depends(get_principal)) -> dict[str, Any]:
     from silos.security.air_gap import probe
+
     rep = probe()
     return {"ok": rep.ok, "detail": rep.detail}
 

@@ -56,9 +56,9 @@ class SemanticWorker:
     the algorithm already ruled on.
     """
 
-    def __init__(self, reasoner: Optional[SemanticReasoner] = None,
-                 *, max_calls_per_run: int | None = None) -> None:
+    def __init__(self, reasoner: Optional[SemanticReasoner] = None, *, max_calls_per_run: int | None = None) -> None:
         import os as _os
+
         if max_calls_per_run is None:
             max_calls_per_run = int(_os.environ.get("SILOS_LLM_MAX_CALLS", "256"))
         self._reasoner = reasoner or self._auto_pick()
@@ -74,6 +74,7 @@ class SemanticWorker:
     @staticmethod
     def _auto_pick():
         import os
+
         if os.environ.get("SILOS_LLM_DISABLED") == "1":
             return DisabledReasoner()
         return SemanticReasoner()
@@ -94,6 +95,7 @@ class SemanticWorker:
         orchestrator can :func:`list` it once and reuse it.
         """
         from itertools import combinations
+
         return [(i, j) for i, j in combinations(range(len(metas)), 2)]
 
     def evidence(self, left: ColumnMeta, right: ColumnMeta) -> Iterable[Evidence]:
@@ -146,8 +148,7 @@ class SemanticWorker:
         }
 
     @staticmethod
-    def _evidence_from_verdict(left: ColumnMeta, right: ColumnMeta,
-                               v: SemanticVerdict) -> Evidence:
+    def _evidence_from_verdict(left: ColumnMeta, right: ColumnMeta, v: SemanticVerdict) -> Evidence:
         # The orchestrator reads ``score`` for promotion. For MATCH we use
         # the confidence directly; for NO we use 1 - confidence (so a
         # high-confidence NO still produces strong negative evidence).

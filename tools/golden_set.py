@@ -35,16 +35,16 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from dataclasses import dataclass, asdict
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 
 @dataclass(frozen=True)
 class GoldenPair:
-    left: str          # "silo.asset.column"
+    left: str  # "silo.asset.column"
     right: str
-    label: str         # "match" | "non_match"
-    basis: str         # how we know this is the truth
+    label: str  # "match" | "non_match"
+    basis: str  # how we know this is the truth
 
     def key(self) -> frozenset[str]:
         return frozenset({self.left, self.right})
@@ -62,17 +62,6 @@ _TRUTH_JACCARD = 0.30
 #: are confidently *different* concepts.
 _TRUTH_DISJOINT = 0.05
 _ENUM_CARDINALITY = 32
-
-
-def _values_of(p: dict, side: str) -> set[str]:
-    """Reconstruct the sampled value set for one side of a pair.
-
-    The weave payload does not ship raw samples, so we fall back to the
-    exporter's evidence extras when present and otherwise return an
-    empty set (the pair then stays unlabelled).
-    """
-    key = f"{side}_cardinality"
-    return set()
 
 
 def derive_truth_from_evidence(pairs: list[dict]) -> list[GoldenPair]:
@@ -98,20 +87,19 @@ def derive_truth_from_evidence(pairs: list[dict]) -> list[GoldenPair]:
             continue
 
         # Prefer the disjoint evidence (it always carries the numbers).
-        vo = next((e for e in p.get("evidence", [])
-                   if e.get("evidence_type") == "VALUE_OVERLAP"), None)
-        vd = next((e for e in p.get("evidence", [])
-                   if e.get("evidence_type") == "VALUE_DISJOINT"), None)
+        vo = next((e for e in p.get("evidence", []) if e.get("evidence_type") == "VALUE_OVERLAP"), None)
+        vd = next((e for e in p.get("evidence", []) if e.get("evidence_type") == "VALUE_DISJOINT"), None)
 
         if vo is not None:
             x = vo.get("extras", {})
             j = x.get("jaccard", 0.0)
             if j >= _TRUTH_JACCARD:
                 seen.add(k)
-                golden.append(GoldenPair(
-                    left, right, "match",
-                    f"Jaccard={j:.1%} over sampled values "
-                    f"({x.get('shared_count')} shared)"))
+                golden.append(
+                    GoldenPair(
+                        left, right, "match", f"Jaccard={j:.1%} over sampled values ({x.get('shared_count')} shared)"
+                    )
+                )
             continue
 
         if vd is not None:
@@ -119,14 +107,18 @@ def derive_truth_from_evidence(pairs: list[dict]) -> list[GoldenPair]:
             lc = x.get("left_cardinality", 99)
             rc = x.get("right_cardinality", 99)
             j = x.get("jaccard", 1.0)
-            if (lc <= _ENUM_CARDINALITY and rc <= _ENUM_CARDINALITY
-                    and j <= _TRUTH_DISJOINT and "IDENTIFIER" not in
-                    {e.get("evidence_type") for e in p.get("evidence", [])}):
+            if (
+                lc <= _ENUM_CARDINALITY
+                and rc <= _ENUM_CARDINALITY
+                and j <= _TRUTH_DISJOINT
+                and "IDENTIFIER" not in {e.get("evidence_type") for e in p.get("evidence", [])}
+            ):
                 seen.add(k)
-                golden.append(GoldenPair(
-                    left, right, "non_match",
-                    f"disjoint categorical sets ({lc} vs {rc} values, "
-                    f"Jaccard={j:.1%})"))
+                golden.append(
+                    GoldenPair(
+                        left, right, "non_match", f"disjoint categorical sets ({lc} vs {rc} values, Jaccard={j:.1%})"
+                    )
+                )
 
     return golden
 
@@ -161,12 +153,10 @@ def build_golden_set(pairs: list[dict]) -> list[GoldenPair]:
 
         if types & {"VALUE_OVERLAP", "FK_STRUCTURAL"}:
             seen.add(k)
-            golden.append(GoldenPair(left, right, "match",
-                                    "shares real values (value-level evidence)"))
+            golden.append(GoldenPair(left, right, "match", "shares real values (value-level evidence)"))
         elif "VALUE_DISJOINT" in types and "IDENTIFIER" not in types:
             seen.add(k)
-            golden.append(GoldenPair(left, right, "non_match",
-                                    "disjoint value sets, no identifier overlap"))
+            golden.append(GoldenPair(left, right, "non_match", "disjoint value sets, no identifier overlap"))
 
     return golden
 
@@ -186,7 +176,7 @@ def score(weave_pairs: list[dict], golden: list[GoldenPair]) -> dict:
         right = f"{p['right']['silo']}.{p['right']['asset']}.{p['right']['column']}"
         k = frozenset({_qkey(left), _qkey(right)})
         if k not in truth:
-            continue          # unlabelled — not scored
+            continue  # unlabelled — not scored
         promoted = p.get("promotion") == "MATCH"
         actual_match = truth[k] == "match"
         if promoted and actual_match:
@@ -223,12 +213,9 @@ def load_pairs(weave_json: Path) -> list[dict]:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--weave", type=Path, required=True,
-                    help="path to weave.json")
-    ap.add_argument("--out", type=Path, default=None,
-                    help="optional path to write the report JSON")
-    ap.add_argument("--dump-golden", type=Path, default=None,
-                    help="write the derived golden set here")
+    ap.add_argument("--weave", type=Path, required=True, help="path to weave.json")
+    ap.add_argument("--out", type=Path, default=None, help="optional path to write the report JSON")
+    ap.add_argument("--dump-golden", type=Path, default=None, help="write the derived golden set here")
     args = ap.parse_args(argv)
 
     pairs = load_pairs(args.weave)
@@ -240,19 +227,14 @@ def main(argv: list[str] | None = None) -> int:
     result = score(pairs, golden)
     result["weave"] = str(args.weave)
     result["promotion_distribution"] = {
-        k: len(v) for k, v in json.loads(
-            args.weave.read_text(encoding="utf-8")
-        ).get("by_promotion", {}).items()
+        k: len(v) for k, v in json.loads(args.weave.read_text(encoding="utf-8")).get("by_promotion", {}).items()
     }
 
     print(json.dumps(result, indent=2))
     if args.dump_golden:
         args.dump_golden.parent.mkdir(parents=True, exist_ok=True)
-        args.dump_golden.write_text(
-            json.dumps([asdict(g) for g in golden], indent=2),
-            encoding="utf-8")
-        print(f"[golden] wrote {len(golden)} pairs to {args.dump_golden}",
-              file=sys.stderr)
+        args.dump_golden.write_text(json.dumps([asdict(g) for g in golden], indent=2), encoding="utf-8")
+        print(f"[golden] wrote {len(golden)} pairs to {args.dump_golden}", file=sys.stderr)
     if args.out:
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(json.dumps(result, indent=2), encoding="utf-8")

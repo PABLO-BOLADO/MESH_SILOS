@@ -20,10 +20,11 @@ from silos.matching.workers.value_overlap_worker import (
 )
 
 
-def _meta(column: str, samples: list[str], *, ctype=CType.ENUM) -> ColumnMeta:
+def _meta(column: str, samples: list[str], *, ctype=CType.ENUM,
+          n: int | None = None) -> ColumnMeta:
     asset = SiloAsset(silo="s", name="a", kind="table", columns=(column,))
     sig = DistSignature(
-        n=len(samples),
+        n=n if n is not None else len(samples),
         n_null=0,
         n_uniq_estimate=len(set(samples)),
         lang=None,
@@ -72,7 +73,7 @@ class TestValueOverlapWorker(unittest.TestCase):
     # ---- the dimension guard (v0.6.0 false-positive fix) --------------
 
     def test_perfect_overlap_on_low_cardinality_is_vetoed(self):
-        """Two city columns share all 10 values — that is NOT identity.
+        """Two city columns share all values — that is NOT identity.
 
         This is the observed false positive from the massive fixture:
         ``bank_a.ciudad`` and ``bank_b.ciudad`` both draw from the same
@@ -80,9 +81,10 @@ class TestValueOverlapWorker(unittest.TestCase):
         would be indefensible in front of a compliance officer.
         """
         cities = ["Madrid", "Barcelona", "Valencia", "Sevilla",
-                  "Zaragoza", "Malaga", "Bilbao", "Granada", "Vigo", "Alicante"]
-        a = _meta("ciudad", cities)
-        b = _meta("city", cities)
+                  "Zaragoza", "Malaga", "Bilbao", "Granada", "Vigo",
+                  "Alicante"]
+        a = _meta("ciudad", [cities[i % 10] for i in range(60)], n=60)
+        b = _meta("city", [cities[i % 10] for i in range(60)], n=60)
         evs = list(self.w.evidence(a, b))
         self.assertEqual(len(evs), 1)
         self.assertEqual(evs[0].evidence_type, EvidenceType.VALUE_DISJOINT)
@@ -96,14 +98,50 @@ class TestValueOverlapWorker(unittest.TestCase):
         self.assertEqual(len(evs), 1)
         self.assertEqual(evs[0].evidence_type, EvidenceType.VALUE_OVERLAP)
 
+    def test_unique_per_row_column_is_an_identifier_not_a_dimension(self):
+        """Regression (v0.6.1): cardinality must be judged relatively.
+
+        ``customers_es.id`` has 60 distinct values across 60 rows. An
+        absolute "few distinct values" test classified it as a lookup
+        category and vetoed every pair it appeared in, which silently
+        deleted all 116 CANDIDATE_LIKELY pairs from the synthetic_bank
+        fixture and starved the SLM training set of its UNCERTAIN
+        class. One value per row is an identifier.
+        """
+        a = _meta("id", [f"ES-{i:05d}" for i in range(60)])
+        b = _meta("customer_code", [f"CRM-{i:05d}" for i in range(60)])
+        # Neither side shares a value, and neither is a dimension.
+        self.assertEqual(self._types(a, b), [])
+
+    def test_repeated_low_cardinality_column_is_a_dimension(self):
+        """The mirror case: few values over many rows IS a dimension."""
+        cats = ["General", "Universitario", "Comarcal", "Infantil"]
+        a = _meta("tipo", [cats[i % len(cats)] for i in range(60)])
+        b = _meta("nombre", [f"Hospital {i}" for i in range(60)])
+        types = self._types(a, b)
+        self.assertIn(EvidenceType.VALUE_DISJOINT, types)
+
+    def test_one_side_dimension_other_identifier_is_vetoed(self):
+        """A country column next to a per-row id column is not a match.
+
+        The guard needs only ONE side to be a dimension. Mixing a lookup
+        category with an entity column can never be a real join, and the
+        shape workers cannot tell them apart.
+        """
+        a = _meta("pais", ["ES"] * 60, n=60)
+        b = _meta("id", [f"ES-{i:05d}" for i in range(60)], n=60)
+        evs = list(self.w.evidence(a, b))
+        self.assertEqual(len(evs), 1)
+        self.assertEqual(evs[0].evidence_type, EvidenceType.VALUE_DISJOINT)
+        self.assertEqual(evs[0].extras["reason"], "category_vs_other_no_overlap")
+
     # ---- negative ------------------------------------------------------
 
     def test_disjoint_enums_emit_value_disjoint(self):
-        a = _meta("tipo", ["General", "Universitario", "Comarcal",
-                           "Psiquiatrico", "Infantil", "Materno",
-                           "Traumatologico", "Neurologico"])
-        b = _meta("nombre", ["Sevilla", "Malaga", "Granada", "Cordoba",
-                             "Bilbao", "Vigo", "Zaragoza", "Murcia"])
+        cats = ["General", "Universitario", "Comarcal", "Psiquiatrico",
+                "Infantil", "Materno"]
+        a = _meta("tipo", [cats[i % len(cats)] for i in range(60)], n=60)
+        b = _meta("nombre", [f"Hospital {i}" for i in range(60)], n=60)
         types = self._types(a, b)
         self.assertIn(EvidenceType.VALUE_DISJOINT, types)
 
@@ -121,12 +159,12 @@ class TestValueOverlapWorker(unittest.TestCase):
         guard fires — sharing a few enum labels is not evidence they
         model the same entity.
         """
-        a = _meta("tipo", ["General", "Comarcal", "Pediatrica",
-                           "Traumatologia", "Neurologia", "Cardiologia",
-                           "Nefrologia", "Urologia"])
-        b = _meta("tipo2", ["General", "Comarcal", "Quirurgica",
-                            "Oftalmologia", "Urologia", "Dermatologia",
-                            "Endocrinologia", "Reumatologia"])
+        cats = ["General", "Comarcal", "Pediatrica", "Traumatologia",
+                "Neurologia", "Cardiologia", "Nefrologia", "Urologia"]
+        cats2 = ["General", "Comarcal", "Quirurgica", "Oftalmologia",
+                 "Urologia", "Dermatologia", "Endocrinologia", "Reumatologia"]
+        a = _meta("tipo", [cats[i % len(cats)] for i in range(60)], n=60)
+        b = _meta("tipo2", [cats2[i % len(cats2)] for i in range(60)], n=60)
         evs = list(self.w.evidence(a, b))
         self.assertEqual(len(evs), 1)
         self.assertEqual(evs[0].evidence_type, EvidenceType.VALUE_DISJOINT)

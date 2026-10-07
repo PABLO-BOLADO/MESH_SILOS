@@ -26,7 +26,6 @@ import json
 import os
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -36,7 +35,10 @@ def _run(cmd: list[str], *, timeout: int = 1800) -> tuple[int, str]:
     try:
         r = subprocess.run(
             [sys.executable, *cmd],
-            cwd=str(REPO), capture_output=True, text=True, timeout=timeout,
+            cwd=str(REPO),
+            capture_output=True,
+            text=True,
+            timeout=timeout,
         )
         return r.returncode, (r.stdout or "") + (r.stderr or "")
     except subprocess.TimeoutExpired:
@@ -51,15 +53,17 @@ def stage_smoke(root: Path) -> dict:
     return {
         "stage": "connector smoke",
         "ok": rc == 0,
-        "summary": line[-1].strip() if line else out.strip().splitlines()[-1:][0]
-        if out.strip() else "no output",
+        "summary": line[-1].strip() if line else out.strip().splitlines()[-1:][0] if out.strip() else "no output",
     }
 
 
 def stage_e2e(root: Path, label: str) -> dict:
     rc, out = _run(["tools/_e2e_weave.py", "--root", str(root), "--name", label])
-    dist = [ln for ln in out.splitlines() if ln.strip().startswith(("MATCH", "NO ",
-              "CANDIDATE_LIKELY", "REDUCED", "EXCLUDED"))]
+    dist = [
+        ln
+        for ln in out.splitlines()
+        if ln.strip().startswith(("MATCH", "NO ", "CANDIDATE_LIKELY", "REDUCED", "EXCLUDED"))
+    ]
     weave_s = [ln for ln in out.splitlines() if "weave:" in ln]
     return {
         "stage": "e2e weave",
@@ -119,16 +123,14 @@ def stage_llm() -> dict:
 
 def stage_scale(fixture_dir: Path, rows: int) -> dict:
     if not fixture_dir.exists():
-        return {"stage": f"scale ({rows:,} rows)",
-                "ok": False,
-                "summary": f"fixture not built: {fixture_dir}"}
-    rc, out = _run(["tools/loadtest.py", "--rows", str(rows),
-                    "--fixture-dir", str(fixture_dir),
-                    "--output", "out/loadtest"], timeout=2400)
+        return {"stage": f"scale ({rows:,} rows)", "ok": False, "summary": f"fixture not built: {fixture_dir}"}
+    rc, out = _run(
+        ["tools/loadtest.py", "--rows", str(rows), "--fixture-dir", str(fixture_dir), "--output", "out/loadtest"],
+        timeout=2400,
+    )
     bench = REPO / "out" / "loadtest" / f"bench-{rows}.json"
     if not bench.exists():
-        return {"stage": f"scale ({rows:,} rows)", "ok": False,
-                "summary": out.strip()[-400:]}
+        return {"stage": f"scale ({rows:,} rows)", "ok": False, "summary": out.strip()[-400:]}
     d = json.loads(bench.read_text(encoding="utf-8"))
     return {
         "stage": f"scale ({rows:,} rows/silo)",
@@ -145,8 +147,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--root", type=Path, default=REPO / "out" / "fixtures_join")
     ap.add_argument("--label", default="join")
-    ap.add_argument("--scale-fixture", type=Path,
-                    default=REPO / "out" / "fixtures_1M")
+    ap.add_argument("--scale-fixture", type=Path, default=REPO / "out" / "fixtures_1M")
     ap.add_argument("--scale-rows", type=int, default=1_000_000)
     ap.add_argument("--skip-scale", action="store_true")
     ap.add_argument("--out", type=Path, default=REPO / "out" / "full-report.json")
@@ -183,15 +184,16 @@ def main(argv: list[str] | None = None) -> int:
         print()
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(json.dumps(results, indent=2, default=str),
-                        encoding="utf-8")
+    args.out.write_text(json.dumps(results, indent=2, default=str), encoding="utf-8")
     print(f"wrote {args.out}")
 
     # A NOTE is not a failure: missing optional deps and unbuilt large
     # fixtures are legitimate states. Only crash-level errors fail.
-    hard_fail = [s for s in results
-                 if not s["ok"] and isinstance(s["summary"], str)
-                 and ("Traceback" in s["summary"] or "Error" in s["summary"])]
+    hard_fail = [
+        s
+        for s in results
+        if not s["ok"] and isinstance(s["summary"], str) and ("Traceback" in s["summary"] or "Error" in s["summary"])
+    ]
     return 1 if hard_fail else 0
 
 

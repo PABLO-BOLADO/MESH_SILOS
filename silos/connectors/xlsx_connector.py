@@ -36,15 +36,14 @@ class XlsxConnector:
     def __init__(self, uri: str, silo_name: str) -> None:
         self._path = Path(_strip(uri))
         if self._path.suffix.lower() not in (".xlsx", ".xlsm"):
-            raise ValueError(
-                f"XlsxConnector expects .xlsx or .xlsm, got {self._path.suffix!r}"
-            )
+            raise ValueError(f"XlsxConnector expects .xlsx or .xlsm, got {self._path.suffix!r}")
         if not self._path.exists():
             raise FileNotFoundError(self._path)
         self._silo = silo_name
         self._uri = uri
         # Open the workbook in lazy / read-only mode.
         import openpyxl
+
         self._wb = openpyxl.load_workbook(self._path, read_only=True, data_only=True)
         self._sheets: list[SiloAsset] = []
         self._build_assets()
@@ -135,6 +134,7 @@ def _cell_to_str(c) -> str:
     # ``date`` is a subclass of ``datetime`` so check it first; we
     # want ISO date strings without a trailing "T00:00:00".
     import datetime as _dt
+
     if isinstance(c, _dt.date) and not isinstance(c, _dt.datetime):
         return c.isoformat()
     if isinstance(c, _dt.datetime):

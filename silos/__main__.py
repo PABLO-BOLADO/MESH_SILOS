@@ -12,9 +12,11 @@ import sys
 def main() -> int:
     if len(sys.argv) <= 1 or sys.argv[1] in ("launch", "ui", "desktop"):
         from .launcher import main as launcher_main
+
         return launcher_main()
     # Otherwise defer to the existing argparse CLI.
     from .cli import main as cli_main
+
     return cli_main()
 
 

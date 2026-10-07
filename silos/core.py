@@ -65,12 +65,12 @@ class PII(str, Enum):
     """Coarse PII level. The compliance officer-friendly narrative lives
     in :mod:`silos.compliance`."""
 
-    NONE = "none"               # publicly known data (country codes, currencies)
-    LOW = "low"                 # quasi-identifiers in isolation
-    MEDIUM = "medium"           # identifying on its own (email, phone)
-    HIGH = "high"               # direct identifier (NIF, IBAN, BIC)
-    SPECIAL = "special"         # GDPR Art. 9 — health, ideology, biometric …
-    PAYROLL = "payroll"         # hard-excluded per master prompt §2.6
+    NONE = "none"  # publicly known data (country codes, currencies)
+    LOW = "low"  # quasi-identifiers in isolation
+    MEDIUM = "medium"  # identifying on its own (email, phone)
+    HIGH = "high"  # direct identifier (NIF, IBAN, BIC)
+    SPECIAL = "special"  # GDPR Art. 9 — health, ideology, biometric …
+    PAYROLL = "payroll"  # hard-excluded per master prompt §2.6
 
 
 # ---------------------------------------------------------------------------
@@ -82,28 +82,54 @@ class PII(str, Enum):
 #: payroll-class. Detection triggers refusal unless ``--allow-payroll``
 #: is passed explicitly.
 EXCLUDED_PATTERNS: tuple[str, ...] = (
-    "nomina", "nómina", "nomina_",
-    "salario", "salary", "sueldo", "wage",
+    "nomina",
+    "nómina",
+    "nomina_",
+    "salario",
+    "salary",
+    "sueldo",
+    "wage",
     "irpf",
-    "mutua", "mutual",
-    "finiquito", "settlement", "severance",
-    "cotizacion", "cotización", "contribution",
-    "afiliacion_sindical", "union_affiliation",
-    "salud_laboral", "occupational_health",
-    "sancion_disciplinaria", "disciplinary_action",
-    "afiliacion", "afiliación",
-    "trabajador", "empleado_rrhh",
+    "mutua",
+    "mutual",
+    "finiquito",
+    "settlement",
+    "severance",
+    "cotizacion",
+    "cotización",
+    "contribution",
+    "afiliacion_sindical",
+    "union_affiliation",
+    "salud_laboral",
+    "occupational_health",
+    "sancion_disciplinaria",
+    "disciplinary_action",
+    "afiliacion",
+    "afiliación",
+    "trabajador",
+    "empleado_rrhh",
 )
 
 #: GDPR Art. 9 special-category patterns. Detected, not silently
 #: materialised; the worker emits an Evidence of type ``SPECIAL`` and
 #: the column is reduced to pseudonymised statistics.
 SPECIAL_PATTERNS: tuple[str, ...] = (
-    "salud", "health", "diagnostico", "diagnosis",
-    "ideologia", "ideology", "religion", "orientacion", "orientation",
-    "biometric", "biometrico",
-    "criminal", "penales",
-    "racial", "etnia", "ethnicity",
+    "salud",
+    "health",
+    "diagnostico",
+    "diagnosis",
+    "ideologia",
+    "ideology",
+    "religion",
+    "orientacion",
+    "orientation",
+    "biometric",
+    "biometrico",
+    "criminal",
+    "penales",
+    "racial",
+    "etnia",
+    "ethnicity",
 )
 
 
@@ -123,33 +149,39 @@ class EvidenceType(str, Enum):
     LATERAL_2HOP = "LATERAL_2HOP"
     FRAMEWORK_GUIDED = "FRAMEWORK_GUIDED"
     PATTERN = "PATTERN"
-    SPECIAL = "SPECIAL"          # GDPR Art. 9 hit
-    EXCLUSION = "EXCLUSION"      # payroll hit
-    SEMANTIC = "SEMANTIC"        # local-LLM reasoner verdict
-    VALUE_OVERLAP = "VALUE_OVERLAP"    # exact shared values (strong)
+    SPECIAL = "SPECIAL"  # GDPR Art. 9 hit
+    EXCLUSION = "EXCLUSION"  # payroll hit
+    SEMANTIC = "SEMANTIC"  # local-LLM reasoner verdict
+    VALUE_OVERLAP = "VALUE_OVERLAP"  # exact shared values (strong)
     VALUE_DISJOINT = "VALUE_DISJOINT"  # same shape, no shared values (negative)
 
 
 #: Per the matching algorithm in MASTER_PROMPT §6.
-STRONG_EVIDENCE: frozenset[EvidenceType] = frozenset({
-    EvidenceType.IDENTIFIER,
-    EvidenceType.LATERAL_2HOP,
-    EvidenceType.FRAMEWORK_GUIDED,
-    EvidenceType.FK_STRUCTURAL,
-    EvidenceType.VALUE_OVERLAP,
-})
+STRONG_EVIDENCE: frozenset[EvidenceType] = frozenset(
+    {
+        EvidenceType.IDENTIFIER,
+        EvidenceType.LATERAL_2HOP,
+        EvidenceType.FRAMEWORK_GUIDED,
+        EvidenceType.FK_STRUCTURAL,
+        EvidenceType.VALUE_OVERLAP,
+    }
+)
 
-MEDIUM_EVIDENCE: frozenset[EvidenceType] = frozenset({
-    EvidenceType.DISTRIBUTION,
-    EvidenceType.EMBEDDING,
-    EvidenceType.TEMPORAL,
-    EvidenceType.PATTERN,
-})
+MEDIUM_EVIDENCE: frozenset[EvidenceType] = frozenset(
+    {
+        EvidenceType.DISTRIBUTION,
+        EvidenceType.EMBEDDING,
+        EvidenceType.TEMPORAL,
+        EvidenceType.PATTERN,
+    }
+)
 
 #: Negative evidence that vetoes shape-only promotion.
-NEGATIVE_EVIDENCE: frozenset[EvidenceType] = frozenset({
-    EvidenceType.VALUE_DISJOINT,
-})
+NEGATIVE_EVIDENCE: frozenset[EvidenceType] = frozenset(
+    {
+        EvidenceType.VALUE_DISJOINT,
+    }
+)
 
 #: Local-LLM reasoner verdict tokens. Kept here (not in ``slm.reasoner``)
 #: so the promotion rules in :class:`CandidatePair` don't need to import
@@ -164,8 +196,8 @@ class Evidence:
     """One atomic piece of evidence supporting a ``CandidatePair``."""
 
     worker_id: str
-    score: float                       # in [0.0, 1.0]
-    rationale: str                     # human-readable, auditor-first
+    score: float  # in [0.0, 1.0]
+    rationale: str  # human-readable, auditor-first
     evidence_type: EvidenceType
     extras: dict[str, Any] = field(default_factory=dict)
 
@@ -293,29 +325,23 @@ class CandidatePair:
         promote a pair the algorithm rejected outright, and a noisy
         model can't demote one the algorithm matched).
         """
-        sem_evs = [e for e in self.evidence
-                   if e.evidence_type == EvidenceType.SEMANTIC]
+        sem_evs = [e for e in self.evidence if e.evidence_type == EvidenceType.SEMANTIC]
         if not sem_evs:
             return None
         # Confirm there is at least one algorithmic corroboration —
         # otherwise the model is voting alone, which we don't allow.
-        algo_mediums = sum(1 for e in self.evidence
-                           if e.evidence_type in MEDIUM_EVIDENCE)
+        algo_mediums = sum(1 for e in self.evidence if e.evidence_type in MEDIUM_EVIDENCE)
         if algo_mediums == 0 and not self.has_strong:
             return None
         best_match = max(
-            (e for e in sem_evs
-             if e.extras.get("verdict") == VERDICT_MATCH
-             and e.extras.get("confidence", 0.0) >= 0.8),
+            (e for e in sem_evs if e.extras.get("verdict") == VERDICT_MATCH and e.extras.get("confidence", 0.0) >= 0.8),
             key=lambda e: e.extras.get("confidence", 0.0),
             default=None,
         )
         if best_match is not None:
             return "MATCH"
         best_no = max(
-            (e for e in sem_evs
-             if e.extras.get("verdict") == VERDICT_NO
-             and e.extras.get("confidence", 0.0) >= 0.8),
+            (e for e in sem_evs if e.extras.get("verdict") == VERDICT_NO and e.extras.get("confidence", 0.0) >= 0.8),
             key=lambda e: e.extras.get("confidence", 0.0),
             default=None,
         )

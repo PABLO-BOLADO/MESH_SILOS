@@ -117,8 +117,7 @@ class DatasetStats:
         }
 
 
-def balance_dataset(examples: list[dict], *, target_per_label: int = 1000,
-                    seed: int = 20260301) -> list[dict]:
+def balance_dataset(examples: list[dict], *, target_per_label: int = 1000, seed: int = 20260301) -> list[dict]:
     """Oversample / undersample to hit ``target_per_label`` per verdict."""
     rng = random.Random(seed)
     by_label: dict[str, list[dict]] = {}
@@ -150,15 +149,13 @@ def write_dataset(examples: list[dict], out_dir: Path) -> DatasetStats:
         per_label=dict(counts),
         per_pair_origin=dict(origins),
     )
-    (out_dir / "manifest.json").write_text(
-        json.dumps(stats.to_dict(), indent=2, ensure_ascii=False), encoding="utf-8"
-    )
+    (out_dir / "manifest.json").write_text(json.dumps(stats.to_dict(), indent=2, ensure_ascii=False), encoding="utf-8")
     return stats
 
 
-def build_dataset_from_weave(weave_path: Path, out_dir: Path, *,
-                             target_per_label: int = 1000,
-                             balance: bool = True) -> DatasetStats:
+def build_dataset_from_weave(
+    weave_path: Path, out_dir: Path, *, target_per_label: int = 1000, balance: bool = True
+) -> DatasetStats:
     """High-level entry point: weave.json -> balanced SFT dataset on disk."""
     examples = list(weave_json_to_examples(weave_path))
     if balance:

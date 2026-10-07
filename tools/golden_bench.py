@@ -29,22 +29,24 @@ sys.path.insert(0, str(REPO / "tools"))
 # Algorithmic only — the LLM is optional and may be unavailable.
 os.environ.setdefault("SILOS_LLM_DISABLED", "1")
 
+from golden_set import derive_truth_from_evidence, score  # noqa: E402
+
 import silos.connectors  # noqa: E402, F401
 import silos.connectors.csv_connector  # noqa: E402, F401
 import silos.connectors.json_connector  # noqa: E402, F401
 import silos.connectors.parquet_connector  # noqa: E402, F401
 import silos.connectors.sqlite_connector  # noqa: E402, F401
 import silos.connectors.xlsx_connector  # noqa: E402, F401
-
 from silos.connectors import open_silo  # noqa: E402
 from silos.matching import weave  # noqa: E402
 from silos.outputs.json_export import write_candidates_json  # noqa: E402
 
-from golden_set import derive_truth_from_evidence, score  # noqa: E402
-
 _SUFFIX_SCHEME = {
-    ".csv": "csv", ".json": "json", ".sqlite": "sqlite",
-    ".parquet": "parquet", ".xlsx": "xlsx",
+    ".csv": "csv",
+    ".json": "json",
+    ".sqlite": "sqlite",
+    ".parquet": "parquet",
+    ".xlsx": "xlsx",
 }
 
 
@@ -81,8 +83,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             connectors.append(open_silo(uri, name=name))
         except Exception as e:
-            print(f"[golden] open failed {uri}: {type(e).__name__}: {e}",
-                  file=sys.stderr)
+            print(f"[golden] open failed {uri}: {type(e).__name__}: {e}", file=sys.stderr)
 
     t0 = time.time()
     try:
@@ -104,28 +105,30 @@ def main(argv: list[str] | None = None) -> int:
 
     golden = derive_truth_from_evidence(pairs)
     result = score(pairs, golden)
-    result.update({
-        "fixture": args.name,
-        "root": str(root),
-        "weave_seconds": round(weave_s, 3),
-        "pairs_total": len(pairs),
-        "promotion_distribution": {k: len(v) for k, v in
-                                   data.get("by_promotion", {}).items()},
-        "golden_matches": sum(1 for g in golden if g.label == "match"),
-        "golden_non_matches": sum(1 for g in golden if g.label == "non_match"),
-    })
+    result.update(
+        {
+            "fixture": args.name,
+            "root": str(root),
+            "weave_seconds": round(weave_s, 3),
+            "pairs_total": len(pairs),
+            "promotion_distribution": {k: len(v) for k, v in data.get("by_promotion", {}).items()},
+            "golden_matches": sum(1 for g in golden if g.label == "match"),
+            "golden_non_matches": sum(1 for g in golden if g.label == "non_match"),
+        }
+    )
 
     score_path = args.out_dir / f"{args.name}.score.json"
     score_path.write_text(json.dumps(result, indent=2), encoding="utf-8")
 
     print()
     print(f"[golden] {args.name}: weave {weave_s:.2f}s, {len(pairs)} pairs")
-    print(f"[golden] labelled {result['labelled_pairs']} pairs "
-          f"({result['golden_matches']} match / "
-          f"{result['golden_non_matches']} non-match)")
+    print(
+        f"[golden] labelled {result['labelled_pairs']} pairs "
+        f"({result['golden_matches']} match / "
+        f"{result['golden_non_matches']} non-match)"
+    )
     print(f"[golden] confusion: {result['confusion']}")
-    print(f"[golden] precision={result['match_precision']} "
-          f"recall={result['match_recall']} f1={result['match_f1']}")
+    print(f"[golden] precision={result['match_precision']} recall={result['match_recall']} f1={result['match_f1']}")
     print(f"[golden] wrote {score_path}")
     return 0
 

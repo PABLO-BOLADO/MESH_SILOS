@@ -13,6 +13,7 @@ generated. Output is JSON-friendly (also pretty on stdout).
 Run after regenerating fixtures to verify nothing in the connector
 stack regressed.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -27,28 +28,26 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 # ``open_silo`` knows how to build a ``csv:`` or ``xlsx:`` URI.
 import silos.connectors.csv_connector  # noqa: E402, F401
 import silos.connectors.json_connector  # noqa: E402, F401
-import silos.connectors.sqlite_connector  # noqa: E402, F401
 import silos.connectors.parquet_connector  # noqa: E402, F401
+import silos.connectors.sqlite_connector  # noqa: E402, F401
 import silos.connectors.xlsx_connector  # noqa: E402, F401
-
 from silos.connectors.registry import open_silo  # noqa: E402
-
 
 FIXTURES = [
     # synthetic_bank
     ("sqlite", r"{root}\synthetic_bank\customers_es.sqlite", "customers_es (synth)"),
     ("sqlite", r"{root}\synthetic_bank\customers_pt.sqlite", "clientes_pt (synth)"),
-    ("csv",    r"{root}\synthetic_bank\crm_export.csv",     "crm_export (synth)"),
-    ("csv",    r"{root}\synthetic_bank\branches.csv",       "branches (synth)"),
-    ("json",   r"{root}\synthetic_bank\kyc_records.json",   "kyc_records (synth)"),
-    ("parquet",r"{root}\synthetic_bank\accounts.parquet",   "accounts (synth)"),
+    ("csv", r"{root}\synthetic_bank\crm_export.csv", "crm_export (synth)"),
+    ("csv", r"{root}\synthetic_bank\branches.csv", "branches (synth)"),
+    ("json", r"{root}\synthetic_bank\kyc_records.json", "kyc_records (synth)"),
+    ("parquet", r"{root}\synthetic_bank\accounts.parquet", "accounts (synth)"),
     # public_data
-    ("xlsx",   r"{root}\public_data\hospitales.xlsx",       "hospitales (public)"),
-    ("xlsx",   r"{root}\public_data\ine_poblacion.xlsx",    "ine_poblacion (public)"),
-    ("csv",    r"{root}\public_data\aeat_declaraciones.csv", "aeat_declaraciones (public)"),
-    ("json",   r"{root}\public_data\aemet_observaciones.json", "aemet_observaciones (public)"),
-    ("sqlite", r"{root}\public_data\ine_censo.sqlite",      "ine_censo (public)"),
-    ("parquet",r"{root}\public_data\uci_bank_marketing.parquet", "uci_bank_marketing (public)"),
+    ("xlsx", r"{root}\public_data\hospitales.xlsx", "hospitales (public)"),
+    ("xlsx", r"{root}\public_data\ine_poblacion.xlsx", "ine_poblacion (public)"),
+    ("csv", r"{root}\public_data\aeat_declaraciones.csv", "aeat_declaraciones (public)"),
+    ("json", r"{root}\public_data\aemet_observaciones.json", "aemet_observaciones (public)"),
+    ("sqlite", r"{root}\public_data\ine_censo.sqlite", "ine_censo (public)"),
+    ("parquet", r"{root}\public_data\uci_bank_marketing.parquet", "uci_bank_marketing (public)"),
 ]
 
 
@@ -69,11 +68,13 @@ def _probe(label: str, uri: str, fmt: str) -> dict:
             for col in cols:
                 vals = list(c.values(asset.name, col))
                 samples[col] = [str(v)[:32] for v in vals[:3]]
-            asset_summary.append({
-                "name": asset.name,
-                "columns": cols,
-                "first_3_samples": samples,
-            })
+            asset_summary.append(
+                {
+                    "name": asset.name,
+                    "columns": cols,
+                    "first_3_samples": samples,
+                }
+            )
         out["status"] = "ok"
         out["assets"] = asset_summary
         out["n_assets"] = len(assets)
@@ -90,10 +91,8 @@ def _probe(label: str, uri: str, fmt: str) -> dict:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--root", type=Path,
-                        default=Path("./out"))
-    parser.add_argument("--out", type=Path,
-                        default=Path("./out/connector-smoke.json"))
+    parser.add_argument("--root", type=Path, default=Path("./out"))
+    parser.add_argument("--out", type=Path, default=Path("./out/connector-smoke.json"))
     args = parser.parse_args()
     root = args.root.resolve()
 
@@ -105,8 +104,7 @@ def main() -> int:
         results.append(_probe(label, full, fmt))
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(json.dumps(results, indent=2, ensure_ascii=False),
-                        encoding="utf-8")
+    args.out.write_text(json.dumps(results, indent=2, ensure_ascii=False), encoding="utf-8")
 
     # Pretty-print summary table to stdout.
     print(f"{'status':10s}  {'format':8s}  {'assets':6s}  {'columns':7s}  label")

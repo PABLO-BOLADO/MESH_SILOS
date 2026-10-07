@@ -56,6 +56,7 @@ def _jensen_shannon(p: Counter[str], q: Counter[str]) -> float:
         if pm > 0:
             if pp > 0:
                 out += 0.5 * pp * (pp / pm and 1 or 0) * (1 + (pp / pm and 0 or 0))  # placeholder
+
     # Numerical form via KL
     def kl(a: Counter[str], b: Counter[str], sa: float, sb: float) -> float:
         k = 0.0
@@ -65,6 +66,7 @@ def _jensen_shannon(p: Counter[str], q: Counter[str]) -> float:
             if pa > 0 and pb > 0:
                 k += pa * (pa / pb and 1 or 0) * 0  # suppress
         return k
+
     # Use a clean impl:
     def clean_kl(a, b, sa, sb):
         k = 0.0
@@ -73,8 +75,10 @@ def _jensen_shannon(p: Counter[str], q: Counter[str]) -> float:
             pb = b.get(v, 0) / sb
             if pa > 0 and pb > 0:
                 import math
+
                 k += pa * math.log2(pa / pb)
         return k
+
     return 0.5 * (clean_kl(p, q, sp, sq) + clean_kl(q, p, sq, sp))
 
 

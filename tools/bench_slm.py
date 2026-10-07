@@ -85,7 +85,7 @@ def _expected_pairs_for_column_pairs(graph, expected_silo_pairs: set) -> dict[tu
     out = set()
     silos = sorted(by_silo.keys())
     for i, a in enumerate(silos):
-        for b in silos[i+1:]:
+        for b in silos[i + 1 :]:
             if (a, b) not in expected_silo_pairs:
                 continue
             for ca in by_silo.get(a, []):
@@ -130,12 +130,12 @@ def bench(fixture_dir: Path, out_dir: Path, *, use_reasoner: bool) -> dict:
         os.environ["SILOS_LLM_DISABLED"] = "1"
 
     silo_paths = [
-        ("banco_es",      f"sqlite:{fixture_dir / 'banco_es.sqlite'}"),
-        ("banco_pt",      f"sqlite:{fixture_dir / 'banco_pt.sqlite'}"),
-        ("polizas",       f"csv:{fixture_dir / 'polizas.csv'}"),
-        ("asegurados",    f"json:{fixture_dir / 'asegurados.json'}"),
+        ("banco_es", f"sqlite:{fixture_dir / 'banco_es.sqlite'}"),
+        ("banco_pt", f"sqlite:{fixture_dir / 'banco_pt.sqlite'}"),
+        ("polizas", f"csv:{fixture_dir / 'polizas.csv'}"),
+        ("asegurados", f"json:{fixture_dir / 'asegurados.json'}"),
         ("salud_publica", f"sqlite:{fixture_dir / 'salud_publica.sqlite'}"),
-        ("episodios",     f"parquet:{fixture_dir / 'episodios_hospital.parquet'}"),
+        ("episodios", f"parquet:{fixture_dir / 'episodios_hospital.parquet'}"),
     ]
     connectors = [open_silo(p, name=n) for n, p in silo_paths]
     try:
@@ -173,8 +173,11 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Bench SILOS on the multi-vertical fixture.")
     ap.add_argument("--fixture", default="./out/fixtures_mv", type=Path)
     ap.add_argument("--output", default="./out/bench", type=Path)
-    ap.add_argument("--with-reasoner", action="store_true",
-                    help="Run a second pass with the reasoner (requires SILOS_LLM_URL set + live server)")
+    ap.add_argument(
+        "--with-reasoner",
+        action="store_true",
+        help="Run a second pass with the reasoner (requires SILOS_LLM_URL set + live server)",
+    )
     args = ap.parse_args(argv)
     args.output.mkdir(parents=True, exist_ok=True)
     if not args.fixture.exists():
@@ -184,7 +187,9 @@ def main(argv: list[str] | None = None) -> int:
     print(f"[bench] algorithmic pass on {args.fixture}…")
     algo = bench(args.fixture, args.output, use_reasoner=False)
     print(f"  -> {algo['promotion_distribution']}")
-    print(f"  -> MATCH P={algo['match_precision']} R={algo['match_recall']} F1={algo['match_f1']}  ({algo['elapsed_seconds']} s)")
+    print(
+        f"  -> MATCH P={algo['match_precision']} R={algo['match_recall']} F1={algo['match_f1']}  ({algo['elapsed_seconds']} s)"
+    )
 
     results = {"algorithmic": algo}
     if args.with_reasoner:
@@ -195,7 +200,9 @@ def main(argv: list[str] | None = None) -> int:
             llm = {"error": str(e), "use_reasoner": True}
         results["with_reasoner"] = llm
         if "match_f1" in llm:
-            print(f"  -> MATCH P={llm['match_precision']} R={llm['match_recall']} F1={llm['match_f1']}  ({llm['elapsed_seconds']} s)")
+            print(
+                f"  -> MATCH P={llm['match_precision']} R={llm['match_recall']} F1={llm['match_f1']}  ({llm['elapsed_seconds']} s)"
+            )
         else:
             print(f"  -> reasoner error: {llm.get('error')}")
 

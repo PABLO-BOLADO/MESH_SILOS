@@ -14,10 +14,7 @@ def write_candidates_json(graph: EvidenceGraph, out_path: Path) -> Path:
     payload = {
         "schema_version": "0.1",
         "pair_count": len(list(graph.all_pairs())),
-        "by_promotion": {
-            promo: [p.to_dict() for p in pairs]
-            for promo, pairs in graph.by_promotion().items()
-        },
+        "by_promotion": {promo: [p.to_dict() for p in pairs] for promo, pairs in graph.by_promotion().items()},
         "audit_size": len(graph.audit_log()),
     }
     out_path.write_text(json.dumps(payload, indent=2, sort_keys=True), encoding="utf-8")

@@ -1,9 +1,13 @@
 """Unit tests for the in-process semantic reasoner + parser + worker.
 
 The reasoner loads a GGUF model **in-process** via ``llama-cpp-python``.
-We mock ``llama_cpp.Llama`` so unit tests don't need the actual model
-binary. ``SemanticWorker`` is exercised against a fake reasoner that
-returns canned verdicts.
+Tests inject a fake model factory via ``SemanticReasoner(llama_factory=...)``
+so they need neither the native ``llama_cpp`` package nor the model
+binary. (v0.6.1: they used to ``mock.patch("llama_cpp.Llama")``, which
+raised ``ModuleNotFoundError`` on any host without that optional native
+dependency — so the suite silently could not run there.)
+``SemanticWorker`` is exercised against a fake reasoner that returns
+canned verdicts.
 """
 
 from __future__ import annotations
@@ -165,12 +169,12 @@ class TestSemanticReasonerInProcess(unittest.TestCase):
             f.write(b"GGUF\x00\x00")
             tmp = f.name
         try:
-            with mock.patch(
-                "llama_cpp.Llama",
-                side_effect=self._fake_llama_factory("VERDICT: MATCH\nCONFIDENCE: 0.9\nRATIONALE: ok"),
-            ):
-                r = SemanticReasoner(model_path=tmp)
-                self.assertTrue(r.health())
+            r = SemanticReasoner(
+                model_path=tmp,
+                llama_factory=self._fake_llama_factory(
+                    "VERDICT: MATCH\nCONFIDENCE: 0.9\nRATIONALE: ok"),
+            )
+            self.assertTrue(r.health())
         finally:
             os.unlink(tmp)
 
@@ -180,19 +184,18 @@ class TestSemanticReasonerInProcess(unittest.TestCase):
             f.write(b"GGUF\x00\x00")
             tmp = f.name
         try:
-            with mock.patch(
-                "llama_cpp.Llama",
-                side_effect=self._fake_llama_factory(
+            r = SemanticReasoner(
+                model_path=tmp,
+                llama_factory=self._fake_llama_factory(
                     "MATCH. Ambos son DNI."
                 ),
-            ):
-                r = SemanticReasoner(model_path=tmp)
-                v = r.reason(
-                    {"silo": "a", "asset": "t", "column": "x", "header": "x",
-                     "ctype": "name", "samples": ()},
-                    {"silo": "b", "asset": "t", "column": "y", "header": "y",
-                     "ctype": "name", "samples": ()},
-                )
+            )
+            v = r.reason(
+                {"silo": "a", "asset": "t", "column": "x", "header": "x",
+                 "ctype": "name", "samples": ()},
+                {"silo": "b", "asset": "t", "column": "y", "header": "y",
+                 "ctype": "name", "samples": ()},
+            )
             self.assertEqual(v.verdict, "MATCH")
         finally:
             os.unlink(tmp)
@@ -203,11 +206,12 @@ class TestSemanticReasonerInProcess(unittest.TestCase):
             f.write(b"GGUF\x00\x00")
             tmp = f.name
         try:
-            broken_factory = mock.MagicMock(side_effect=RuntimeError("GGUF corrupt"))
-            with mock.patch("llama_cpp.Llama", side_effect=broken_factory):
-                r = SemanticReasoner(model_path=tmp)
-                with self.assertRaises(ReasonerUnavailable):
-                    r.reason({}, {})
+            def broken_factory(**kwargs):
+                raise RuntimeError("GGUF corrupt")
+            r = SemanticReasoner(model_path=tmp,
+                                 llama_factory=broken_factory)
+            with self.assertRaises(ReasonerUnavailable):
+                r.reason({}, {})
         finally:
             os.unlink(tmp)
 
@@ -334,19 +338,18 @@ class TestReasonerCache(unittest.TestCase):
             f.write(b"GGUF\x00\x00")
             tmp = f.name
         try:
-            with mock.patch(
-                "llama_cpp.Llama",
-                side_effect=self._fake_llama_factory("MATCH. Yes."),
-            ):
-                r = SemanticReasoner(model_path=tmp, cache_size=4)
-                left, right = self._pair()
-                v1 = r.reason(left, right)
-                v2 = r.reason(left, right)
-                # Same call signature → cached.
-                self.assertEqual(v2.extras.get("cache"), "hit")
-                stats = r.cache_stats()
-                self.assertEqual(stats["hits"], 1)
-                self.assertEqual(stats["misses"], 1)
+            r = SemanticReasoner(
+                model_path=tmp, cache_size=4,
+                llama_factory=self._fake_llama_factory("MATCH. Yes."),
+            )
+            left, right = self._pair()
+            r.reason(left, right)
+            v2 = r.reason(left, right)
+            # Same call signature → cached.
+            self.assertEqual(v2.extras.get("cache"), "hit")
+            stats = r.cache_stats()
+            self.assertEqual(stats["hits"], 1)
+            self.assertEqual(stats["misses"], 1)
         finally:
             os.unlink(tmp)
 

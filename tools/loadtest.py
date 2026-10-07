@@ -39,11 +39,13 @@ def _rss_mb() -> float:
     """
     try:
         import psutil
+
         return psutil.Process(os.getpid()).memory_info().rss / (1024 * 1024)
     except ImportError:
         pass
     try:
         import resource
+
         # Linux/macOS: ru_maxrss is in KB on Linux, bytes on macOS.
         rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
         return rss / 1024 if sys.platform != "darwin" else rss / (1024 * 1024)
@@ -53,6 +55,7 @@ def _rss_mb() -> float:
         try:
             import ctypes
             from ctypes import wintypes
+
             PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
             kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
             psapi = ctypes.WinDLL("psapi", use_last_error=True)
@@ -89,8 +92,7 @@ def _time(callable_):
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="SILOS load-test bench.")
-    ap.add_argument("--rows", type=int, required=True,
-                    help="Expected rows per silo (recorded, not enforced)")
+    ap.add_argument("--rows", type=int, required=True, help="Expected rows per silo (recorded, not enforced)")
     ap.add_argument("--fixture-dir", type=Path, default=Path("./out/fixtures_massive"))
     ap.add_argument("--output", type=Path, default=Path("./out/loadtest"))
     args = ap.parse_args(argv)
@@ -110,9 +112,9 @@ def main(argv: list[str] | None = None) -> int:
     from silos.matching import weave
 
     silo_paths = [
-        ("bank_a",     f"csv:{args.fixture_dir / 'bank_a.csv'}"),
-        ("bank_b",     f"csv:{args.fixture_dir / 'bank_b.csv'}"),
-        ("insurance",  f"csv:{args.fixture_dir / 'insurance.csv'}"),
+        ("bank_a", f"csv:{args.fixture_dir / 'bank_a.csv'}"),
+        ("bank_b", f"csv:{args.fixture_dir / 'bank_b.csv'}"),
+        ("insurance", f"csv:{args.fixture_dir / 'insurance.csv'}"),
     ]
     xlsx_path = args.fixture_dir / "customers.xlsx"
     if xlsx_path.exists():

@@ -62,9 +62,7 @@ def signature_from_values(
     prefix_hist = dict(prefix_counter.most_common(16))
 
     # ---- first-letter histogram -----------------------------------------
-    first_letter_counter: Counter[str] = Counter(
-        s[0].lower() for s in as_str if s and s[0].isalpha()
-    )
+    first_letter_counter: Counter[str] = Counter(s[0].lower() for s in as_str if s and s[0].isalpha())
     first_letter_hist = dict(first_letter_counter.most_common(16))
 
     # ---- numeric / alpha / space ratios --------------------------------

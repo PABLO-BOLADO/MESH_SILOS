@@ -47,7 +47,7 @@ import time
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional
+from typing import Any, Callable, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -88,19 +88,21 @@ def _classify_failure(detail: str) -> str:
 def _hint_for(detail: str) -> Optional[str]:
     reason = _classify_failure(detail)
     if reason == "llama_cpp_not_installed":
-        return ("install with 'pip install llama-cpp-python' (needs CMake "
-                "+ a C compiler). SILOS still runs without it; only the "
-                "semantic worker is skipped.")
+        return (
+            "install with 'pip install llama-cpp-python' (needs CMake "
+            "+ a C compiler). SILOS still runs without it; only the "
+            "semantic worker is skipped."
+        )
     if reason == "llama_cpp_no_wheel":
-        return ("no prebuilt wheel for this Python/OS combination; use a "
-                "supported Python version or build from source with CMake "
-                "+ a C toolchain.")
+        return (
+            "no prebuilt wheel for this Python/OS combination; use a "
+            "supported Python version or build from source with CMake "
+            "+ a C toolchain."
+        )
     if reason == "build_toolchain_missing":
-        return ("CMake and a C compiler are required to build "
-                "llama-cpp-python from source.")
+        return "CMake and a C compiler are required to build llama-cpp-python from source."
     if reason == "model_file_missing":
-        return ("place the GGUF at the configured path or set "
-                "$SILOS_LLM_MODEL_PATH; see tools/download_model.py.")
+        return "place the GGUF at the configured path or set $SILOS_LLM_MODEL_PATH; see tools/download_model.py."
     return None
 
 
@@ -249,11 +251,13 @@ def _render_chat_template(messages: list[dict]) -> str:
 # Output parsing — strict, deterministic.
 # ---------------------------------------------------------------------------
 
-_VERDICT_RE = re.compile(r"\b(VERDICT|RESPUESTA|ANSWER|JUDGEMENT|JUDGMENT)\s*[:=]?\s*(MATCH|NO|UNCERTAIN|SI|YES|UNSURE)\b",
-                          re.IGNORECASE)
+_VERDICT_RE = re.compile(
+    r"\b(VERDICT|RESPUESTA|ANSWER|JUDGEMENT|JUDGMENT)\s*[:=]?\s*(MATCH|NO|UNCERTAIN|SI|YES|UNSURE)\b", re.IGNORECASE
+)
 _CONF_RE = re.compile(r"\b(CONFIDENCE|CONFIANZA)\s*:\s*([0-9]*\.?[0-9]+)", re.IGNORECASE)
-_RATIONALE_RE = re.compile(r"\b(RATIONALE|EXPLICACI[ÓO]N|JUSTIFICACI[ÓO]N|RAZ[ÓO]N|BECAUSE|WHY)\s*:?\s*(.+)",
-                          re.IGNORECASE)
+_RATIONALE_RE = re.compile(
+    r"\b(RATIONALE|EXPLICACI[ÓO]N|JUSTIFICACI[ÓO]N|RAZ[ÓO]N|BECAUSE|WHY)\s*:?\s*(.+)", re.IGNORECASE
+)
 # Heuristic fallback over natural-language answers (Spanish + English + Portuguese).
 _YES_RE = re.compile(
     r"\b(s[íi] son lo mismo|son lo mismo|es el mismo|es la misma|son la misma|"
@@ -317,9 +321,14 @@ def parse_reasoner_output(raw: str) -> SemanticVerdict:
         # If a sentence starts with "No, ..." or contains "no son",
         # it's a NO even if "mismo" appears later.
         starts_no = s.lstrip().startswith(("no,", "no.", "no "))
-        if no and (starts_no or "no son" in s or "no coincide" in s
-                   or "no es lo mismo" in s or "diferente" in s
-                   or "no son iguales" in s):
+        if no and (
+            starts_no
+            or "no son" in s
+            or "no coincide" in s
+            or "no es lo mismo" in s
+            or "diferente" in s
+            or "no son iguales" in s
+        ):
             verdict = VERDICT_NO
             break
         if yes and not no:
@@ -435,20 +444,22 @@ class SemanticReasoner:
         model: str | None = None,
         lazy: bool = True,
         cache_size: int | None = None,
+        llama_factory: Optional[Callable[..., Any]] = None,
     ) -> None:
         self.model_path = model_path or _default_model_path()
-        self.model = model or os.environ.get(
-            "SILOS_LLM_MODEL", "OpenEuroLLM-1B-Instruct"
+        self.model = model or os.environ.get("SILOS_LLM_MODEL", "OpenEuroLLM-1B-Instruct")
+        self.n_ctx = int(n_ctx if n_ctx is not None else int(os.environ.get("SILOS_LLM_CTX", "2048")))
+        self.n_threads = int(
+            n_threads
+            if n_threads is not None
+            else int(os.environ.get("SILOS_LLM_THREADS", str(max(1, (os.cpu_count() or 4) // 2))))
         )
-        self.n_ctx = int(n_ctx if n_ctx is not None else
-                         int(os.environ.get("SILOS_LLM_CTX", "2048")))
-        self.n_threads = int(n_threads if n_threads is not None else
-                             int(os.environ.get("SILOS_LLM_THREADS",
-                                                str(max(1, (os.cpu_count() or 4) // 2)))))
-        self.max_tokens = int(max_tokens if max_tokens is not None else
-                              int(os.environ.get("SILOS_LLM_MAX_TOKENS", "80")))
-        self.temperature = float(temperature if temperature is not None else
-                                 float(os.environ.get("SILOS_LLM_TEMPERATURE", "0.0")))
+        self.max_tokens = int(
+            max_tokens if max_tokens is not None else int(os.environ.get("SILOS_LLM_MAX_TOKENS", "80"))
+        )
+        self.temperature = float(
+            temperature if temperature is not None else float(os.environ.get("SILOS_LLM_TEMPERATURE", "0.0"))
+        )
         if cache_size is None:
             cache_size = int(os.environ.get("SILOS_LLM_CACHE_SIZE", "256"))
         self._cache_size = max(0, int(cache_size))
@@ -456,6 +467,18 @@ class SemanticReasoner:
         self._cache_hits = 0
         self._cache_misses = 0
         self._llama = None
+        # v0.6.1: optional injection point for the model class.
+        #
+        # ``llama_cpp`` is a heavyweight optional native dependency: it
+        # has no prebuilt wheel for every Python/OS combination and
+        # building it needs CMake plus a C compiler. Tests therefore
+        # used to be *unrunnable* on a host without it — ``mock.patch
+        # ("llama_cpp.Llama")`` fails at import time when the module is
+        # absent. Passing the factory in makes the whole inference path
+        # testable with no native dependency at all, which is both a
+        # better design and the difference between a suite that runs
+        # everywhere and one that only runs on the developer's laptop.
+        self._llama_factory = llama_factory
         self._lock = threading.Lock()
         self._inference_lock = threading.Lock()
         self._load_error: Optional[Exception] = None
@@ -473,9 +496,14 @@ class SemanticReasoner:
             if self._llama is not None:
                 return
             try:
-                # Lazy-import so unit tests that mock the model don't
-                # need llama-cpp installed.
-                from llama_cpp import Llama
+                # Lazy-import so callers that inject ``llama_factory``
+                # (tests, or a future alternative backend) do not need
+                # llama-cpp installed at all.
+                factory = self._llama_factory
+                if factory is None:
+                    from llama_cpp import Llama
+
+                    factory = Llama
                 if not os.path.isfile(self.model_path):
                     raise ReasonerUnavailable(
                         f"GGUF model not found at {self.model_path!r}. "
@@ -484,9 +512,11 @@ class SemanticReasoner:
                     )
                 logger.info(
                     "loading LLM: path=%s n_ctx=%d n_threads=%d",
-                    self.model_path, self.n_ctx, self.n_threads,
+                    self.model_path,
+                    self.n_ctx,
+                    self.n_threads,
                 )
-                self._llama = Llama(
+                self._llama = factory(
                     model_path=self.model_path,
                     n_ctx=self.n_ctx,
                     n_threads=self.n_threads,
@@ -588,8 +618,7 @@ class SemanticReasoner:
                     # Cut at the first blank line OR any sign the
                     # model is restarting the conversation. The
                     # rationale alone is enough for the parser.
-                    stop=["\n\n", "user\n", "system\n", "\nuser",
-                          "\nsystem"],
+                    stop=["\n\n", "user\n", "system\n", "\nuser", "\nsystem"],
                     repeat_penalty=1.3,
                     top_p=0.9,
                     frequency_penalty=0.5,
@@ -623,9 +652,15 @@ class SemanticReasoner:
         lf = (left.get("samples") or ())[:3]
         rf = (right.get("samples") or ())[:3]
         return (
-            left.get("silo"), left.get("asset"), left.get("column"), left.get("ctype"),
+            left.get("silo"),
+            left.get("asset"),
+            left.get("column"),
+            left.get("ctype"),
             tuple(str(s)[:8] for s in lf),
-            right.get("silo"), right.get("asset"), right.get("column"), right.get("ctype"),
+            right.get("silo"),
+            right.get("asset"),
+            right.get("column"),
+            right.get("ctype"),
             tuple(str(s)[:8] for s in rf),
         )
 
@@ -638,7 +673,8 @@ class SemanticReasoner:
             "misses": self._cache_misses,
             "hit_ratio": (
                 self._cache_hits / (self._cache_hits + self._cache_misses)
-                if (self._cache_hits + self._cache_misses) else 0.0
+                if (self._cache_hits + self._cache_misses)
+                else 0.0
             ),
         }
 

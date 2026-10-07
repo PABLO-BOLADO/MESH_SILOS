@@ -115,6 +115,14 @@ ignore = ["B008", "B904", "B905", "B007"]
 "tools/*" = ["PLW1510", "S603", "S607"]
 # Glue scripts may legitimately import after code.
 "tools/_*.py" = ["E402", "F401"]
+# E402: the CLI installs its air-gap socket guard *before* importing
+# anything that could open a socket. The late imports are the security
+# mechanism working as designed, so silencing the rule here is correct;
+# moving them up would silently defeat the guard.
+"silos/cli.py" = ["E402"]
+# Launchers resolve the FastAPI app lazily (see silos/launcher.py) so a
+# module reload cannot desynchronise the mounted routes.
+"silos/launcher.py" = ["E402"]
 
 [tool.setuptools]
 packages = [

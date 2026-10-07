@@ -116,11 +116,13 @@ class JobQueue:
 
         weave_path = out_dir / "weave.json"
         write_candidates_json(graph, weave_path)
-        promoted = [p.to_dict() for pairs in graph.by_promotion().values() for p in pairs
-                    if p.promotion in ("MATCH", "CANDIDATE_LIKELY")]
-        (out_dir / "promoted.json").write_text(
-            json.dumps(promoted, indent=2, default=str), encoding="utf-8"
-        )
+        promoted = [
+            p.to_dict()
+            for pairs in graph.by_promotion().values()
+            for p in pairs
+            if p.promotion in ("MATCH", "CANDIDATE_LIKELY")
+        ]
+        (out_dir / "promoted.json").write_text(json.dumps(promoted, indent=2, default=str), encoding="utf-8")
 
         with self._state.lock_project():
             self._state.project.weave_json_path = weave_path

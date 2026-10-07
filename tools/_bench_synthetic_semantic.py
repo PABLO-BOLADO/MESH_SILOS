@@ -13,6 +13,7 @@ promotion distribution between the ``off`` baseline and the
 
 Output: ``out/bench/synthetic-comparison.json`` + stdout delta table.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -25,12 +26,12 @@ from pathlib import Path
 # Reuse the same domain types the orchestrator uses.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from silos.core import (  # noqa: E402
-    Evidence,
-    EvidenceType,
-    STRONG_EVIDENCE,
     MEDIUM_EVIDENCE,
+    STRONG_EVIDENCE,
     VERDICT_MATCH,
     VERDICT_NO,
+    Evidence,
+    EvidenceType,
 )
 
 
@@ -55,18 +56,24 @@ def _promotion(evs: list[dict]) -> str:
         algo_mediums = sum(1 for t in types if t in MEDIUM_EVIDENCE)
         if algo_mediums > 0 or has_strong:
             best_match = max(
-                (e for e in sem_evs
-                 if e.get("extras", {}).get("verdict") == VERDICT_MATCH
-                 and e.get("extras", {}).get("confidence", 0.0) >= 0.8),
+                (
+                    e
+                    for e in sem_evs
+                    if e.get("extras", {}).get("verdict") == VERDICT_MATCH
+                    and e.get("extras", {}).get("confidence", 0.0) >= 0.8
+                ),
                 key=lambda e: e.get("extras", {}).get("confidence", 0.0),
                 default=None,
             )
             if best_match is not None:
                 return "MATCH"
             best_no = max(
-                (e for e in sem_evs
-                 if e.get("extras", {}).get("verdict") == VERDICT_NO
-                 and e.get("extras", {}).get("confidence", 0.0) >= 0.8),
+                (
+                    e
+                    for e in sem_evs
+                    if e.get("extras", {}).get("verdict") == VERDICT_NO
+                    and e.get("extras", {}).get("confidence", 0.0) >= 0.8
+                ),
                 key=lambda e: e.get("extras", {}).get("confidence", 0.0),
                 default=None,
             )
@@ -100,8 +107,7 @@ def _eligible_pairs(pairs: list[dict]) -> list[dict]:
     for p in pairs:
         evs = p.get("evidence", [])
         types = [EvidenceType(e["evidence_type"]) for e in evs]
-        if (EvidenceType.EXCLUSION in types
-                or EvidenceType.SPECIAL in types):
+        if EvidenceType.EXCLUSION in types or EvidenceType.SPECIAL in types:
             continue
         if any(t in STRONG_EVIDENCE for t in types):
             continue
@@ -114,11 +120,9 @@ def _eligible_pairs(pairs: list[dict]) -> list[dict]:
     return out
 
 
-def _inject_synthetic_semantic(pairs: list[dict],
-                               match_rate: float,
-                               match_conf: float,
-                               no_conf: float,
-                               seed: int) -> list[dict]:
+def _inject_synthetic_semantic(
+    pairs: list[dict], match_rate: float, match_conf: float, no_conf: float, seed: int
+) -> list[dict]:
     """Replay each pair with a synthetic SEMANTIC evidence appended.
 
     ``match_rate`` (in [0.0, 1.0]) is the fraction of eligible pairs
@@ -134,33 +138,33 @@ def _inject_synthetic_semantic(pairs: list[dict],
         if p in eligible:
             verdict = VERDICT_MATCH if rng.random() < match_rate else VERDICT_NO
             conf = match_conf if verdict == VERDICT_MATCH else no_conf
-            evs.append({
-                "worker_id": "semantic_worker_v1",
-                "score": conf if verdict == VERDICT_MATCH else 1 - conf,
-                "rationale": f"Synthetic {verdict} (bench)",
-                "evidence_type": EvidenceType.SEMANTIC.value,
-                "extras": {
-                    "verdict": verdict,
-                    "confidence": conf,
-                    "model": "synthetic-bench",
-                    "elapsed_seconds": 0.0,
-                    "left": "?",
-                    "right": "?",
-                },
-            })
+            evs.append(
+                {
+                    "worker_id": "semantic_worker_v1",
+                    "score": conf if verdict == VERDICT_MATCH else 1 - conf,
+                    "rationale": f"Synthetic {verdict} (bench)",
+                    "evidence_type": EvidenceType.SEMANTIC.value,
+                    "extras": {
+                        "verdict": verdict,
+                        "confidence": conf,
+                        "model": "synthetic-bench",
+                        "elapsed_seconds": 0.0,
+                        "left": "?",
+                        "right": "?",
+                    },
+                }
+            )
         out.append({**p, "evidence": evs})
     return out
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--weave-off", type=Path,
-                        default=Path("./out/bench/weave-off.json"))
-    parser.add_argument("--out", type=Path,
-                        default=Path("./out/bench/synthetic-comparison.json"))
-    parser.add_argument("--match-rate", type=float, default=0.7,
-                        help="fraction of eligible pairs that get "
-                             "synthetic MATCH verdicts")
+    parser.add_argument("--weave-off", type=Path, default=Path("./out/bench/weave-off.json"))
+    parser.add_argument("--out", type=Path, default=Path("./out/bench/synthetic-comparison.json"))
+    parser.add_argument(
+        "--match-rate", type=float, default=0.7, help="fraction of eligible pairs that get synthetic MATCH verdicts"
+    )
     parser.add_argument("--match-confidence", type=float, default=0.9)
     parser.add_argument("--no-confidence", type=float, default=0.9)
     parser.add_argument("--seed", type=int, default=42)
@@ -172,8 +176,10 @@ def main() -> int:
 
     eligible = _eligible_pairs(pairs)
     replayed = _inject_synthetic_semantic(
-        pairs, match_rate=args.match_rate,
-        match_conf=args.match_confidence, no_conf=args.no_confidence,
+        pairs,
+        match_rate=args.match_rate,
+        match_conf=args.match_confidence,
+        no_conf=args.no_confidence,
         seed=args.seed,
     )
     on_dist = _distribution(replayed)
@@ -215,9 +221,8 @@ def main() -> int:
     # Pretty-print delta to stdout (ASCII-only to survive cp1252 console).
     print(f"=== Synthetic tie-breaker bench (off={args.weave_off}) ===")
     print(f"total_pairs={total_pairs}  eligible={len(eligible)}")
-    print(f"match_rate={args.match_rate:.0%}  match_conf={args.match_confidence:.2f}"
-          f"  no_conf={args.no_confidence:.2f}")
-    print(f"\n promotion         off    on    delta")
+    print(f"match_rate={args.match_rate:.0%}  match_conf={args.match_confidence:.2f}  no_conf={args.no_confidence:.2f}")
+    print("\n promotion         off    on    delta")
     keys = sorted(set(off_dist) | set(on_dist))
     for k in keys:
         a = off_dist.get(k, 0)

@@ -40,7 +40,8 @@ class JSONConnector:
                 except json.JSONDecodeError as inner:
                     raise json.JSONDecodeError(
                         f"Line {i} is not valid JSON: {inner.msg}",
-                        inner.doc, inner.pos,
+                        inner.doc,
+                        inner.pos,
                     ) from inner
             if records:
                 return records
@@ -56,14 +57,16 @@ class JSONConnector:
                     seen.add(k)
                     cols.append(k)
         kind = "json_records" if isinstance(self._payload, list) else "json_wrapped"
-        return [SiloAsset(
-            silo=self.silo_name,
-            name=self._path.name,
-            kind=kind,
-            columns=tuple(cols),
-            location=str(self._path),
-            row_count=len(records),
-        )]
+        return [
+            SiloAsset(
+                silo=self.silo_name,
+                name=self._path.name,
+                kind=kind,
+                columns=tuple(cols),
+                location=str(self._path),
+                row_count=len(records),
+            )
+        ]
 
     def iter_rows(self, asset: str) -> Iterator[dict[str, Any]]:
         for row in self._records():
@@ -96,9 +99,9 @@ def _strip(uri: str) -> str:
     if "://" in uri:
         return uri.split("://", 1)[1]
     if uri.startswith("file+json:"):
-        return uri[len("file+json:"):]
+        return uri[len("file+json:") :]
     if uri.startswith("json:"):
-        return uri[len("json:"):]
+        return uri[len("json:") :]
     return uri
 
 

@@ -28,15 +28,15 @@ VENV_PY = REPO / ".venv" / ("Scripts" if os.name == "nt" else "bin") / ("python.
 
 
 def _run(cmd: list[str], **kwargs) -> tuple[int, str, str]:
-    p = subprocess.run(cmd, capture_output=True, text=True,
-                       cwd=str(REPO), **kwargs)
+    p = subprocess.run(cmd, capture_output=True, text=True, cwd=str(REPO), **kwargs)
     return p.returncode, p.stdout, p.stderr
 
 
 def _run_module(mod: str, args: list[str] | None = None) -> bool:
-    code, _, _ = _run([str(VENV_PY), "-m", mod, *(args or [])],
-                        env={**os.environ, "PYTHONPATH": str(REPO),
-                             "SILOS_ALLOW_NETWORK": "1"})
+    code, _, _ = _run(
+        [str(VENV_PY), "-m", mod, *(args or [])],
+        env={**os.environ, "PYTHONPATH": str(REPO), "SILOS_ALLOW_NETWORK": "1"},
+    )
     return code == 0
 
 
@@ -73,13 +73,23 @@ def check_module_imports() -> list[str]:
 def check_cli_help() -> list[str]:
     """Every subcommand must accept --help without crashing."""
     failures: list[str] = []
-    subcommands = ["init", "silo", "inspect", "weave", "export", "map",
-                   "demos", "fixtures", "check-air-gap", "verify", "train"]
+    subcommands = [
+        "init",
+        "silo",
+        "inspect",
+        "weave",
+        "export",
+        "map",
+        "demos",
+        "fixtures",
+        "check-air-gap",
+        "verify",
+        "train",
+    ]
     for sub in subcommands:
         code, _, err = _run(
             [str(VENV_PY), "-m", "silos", sub, "--help"],
-            env={**os.environ, "PYTHONPATH": str(REPO),
-                 "SILOS_ALLOW_NETWORK": "1"},
+            env={**os.environ, "PYTHONPATH": str(REPO), "SILOS_ALLOW_NETWORK": "1"},
         )
         if code != 0:
             failures.append(f"silos {sub} --help failed: {err[:200]}")
@@ -91,8 +101,7 @@ def check_verify_end_to_end() -> list[str]:
     with tempfile.TemporaryDirectory() as td:
         code, out, err = _run(
             [str(VENV_PY), "-m", "silos", "verify", "--out-dir", td],
-            env={**os.environ, "PYTHONPATH": str(REPO),
-                 "SILOS_ALLOW_NETWORK": "1"},
+            env={**os.environ, "PYTHONPATH": str(REPO), "SILOS_ALLOW_NETWORK": "1"},
             timeout=300,
         )
         if code != 0:
@@ -100,10 +109,16 @@ def check_verify_end_to_end() -> list[str]:
         # Check artefacts
         out_path = Path(td)
         expected = [
-            "id_crosswalk.csv", "id_crosswalk.parquet", "weave.json", "map.html",
-            "golden_records.csv", "validation_rules.yaml",
-            "fk_candidates.csv", "temporal_windows.csv",
-            "executive_summary.html", "compliance_readiness.html",
+            "id_crosswalk.csv",
+            "id_crosswalk.parquet",
+            "weave.json",
+            "map.html",
+            "golden_records.csv",
+            "validation_rules.yaml",
+            "fk_candidates.csv",
+            "temporal_windows.csv",
+            "executive_summary.html",
+            "compliance_readiness.html",
             "artefacts.sha256",
         ]
         missing = [f for f in expected if not (out_path / f).exists()]
@@ -116,25 +131,26 @@ def check_full_test_suite() -> tuple[list[str], str]:
     failures: list[str] = []
     code, out, err = _run(
         [str(VENV_PY), "-m", "unittest", "discover", "-s", "tests"],
-        env={**os.environ, "PYTHONPATH": str(REPO),
-             "SILOS_ALLOW_NETWORK": "1"},
+        env={**os.environ, "PYTHONPATH": str(REPO), "SILOS_ALLOW_NETWORK": "1"},
         timeout=300,
     )
     if code != 0:
         # Surface the last 30 lines of stderr so we can see which test
         # failed without having to re-run.
         last_err = "\n".join((err or "").strip().splitlines()[-30:])
-        failures.append(
-            f"unittest discover exit {code}\n--- last 30 stderr lines ---\n{last_err}"
-        )
+        failures.append(f"unittest discover exit {code}\n--- last 30 stderr lines ---\n{last_err}")
     return failures, out
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="SILOS reiterative audit.")
-    ap.add_argument("--skip", choices=["imports", "cli", "verify", "tests"],
-                    action="append", default=[],
-                    help="Skip a particular check.")
+    ap.add_argument(
+        "--skip",
+        choices=["imports", "cli", "verify", "tests"],
+        action="append",
+        default=[],
+        help="Skip a particular check.",
+    )
     args = ap.parse_args()
 
     results: dict[str, list[str]] = {}

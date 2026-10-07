@@ -44,6 +44,7 @@ def _jensen_shannon(p: Counter[str], q: Counter[str]) -> float:
     m: Counter[str] = Counter()
     for v in vocab:
         m[v] = 0.5 * (p.get(v, 0) / sp + q.get(v, 0) / sq)
+
     def kl(a: Counter[str], b: Counter[str]) -> float:
         out = 0.0
         for v in vocab:
@@ -52,6 +53,7 @@ def _jensen_shannon(p: Counter[str], q: Counter[str]) -> float:
             if pa > 0 and pb > 0:
                 out += pa * math.log2(pa / pb)
         return out
+
     return 0.5 * (kl(p, q) + kl(q, p))
 
 
@@ -75,11 +77,29 @@ class DistributionWorker:
         # columns are string-like. Skip numeric-only and identifier-only —
         # those are the IdentifierWorker's job.
         for i, a in enumerate(metas):
-            if a.signature.ctype.value in ("email", "phone_e164", "nif_es", "nif_pt", "iban", "bic", "ein", "id_strong"):
+            if a.signature.ctype.value in (
+                "email",
+                "phone_e164",
+                "nif_es",
+                "nif_pt",
+                "iban",
+                "bic",
+                "ein",
+                "id_strong",
+            ):
                 continue
             for j in range(i + 1, len(metas)):
                 b = metas[j]
-                if b.signature.ctype.value in ("email", "phone_e164", "nif_es", "nif_pt", "iban", "bic", "ein", "id_strong"):
+                if b.signature.ctype.value in (
+                    "email",
+                    "phone_e164",
+                    "nif_es",
+                    "nif_pt",
+                    "iban",
+                    "bic",
+                    "ein",
+                    "id_strong",
+                ):
                     continue
                 if a.signature.n < 3 or b.signature.n < 3:
                     continue

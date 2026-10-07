@@ -46,23 +46,23 @@ class SilosError(Exception):
 # Catalogue — extend, never reorder.
 # ---------------------------------------------------------------------------
 
-E001_INVALID_URI = "SILOS_E001"           # Connector URI scheme unknown.
-E002_FILE_NOT_FOUND = "SILOS_E002"         # Silo file does not exist.
-E003_PAYLOAD_TOO_LARGE = "SILOS_E003"     # A request body exceeded our cap.
-E004_UNAUTHORIZED = "SILOS_E004"          # Missing / invalid auth token.
-E005_FORBIDDEN = "SILOS_E005"             # Role insufficient.
-E006_INVALID_YAML = "SILOS_E006"          # Knowledge Framework YAML invalid.
-E007_PROJECT_NOT_FOUND = "SILOS_E007"     # No project in cwd.
-E008_ALREADY_RUNNING = "SILOS_E008"       # A weave is already in progress.
+E001_INVALID_URI = "SILOS_E001"  # Connector URI scheme unknown.
+E002_FILE_NOT_FOUND = "SILOS_E002"  # Silo file does not exist.
+E003_PAYLOAD_TOO_LARGE = "SILOS_E003"  # A request body exceeded our cap.
+E004_UNAUTHORIZED = "SILOS_E004"  # Missing / invalid auth token.
+E005_FORBIDDEN = "SILOS_E005"  # Role insufficient.
+E006_INVALID_YAML = "SILOS_E006"  # Knowledge Framework YAML invalid.
+E007_PROJECT_NOT_FOUND = "SILOS_E007"  # No project in cwd.
+E008_ALREADY_RUNNING = "SILOS_E008"  # A weave is already in progress.
 
-E101_CONNECTOR_TIMEOUT = "SILOS_E101"     # Connector timed out.
-E102_PROFILE_FAILED = "SILOS_E102"        # Profiler raised.
-E103_WORKER_CRASHED = "SILOS_E103"        # A worker raised.
-E104_NO_SILOS = "SILOS_E104"              # 0 silos registered.
+E101_CONNECTOR_TIMEOUT = "SILOS_E101"  # Connector timed out.
+E102_PROFILE_FAILED = "SILOS_E102"  # Profiler raised.
+E103_WORKER_CRASHED = "SILOS_E103"  # A worker raised.
+E104_NO_SILOS = "SILOS_E104"  # 0 silos registered.
 
-E201_PAYROLL_DETECTED = "SILOS_E201"      # Payroll column in --strict mode.
-E202_AUDIT_TAMPERED = "SILOS_E202"        # Hash chain mismatch.
-E203_AIRGAP_VIOLATION = "SILOS_E203"      # An outbound socket was created.
+E201_PAYROLL_DETECTED = "SILOS_E201"  # Payroll column in --strict mode.
+E202_AUDIT_TAMPERED = "SILOS_E202"  # Hash chain mismatch.
+E203_AIRGAP_VIOLATION = "SILOS_E203"  # An outbound socket was created.
 
 
 def make_error(code: str, message: str, http_status: int = 400, **details: Any) -> SilosError:

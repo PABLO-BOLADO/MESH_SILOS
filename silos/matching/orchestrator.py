@@ -93,10 +93,14 @@ def weave(
     for entry in manifests:
         for asset in entry.assets:
             for col in asset.columns:
-                metas.append(ColumnMeta(
-                    asset=asset, column=col, header=col,
-                    signature=_empty_signature(),
-                ))
+                metas.append(
+                    ColumnMeta(
+                        asset=asset,
+                        column=col,
+                        header=col,
+                        signature=_empty_signature(),
+                    )
+                )
     if not metas:
         return graph
 
@@ -117,18 +121,28 @@ def weave(
     for m in metas:
         if m.signature.pii == PII.PAYROLL:
             ref = _ref(m)
-            graph.add(ref, ref, Evidence(
-                worker_id="payroll_guard", score=1.0,
-                rationale=f"Column header {m.header!r} matches payroll exclusion patterns.",
-                evidence_type=EvidenceType.EXCLUSION,
-            ))
+            graph.add(
+                ref,
+                ref,
+                Evidence(
+                    worker_id="payroll_guard",
+                    score=1.0,
+                    rationale=f"Column header {m.header!r} matches payroll exclusion patterns.",
+                    evidence_type=EvidenceType.EXCLUSION,
+                ),
+            )
         elif m.signature.pii == PII.SPECIAL:
             ref = _ref(m)
-            graph.add(ref, ref, Evidence(
-                worker_id="gdpr_art9_guard", score=1.0,
-                rationale=f"Column header {m.header!r} matches GDPR Art. 9 patterns.",
-                evidence_type=EvidenceType.SPECIAL,
-            ))
+            graph.add(
+                ref,
+                ref,
+                Evidence(
+                    worker_id="gdpr_art9_guard",
+                    score=1.0,
+                    rationale=f"Column header {m.header!r} matches GDPR Art. 9 patterns.",
+                    evidence_type=EvidenceType.SPECIAL,
+                ),
+            )
 
     # ---- 4 + 5. workers in parallel ------------------------------------
     for w in cfg.workers:
@@ -143,10 +157,7 @@ def weave(
         if on_progress:
             on_progress(f"worker {w.worker_id} scoring {len(pairs)} pairs")
         with ThreadPoolExecutor(max_workers=min(4, max(1, len(pairs)))) as pool:
-            futures = [
-                pool.submit(_score_pair, w, metas[i], metas[j])
-                for i, j in pairs
-            ]
+            futures = [pool.submit(_score_pair, w, metas[i], metas[j]) for i, j in pairs]
             for fut in as_completed(futures):
                 lr, rr, ev = fut.result()
                 if ev is not None:
@@ -164,12 +175,18 @@ def weave(
 
 def _empty_signature() -> DistSignature:
     return DistSignature(
-        n=0, n_null=0, n_uniq_estimate=0, lang=None,
-        pii=PII.NONE, ctype=CType.UNKNOWN,
+        n=0,
+        n_null=0,
+        n_uniq_estimate=0,
+        lang=None,
+        pii=PII.NONE,
+        ctype=CType.UNKNOWN,
     )
 
 
-def _connector_for_meta(connectors: Sequence[Connector], metas: list[ColumnMeta]) -> Iterable[tuple[Connector, ColumnMeta]]:
+def _connector_for_meta(
+    connectors: Sequence[Connector], metas: list[ColumnMeta]
+) -> Iterable[tuple[Connector, ColumnMeta]]:
     by_silo = {c.silo_name: c for c in connectors}
     for m in metas:
         c = by_silo.get(m.asset.silo)
@@ -177,12 +194,15 @@ def _connector_for_meta(connectors: Sequence[Connector], metas: list[ColumnMeta]
             yield c, m
 
 
-def _profile_meta(c: Connector, asset: SiloAsset, column: str, cache: SignatureCache | None, cfg: OrchestratorConfig) -> ColumnMeta:
+def _profile_meta(
+    c: Connector, asset: SiloAsset, column: str, cache: SignatureCache | None, cfg: OrchestratorConfig
+) -> ColumnMeta:
     """Profile a column. Uses the cache when available."""
     cache_key = (c.silo_name, asset.name, column)
     if cache is not None and asset.location:
         try:
             from pathlib import Path
+
             p = Path(asset.location.replace("file://", ""))
             if p.exists():
                 mtime_ns, sha = SignatureCache.fingerprint_file(p)
@@ -200,16 +220,21 @@ def _profile_meta(c: Connector, asset: SiloAsset, column: str, cache: SignatureC
 
     sig = signature_from_values(values)
     sig_live = DistSignature(
-        n=sig.n, n_null=sig.n_null, n_uniq_estimate=sig.n_uniq_estimate,
+        n=sig.n,
+        n_null=sig.n_null,
+        n_uniq_estimate=sig.n_uniq_estimate,
         lang=sig.lang,
         pii=pii_for(sig.ctype, column),
         ctype=sig.ctype,
         length_buckets=sig.length_buckets,
         prefix_hist=sig.prefix_hist,
         first_letter_hist=sig.first_letter_hist,
-        min_len=sig.min_len, max_len=sig.max_len,
-        min_lex=sig.min_lex, max_lex=sig.max_lex,
-        digit_ratio=sig.digit_ratio, alpha_ratio=sig.alpha_ratio,
+        min_len=sig.min_len,
+        max_len=sig.max_len,
+        min_lex=sig.min_lex,
+        max_lex=sig.max_lex,
+        digit_ratio=sig.digit_ratio,
+        alpha_ratio=sig.alpha_ratio,
         space_ratio=sig.space_ratio,
         sample_redacted=sig.sample_redacted,
     )
@@ -217,6 +242,7 @@ def _profile_meta(c: Connector, asset: SiloAsset, column: str, cache: SignatureC
     if cache is not None and asset.location:
         try:
             from pathlib import Path
+
             p = Path(asset.location.replace("file://", ""))
             if p.exists():
                 mtime_ns, sha = SignatureCache.fingerprint_file(p)

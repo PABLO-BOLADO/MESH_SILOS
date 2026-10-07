@@ -17,6 +17,7 @@ What it does:
 The output GGUF can then be quantized in-process by
 :func:`silos.slm.train.merge.quantize_gguf`.
 """
+
 from __future__ import annotations
 
 import json
@@ -31,19 +32,19 @@ logger = logging.getLogger(__name__)
 # HF name → GGUF name mapping for the Llama family.
 # Embeddings and output stay as 1-D token / output.
 HF_TO_GGUF: dict[str, str] = {
-    "model.embed_tokens.weight":            "token_embd.weight",
-    "model.norm.weight":                    "output_norm.weight",
-    "lm_head.weight":                       "output.weight",
-    "model.layers.{i}.input_layernorm.weight":          "blk.{i}.attn_norm.weight",
-    "model.layers.{i}.post_attention_layernorm.weight":  "blk.{i}.ffn_norm.weight",
-    "model.layers.{i}.self_attn.q_proj.weight":          "blk.{i}.attn_q.weight",
-    "model.layers.{i}.self_attn.k_proj.weight":          "blk.{i}.attn_k.weight",
-    "model.layers.{i}.self_attn.v_proj.weight":          "blk.{i}.attn_v.weight",
-    "model.layers.{i}.self_attn.o_proj.weight":          "blk.{i}.attn_output.weight",
-    "model.layers.{i}.mlp.gate_proj.weight":             "blk.{i}.ffn_gate.weight",
-    "model.layers.{i}.mlp.up_proj.weight":               "blk.{i}.ffn_up.weight",
-    "model.layers.{i}.mlp.down_proj.weight":             "blk.{i}.ffn_down.weight",
-    "model.layers.{i}.rotary_emb.inv_freq":              "blk.{i}.rope_inv_freq",  # optional, ignored
+    "model.embed_tokens.weight": "token_embd.weight",
+    "model.norm.weight": "output_norm.weight",
+    "lm_head.weight": "output.weight",
+    "model.layers.{i}.input_layernorm.weight": "blk.{i}.attn_norm.weight",
+    "model.layers.{i}.post_attention_layernorm.weight": "blk.{i}.ffn_norm.weight",
+    "model.layers.{i}.self_attn.q_proj.weight": "blk.{i}.attn_q.weight",
+    "model.layers.{i}.self_attn.k_proj.weight": "blk.{i}.attn_k.weight",
+    "model.layers.{i}.self_attn.v_proj.weight": "blk.{i}.attn_v.weight",
+    "model.layers.{i}.self_attn.o_proj.weight": "blk.{i}.attn_output.weight",
+    "model.layers.{i}.mlp.gate_proj.weight": "blk.{i}.ffn_gate.weight",
+    "model.layers.{i}.mlp.up_proj.weight": "blk.{i}.ffn_up.weight",
+    "model.layers.{i}.mlp.down_proj.weight": "blk.{i}.ffn_down.weight",
+    "model.layers.{i}.rotary_emb.inv_freq": "blk.{i}.rope_inv_freq",  # optional, ignored
 }
 
 
@@ -76,6 +77,7 @@ def _iter_safetensors(model_dir: Path):
     single = model_dir / "model.safetensors"
     if single.exists():
         from safetensors import safe_open
+
         with safe_open(str(single), framework="pt") as f:
             for k in f.keys():
                 yield k, f.get_tensor(k)
@@ -84,6 +86,7 @@ def _iter_safetensors(model_dir: Path):
     index = model_dir / "model.safetensors.index.json"
     if index.exists():
         from safetensors import safe_open
+
         with index.open(encoding="utf-8") as fh:
             shards = json.load(fh).get("weight_map", {})
         opened: dict[str, object] = {}
@@ -95,8 +98,7 @@ def _iter_safetensors(model_dir: Path):
     raise FileNotFoundError(f"No safetensors found in {model_dir}")
 
 
-def convert_hf_to_gguf(model_dir: str | Path, out_path: str | Path,
-                       *, arch: str = "llama") -> Path:
+def convert_hf_to_gguf(model_dir: str | Path, out_path: str | Path, *, arch: str = "llama") -> Path:
     """Convert a HF Llama-family model to a GGUF file.
 
     Args:
@@ -115,13 +117,13 @@ def convert_hf_to_gguf(model_dir: str | Path, out_path: str | Path,
 
     cfg = json.loads((model_dir / "config.json").read_text(encoding="utf-8"))
     n_layers = cfg["num_hidden_layers"]
-    n_heads  = cfg["num_attention_heads"]
-    n_kv     = cfg.get("num_key_value_heads", n_heads)
-    n_embd   = cfg["hidden_size"]
+    n_heads = cfg["num_attention_heads"]
+    n_kv = cfg.get("num_key_value_heads", n_heads)
+    n_embd = cfg["hidden_size"]
     intermediate = cfg["intermediate_size"]
-    ctx_len  = cfg.get("max_position_embeddings", 4096)
+    ctx_len = cfg.get("max_position_embeddings", 4096)
     rope_theta = cfg.get("rope_theta", 10000.0)
-    rms_eps  = cfg.get("rms_norm_eps", 1e-6)
+    rms_eps = cfg.get("rms_norm_eps", 1e-6)
     vocab_size = cfg.get("vocab_size", 32000)
 
     writer = GGUFWriter(str(out_path), arch)
@@ -149,6 +151,7 @@ def convert_hf_to_gguf(model_dir: str | Path, out_path: str | Path,
     tok_path = model_dir / "tokenizer.model"
     if tok_path.exists():
         from sentencepiece import SentencePieceProcessor
+
         sp = SentencePieceProcessor()
         sp.Load(str(tok_path))
         vocab_size_actual = sp.GetPieceSize()

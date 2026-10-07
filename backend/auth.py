@@ -108,9 +108,7 @@ class UserStore:
     """
 
     def __init__(self, path: Path | None = None) -> None:
-        self._path = Path(path or os.environ.get(
-            "SILOS_AUTH_DB", "./.silos/auth.sqlite"
-        ))
+        self._path = Path(path or os.environ.get("SILOS_AUTH_DB", "./.silos/auth.sqlite"))
         self._path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
         self._init_schema()
@@ -121,6 +119,16 @@ class UserStore:
         c.execute("PRAGMA journal_mode=WAL")
         c.execute("PRAGMA foreign_keys=ON")
         return c
+
+    @property
+    def path(self) -> Path:
+        """Filesystem location of the user database.
+
+        Exposed so callers (e.g. :func:`bootstrap_admin`) can place
+        bootstrap secrets next to it without duplicating the
+        ``$SILOS_AUTH_DB`` resolution logic.
+        """
+        return self._path
 
     def _init_schema(self) -> None:
         with self._lock, self._conn() as c:
@@ -147,8 +155,7 @@ class UserStore:
         with self._lock, self._conn() as c:
             try:
                 c.execute(
-                    "INSERT INTO users(username, password_hash, role, created_at, disabled) "
-                    "VALUES (?, ?, ?, ?, 0)",
+                    "INSERT INTO users(username, password_hash, role, created_at, disabled) VALUES (?, ?, ?, ?, 0)",
                     (username, h, role, time.time()),
                 )
             except sqlite3.IntegrityError:
@@ -175,9 +182,7 @@ class UserStore:
 
     def list_users(self) -> list[dict]:
         with self._lock, self._conn() as c:
-            rows = c.execute(
-                "SELECT username, role, created_at, disabled FROM users ORDER BY created_at"
-            ).fetchall()
+            rows = c.execute("SELECT username, role, created_at, disabled FROM users ORDER BY created_at").fetchall()
         return [dict(r) for r in rows]
 
     def disable_user(self, username: str) -> None:
@@ -287,23 +292,60 @@ def bootstrap_admin(store: UserStore) -> str | None:
     Idempotent: if the username already exists, returns None without
     touching it. Returns the username on first-time creation so the
     operator sees the seed in the logs.
+
+    Production hardening (v0.6.1): when no bootstrap credentials are
+    configured and no user exists yet, we generate a random password —
+    but we NO LONGER PRINT IT. Printing a live credential to stderr
+    means it lands in whatever captures stdout/stderr: container logs,
+    journald, CI output, a bug report attachment. The password is
+    written once to a 0600 file instead, and the operator is told
+    where to read it. Set ``$SILOS_BOOTSTRAP_PASSWORD_FILE`` to control
+    that path, or set ``$SILOS_BOOTSTRAP_USER`` / ``_PASSWORD`` to
+    manage the first admin yourself.
     """
     user = os.environ.get("SILOS_BOOTSTRAP_USER")
     pw = os.environ.get("SILOS_BOOTSTRAP_PASSWORD")
     if not user or not pw:
-        # Generate a random admin and print to stderr so operators
-        # can see it on first boot — this avoids the "default
-        # admin/admin" trap.
+        # Generate a random admin so we never ship a known default.
         if any(r["username"] for r in store.list_users()):
             return None
         user = "admin"
-        pw = secrets.token_urlsafe(18)
+        pw = secrets.token_urlsafe(24)
         store.create_user(user, pw, "steward")
-        import sys
-        print(
-            f"[auth] bootstrap admin created: user={user!r} password={pw!r}",
-            file=sys.stderr,
+
+        # Never write the secret to stdout/stderr. Write it once to a
+        # 0600 file the operator must delete after first login.
+        out_path = Path(
+            os.environ.get(
+                "SILOS_BOOTSTRAP_PASSWORD_FILE",
+                str(store.path.parent / "bootstrap-credentials.txt"),
+            )
         )
+        try:
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            # Create with restrictive perms from the start so the secret
+            # is never briefly readable by other users on the host.
+            fd = os.open(str(out_path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(f"username={user}\npassword={pw}\n")
+            os.chmod(str(out_path), 0o600)
+            message = (
+                f"[auth] bootstrap admin created: user={user!r}; "
+                f"credentials written to {out_path} (mode 0600). "
+                f"Delete this file after first login."
+            )
+        except OSError as e:
+            # If we cannot persist the secret anywhere safe we must fail
+            # loudly rather than print it or silently lose it.
+            message = (
+                f"[auth] bootstrap admin created: user={user!r} but the "
+                f"credentials could NOT be persisted to {out_path}: "
+                f"{e}. The account exists but its password is now "
+                f"unknown; delete the user row and re-bootstrap."
+            )
+        import sys
+
+        print(message, file=sys.stderr)
         return user
     try:
         store.create_user(user, pw, "steward")

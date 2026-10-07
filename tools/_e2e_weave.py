@@ -11,6 +11,7 @@ Usage::
   python tools/_e2e_weave.py --root out/synthetic_bank --name synthetic_bank
   python tools/_e2e_weave.py --root out/public_data     --name public_data
 """
+
 from __future__ import annotations
 
 import argparse
@@ -32,7 +33,6 @@ import silos.connectors.json_connector  # noqa: E402, F401
 import silos.connectors.parquet_connector  # noqa: E402, F401
 import silos.connectors.sqlite_connector  # noqa: E402, F401
 import silos.connectors.xlsx_connector  # noqa: E402, F401
-
 from silos.connectors import open_silo  # noqa: E402
 from silos.matching import weave  # noqa: E402
 
@@ -49,8 +49,9 @@ def _discover_silos(root: Path) -> list[tuple[str, str]]:
         if not p.is_file():
             continue
         if p.suffix.lower() in {".csv", ".json", ".sqlite", ".parquet", ".xlsx"}:
-            scheme = {".csv": "csv", ".json": "json", ".sqlite": "sqlite",
-                      ".parquet": "parquet", ".xlsx": "xlsx"}[p.suffix.lower()]
+            scheme = {".csv": "csv", ".json": "json", ".sqlite": "sqlite", ".parquet": "parquet", ".xlsx": "xlsx"}[
+                p.suffix.lower()
+            ]
             # Use relative path under root for the silo name to keep
             # the weave report compact when fixtures have subdirs.
             rel = p.relative_to(root)
@@ -62,10 +63,8 @@ def _discover_silos(root: Path) -> list[tuple[str, str]]:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--root", type=Path, required=True)
-    ap.add_argument("--name", required=True,
-                    help="Human-readable label written into the report")
-    ap.add_argument("--out", type=Path,
-                    default=Path("./out/e2e-weave.json"))
+    ap.add_argument("--name", required=True, help="Human-readable label written into the report")
+    ap.add_argument("--out", type=Path, default=Path("./out/e2e-weave.json"))
     args = ap.parse_args()
 
     args.root = args.root.resolve()
@@ -89,9 +88,8 @@ def main() -> int:
             c = open_silo(uri, name=name)
             connectors.append(c)
         except Exception as e:
-            print(f"[e2e] open failed: {uri}: {type(e).__name__}: {e}",
-                  file=sys.stderr)
-    print(f"[e2e] asset open: {time.time()-open_t0:.2f}s")
+            print(f"[e2e] open failed: {uri}: {type(e).__name__}: {e}", file=sys.stderr)
+    print(f"[e2e] asset open: {time.time() - open_t0:.2f}s")
 
     weave_t0 = time.time()
     try:
@@ -112,14 +110,16 @@ def main() -> int:
     sample = []
     for promo in ("MATCH", "CANDIDATE_LIKELY", "NO"):
         for p in by_promo.get(promo, [])[:5]:
-            sample.append({
-                "promotion": promo,
-                "left":  f"{p.left.silo}.{p.left.asset}.{p.left.column}",
-                "right": f"{p.right.silo}.{p.right.asset}.{p.right.column}",
-                "best_score": p.best_score,
-                "n_evidences": len(p.evidence),
-                "evidence_types": sorted({e.evidence_type.value for e in p.evidence}),
-            })
+            sample.append(
+                {
+                    "promotion": promo,
+                    "left": f"{p.left.silo}.{p.left.asset}.{p.left.column}",
+                    "right": f"{p.right.silo}.{p.right.asset}.{p.right.column}",
+                    "best_score": p.best_score,
+                    "n_evidences": len(p.evidence),
+                    "evidence_types": sorted({e.evidence_type.value for e in p.evidence}),
+                }
+            )
 
     report = {
         "label": args.name,
@@ -133,20 +133,21 @@ def main() -> int:
     }
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(json.dumps(report, indent=2, ensure_ascii=False),
-                        encoding="utf-8")
+    args.out.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
 
     print()
     print(f"[e2e] weave: {weave_dt:.2f}s  total pairs: {total_pairs}")
-    print(f"[e2e] promotion distribution:")
+    print("[e2e] promotion distribution:")
     for k in sorted(counts):
         a = counts[k]
         pct = round(100 * a / max(total_pairs, 1), 2)
         print(f"  {k:18s}  {a:6d}  ({pct}%)")
-    print(f"[e2e] sample of actual matches:")
+    print("[e2e] sample of actual matches:")
     for s in sample[:10]:
-        print(f"  [{s['promotion']:16s}] {s['left']:40s} <-> {s['right']:40s}"
-              f"  score={s['best_score']:.2f}  types={s['evidence_types']}")
+        print(
+            f"  [{s['promotion']:16s}] {s['left']:40s} <-> {s['right']:40s}"
+            f"  score={s['best_score']:.2f}  types={s['evidence_types']}"
+        )
     print(f"\n[e2e] full report: {args.out}")
     return 0
 

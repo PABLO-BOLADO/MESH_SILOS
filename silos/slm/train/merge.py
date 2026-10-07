@@ -36,17 +36,20 @@ def _init_quant_map() -> None:
     if _QUANT_MAP:
         return
     from gguf import GGMLQuantizationType
-    _QUANT_MAP.update({
-        "F16":    GGMLQuantizationType.F16,
-        "F32":    GGMLQuantizationType.F32,
-        "Q4_0":   GGMLQuantizationType.Q4_0,
-        "Q4_1":   GGMLQuantizationType.Q4_1,
-        "Q4_K":   GGMLQuantizationType.Q4_K,
-        "Q5_0":   GGMLQuantizationType.Q5_0,
-        "Q5_1":   GGMLQuantizationType.Q5_1,
-        "Q5_K":   GGMLQuantizationType.Q5_K,
-        "Q8_0":   GGMLQuantizationType.Q8_0,
-    })
+
+    _QUANT_MAP.update(
+        {
+            "F16": GGMLQuantizationType.F16,
+            "F32": GGMLQuantizationType.F32,
+            "Q4_0": GGMLQuantizationType.Q4_0,
+            "Q4_1": GGMLQuantizationType.Q4_1,
+            "Q4_K": GGMLQuantizationType.Q4_K,
+            "Q5_0": GGMLQuantizationType.Q5_0,
+            "Q5_1": GGMLQuantizationType.Q5_1,
+            "Q5_K": GGMLQuantizationType.Q5_K,
+            "Q8_0": GGMLQuantizationType.Q8_0,
+        }
+    )
     # Best-effort Q4_K_M / Q5_K_M aliases (gguf 0.x has both Q4_K
     # and Q4_K_M depending on version).
     for nm in ("Q4_K_M", "Q5_K_M"):
@@ -59,9 +62,9 @@ class MergeConfig:
     base_model: str = "OpenEuroLLM-1B-Instruct"
     adapter_dir: Path = Path("./out/train/adapter")
     merged_dir: Path = Path("./out/train/merged")
-    gguf_f16:   Path = Path("./out/train/silos-slm.F16.gguf")
-    gguf_out:   Path = Path("./out/train/silos-slm-Q4_K_M.gguf")
-    quant:      str  = "Q4_K_M"
+    gguf_f16: Path = Path("./out/train/silos-slm.F16.gguf")
+    gguf_out: Path = Path("./out/train/silos-slm-Q4_K_M.gguf")
+    quant: str = "Q4_K_M"
 
 
 # ---------------------------------------------------------------------------
@@ -106,6 +109,7 @@ def convert_to_gguf(cfg: MergeConfig, *, arch: str = "llama") -> Path:
     Uses :mod:`silos.slm.train.hf2gguf` — no llama.cpp binaries needed.
     """
     from .hf2gguf import convert_hf_to_gguf
+
     return convert_hf_to_gguf(cfg.merged_dir, cfg.gguf_f16, arch=arch)
 
 
@@ -126,7 +130,8 @@ def quantize_gguf(cfg: MergeConfig) -> Path | None:
     if qtype is None:
         logger.warning(
             "quantize_gguf: %s not supported by gguf %s; skipping",
-            cfg.quant, _gguf_version(),
+            cfg.quant,
+            _gguf_version(),
         )
         return None
     if not cfg.gguf_f16.exists():
@@ -137,17 +142,16 @@ def quantize_gguf(cfg: MergeConfig) -> Path | None:
     from gguf import GGUFReader, GGUFWriter
 
     reader = GGUFReader(str(cfg.gguf_f16))
-    writer = GGUFWriter(str(cfg.gguf_out), reader.fields.get(
-        "general.architecture", reader.fields.get("gguf.architecture", "llama")
-    ))
+    writer = GGUFWriter(
+        str(cfg.gguf_out), reader.fields.get("general.architecture", reader.fields.get("gguf.architecture", "llama"))
+    )
 
     # Copy metadata (minus tensors — those go below).
     for k, v in reader.fields.items():
         if k.startswith("general."):
             # Re-add common scalar fields.
             if k == "general.architecture":
-                writer.add_context_length(int(v.contents(_read_kv(reader, "llama.context_length",
-                                                                 4096))))
+                writer.add_context_length(int(v.contents(_read_kv(reader, "llama.context_length", 4096))))
                 continue
             try:
                 val = v.contents(_read_kv(reader, k, None))
@@ -164,9 +168,13 @@ def quantize_gguf(cfg: MergeConfig) -> Path | None:
                 continue
 
     # Copy tokenizer metadata.
-    for k in ("tokenizer.ggml.model", "tokenizer.ggml.scores",
-              "tokenizer.ggml.token_type", "tokenizer.ggml.merges",
-              "tokenizer.ggml.token_list"):
+    for k in (
+        "tokenizer.ggml.model",
+        "tokenizer.ggml.scores",
+        "tokenizer.ggml.token_type",
+        "tokenizer.ggml.merges",
+        "tokenizer.ggml.token_list",
+    ):
         v = reader.fields.get(k)
         if v is None:
             continue
@@ -215,6 +223,7 @@ def _read_kv(reader, key: str, default):
 def _gguf_version() -> str:
     try:
         import gguf
+
         return gguf.__version__
     except Exception:
         return "unknown"

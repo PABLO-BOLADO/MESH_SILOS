@@ -19,9 +19,9 @@ class SiloAsset:
 
     silo: str
     name: str
-    kind: str            # "table" | "csv" | "json_array" | "json_records" | "parquet"
+    kind: str  # "table" | "csv" | "json_array" | "json_records" | "parquet"
     columns: tuple[str, ...]
-    location: str = ""   # origin identifier for traceability
+    location: str = ""  # origin identifier for traceability
     row_count: int = -1  # -1 = unknown
     extras: dict[str, Any] = field(default_factory=dict)
 

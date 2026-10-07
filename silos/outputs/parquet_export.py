@@ -28,17 +28,19 @@ def write_crosswalk_parquet(pairs: list[CandidatePair], out_path: Path) -> Path:
     ev_count = [len(p.evidence) for p in pairs]
     ev_summary = ["+".join(e.evidence_type.value for e in p.evidence) or "∅" for p in pairs]
 
-    table = pa.table({
-        "promotion": pa.array(promotion, type=pa.string()),
-        "best_score": pa.array(best, type=pa.float64()),
-        "left_silo": pa.array(left_silo, type=pa.string()),
-        "left_asset": pa.array(left_asset, type=pa.string()),
-        "left_column": pa.array(left_col, type=pa.string()),
-        "right_silo": pa.array(right_silo, type=pa.string()),
-        "right_asset": pa.array(right_asset, type=pa.string()),
-        "right_column": pa.array(right_col, type=pa.string()),
-        "evidence_count": pa.array(ev_count, type=pa.int64()),
-        "evidence_summary": pa.array(ev_summary, type=pa.string()),
-    })
+    table = pa.table(
+        {
+            "promotion": pa.array(promotion, type=pa.string()),
+            "best_score": pa.array(best, type=pa.float64()),
+            "left_silo": pa.array(left_silo, type=pa.string()),
+            "left_asset": pa.array(left_asset, type=pa.string()),
+            "left_column": pa.array(left_col, type=pa.string()),
+            "right_silo": pa.array(right_silo, type=pa.string()),
+            "right_asset": pa.array(right_asset, type=pa.string()),
+            "right_column": pa.array(right_col, type=pa.string()),
+            "evidence_count": pa.array(ev_count, type=pa.int64()),
+            "evidence_summary": pa.array(ev_summary, type=pa.string()),
+        }
+    )
     pq.write_table(table, out_path)
     return out_path

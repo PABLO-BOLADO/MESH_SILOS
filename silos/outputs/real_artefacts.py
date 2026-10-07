@@ -49,26 +49,41 @@ def write_golden_records_csv(
 
     with out.open("w", encoding="utf-8", newline="") as f:
         w = csv.writer(f)
-        w.writerow([
-            "concept_id", "best_promotion", "best_score",
-            "silhouette", "n_sources", "silos",
-        ])
+        w.writerow(
+            [
+                "concept_id",
+                "best_promotion",
+                "best_score",
+                "silhouette",
+                "n_sources",
+                "silos",
+            ]
+        )
         for concept_id, cols in sorted(by_id.items()):
             best_score = 0.0
             best_promo = "MATCH"
             for p in pairs:
                 if p.promotion not in ("MATCH", "CANDIDATE_LIKELY"):
                     continue
-                if (p.left.silo, p.left.asset, p.left.column) in cols and \
-                   (p.right.silo, p.right.asset, p.right.column) in cols:
+                if (p.left.silo, p.left.asset, p.left.column) in cols and (
+                    p.right.silo,
+                    p.right.asset,
+                    p.right.column,
+                ) in cols:
                     if p.best_score > best_score:
                         best_score = p.best_score
                         best_promo = p.promotion
             silos = sorted({s for s, _, _ in cols})
-            w.writerow([
-                concept_id, best_promo, f"{best_score:.3f}",
-                f"{len(cols)}/{len(cols)}", len(cols), "|".join(silos),
-            ])
+            w.writerow(
+                [
+                    concept_id,
+                    best_promo,
+                    f"{best_score:.3f}",
+                    f"{len(cols)}/{len(cols)}",
+                    len(cols),
+                    "|".join(silos),
+                ]
+            )
     return out
 
 
@@ -144,22 +159,22 @@ def write_validation_rules_yaml(pairs: Sequence[CandidatePair], out_dir: Path) -
         if key in seen_keys:
             continue
         seen_keys.add(key)
-        rules.append({
-            "expectation_type": "expect_column_values_to_match_regex",
-            "silo": p.left.silo,
-            "asset": p.left.asset,
-            "column": p.left.column,
-            "regex": _regex_for(p.left.column),
-            "rationale": (
-                f"Matches {p.right.silo}.{p.right.asset}.{p.right.column} "
-                f"(score={p.best_score:.2f})."
-            ),
-        })
+        rules.append(
+            {
+                "expectation_type": "expect_column_values_to_match_regex",
+                "silo": p.left.silo,
+                "asset": p.left.asset,
+                "column": p.left.column,
+                "regex": _regex_for(p.left.column),
+                "rationale": (f"Matches {p.right.silo}.{p.right.asset}.{p.right.column} (score={p.best_score:.2f})."),
+            }
+        )
     payload = {
         "version": "0.1",
         "expectations": rules,
     }
     import yaml
+
     out.write_text(yaml.safe_dump(payload, sort_keys=False, allow_unicode=True), encoding="utf-8")
     return out
 
@@ -187,20 +202,34 @@ def write_fk_candidates_csv(pairs: Sequence[CandidatePair], out_dir: Path) -> Pa
     out = out_dir / "fk_candidates.csv"
     with out.open("w", encoding="utf-8", newline="") as f:
         w = csv.writer(f)
-        w.writerow([
-            "evidence_type", "score", "left_silo", "left_asset", "left_column",
-            "right_silo", "right_asset", "right_column",
-        ])
+        w.writerow(
+            [
+                "evidence_type",
+                "score",
+                "left_silo",
+                "left_asset",
+                "left_column",
+                "right_silo",
+                "right_asset",
+                "right_column",
+            ]
+        )
         for p in pairs:
             types = {e.evidence_type for e in p.evidence}
             if EvidenceType.FK_STRUCTURAL not in types and EvidenceType.IDENTIFIER not in types:
                 continue
-            w.writerow([
-                "|".join(sorted(t.value for t in types)),
-                f"{p.best_score:.3f}",
-                p.left.silo, p.left.asset, p.left.column,
-                p.right.silo, p.right.asset, p.right.column,
-            ])
+            w.writerow(
+                [
+                    "|".join(sorted(t.value for t in types)),
+                    f"{p.best_score:.3f}",
+                    p.left.silo,
+                    p.left.asset,
+                    p.left.column,
+                    p.right.silo,
+                    p.right.asset,
+                    p.right.column,
+                ]
+            )
     return out
 
 
@@ -320,7 +349,7 @@ def write_compliance_readiness_html(
     ]:
         rows.append(
             f"<tr><td>{name}</td><td>{score * 100:.1f}%</td>"
-            f"<td style=\"background: linear-gradient(to right, #16a34a {score * 100}%, #f1f3f4 0);\">"
+            f'<td style="background: linear-gradient(to right, #16a34a {score * 100}%, #f1f3f4 0);">'
             f"</td></tr>"
         )
 

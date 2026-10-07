@@ -61,30 +61,58 @@ _OVERLAP_STRONG = 0.30
 #: content" — a negative signal.
 _DISJOINT = 0.05
 
-#: A column is treated as a low-cardinality category when it has at
-#: most this many distinct values among its samples.
-_ENUM_MAX_CARDINALITY = 32
-
 #: Below this many samples we cannot trust the overlap estimate at all.
 _MIN_SAMPLES = 8
 
 #: CTypes whose values are *instance identifiers*. For these, shared
 #: values genuinely mean "same real-world entity", so a high overlap
 #: is a match.
-_INSTANCE_CTYPES: frozenset[str] = frozenset({
-    "email", "phone_e164", "nif_es", "nif_pt", "cif_es",
-    "iban", "bic", "ein", "id_strong",
-})
+_INSTANCE_CTYPES: frozenset[str] = frozenset(
+    {
+        "email",
+        "phone_e164",
+        "nif_es",
+        "nif_pt",
+        "cif_es",
+        "iban",
+        "bic",
+        "ein",
+        "id_strong",
+    }
+)
 
-#: Below this cardinality on BOTH sides, a high overlap means "same
-#: lookup dimension" (both list the same 10 cities), NOT "same
-#: entity". Two city columns and two segment columns will always
-#: overlap perfectly and that fact carries no information.
-_DIMENSION_MAX_CARDINALITY = 64
+#: A column counts as a *dimension* (a lookup category) only when it is
+#: small in absolute terms AND sparse relative to its row count.
+#:
+#: The relative test is essential and was missing in the first cut. A
+#: 60-row column with 60 distinct values is an identifier (one value per
+#: row), not a category — but an absolute "<= 64 distinct" test called
+#: it a category and vetoed perfectly reasonable identifier pairs.
+_DIMENSION_MAX_DISTINCT = 32
+_DIMENSION_MAX_DENSITY = 0.5
 
 
 def _is_instance_column(sig) -> bool:
     return getattr(sig.ctype, "value", "") in _INSTANCE_CTYPES
+
+
+def _is_dimension(sig, values: set[str]) -> bool:
+    """True when a column is a lookup category rather than an identifier.
+
+    Both tests must pass:
+
+    * absolute — few distinct values (:data:`_DIMENSION_MAX_DISTINCT`);
+    * relative — those values are a small share of the rows
+      (:data:`_DIMENSION_MAX_DENSITY`), so the column repeats.
+
+    A column with as many distinct values as rows fails the relative
+    test regardless of its absolute count, which is what separates
+    ``sucursal`` (8 values / 60 rows) from ``id`` (60 values / 60 rows).
+    """
+    n = max(int(getattr(sig, "n", 0) or 0), len(values), 1)
+    if len(values) > _DIMENSION_MAX_DISTINCT:
+        return False
+    return (len(values) / n) <= _DIMENSION_MAX_DENSITY
 
 
 def _value_set(sig) -> set[str]:
@@ -115,16 +143,14 @@ class ValueOverlapWorker:
     def candidates(self, metas: list[ColumnMeta]) -> Iterable[tuple[int, int]]:
         # Every pair with enough samples on both sides. The sample cap
         # keeps this cheap; we are scoring sample sets, not columns.
-        eligible = [i for i, m in enumerate(metas)
-                    if len(m.signature.sample_redacted) >= _MIN_SAMPLES]
+        eligible = [i for i, m in enumerate(metas) if len(m.signature.sample_redacted) >= _MIN_SAMPLES]
         for a in range(len(eligible)):
             for b in range(a + 1, len(eligible)):
                 yield eligible[a], eligible[b]
 
     def evidence(self, left: ColumnMeta, right: ColumnMeta) -> Iterable[Evidence]:
         lsig, rsig = left.signature, right.signature
-        if (len(lsig.sample_redacted) < _MIN_SAMPLES
-                or len(rsig.sample_redacted) < _MIN_SAMPLES):
+        if len(lsig.sample_redacted) < _MIN_SAMPLES or len(rsig.sample_redacted) < _MIN_SAMPLES:
             return
 
         lvals = _value_set(lsig)
@@ -136,30 +162,28 @@ class ValueOverlapWorker:
         union = lvals | rvals
         jaccard = len(shared) / len(union) if union else 0.0
 
-        # ---- dimension guard ------------------------------------------
-        # Two low-cardinality columns that overlap perfectly are almost
-        # always the same *lookup dimension* (both list the same ten
-        # cities, both list the same four segments), not the same
-        # entity. Real identifier columns have high cardinality — one
-        # value per customer — so a shared value there genuinely means
-        # "same customer". Without this guard, ``bank_a.ciudad`` and
-        # ``bank_b.ciudad`` score Jaccard 1.0 and promote to MATCH,
-        # which is exactly the kind of defensible-looking garbage a
-        # compliance tool must never emit.
+        l_dimension = _is_dimension(lsig, lvals)
+        r_dimension = _is_dimension(rsig, rvals)
         both_instance = _is_instance_column(lsig) and _is_instance_column(rsig)
-        both_dimension = (len(lvals) <= _DIMENSION_MAX_CARDINALITY
-                          and len(rvals) <= _DIMENSION_MAX_CARDINALITY)
-        if both_dimension and not both_instance:
+
+        # ---- perfect-overlap guard --------------------------------------
+        # When *both* sides are lookup dimensions, a high overlap is a
+        # property of the lookup, not evidence of shared identity: both
+        # columns list the same ten cities by construction. Real
+        # identifier columns hold one value per entity, so a shared
+        # value there does mean "same entity".
+        if l_dimension and r_dimension and not both_instance:
             yield Evidence(
                 worker_id=self.worker_id,
                 score=1.0 - jaccard,
                 rationale=(
-                    f"Shared low-cardinality dimension "
-                    f"({len(lvals)} and {len(rvals)} distinct values, "
-                    f"Jaccard={jaccard:.1%}) but neither column is an "
-                    "instance identifier. Two columns that both list the "
-                    "same categories overlap perfectly by construction; "
-                    "that is not evidence they model the same entity."
+                    f"Shared lookup dimension ({len(lvals)} and "
+                    f"{len(rvals)} distinct values over "
+                    f"{getattr(lsig, 'n', '?')} and {getattr(rsig, 'n', '?')} "
+                    f"rows, Jaccard={jaccard:.1%}) but neither column is an "
+                    "instance identifier. Two columns listing the same "
+                    "categories overlap by construction; that is not "
+                    "evidence they model the same entity."
                 ),
                 evidence_type=EvidenceType.VALUE_DISJOINT,
                 extras={
@@ -191,25 +215,34 @@ class ValueOverlapWorker:
             )
             return
 
-        # Negative signal: two small, categorical columns that share
-        # nothing. The shape workers will happily call these a match;
-        # we veto that so enums never reach CANDIDATE_LIKELY on shape.
-        l_enum = len(lvals) <= _ENUM_MAX_CARDINALITY
-        r_enum = len(rvals) <= _ENUM_MAX_CARDINALITY
-        if l_enum and r_enum and jaccard <= _DISJOINT and len(union) > 1:
+        # Negative signal: a lookup dimension that shares nothing with
+        # the other column. The shape workers will happily call this a
+        # match — a category column and a per-row id column can look
+        # statistically similar — but mixing a category with an entity
+        # column is never a real match, so we veto it.
+        #
+        # At least ONE side must be a dimension. Two high-cardinality
+        # columns that share nothing are left alone: they may be
+        # independent surrogate keys in two silos (ES-00001 vs
+        # CRM-00001), which is precisely the CANDIDATE_LIKELY case a
+        # human reviewer exists to resolve.
+        if (l_dimension or r_dimension) and not both_instance and jaccard <= _DISJOINT and len(union) > 1:
             yield Evidence(
                 worker_id=self.worker_id,
                 score=1.0 - jaccard,
                 rationale=(
-                    f"Categorical columns share no values (Jaccard={jaccard:.1%}). "
-                    f"Left has {len(lvals)} distinct categories, right has "
-                    f"{len(rvals)} — same shape, different concept. "
-                    "Shape-only evidence should not promote this pair."
+                    f"Lookup-dimension column shares no values with the "
+                    f"other column (Jaccard={jaccard:.1%}). Left has "
+                    f"{len(lvals)} distinct values, right has {len(rvals)} "
+                    f"— a category column cannot be joined to "
+                    f"{'a category' if r_dimension else 'an entity'} "
+                    "column. Shape-only evidence must not promote this."
                 ),
                 evidence_type=EvidenceType.VALUE_DISJOINT,
                 extras={
                     "jaccard": round(jaccard, 4),
                     "left_cardinality": len(lvals),
                     "right_cardinality": len(rvals),
+                    "reason": "category_vs_other_no_overlap",
                 },
             )

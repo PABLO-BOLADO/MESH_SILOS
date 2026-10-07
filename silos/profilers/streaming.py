@@ -68,6 +68,7 @@ def signature_from_iterable(
     # up-to-50k rows; the reservoir is for percentiles / hashing.
     ctype = profile_column(non_null)
     from .pii import pii_for
+
     pii = pii_for(ctype, _guess_header(values))
 
     # Numeric-typed columns get extra precision.
@@ -124,6 +125,7 @@ def _approx_uniq(res: Reservoir) -> int:
 
 def _length_buckets(res: Reservoir) -> dict[str, int]:
     from .stats import _LENGTH_BUCKETS, _bucket
+
     out = {b: 0 for b in _LENGTH_BUCKETS}
     for v in res.samples:
         if isinstance(v, (str, bytes)):

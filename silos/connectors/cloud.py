@@ -70,11 +70,16 @@ class CloudConnectorBase:
     def assets(self) -> list[SiloAsset]:
         out: list[SiloAsset] = []
         for t in self._list_tables():
-            out.append(SiloAsset(
-                silo=self._silo, name=t, kind="table",
-                columns=tuple(self._columns_of(t)),
-                location=self._uri, row_count=self._count_of(t),
-            ))
+            out.append(
+                SiloAsset(
+                    silo=self._silo,
+                    name=t,
+                    kind="table",
+                    columns=tuple(self._columns_of(t)),
+                    location=self._uri,
+                    row_count=self._count_of(t),
+                )
+            )
         return out
 
     def iter_rows(self, asset: str, *, chunk_size: int = 10_000) -> Iterator[dict[str, Any]]:
@@ -239,7 +244,7 @@ class DatabricksConnector(CloudConnectorBase):
 
     def _count_of(self, table: str) -> int:
         cur = self._conn.cursor()
-        cur.execute(f'SELECT COUNT(*) FROM {table}')
+        cur.execute(f"SELECT COUNT(*) FROM {table}")
         return int(cur.fetchone()[0])
 
     def _execute(self, sql: str) -> Iterator[tuple]:

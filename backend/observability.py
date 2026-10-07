@@ -14,12 +14,15 @@ Three concerns, no external deps:
 Designed for a single-process SILOS deployment. Multi-worker setups
 should swap this for a Prometheus client with a push gateway.
 """
+
 from __future__ import annotations
 
 import time
 from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Iterable
+
+from silos import __version__
 
 
 @dataclass
@@ -55,9 +58,7 @@ class Histogram:
         yield f"# HELP {self.name} {self.help}"
         yield f"# TYPE {self.name} histogram"
         for key, buckets in self._bucket_counts.items():
-            lbls = ",".join(
-                f'{n}="{v}"' for n, v in zip(self.labelnames, key) if v
-            )
+            lbls = ",".join(f'{n}="{v}"' for n, v in zip(self.labelnames, key) if v)
             for b in buckets:
                 if lbls:
                     tag = f'{{{lbls},le="{b.le}"}}'
@@ -79,6 +80,7 @@ class Counter_:
     Named with a trailing underscore so it doesn't shadow
     ``collections.Counter``.
     """
+
     name: str
     help: str
     labelnames: tuple[str, ...] = ()
@@ -93,9 +95,7 @@ class Counter_:
         yield f"# HELP {self.name} {self.help}"
         yield f"# TYPE {self.name} counter"
         for key, value in self._values.items():
-            lbls = ",".join(
-                f'{n}="{v}"' for n, v in zip(self.labelnames, key) if v
-            )
+            lbls = ",".join(f'{n}="{v}"' for n, v in zip(self.labelnames, key) if v)
             tag = "" if not lbls else f"{{{lbls}}}"
             yield f"{self.name}_total{tag} {value:.0f}"
 
@@ -104,31 +104,43 @@ class Counter_:
 class Metrics:
     """Top-level container — owns all named metrics."""
 
-    http_requests_total: Counter_ = field(default_factory=lambda: Counter_(
-        "silos_http_requests_total",
-        "Number of HTTP requests handled by the SILOS backend.",
-        ("method", "path", "status"),
-    ))
-    http_request_duration_seconds: Histogram = field(default_factory=lambda: Histogram(
-        "silos_http_request_duration_seconds",
-        "Latency of HTTP requests handled by the SILOS backend.",
-        ("method", "path"),
-    ))
-    reasoner_calls_total: Counter_ = field(default_factory=lambda: Counter_(
-        "silos_reasoner_calls_total",
-        "Number of LLM reasoner invocations and their outcome.",
-        ("outcome",),  # hit | miss | error | cache_hit
-    ))
-    connector_open_total: Counter_ = field(default_factory=lambda: Counter_(
-        "silos_connector_open_total",
-        "Connector-open outcomes.",
-        ("scheme", "outcome"),  # ok | error
-    ))
+    http_requests_total: Counter_ = field(
+        default_factory=lambda: Counter_(
+            "silos_http_requests_total",
+            "Number of HTTP requests handled by the SILOS backend.",
+            ("method", "path", "status"),
+        )
+    )
+    http_request_duration_seconds: Histogram = field(
+        default_factory=lambda: Histogram(
+            "silos_http_request_duration_seconds",
+            "Latency of HTTP requests handled by the SILOS backend.",
+            ("method", "path"),
+        )
+    )
+    reasoner_calls_total: Counter_ = field(
+        default_factory=lambda: Counter_(
+            "silos_reasoner_calls_total",
+            "Number of LLM reasoner invocations and their outcome.",
+            ("outcome",),  # hit | miss | error | cache_hit
+        )
+    )
+    connector_open_total: Counter_ = field(
+        default_factory=lambda: Counter_(
+            "silos_connector_open_total",
+            "Connector-open outcomes.",
+            ("scheme", "outcome"),  # ok | error
+        )
+    )
 
     def render(self) -> str:
         out: list[str] = []
-        for m in (self.http_requests_total, self.http_request_duration_seconds,
-                  self.reasoner_calls_total, self.connector_open_total):
+        for m in (
+            self.http_requests_total,
+            self.http_request_duration_seconds,
+            self.reasoner_calls_total,
+            self.connector_open_total,
+        ):
             out.extend(m.render())
         return "\n".join(out) + "\n"
 
@@ -189,41 +201,115 @@ class RequestTrackerMiddleware:
             await self.app(scope, receive, send_capture)
         finally:
             dt = time.perf_counter() - t0
-            m.http_requests_total.inc(1, {
-                "method": method,
-                "path": path,
-                "status": str(status_holder["status"]),
-            })
-            m.http_request_duration_seconds.observe(dt, {
-                "method": method,
-                "path": path,
-            })
+            m.http_requests_total.inc(
+                1,
+                {
+                    "method": method,
+                    "path": path,
+                    "status": str(status_holder["status"]),
+                },
+            )
+            m.http_request_duration_seconds.observe(
+                dt,
+                {
+                    "method": method,
+                    "path": path,
+                },
+            )
 
 
 def healthcheck_deep() -> dict:
-    """Detailed status report — model loaded? connector cache hit?
+    """Detailed, actionable status report for ``GET /healthz/deep``.
 
-    Returned by ``GET /healthz/deep`` (auth required). Designed for
-    uptime monitoring.
+    v0.6.1: this previously raised ``NameError`` on every call because
+    ``__version__`` was never imported, so the endpoint was simply
+    broken. It is now both correct and actually useful: an operator
+    running this gets told which connector schemes this install can
+    open, why an optional one is missing, and whether the LLM is
+    available *and, if not, the exact reason plus what to do*.
+
+    Every check degrades gracefully — a failing probe is reported as
+    data, never raised, because a health endpoint that 500s cannot be
+    used to diagnose the thing that is broken.
     """
+    import os
     from pathlib import Path
 
-    from silos.slm.reasoner import _default_model_path
-    model_path = Path(_default_model_path())
-    model_loaded = False
-    model_size_mb = -1
-    if model_path.exists():
-        model_size_mb = round(model_path.stat().st_size / (1024 * 1024), 1)
-    # We don't actually probe the model — instantiating Llama() takes
-    # ~1 s and the lightweight /healthz endpoint should stay fast.
+    checks: dict[str, dict] = {}
+
+    # ---- connectors ----------------------------------------------------
+    try:
+        from silos.connectors import registered_schemes, unavailable_schemes
+
+        checks["connectors"] = {
+            "ok": len(registered_schemes()) > 0,
+            "schemes": registered_schemes(),
+            "unavailable": unavailable_schemes(),
+        }
+    except Exception as e:  # noqa: BLE001 - health must not raise
+        checks["connectors"] = {"ok": False, "error": f"{type(e).__name__}: {e}"}
+
+    # ---- semantic reasoner ---------------------------------------------
+    try:
+        from silos.slm.reasoner import SemanticReasoner
+
+        diag = SemanticReasoner().diagnostics()
+        checks["llm"] = {
+            # The LLM is optional: SILOS runs fully without it, so an
+            # unavailable model is NOT an unhealthy process.
+            "ok": True,
+            "available": diag["ready"],
+            "reason": diag["reason"],
+            "hint": diag["hint"],
+            "model_present": diag["model_present"],
+        }
+    except Exception as e:  # noqa: BLE001
+        checks["llm"] = {"ok": True, "available": False, "reason": "probe_failed", "hint": f"{type(e).__name__}: {e}"}
+
+    # ---- air-gap posture -----------------------------------------------
+    allowed_net = os.environ.get("SILOS_ALLOW_NETWORK") == "1"
+    checks["air_gap"] = {
+        "ok": True,
+        "enforced": not allowed_net,
+        "SILOS_ALLOW_NETWORK": allowed_net,
+    }
+
+    # ---- filesystem -----------------------------------------------------
+    out_dir = Path(os.environ.get("SILOS_OUT_DIR", "./out"))
+    try:
+        out_dir.mkdir(parents=True, exist_ok=True)
+        writable = os.access(out_dir, os.W_OK)
+    except OSError:
+        writable = False
+    checks["out_dir"] = {
+        "ok": writable,
+        "path": str(out_dir),
+        "writable": writable,
+    }
+
+    # ---- auth -----------------------------------------------------------
+    auth_db = Path(os.environ.get("SILOS_AUTH_DB", "./.silos/auth.sqlite"))
+    checks["auth"] = {
+        "ok": auth_db.exists(),
+        "db": str(auth_db),
+        "db_exists": auth_db.exists(),
+        "secret_pinned": bool(os.environ.get("SILOS_API_SECRET")),
+        "note": (
+            "SILOS_API_SECRET is unset: a random per-process secret is "
+            "generated, so every restart invalidates all issued tokens. "
+            "Set it for any deployment that must survive a restart."
+        )
+        if not os.environ.get("SILOS_API_SECRET")
+        else None,
+    }
+
+    # The process is healthy if the things that make it *usable* work.
+    # An absent LLM or an absent data dir mount does not make it
+    # unhealthy; an unusable connector registry does.
+    critical_ok = checks["connectors"]["ok"] and checks["out_dir"]["ok"]
+
     return {
-        "status": "ok",
-        "version": __version__,  # type: ignore[name-defined]  # noqa: F821
-        "model": {
-            "path": str(model_path),
-            "exists": model_path.exists(),
-            "size_mb": model_size_mb,
-            "loaded": model_loaded,
-        },
-        "out_dir_exists": Path("./out").exists(),
+        "status": "ok" if critical_ok else "degraded",
+        "version": __version__,
+        "checks": checks,
     }

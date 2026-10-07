@@ -72,10 +72,12 @@ class EmbeddingWorker:
                 r_centroid = [a + b for a, b in zip(r_centroid, e)]
         if l_centroid is None or r_centroid is None:
             return
+
         # Normalise.
         def _norm(v):
             n = math.sqrt(sum(x * x for x in v)) or 1.0
             return tuple(x / n for x in v)
+
         cos = _cos(_norm(l_centroid), _norm(r_centroid))
         if cos < 0.5:
             return
@@ -83,10 +85,7 @@ class EmbeddingWorker:
         yield Evidence(
             worker_id=self.worker_id,
             score=float(cos),
-            rationale=(
-                f"Embedding cosine similarity {cos:.2f} (deterministic hash fallback; "
-                "BGE-M3 ships in 0.2)."
-            ),
+            rationale=(f"Embedding cosine similarity {cos:.2f} (deterministic hash fallback; BGE-M3 ships in 0.2)."),
             evidence_type=EvidenceType.EMBEDDING,
             extras={"cos": cos, "model": "deterministic-hash-fallback"},
         )

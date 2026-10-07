@@ -51,16 +51,19 @@ class ColumnStats:
         if self.n < 2:
             return 0.0
         # Population variance — biased estimator, fine for fingerprints.
-        return max(self.sum_sq / self.n - self.mean ** 2, 0.0)
+        return max(self.sum_sq / self.n - self.mean**2, 0.0)
 
     @property
     def stddev(self) -> float:
-        return self.variance ** 0.5
+        return self.variance**0.5
 
     def to_dict(self) -> dict[str, float]:
         return {
-            "n": self.n, "min": self.min, "max": self.max,
-            "mean": self.mean, "stddev": self.stddev,
+            "n": self.n,
+            "min": self.min,
+            "max": self.max,
+            "mean": self.mean,
+            "stddev": self.stddev,
         }
 
 

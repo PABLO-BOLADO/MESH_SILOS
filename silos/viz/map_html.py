@@ -24,11 +24,11 @@ from pathlib import Path
 from ..core import CandidatePair
 
 _PROMOTION_STYLE = {
-    "MATCH":           {"color": "#0a7d33", "width": 3.0, "dash": ""},
+    "MATCH": {"color": "#0a7d33", "width": 3.0, "dash": ""},
     "CANDIDATE_LIKELY": {"color": "#c98700", "width": 1.8, "dash": "4 3"},
-    "NO":              {"color": "#9aa0a6", "width": 0.6, "dash": "1 4"},
-    "REDUCED":         {"color": "#5e35b1", "width": 1.4, "dash": "2 2"},
-    "EXCLUDED":        {"color": "#b00020", "width": 2.4, "dash": "6 3"},
+    "NO": {"color": "#9aa0a6", "width": 0.6, "dash": "1 4"},
+    "REDUCED": {"color": "#5e35b1", "width": 1.4, "dash": "2 2"},
+    "EXCLUDED": {"color": "#b00020", "width": 2.4, "dash": "6 3"},
 }
 
 
@@ -165,7 +165,7 @@ def _silo_node(x: float, y: float, silo: str) -> str:
         f'<circle cx="{x:.1f}" cy="{y:.1f}" r="34" fill="#0b3954" stroke="#fff" stroke-width="2"/>'
         f'<text x="{x:.1f}" y="{y + 5:.1f}" text-anchor="middle" fill="#fff" '
         f'font-family="Helvetica,Arial,sans-serif" font-weight="700" font-size="14">'
-        f'{html.escape(silo)}</text>'
+        f"{html.escape(silo)}</text>"
         f"</g>"
     )
 
@@ -180,7 +180,7 @@ def _column_node(x: float, y: float, silo: str, asset: str, col: str) -> str:
         f'fill="#f1f6f9" stroke="#0b3954" stroke-width="1"/>'
         f'<text x="{x:.1f}" y="{y + 4:.1f}" text-anchor="middle" '
         f'font-family="Helvetica,Arial,sans-serif" font-size="11" fill="#0b3954">'
-        f'{html.escape(label)}</text>'
+        f"{html.escape(label)}</text>"
         f"<title>{html.escape(silo)} / {html.escape(asset)} / {html.escape(col)}</title>"
         f"</g>"
     )
@@ -190,7 +190,7 @@ def _svg_header(title: str) -> str:
     return (
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 720" '
         'preserveAspectRatio="xMidYMid meet" width="100%" height="720">'
-        f'<title>{html.escape(title)}</title>'
+        f"<title>{html.escape(title)}</title>"
         '<rect width="960" height="720" fill="#ffffff"/>'
     )
 
@@ -217,9 +217,7 @@ def _summary(pairs: list[CandidatePair]) -> str:
     by: dict[str, int] = defaultdict(int)
     for p in pairs:
         by[p.promotion] += 1
-    rows = "".join(
-        f"<li><b>{k}</b>: {v}</li>" for k, v in sorted(by.items())
-    )
+    rows = "".join(f"<li><b>{k}</b>: {v}</li>" for k, v in sorted(by.items()))
     return f"<ul>{rows}</ul>" if rows else "<p><em>No pairs.</em></p>"
 
 

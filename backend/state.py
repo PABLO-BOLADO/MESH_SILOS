@@ -59,12 +59,14 @@ class ProjectState:
         return counts
 
     def append_audit(self, kind: str, payload: dict[str, Any]) -> None:
-        self.audit_entries.append({
-            "ts": time.time(),
-            "kind": kind,
-            "payload": payload,
-            "id": uuid.uuid4().hex,
-        })
+        self.audit_entries.append(
+            {
+                "ts": time.time(),
+                "kind": kind,
+                "payload": payload,
+                "id": uuid.uuid4().hex,
+            }
+        )
 
     def append_job(self, j: JobRecord) -> None:
         self.jobs.insert(0, j)

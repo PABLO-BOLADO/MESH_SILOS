@@ -134,8 +134,14 @@ class SignatureCache:
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
-                    silo, asset, column, file_mtime_ns, file_sha256,
-                    signature.ctype.value, signature.pii.value, payload,
+                    silo,
+                    asset,
+                    column,
+                    file_mtime_ns,
+                    file_sha256,
+                    signature.ctype.value,
+                    signature.pii.value,
+                    payload,
                     time.time(),
                 ),
             )

@@ -8,10 +8,7 @@ from typing import Any, Iterator
 try:
     import pyarrow.parquet as pq
 except ImportError as exc:  # pragma: no cover
-    raise SystemExit(
-        "pyarrow is required for the Parquet connector. "
-        "Install with `uv pip install pyarrow`."
-    ) from exc
+    raise SystemExit("pyarrow is required for the Parquet connector. Install with `uv pip install pyarrow`.") from exc
 
 from .base import Connector, SiloAsset
 from .registry import register
@@ -30,14 +27,16 @@ class ParquetConnector:
         self._names = list(self._table.column_names)
 
     def assets(self) -> list[SiloAsset]:
-        return [SiloAsset(
-            silo=self.silo_name,
-            name=self._path.name,
-            kind="parquet",
-            columns=tuple(self._names),
-            location=str(self._path),
-            row_count=int(self._table.num_rows),
-        )]
+        return [
+            SiloAsset(
+                silo=self.silo_name,
+                name=self._path.name,
+                kind="parquet",
+                columns=tuple(self._names),
+                location=str(self._path),
+                row_count=int(self._table.num_rows),
+            )
+        ]
 
     def iter_rows(self, asset: str) -> Iterator[dict[str, Any]]:
         for batch in self._table.to_batches():
@@ -63,9 +62,9 @@ def _strip(uri: str) -> str:
     if "://" in uri:
         return uri.split("://", 1)[1]
     if uri.startswith("file+parquet:"):
-        return uri[len("file+parquet:"):]
+        return uri[len("file+parquet:") :]
     if uri.startswith("parquet:"):
-        return uri[len("parquet:"):]
+        return uri[len("parquet:") :]
     return uri
 
 

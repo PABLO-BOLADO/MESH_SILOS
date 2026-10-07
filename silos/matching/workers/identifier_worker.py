@@ -19,17 +19,19 @@ from ...core import CType, Evidence, EvidenceType
 from .base import ColumnMeta
 
 #: CTypes strong enough that *content alone* is enough to promote.
-STRONG_CTYPES: frozenset[CType] = frozenset({
-    CType.EMAIL,
-    CType.PHONE_E164,
-    CType.NIF_ES,
-    CType.NIF_PT,
-    CType.CIF_ES,
-    CType.IBAN,
-    CType.BIC,
-    CType.EIN,
-    CType.ID_STRONG,
-})
+STRONG_CTYPES: frozenset[CType] = frozenset(
+    {
+        CType.EMAIL,
+        CType.PHONE_E164,
+        CType.NIF_ES,
+        CType.NIF_PT,
+        CType.CIF_ES,
+        CType.IBAN,
+        CType.BIC,
+        CType.EIN,
+        CType.ID_STRONG,
+    }
+)
 
 
 class IdentifierWorker:

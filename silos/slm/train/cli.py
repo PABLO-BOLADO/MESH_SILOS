@@ -38,6 +38,7 @@ def _cmd_dataset(args) -> int:
 
 def _cmd_qlora(args) -> int:
     from silos.slm.train.qlora import QLoRAConfig, train_qlora
+
     cfg = QLoRAConfig(
         base_model=args.base_model,
         dataset_path=Path(args.dataset),
@@ -54,6 +55,7 @@ def _cmd_qlora(args) -> int:
 
 def _cmd_merge(args) -> int:
     from silos.slm.train.merge import MergeConfig, merge_lora, quantize_gguf
+
     cfg = MergeConfig(
         base_model=args.base_model,
         adapter_dir=Path(args.adapter),
@@ -99,8 +101,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--adapter", required=True)
     p.add_argument("--merged", default="./out/train/merged")
     p.add_argument("--gguf", default="./out/train/silos-slm-Q4_K_M.gguf")
-    p.add_argument("--quant", default="Q4_K_M",
-                   choices=["Q2_K", "Q3_K_S", "Q4_0", "Q4_K_M", "Q5_0", "Q5_K_M", "Q6_K", "Q8_0"])
+    p.add_argument(
+        "--quant", default="Q4_K_M", choices=["Q2_K", "Q3_K_S", "Q4_0", "Q4_K_M", "Q5_0", "Q5_K_M", "Q6_K", "Q8_0"]
+    )
     p.set_defaults(func=_cmd_merge)
 
     args = ap.parse_args(argv)

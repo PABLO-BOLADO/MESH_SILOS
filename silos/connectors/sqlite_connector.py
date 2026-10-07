@@ -58,27 +58,28 @@ class SQLiteConnector:
         if "://" in uri:
             return uri.split("://", 1)[1]
         if uri.startswith("sqlite:"):
-            return uri[len("sqlite:"):]
+            return uri[len("sqlite:") :]
         return uri
 
     def assets(self) -> list[SiloAsset]:
         with self._lock:
             cur = self._conn.execute(
-                "SELECT name FROM sqlite_master WHERE type='table' "
-                "AND name NOT LIKE 'sqlite_%' ORDER BY name"
+                "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
             )
             tables = [r[0] for r in cur.fetchall()]
         out: list[SiloAsset] = []
         for t in tables:
             cols, count = self._probe_table(t)
-            out.append(SiloAsset(
-                silo=self.silo_name,
-                name=t,
-                kind="table",
-                columns=tuple(cols),
-                location=self._uri,
-                row_count=count,
-            ))
+            out.append(
+                SiloAsset(
+                    silo=self.silo_name,
+                    name=t,
+                    kind="table",
+                    columns=tuple(cols),
+                    location=self._uri,
+                    row_count=count,
+                )
+            )
         return out
 
     def iter_rows(self, asset: str) -> Iterator[dict[str, Any]]:
@@ -101,8 +102,7 @@ class SQLiteConnector:
         # first ``max_rows_per_column`` values anyway.
         with self._lock:
             # Schema check — at most one cheap PRAGMA query up front.
-            cols = [r[1] for r in self._conn.execute(
-                f'PRAGMA table_info("{asset}")')]
+            cols = [r[1] for r in self._conn.execute(f'PRAGMA table_info("{asset}")')]
             validate_columns(asset, cols, [column])
             cur = self._conn.execute(f'SELECT "{column}" FROM "{asset}"')
             values = cur.fetchall()
@@ -126,10 +126,10 @@ class SQLiteConnector:
 
     def _probe_table(self, table: str) -> tuple[list[str], int]:
         """Read columns + row count with retry + timeout."""
+
         def _do() -> tuple[list[str], int]:
             with self._lock:
-                cols = [r[1] for r in self._conn.execute(
-                    f'PRAGMA table_info("{table}")')]
+                cols = [r[1] for r in self._conn.execute(f'PRAGMA table_info("{table}")')]
                 count = self._count(table)
             return cols, count
 

@@ -57,23 +57,31 @@ class SignedAuditLog(AuditLog):
         super().__init__(path)
         # Load or generate the signing key.
         import os
+
         pem = os.environ.get("SILOS_AUDIT_PRIVATE_KEY_PEM")
         if pem:
             key = serialization.load_pem_private_key(pem.encode("utf-8"), password=None)
             self.private_key = key  # type: ignore[assignment]
         else:
             self.private_key = Ed25519PrivateKey.generate()
-        self.public_key_hex = self.private_key.public_key().public_bytes(
-            encoding=serialization.Encoding.Raw,
-            format=serialization.PublicFormat.Raw,
-        ).hex()
+        self.public_key_hex = (
+            self.private_key.public_key()
+            .public_bytes(
+                encoding=serialization.Encoding.Raw,
+                format=serialization.PublicFormat.Raw,
+            )
+            .hex()
+        )
 
     def append(self, kind: str, payload: dict) -> str:
         """Append a signed entry; returns ``(sha256, signature_hex)``."""
         ts = datetime.now(timezone.utc).isoformat()
         record = {
-            "ts": ts, "kind": kind, "payload": payload,
-            "prev": self._prev_hash, "pub": self.public_key_hex,
+            "ts": ts,
+            "kind": kind,
+            "payload": payload,
+            "prev": self._prev_hash,
+            "pub": self.public_key_hex,
         }
         line = json.dumps(record, sort_keys=True, separators=(",", ":"))
         sig = self.private_key.sign(line.encode("utf-8"))

@@ -31,10 +31,17 @@ class QLoRAConfig:
     max_seq_length: int = 1024
     quant_bits: int = 4
     seed: int = 20260301
-    target_modules: tuple[str, ...] = field(default_factory=lambda: (
-        "q_proj", "k_proj", "v_proj", "o_proj",
-        "gate_proj", "up_proj", "down_proj",
-    ))
+    target_modules: tuple[str, ...] = field(
+        default_factory=lambda: (
+            "q_proj",
+            "k_proj",
+            "v_proj",
+            "o_proj",
+            "gate_proj",
+            "up_proj",
+            "down_proj",
+        )
+    )
 
 
 def _import_heavy():
@@ -79,8 +86,7 @@ def train_qlora(cfg: QLoRAConfig, *, progress: Optional[callable] = None) -> dic
     torch, transformers, peft, bnb, datasets, trl = _import_heavy()
     cfg.output_dir.mkdir(parents=True, exist_ok=True)
     (cfg.output_dir / "config.json").write_text(
-        json.dumps({k: (str(v) if isinstance(v, Path) else v)
-                    for k, v in cfg.__dict__.items()}, indent=2)
+        json.dumps({k: (str(v) if isinstance(v, Path) else v) for k, v in cfg.__dict__.items()}, indent=2)
     )
 
     if progress:

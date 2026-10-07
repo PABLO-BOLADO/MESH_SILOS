@@ -24,10 +24,7 @@ try:
     from sqlalchemy import create_engine, text
     from sqlalchemy.engine import Engine
 except ImportError as exc:  # pragma: no cover - guarded by import side-effect
-    raise SystemExit(
-        "SQLAlchemy is required for the SQL connector. "
-        "Install with `uv pip install sqlalchemy`."
-    ) from exc
+    raise SystemExit("SQLAlchemy is required for the SQL connector. Install with `uv pip install sqlalchemy`.") from exc
 
 from .registry import register
 
@@ -44,7 +41,7 @@ class SQLAlchemyConnector:
         # SQLAlchemy URLs of the form ``sqlalchemy+<dialect>://...`` are
         # accepted as a convenience for the CLI.
         if uri.startswith("sqlalchemy:"):
-            uri = uri[len("sqlalchemy:"):]
+            uri = uri[len("sqlalchemy:") :]
         # Force read-only at the engine level when possible.
         self._engine: Engine = create_engine(uri, future=True, echo=False)
         self._silo = silo_name
@@ -63,14 +60,16 @@ class SQLAlchemyConnector:
                     count = int(conn.execute(text(f'SELECT COUNT(*) FROM "{t}"')).scalar() or -1)
                 except Exception:
                     count = -1
-            out.append(SiloAsset(
-                silo=self._silo,
-                name=t,
-                kind="table",
-                columns=col_names,
-                location=self._uri,
-                row_count=count,
-            ))
+            out.append(
+                SiloAsset(
+                    silo=self._silo,
+                    name=t,
+                    kind="table",
+                    columns=col_names,
+                    location=self._uri,
+                    row_count=count,
+                )
+            )
         return out
 
     def iter_rows(self, asset: str, *, chunk_size: int = 10_000) -> Iterator[dict[str, Any]]:
@@ -90,9 +89,7 @@ class SQLAlchemyConnector:
         if not _is_safe_ident(asset) or not _is_safe_ident(column):
             raise ValueError(f"Refusing name(s) {asset!r} {column!r}")
         with self._engine.connect() as conn:
-            result = conn.execution_options(stream_results=True).execute(
-                text(f'SELECT "{column}" FROM "{asset}"')
-            )
+            result = conn.execution_options(stream_results=True).execute(text(f'SELECT "{column}" FROM "{asset}"'))
             while True:
                 rows = result.fetchmany(chunk_size)
                 if not rows:

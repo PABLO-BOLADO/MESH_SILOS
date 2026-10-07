@@ -55,10 +55,22 @@ class StructuralWorker:
         return "structural_worker_v1"
 
     def candidates(self, metas: list[ColumnMeta]) -> Iterable[tuple[int, int]]:
-        strong = {i for i, m in enumerate(metas) if m.signature.ctype in (
-            CType.EMAIL, CType.PHONE_E164, CType.NIF_ES, CType.NIF_PT,
-            CType.CIF_ES, CType.IBAN, CType.BIC, CType.EIN, CType.ID_STRONG,
-        )}
+        strong = {
+            i
+            for i, m in enumerate(metas)
+            if m.signature.ctype
+            in (
+                CType.EMAIL,
+                CType.PHONE_E164,
+                CType.NIF_ES,
+                CType.NIF_PT,
+                CType.CIF_ES,
+                CType.IBAN,
+                CType.BIC,
+                CType.EIN,
+                CType.ID_STRONG,
+            )
+        }
         for i in strong:
             for j in strong:
                 if j <= i:
@@ -83,8 +95,7 @@ class StructuralWorker:
             worker_id=self.worker_id,
             score=score,
             rationale=(
-                f"Bloom-filter set-overlap {score:.1%} between the two columns "
-                "(strong structural FK candidate)."
+                f"Bloom-filter set-overlap {score:.1%} between the two columns (strong structural FK candidate)."
             ),
             evidence_type=EvidenceType.FK_STRUCTURAL,
             extras={"bloom_overlap": score},
