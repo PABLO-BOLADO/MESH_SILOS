@@ -257,7 +257,7 @@ def assess(pairs: list[Any], *, pii_flags: int = 0,
         "copies, but no input to assess() observes the artefacts written to "
         "disk, so this cannot be scored here. The CLI path is metadata-only "
         "by construction: every writer receives the result of one filter "
-        "(silos/cli.py:125) and never the raw pair list (silos/cli.py:630); a "
+        "(silos/cli.py:157) and never the raw pair list (silos/cli.py:691); a "
         "caller that passes a fetch_values provider to "
         "write_translation_tables() is not.",
         {"observed": False},

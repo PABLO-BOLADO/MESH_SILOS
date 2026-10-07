@@ -76,20 +76,52 @@ except (AttributeError, ValueError):  # pragma: no cover - exotic stdout
     pass
 
 from . import __version__
-from .connectors import open_silo  # noqa: F401 - triggers registration
+
+# ---------------------------------------------------------------------------
+# Deferred imports — the commands that need the heavy matrix, import it.
+#
+# These five imports used to sit here, at module scope, so that argparse
+# paid for them before it had looked at a single argument. Measured on
+# this machine (median of 7 cold subprocesses):
+#
+#     import silos                ~19 ms     39 modules
+#     import silos.cli           ~461 ms    412 modules
+#     python -m silos --version  ~501 ms
+#     python -m silos --help     ~374 ms
+#
+# `.connectors` alone was ~315 ms and 329 of those 412 modules: SQLAlchemy
+# (~250 ms; `sqlalchemy.engine.interfaces` alone is 69 ms cumulative) plus
+# pyarrow (~22 ms). `.matching`, `.outputs` and `.outputs.real_artefacts`
+# re-pull the same pair. So `silos --version` spent half a second importing
+# a database toolkit to print eight characters, and `silos --help` cost
+# more than the thing it was describing. On the locked-down workstation
+# where an air-gapped tool is actually run, that is the first impression.
+#
+# Each name moved DOWN into the commands that use it (cmd_silo_add,
+# cmd_inspect, cmd_weave, cmd_export, cmd_map, cmd_verify), at the top of
+# that command's body -- not scattered through it -- so "what does this
+# one command pull in" is answered by reading that one function. The
+# commands themselves are unchanged: they import at call time, which is
+# before first use, and `sys.modules` makes every later call a dict hit.
+# No command imports anything twice.
+#
+# Two imports deliberately stay at module scope:
+#   * `.security.air_gap`, above. The guard. Not a candidate.
+#   * `.fabric.routes_to_sql` -- `build_parser()` needs DIALECTS for
+#     `--dialect choices=`, and build_parser() runs before argparse can
+#     act on `--version`, so deferring it into build_parser() would cost
+#     the same ~33 ms on every single invocation while making the module
+#     read as if it were lazy. It is the residual floor of `--version`
+#     after this change, and it was measured, not assumed.
+#
+# This does not weaken the ordering the guard depends on. `_install_air_
+# gap_guard()` is called at line 54; every import deferred here lands
+# strictly after it. Laziness makes that ordering easier to keep, not
+# harder -- the sooner the guard installs, the smaller the window.
+# `tests/unit/test_air_gap.py::TestCliInstallOrder` pins both the
+# source order and the runtime behaviour.
+# ---------------------------------------------------------------------------
 from .fabric.routes_to_sql import DIALECTS as _FACTORY_DIALECTS  # noqa: F401
-from .matching import weave
-from .outputs import write_candidates_json, write_crosswalk_csv, write_crosswalk_parquet
-from .outputs.real_artefacts import (
-    write_compliance_readiness_html,
-    write_executive_summary_html,
-    write_fk_candidates_csv,
-    write_golden_records_csv,
-    write_temporal_windows_csv,
-    write_translation_tables,
-    write_validation_rules_yaml,
-)
-from .viz import write_map_html
 
 # ---------------------------------------------------------------------------
 # Promotion filter — the one place that decides what an artefact may see.
@@ -358,6 +390,13 @@ def cmd_silo_add(args: argparse.Namespace) -> int:
         cfg = {"silos": []}
 
     name = args.name or Path(args.uri).stem
+    # Deferred: `.connectors` is the SQLAlchemy + pyarrow import. It also
+    # triggers connector registration, which is what the old
+    # module-scope "triggers registration" noqa was for -- so this line
+    # is that registration, not a loss of it. It runs before the first
+    # `open_silo` call, which is the only thing it was ever for.
+    from .connectors import open_silo
+
     # Sanity: ensure we can open it.
     connector = open_silo(args.uri, name=name)
     assets = connector.assets()
@@ -376,6 +415,8 @@ def cmd_silo_add(args: argparse.Namespace) -> int:
 
 
 def cmd_inspect(args: argparse.Namespace) -> int:
+    from .connectors import open_silo
+
     name = args.name or Path(args.uri).stem
     c = open_silo(args.uri, name=name)
     try:
@@ -390,6 +431,12 @@ def cmd_inspect(args: argparse.Namespace) -> int:
 
 
 def cmd_weave(args: argparse.Namespace) -> int:
+    # Deferred: see the module header. All three are the connector /
+    # matching / outputs matrix; `silos --version` must not pay for it.
+    from .connectors import open_silo
+    from .matching import weave
+    from .outputs import write_candidates_json
+
     root = Path(args.project).resolve()
     config_path = root / "silos.json"
     if not config_path.exists():
@@ -614,6 +661,20 @@ def cmd_export(args: argparse.Namespace) -> int:
     (which materialises promoted edges only and reports the rest as a
     number).
     """
+    # Deferred: see the module header. `.outputs` and `.viz` drag in
+    # pyarrow; only the command that actually writes artefacts pays it.
+    from .outputs import write_crosswalk_csv, write_crosswalk_parquet
+    from .outputs.real_artefacts import (
+        write_compliance_readiness_html,
+        write_executive_summary_html,
+        write_fk_candidates_csv,
+        write_golden_records_csv,
+        write_temporal_windows_csv,
+        write_translation_tables,
+        write_validation_rules_yaml,
+    )
+    from .viz import write_map_html
+
     if not args.src.exists():
         print(f"Missing source {args.src}; run `silos weave` first.", file=sys.stderr)
         return 2
@@ -715,6 +776,8 @@ def cmd_map(args: argparse.Namespace) -> int:
     after ``cmd_export`` had been fixed. It is the second command that
     hands pairs to a writer, so it takes the same filter.
     """
+    from .viz import write_map_html
+
     if not args.src.exists():
         print(f"Missing source {args.src}; run `silos weave` first.", file=sys.stderr)
         return 2
@@ -794,7 +857,24 @@ def cmd_verify(args: argparse.Namespace) -> int:
       5. Render map.html.
       6. Re-load weave.json and assert ≥ N MATCH pairs.
     """
+    # Deferred: see the module header. `verify` is the one command that
+    # genuinely needs the whole matrix, so deferring it costs this one
+    # import statement and nothing else -- the modules are all needed
+    # here anyway, and `sys.modules` makes the import a dict hit.
+    from .connectors import open_silo
     from .fixtures.synthetic_bank.build_fixture import build
+    from .matching import weave
+    from .outputs import write_candidates_json, write_crosswalk_csv, write_crosswalk_parquet
+    from .outputs.real_artefacts import (
+        write_compliance_readiness_html,
+        write_executive_summary_html,
+        write_fk_candidates_csv,
+        write_golden_records_csv,
+        write_temporal_windows_csv,
+        write_translation_tables,
+        write_validation_rules_yaml,
+    )
+    from .viz import write_map_html
 
     out_dir = _pin_out_dir(args.out_dir)
     fx_dir = out_dir / "fixtures"

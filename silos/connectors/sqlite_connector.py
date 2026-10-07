@@ -172,6 +172,17 @@ class SQLiteConnector:
         ``WITHOUT ROWID`` tables have no rowid; there the table *is* the
         primary-key index, so a full scan and an index scan already agree
         and the clause would be a syntax error.
+
+        v0.8.27: a bare ``rowid`` is an **alias only when no column of
+        that name exists**. SQLite gives the column precedence, so a table
+        with a ``rowid`` column sorted by that column's *value* while
+        ``iter_rows()`` returned rowid order -- the exact disagreement
+        this was written to remove, surviving the first attempt.
+
+        A column of that name also makes ``oid`` and ``_rowid_``
+        unusable, since all three resolve to the column. There is no way
+        to name the rowid on such a table, so the clause is omitted and
+        the divergence is logged rather than shipped silently.
         """
         try:
             row = self._conn.execute(
@@ -181,6 +192,21 @@ class SQLiteConnector:
             return ""
         ddl = (row[0] or "") if row else ""
         if "WITHOUT ROWID" in ddl.upper():
+            return ""
+        try:
+            columns = {
+                r[1].lower()
+                for r in self._conn.execute(f'PRAGMA table_info("{asset}")')
+            }
+        except sqlite3.DatabaseError:  # pragma: no cover - defensive
+            return ""
+        if columns & {"rowid", "oid", "_rowid_"}:
+            logger.warning(
+                "sqlite silo %r, table %r: has a column named rowid/oid/_rowid_, "
+                "so the rowid cannot be addressed by name. values() and "
+                "iter_rows() may disagree on row order for this table.",
+                self.silo_name, asset,
+            )
             return ""
         return " ORDER BY rowid"
 
@@ -265,10 +291,18 @@ class ReadOnlyViolationError(RuntimeError):
 
 #: Anything that changes data or schema. SELECT is absent, and so are
 #: the introspection verbs SILOS legitimately needs.
+#:
+#: v0.8.27: ``ANALYZE`` and ``REINDEX`` were missing. Both *write*: ANALYZE
+#: creates ``sqlite_stat1`` and REINDEX rebuilds indexes, and a security
+#: pass measured ANALYZE changing the silo file's sha256 once the handle
+#: came back read-write. Alone the statement guard is enough, but a
+#: read-only classification that omits two writing verbs is one refactor
+#: away from a write.
 _WRITE_KEYWORDS: tuple[str, ...] = (
     "INSERT", "UPDATE", "DELETE", "MERGE", "UPSERT", "REPLACE",
     "DROP", "ALTER", "CREATE", "TRUNCATE", "GRANT", "REVOKE",
     "VACUUM", "ATTACH", "DETACH",
+    "ANALYZE", "REINDEX",
 )
 
 #: PRAGMAs that may be issued, because a bare query of them returns
