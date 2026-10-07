@@ -42,12 +42,24 @@ COPY pyproject.toml ./
 COPY silos/ ./silos/
 COPY scripts/ ./scripts/
 COPY tools/ ./tools/
+COPY tests/ ./tests/
 COPY docs/ ./docs/
+COPY data/ ./data/
+COPY .coveragerc ./
 COPY LICENSE README.md ./
 
+# The dev extra exists for the build-time gate only: `.[all]` does NOT
+# include pytest, so `python scripts/run_tests.py` would fall back to the
+# stdlib subset and verify 650 of the suite while looking thorough.
+# Verified, then removed so the runtime image ships no test tooling.
 RUN pip install --upgrade pip && \
-    pip install ".[all]" && \
-    python scripts/run_tests.py
+    pip install ".[all,dev]" && \
+    python scripts/run_tests.py && \
+    pip uninstall -y pytest coverage httpx ruff pypdf
+
+# The web UI is NOT built here -- Node is absent by design. Run
+# `python scripts/build_ui.py` on the host first so the staged export
+# lands in silos/frontend/out and ships as package data.
 
 
 # ---------------------------------------------------------------------------

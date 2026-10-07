@@ -107,6 +107,16 @@ def promoted_pairs(pairs: list) -> list:
     the result of this call, not ``pairs``. Compliance documents promise
     a DPO that non-promoted pairs never leave the process; that promise
     is only true if there is exactly one filter and every path uses it.
+
+    **The limit of this filter, stated so nobody re-discovers it:** it
+    reads ``p.promotion`` and nothing else. A pair that was constructed
+    outside :func:`silos.matching.orchestrator.weave` -- by a third party,
+    or by rehydrating a ``weave.json`` written by an unpatched SILOS --
+    carries none of the guard evidence the orchestrator attaches, so it
+    promotes on its own and this filter keeps it. Nothing downstream
+    re-checks the column class. The Art. 9 and payroll controls hold for
+    pairs SILOS produced, which is the case the compliance documents
+    describe; they are not a property of the ``CandidatePair`` type.
     """
     return [p for p in pairs if p.promotion in PROMOTED_PROMOTIONS]
 

@@ -160,6 +160,28 @@ contract.
 * `backend/` is distributed as a top-level package — a namespace
   collision hazard in `site-packages`.
 
+### The Art. 9 / payroll guard is a property of a *run*, not of the type
+
+`CandidatePair.promotion` is still an evidence rule. The column-level
+guard lives in `silos/matching/orchestrator.py` and attaches evidence
+during `weave()`, so a pair SILOS produced cannot carry Art. 9 or
+payroll columns into a promoted set — measured: zero of 191 pairs
+touching six protected columns promoted.
+
+What is **not** true is that the control is enforced by the type. A
+`CandidatePair` constructed outside `weave()` — by a third party, or by
+`EvidenceGraph.from_json_file` rehydrating a `weave.json` written by an
+older SILOS — carries none of that evidence, promotes on its own, and
+`promoted_pairs()` keeps it. Nothing downstream re-checks the column
+class.
+
+That is the right boundary for what this product is: the control holds
+for the runs SILOS performs, which is what the compliance documents
+describe. It is stated here and in `silos/cli.py:promoted_pairs` so it is
+a decision on the record rather than a surprise. Closing it properly
+means moving the column class onto `ColumnRef`, so the promotion rule
+cannot be evaluated without it — a larger change than a filter.
+
 ### Verification still owed
 
 * No screen reader was available on this host; ARIA was verified

@@ -17,10 +17,24 @@ from __future__ import annotations
 import csv
 import re
 from collections import Counter, defaultdict
+from html import escape
 from pathlib import Path
-from typing import Sequence
+from typing import Any, Sequence
 
 from ..core import CandidatePair, ColumnRef, EvidenceType
+
+
+def _esc(value: Any) -> str:
+    """HTML-escape a value pulled out of the readiness dict.
+
+    Every string rendered here — control keys, ``why`` notes, evidence
+    values, the run note — comes from data, and a compliance artefact
+    that lets a control name inject markup is not an artefact a DPO can
+    be asked to sign. This module's other writers build rows by
+    interpolation; the readiness writer escapes because its inputs are
+    the ones that carry free text.
+    """
+    return escape(str(value), quote=True)
 
 
 def write_golden_records_csv(
@@ -362,25 +376,135 @@ def write_compliance_readiness_html(
         "ENS-media": "ens",
     }
 
+    # Per-control rows. ``readiness.as_dict()`` ships every control with its
+    # own ``assessed`` flag and its ``why``; without them a control nobody
+    # could measure is indistinguishable from one that genuinely failed,
+    # and the explanatory note travels nowhere. Older callers that pass a
+    # bare score dict leave this empty and fall back to the framework flags.
+    control_rows = []
+    stats: dict[str, dict[str, object]] = {}
+    for control in compliance.get("controls") or []:
+        if not isinstance(control, dict) or "key" not in control:
+            continue
+        key = str(control["key"])
+        framework = key.split(".", 1)[0]
+        is_assessed = bool(control.get("assessed", True))
+        bucket = stats.setdefault(
+            framework, {"total": 0, "assessed": 0, "skipped": []}
+        )
+        bucket["total"] = int(bucket["total"]) + 1
+        if is_assessed:
+            bucket["assessed"] = int(bucket["assessed"]) + 1
+            status = "assessed — passed" if control.get("passed") else \
+                     "assessed — failed"
+        else:
+            bucket["skipped"] = [*list(bucket["skipped"]), key]  # type: ignore[arg-type]
+            status = "NOT ASSESSED — excluded from the score"
+
+        evidence = control.get("evidence") or {}
+        rendered_evidence = "; ".join(
+            f"{_esc(k)}={_esc(v)}" for k, v in evidence.items()
+        ) or "—"
+        control_rows.append(
+            f"<tr><td><code>{_esc(key)}</code></td>"
+            f'<td class="status">{_esc(status)}</td>'
+            f'<td class="evidence">{_esc(rendered_evidence)}</td>'
+            f'<td class="why">{_esc(control.get("why") or "")}</td></tr>'
+        )
+
     rows = []
     for name, score_key in framework_keys.items():
         score = compliance.get(f"{score_key}_score")
-        is_assessed = assessed.get(score_key, True)
-        if score is None or not is_assessed:
+        bucket = stats.get(score_key)
+        # A framework counts as partly assessed when it has controls and at
+        # least one of them was measured. Collapsing such a framework to
+        # "not assessed" throws away a real measurement (``ens.
+        # integrity_chain`` is read from the signed log); showing only the
+        # percentage would overstate it. So: the number is shown *with* the
+        # count of controls behind it, and the excluded ones are named.
+        if bucket is not None:
+            measured = int(bucket["assessed"])
+            total = int(bucket["total"])
+        else:
+            measured = total = 0
+        nothing_measured = (
+            measured == 0 and (bucket is not None or not assessed.get(score_key, True))
+        )
+        if score is None or nothing_measured:
             reasons = reasons_by_framework.get(score_key, [])
             detail = ("; ".join(reasons) if reasons
                       else "no control in this framework could be assessed")
             rows.append(
                 f"<tr><td>{name}</td><td>not assessed</td>"
-                f'<td style="color:#6b7280;font-size:12px">{detail}</td></tr>'
+                f'<td style="color:#6b7280;font-size:12px">{_esc(detail)}</td></tr>'
             )
             continue
+        if bucket is not None:
+            coverage = f"{measured} of {total} control(s) assessed"
+            if measured < total:
+                coverage += (
+                    f'<br><span class="partial">PARTIAL — '
+                    f'{_esc(", ".join(bucket["skipped"]))} not assessed, '
+                    f"excluded from this score</span>"
+                )
+        else:
+            coverage = ""
         rows.append(
             f"<tr><td>{name}</td><td>{score * 100:.1f}%</td>"
-            f'<td style="background: linear-gradient(to right, #16a34a '
-            f'{score * 100}%, #f1f3f4 0);">'
+            f'<td class="bar">{coverage}'
+            f'<div class="track"><span style="width: {score * 100:.1f}%"></span></div>'
             f"</td></tr>"
         )
+
+    # Why the numbers move between commands. ``_readiness_for_pairs``
+    # already writes this note into the dict (silos/cli.py) and
+    # ``readiness.notes`` already spells out the pii_flags asymmetry; the
+    # writer dropped both on the floor, so the same weave.json reported
+    # 100% under ``silos verify`` and 60% under ``silos export`` with no
+    # sentence anywhere explaining why. Render what the scorer said.
+    scope_note = compliance.get("note")
+    run_notes = compliance.get("notes") or {}
+
+    how_to_read = """<h2>How to read this report</h2>
+<ul>
+  <li><b>assessed</b> — the control was measured against evidence from this run.
+      It passes or fails, and it counts towards the score.</li>
+  <li><b>NOT ASSESSED</b> — nobody could measure it on this run. The reason is
+      printed in full below. Such a control is <b>excluded from the
+      denominator</b> and is never counted as a pass.</li>
+  <li>A percentage is a weighted pass ratio over the <em>assessed</em> controls
+      only. A high score on a framework marked PARTIAL is therefore not a clean
+      bill of health — read the coverage column.</li>
+  <li>The two commands read different inputs. <code>silos verify</code> reads the
+      live graph: column signatures and the signed audit log.
+      <code>silos export</code> reads only the serialised <code>weave.json</code>,
+      which carries neither, so every control that depends on them is reported
+      unmet rather than assumed good. The same data can therefore produce two
+      different scores; each is honest about what it could see.</li>
+</ul>"""
+
+    if scope_note:
+        how_to_read += (
+            f'<p class="scope"><b>Scope of this run:</b> {_esc(scope_note)}</p>'
+        )
+
+    notes_block = ""
+    if isinstance(run_notes, dict) and run_notes:
+        items = "".join(
+            f"<li><b>{_esc(k)}</b>: {_esc(v)}</li>"
+            for k, v in sorted(run_notes.items())
+        )
+        notes_block = f"<h2>Notes from the scoring run</h2><ul>{items}</ul>"
+
+    controls_block = ""
+    if control_rows:
+        controls_block = f"""<h2>Controls — every one, with its status</h2>
+<table>
+  <thead><tr><th>Control</th><th>Status</th><th>Evidence</th><th>Why</th></tr></thead>
+  <tbody>
+{"".join(control_rows)}
+  </tbody>
+</table>"""
 
     body = f"""<!doctype html>
 <html lang="en">
@@ -388,23 +512,35 @@ def write_compliance_readiness_html(
 <meta charset="utf-8">
 <title>{title}</title>
 <style>
-  body {{ font-family: ui-sans-serif, system-ui, sans-serif; max-width: 880px; margin: 24px auto; }}
+  body {{ font-family: ui-sans-serif, system-ui, sans-serif; max-width: 880px; margin: 24px auto; color: #1f1f1f; }}
   h1 {{ font-size: 22px; }}
-  table {{ border-collapse: collapse; width: 100%; font-size: 13px; }}
-  th, td {{ border-bottom: 1px solid #e6e6e6; padding: 8px; text-align: left; }}
+  h2 {{ font-size: 16px; margin-top: 28px; }}
+  ul {{ font-size: 13px; line-height: 1.5; }}
+  .scope {{ background: #fff8e1; border-left: 3px solid #f0a500; padding: 8px 12px; font-size: 13px; }}
+  table {{ border-collapse: collapse; width: 100%; font-size: 13px; margin-top: 8px; }}
+  th, td {{ border-bottom: 1px solid #e6e6e6; padding: 8px; text-align: left; vertical-align: top; }}
   th {{ background: #f8f9fa; font-weight: 600; }}
-  td.bar {{ width: 60%; }}
+  td.bar {{ width: 60%; font-size: 12px; color: #444; }}
+  .partial {{ color: #8a5b00; font-weight: 600; }}
+  .track {{ background: #f1f3f4; height: 8px; margin-top: 6px; }}
+  .track span {{ display: block; height: 8px; background: #16a34a; }}
+  td.status {{ font-size: 12px; white-space: nowrap; }}
+  td.evidence {{ font-size: 11px; color: #555; }}
+  td.why {{ font-size: 12px; color: #333; }}
 </style>
 </head>
 <body>
 <h1>{title}</h1>
 <p>Designed for (not certified to) the four EU frameworks.</p>
+{how_to_read}
 <table>
-  <thead><tr><th>Framework</th><th>Score</th><th classp="bar">Coverage</th></tr></thead>
+  <thead><tr><th>Framework</th><th>Score</th><th class="bar">Controls assessed / coverage</th></tr></thead>
   <tbody>
 {"".join(rows)}
   </tbody>
 </table>
+{notes_block}
+{controls_block}
 </body>
 </html>
 """

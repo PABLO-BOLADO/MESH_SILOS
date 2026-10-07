@@ -266,7 +266,7 @@ different questions:
 
 ```bash
 pip install -e .[dev]
-pytest tests               # 934 tests collected (count it yourself: pytest tests --collect-only -q)
+pytest tests               # 945 tests collected (count it yourself: pytest tests --collect-only -q)
 ruff check .
 cd frontend && npm install && npm run build
 ```
@@ -331,11 +331,15 @@ verified against the code, is in
 * **No encryption at rest, and no secure deletion.** The compliance
   documents say so rather than claiming otherwise.
 * **The exporters are structurally validated, not tool-validated.**
-  `silos/fabric/` holds nine route exporters (SQL, dbt, Cypher, Power BI,
-  Tableau, Looker, OpenMetadata, Great Expectations, SodaCL) driven by a
-  shared crosswalk, and `silos/extractors/` holds PDF, DOCX and OCR. They
-  emit real artefacts and the test suite parses those artefacts back, but
-  no Power BI Desktop, Tableau, Looker, Soda or OpenMetadata instance
+  `silos/fabric/` holds nine route exporters across eight modules — SQL, dbt,
+  Cypher, Power BI, Tableau, Looker, OpenMetadata, and one module emitting two
+  (data quality: Great Expectations *and* SodaCL) — driven by a shared
+  crosswalk. They are not all reached the same way, and the distinction
+  matters if you are counting: `silos export --emit` accepts **sql, dbt and
+  cypher**; the other six are registered in `silos/fabric/registry.py` for
+  programmatic use and are not CLI flags. `silos/extractors/` holds PDF, DOCX
+  and OCR. They emit real artefacts and the test suite parses those artefacts
+  back, but no Power BI Desktop, Tableau, Looker, Soda or OpenMetadata instance
   exists in this air-gapped environment, so nothing here claims those
   tools open the output. DOCX extraction is stdlib-only; OCR reports
   whether a document carries a text layer rather than guessing.

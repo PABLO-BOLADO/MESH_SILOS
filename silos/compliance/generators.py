@@ -93,8 +93,8 @@ VERIFIED_CONTROLS: dict[str, str] = {
         "printed in the record."
     ),
     "artefact_manifest": (
-        "`silos/cli.py:865` writes `artefacts.sha256` over the artefact list "
-        "declared at `silos/cli.py:838`. The compliance bundle itself is *not* "
+        "`silos/cli.py:875` writes `artefacts.sha256` over the artefact list "
+        "declared at `silos/cli.py:848`. The compliance bundle itself is *not* "
         "in that list, so these documents are not covered by it."
     ),
     "signature_cache": (
@@ -113,7 +113,7 @@ VERIFIED_CONTROLS: dict[str, str] = {
         "`SPECIAL_PATTERNS` (`silos/core.py:116`) → `PII.SPECIAL` "
         "(`silos/profilers/pii.py:36`) → promotion `REDUCED` "
         "(`silos/core.py:297`). The exporters only ever receive the promoted "
-        "subset (`silos/cli.py:598`), so `REDUCED` pairs never reach an "
+        "subset (`silos/cli.py:608`), so `REDUCED` pairs never reach an "
         "artefact. They are blocked, *not* pseudonymised."
     ),
     "promotion_rules": (
@@ -587,7 +587,7 @@ its own when one algorithmic medium corroborates it
   re-profiled;
 * Ed25519-signed, hash-chained audit log written per promoted pair;
 * `artefacts.sha256` manifest over the artefact list declared in
-  `silos/cli.py:838` — the compliance bundle is **not** in that list;
+  `silos/cli.py:848` — the compliance bundle is **not** in that list;
 * role-based access control in the HTTP backend (not in the CLI);
 * the analyst's Knowledge Framework draft is consumed by
   `FrameworkWorker` as `FRAMEWORK_GUIDED` strong evidence — but only when
@@ -715,7 +715,7 @@ Implemented — evidence in `DPIA.md` §6:
   at generation time (result above);
 * Ed25519-signed, hash-chained audit log, one entry per promoted pair;
 * SHA-256 chain-of-custody manifest over the artefacts listed in
-  `silos/cli.py:838`.
+  `silos/cli.py:848`.
 
 **Required by Art. 32 / Art. 28 but NOT implemented** — the Processor
 makes no representation on these, and the Controller must cover them
@@ -901,7 +901,7 @@ def write_eu_ai_act_annex_iv(
                     {
                         "risk": "Art. 9 leakage into artefacts",
                         "mitigation": "SPECIAL evidence forces promotion REDUCED; the exporters "
-                                      "only receive the promoted subset (silos/cli.py:598).",
+                                      "only receive the promoted subset (silos/cli.py:608).",
                     },
                 ],
             },
@@ -930,7 +930,7 @@ def write_eu_ai_act_annex_iv(
                     "silos check-air-gap, silos/security/air_gap.py:486) — not "
                     "on every request, as this file previously claimed.",
                     "Chain-of-custody SHA-256 manifest per `silos verify` run "
-                    "(silos/cli.py:865), not per release.",
+                    "(silos/cli.py:875), not per release.",
                 ],
             },
         ],

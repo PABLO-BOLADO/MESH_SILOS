@@ -256,8 +256,10 @@ def assess(pairs: list[Any], *, pii_flags: int = 0,
         "NOT ASSESSED. Artefacts are metadata mappings rather than data "
         "copies, but no input to assess() observes the artefacts written to "
         "disk, so this cannot be scored here. The CLI path is metadata-only "
-        "by construction (silos/cli.py:484, :502); a caller that passes a "
-        "fetch_values provider to write_translation_tables() is not.",
+        "by construction: every writer receives the result of one filter "
+        "(silos/cli.py:103) and never the raw pair list (silos/cli.py:608); a "
+        "caller that passes a fetch_values provider to "
+        "write_translation_tables() is not.",
         {"observed": False},
         assessed=False,
     ))
@@ -293,7 +295,8 @@ def assess(pairs: list[Any], *, pii_flags: int = 0,
             "pii_flags": (
                 "A pii_flags of 0 means 'no PII detected' in the `silos verify` "
                 "path and 'not measured' in the `silos export` path, which "
-                "reads no signatures (silos/cli.py:340)."
+                "reads no signatures: the filter it uses "
+                "(silos/cli.py:121) tests `p.promotion` and nothing else."
             ),
         },
     )
