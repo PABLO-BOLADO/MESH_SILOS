@@ -9,7 +9,7 @@ import threading
 from pathlib import Path
 from typing import Any, Iterator
 
-from .base import Connector, SiloAsset
+from .base import Connector, ConnectorSourceError, SiloAsset
 from .registry import register
 from .resilience import validate_columns, with_retry, with_timeout
 
@@ -71,11 +71,24 @@ class SQLiteConnector:
         return uri
 
     def assets(self) -> list[SiloAsset]:
-        with self._lock:
-            cur = self._conn.execute(
-                "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
-            )
-            tables = [r[0] for r in cur.fetchall()]
+        # v0.8.22: a file that is not a database raised
+        # ``sqlite3.DatabaseError`` straight out of the connector -- a
+        # driver type naming neither the silo nor the fact that this is a
+        # *source* problem. Wrapped so a caller can tell "this file is
+        # broken" from "the connector is broken", with the driver
+        # exception preserved as __cause__.
+        try:
+            with self._lock:
+                cur = self._conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table' "
+                    "AND name NOT LIKE 'sqlite_%' ORDER BY name"
+                )
+                tables = [r[0] for r in cur.fetchall()]
+        except sqlite3.DatabaseError as exc:
+            raise ConnectorSourceError(
+                f"sqlite silo {self.silo_name!r} ({self._uri!r}) is not a readable "
+                f"SQLite database: {exc}"
+            ) from exc
         out: list[SiloAsset] = []
         for t in tables:
             # v0.6.1: one unreadable table must not cost the operator the

@@ -13,6 +13,20 @@ class ReadOnlyError(RuntimeError):
     """
 
 
+class ConnectorSourceError(RuntimeError):
+    """Raised when a silo's bytes cannot be read as the format claimed.
+
+    v0.8.22: a corrupt SQLite file surfaced ``sqlite3.DatabaseError``
+    straight through the connector. That is a third-party type carrying
+    no indication of *which* silo failed, so a caller could not answer
+    "which of my six sources is broken?" without catching a driver
+    exception and inspecting the message.
+
+    The driver exception is kept as ``__cause__``, so nothing is lost —
+    only the boundary is named.
+    """
+
+
 @dataclass(frozen=True)
 class SiloAsset:
     """One table / sheet / file inside a silo."""

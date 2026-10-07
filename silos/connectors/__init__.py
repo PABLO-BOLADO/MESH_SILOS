@@ -29,7 +29,7 @@ imported defensively: an optional backend whose dependency is missing
 for the formats that *are* available.
 """
 
-from .base import Connector, ReadOnlyError, SiloAsset
+from .base import Connector, ConnectorSourceError, ReadOnlyError, SiloAsset
 from .registry import inferred_schemes, open_silo, register, registered_schemes
 
 # Register every connector shipped with silos. Wrapped per-module so a
@@ -73,6 +73,7 @@ __all__ = [
     "Connector",
     "SiloAsset",
     "ReadOnlyError",
+    "ConnectorSourceError",
     "open_silo",
     "register",
     "registered_schemes",
