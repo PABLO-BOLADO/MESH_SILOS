@@ -46,3 +46,6 @@ silos.json
 .cache/
 .coverage
 htmlcov/
+# stray agent scratch
+.commit_msg*.txt
+
