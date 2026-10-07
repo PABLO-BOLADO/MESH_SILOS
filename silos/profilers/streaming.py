@@ -1,9 +1,9 @@
 """Streaming profiler.
 
-A drop-in alternative to :func:`silomap.profilers.stats.signature_from_values`
+A drop-in alternative to :func:`silos.profilers.stats.signature_from_values`
 that operates on unbounded iterables — it never materialises the
-column. Backed by a :class:`silomap.profilers.reservoir.Reservoir` and a
-:class:`silomap.profilers.reservoir.ColumnStats`.
+column. Backed by a :class:`silos.profilers.reservoir.Reservoir` and a
+:class:`silos.profilers.reservoir.ColumnStats`.
 
 Usage::
 

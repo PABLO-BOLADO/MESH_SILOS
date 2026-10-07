@@ -1,4 +1,4 @@
-# silomap Makefile
+# silos Makefile
 #
 # Canonical release check: ``make verify`` runs:
 #   1. ``make fixtures``           — build the synthetic bank fixture
@@ -21,7 +21,7 @@ VENV ?= .venv
 
 .PHONY: help
 help:
-	@echo "silomap Makefile"
+	@echo "silos Makefile"
 	@echo ""
 	@echo "Targets:"
 	@echo "  verify   - run the canonical release check (test + demo + sha256)"

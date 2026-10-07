@@ -1,6 +1,6 @@
 """Ed25519-signed audit log.
 
-The plain :mod:`silomap.compliance.audit_log` records a SHA-256 hash
+The plain :mod:`silos.compliance.audit_log` records a SHA-256 hash
 chain but does not cryptographically sign entries. For production
 deployment we need an external auditor to be able to verify that the
 operator did not tamper with the log — a hash chain alone does not

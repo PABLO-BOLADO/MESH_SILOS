@@ -6,7 +6,7 @@ content fingerprinting. The sampler never holds more than
 ``reservoir_size`` values at once, so a 100-million-row table consumes
 the same memory as a 1-thousand-row table.
 
-Used by :mod:`silomap.profilers.streaming`.
+Used by :mod:`silos.profilers.streaming`.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ class ColumnStats:
     """Welford-style running statistics for a numeric column.
 
     Populated incrementally; ``finalise()`` returns a content
-    fingerprint that mirrors :class:`silomap.core.DistSignature` for
+    fingerprint that mirrors :class:`silos.core.DistSignature` for
     the numeric components. The categorical / sample fingerprint is
     carried separately in :class:`Reservoir`.
     """
@@ -117,7 +117,7 @@ class Reservoir:
 
         Re-running the same stream deterministically produces the same
         hash; that's the chain-of-custody anchor for the
-        :class:`silomap.profilers.cache.SignatureCache`.
+        :class:`silos.profilers.cache.SignatureCache`.
         """
         h = hashlib.sha256()
         for v in self._buf:

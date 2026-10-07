@@ -2,10 +2,10 @@
 
 Each connector is **lazily imported** — only the packages the user
 explicitly installs are required. The connector class is only loaded
-when the user invokes ``silomap silo add snowflake://...``.
+when the user invokes ``silos silo add snowflake://...``.
 
 All connectors follow the read-only contract from
-:class:`silomap.connectors.base.Connector`. None of them execute
+:class:`silos.connectors.base.Connector`. None of them execute
 writes; they cannot.
 
 Auth

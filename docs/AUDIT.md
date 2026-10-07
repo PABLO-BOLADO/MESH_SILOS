@@ -68,7 +68,7 @@ gap.
 
 | ID | Where | Issue | Fix |
 |---|---|---|---|
-| D-01 | `silos/cli.py` | Every sub-command defaults to `cwd`-relative paths. Users running `silomap weave` from anywhere get a `weave.json` in the wrong place. | Print the absolute resolved path on success. |
+| D-01 | `silos/cli.py` | Every sub-command defaults to `cwd`-relative paths. Users running `silos weave` from anywhere get a `weave.json` in the wrong place. | Print the absolute resolved path on success. |
 | D-02 | `tests/integration/test_cli.py:test_fixtures_then_verify` | The test uses `subprocess.run(...)` to spawn `python -m silos verify` and checks return code. This couples the test to stdout text. | Parse the JSON payload from `weave.json` to assert ≥ 6 MATCH. |
 | D-03 | `silos/cli.py:cmd_weave` | The CLI prints `[weave] N candidate pair(s); M MATCH.` but the orchestrator already has `by_promotion()`. | Print the full promotion histogram. |
 | D-04 | `silos/cli.py:cmd_init` | The "init" command creates `silos.json` *and* a stub README. If the user is not in a fresh dir, this writes noise. | Detect a pre-existing `silos.json` and refuse unless `--force`. |
