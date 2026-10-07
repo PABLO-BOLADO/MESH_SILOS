@@ -126,6 +126,8 @@ class EvidenceType(str, Enum):
     SPECIAL = "SPECIAL"          # GDPR Art. 9 hit
     EXCLUSION = "EXCLUSION"      # payroll hit
     SEMANTIC = "SEMANTIC"        # local-LLM reasoner verdict
+    VALUE_OVERLAP = "VALUE_OVERLAP"    # exact shared values (strong)
+    VALUE_DISJOINT = "VALUE_DISJOINT"  # same shape, no shared values (negative)
 
 
 #: Per the matching algorithm in MASTER_PROMPT §6.
@@ -134,6 +136,7 @@ STRONG_EVIDENCE: frozenset[EvidenceType] = frozenset({
     EvidenceType.LATERAL_2HOP,
     EvidenceType.FRAMEWORK_GUIDED,
     EvidenceType.FK_STRUCTURAL,
+    EvidenceType.VALUE_OVERLAP,
 })
 
 MEDIUM_EVIDENCE: frozenset[EvidenceType] = frozenset({
@@ -141,6 +144,11 @@ MEDIUM_EVIDENCE: frozenset[EvidenceType] = frozenset({
     EvidenceType.EMBEDDING,
     EvidenceType.TEMPORAL,
     EvidenceType.PATTERN,
+})
+
+#: Negative evidence that vetoes shape-only promotion.
+NEGATIVE_EVIDENCE: frozenset[EvidenceType] = frozenset({
+    EvidenceType.VALUE_DISJOINT,
 })
 
 #: Local-LLM reasoner verdict tokens. Kept here (not in ``slm.reasoner``)
@@ -231,24 +239,44 @@ class CandidatePair:
         precedence over MATCH / CANDIDATE_LIKELY. The compliance officer
         must never see a payroll column promoted to MATCH, no matter
         how strong the structural evidence.
+
+        Negative evidence (``VALUE_DISJOINT``) blocks promotion to
+        MATCH but never *downgrades* an existing strong-evidence match:
+        a column pair the algorithm already tied together structurally
+        stays matched, but the disagreement is preserved in the evidence
+        list for the auditor.
         """
         if any(e.evidence_type == EvidenceType.EXCLUSION for e in self.evidence):
             return "EXCLUDED"
         if any(e.evidence_type == EvidenceType.SPECIAL for e in self.evidence):
             return "REDUCED"
-        if self.has_strong:
+        blocked = self._vetoed
+        if self.has_strong and not blocked:
             return "MATCH"
         # LLM tie-breaker: a high-confidence SEMANTIC verdict can nudge
         # an under-supported pair across the threshold. The model alone
         # is not trusted — it needs at least one algorithmic
         # corroboration (any non-SEMANTIC medium) so a noisy model can't
         # promote a pair the algorithm rejected entirely.
-        sem_promote = self._semantic_promotion()
-        if sem_promote is not None:
-            return sem_promote
-        if self.medium_count >= 2:
+        if not blocked:
+            sem_promote = self._semantic_promotion()
+            if sem_promote is not None:
+                return sem_promote
+        if self.medium_count >= 2 and not blocked:
             return "CANDIDATE_LIKELY"
         return "NO"
+
+    @property
+    def _vetoed(self) -> bool:
+        """True when negative evidence forbids shape-only promotion.
+
+        v0.6.0: ``ValueOverlapWorker`` emits ``VALUE_DISJOINT`` when two
+        categorical columns share no values. Their shape alone must not
+        promote them — this is what stops enum-vs-enum pairs (e.g. a
+        hospital *type* column against a hospital *name* column) from
+        reaching ``CANDIDATE_LIKELY``.
+        """
+        return any(e.evidence_type in NEGATIVE_EVIDENCE for e in self.evidence)
 
     def _semantic_promotion(self) -> Optional[str]:
         """LLM tie-breaker rule (v0.5.1).

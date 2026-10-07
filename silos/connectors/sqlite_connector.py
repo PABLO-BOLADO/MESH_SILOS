@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import threading
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -39,6 +40,13 @@ class SQLiteConnector:
             check_same_thread=False,
         )
         self._conn.row_factory = sqlite3.Row
+        # v0.6.0: sqlite3 connections are NOT safe for concurrent use
+        # even with check_same_thread=False. Two threads calling
+        # ``conn.execute()`` at the same time can interleave cursor
+        # state and make a PRAGMA table_info return an empty result —
+        # which surfaced as a bogus "missing column" SchemaError.
+        # We serialise every statement behind this lock.
+        self._lock = threading.Lock()
         self._silo = silo_name
         self._uri = uri
         self._max_attempts = int(os.environ.get("SILOS_CONNECTOR_RETRIES", "3"))
@@ -54,10 +62,12 @@ class SQLiteConnector:
         return uri
 
     def assets(self) -> list[SiloAsset]:
-        cur = self._conn.execute(
-            "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
-        )
-        tables = [r[0] for r in cur.fetchall()]
+        with self._lock:
+            cur = self._conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' "
+                "AND name NOT LIKE 'sqlite_%' ORDER BY name"
+            )
+            tables = [r[0] for r in cur.fetchall()]
         out: list[SiloAsset] = []
         for t in tables:
             cols, count = self._probe_table(t)
@@ -74,23 +84,34 @@ class SQLiteConnector:
     def iter_rows(self, asset: str) -> Iterator[dict[str, Any]]:
         # Sanity: refuse ``asset`` names that look like SQL injections.
         self._validate_identifier("asset", asset)
-        cur = self._conn.execute(f'SELECT * FROM "{asset}"')
-        cols = [d[0] for d in cur.description]
-        for row in cur:
+        with self._lock:
+            cur = self._conn.execute(f'SELECT * FROM "{asset}"')
+            cols = [d[0] for d in cur.description]
+            rows = cur.fetchall()
+        for row in rows:
             yield dict(zip(cols, row))
 
     def values(self, asset: str, column: str) -> Iterator[Any]:
         self._validate_identifier("asset", asset)
         self._validate_identifier("column", column)
-        # Schema check — at most one cheap PRAGMA query up front.
-        cols = [r[1] for r in self._conn.execute(f'PRAGMA table_info("{asset}")')]
-        validate_columns(asset, cols, [column])
-        cur = self._conn.execute(f'SELECT "{column}" FROM "{asset}"')
-        for (val,) in cur:
+        # v0.6.0: fetch the whole column in ONE locked transaction.
+        # Streaming row-by-row while holding the lock would serialise
+        # every other thread for the entire scan; one fetchall() keeps
+        # the critical section short. Profiler only ever samples the
+        # first ``max_rows_per_column`` values anyway.
+        with self._lock:
+            # Schema check — at most one cheap PRAGMA query up front.
+            cols = [r[1] for r in self._conn.execute(
+                f'PRAGMA table_info("{asset}")')]
+            validate_columns(asset, cols, [column])
+            cur = self._conn.execute(f'SELECT "{column}" FROM "{asset}"')
+            values = cur.fetchall()
+        for (val,) in values:
             yield val
 
     def close(self) -> None:
-        self._conn.close()
+        with self._lock:
+            self._conn.close()
 
     @property
     def silo_name(self) -> str:
@@ -106,8 +127,10 @@ class SQLiteConnector:
     def _probe_table(self, table: str) -> tuple[list[str], int]:
         """Read columns + row count with retry + timeout."""
         def _do() -> tuple[list[str], int]:
-            cols = [r[1] for r in self._conn.execute(f'PRAGMA table_info("{table}")')]
-            count = self._count(table)
+            with self._lock:
+                cols = [r[1] for r in self._conn.execute(
+                    f'PRAGMA table_info("{table}")')]
+                count = self._count(table)
             return cols, count
 
         return with_retry(

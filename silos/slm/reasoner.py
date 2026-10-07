@@ -46,6 +46,7 @@ import threading
 import time
 from collections import OrderedDict
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Optional
 
 logger = logging.getLogger(__name__)
@@ -57,6 +58,50 @@ class ReasonerUnavailable(Exception):
 
 class ReasonerError(Exception):
     """The reasoner returned an unexpected response."""
+
+
+# ---------------------------------------------------------------------------
+# Failure classification (v0.6.0).
+#
+# The most common "the LLM is broken" report on a fresh machine is
+# actually "an optional native dependency is not installed". These
+# helpers turn a raw exception string into something an operator can
+# act on.
+# ---------------------------------------------------------------------------
+
+
+def _classify_failure(detail: str) -> str:
+    d = detail.lower()
+    if "llama_cpp" in d:
+        if "no module named" in d:
+            return "llama_cpp_not_installed"
+        if "not supported for this operating system" in d:
+            return "llama_cpp_no_wheel"
+        return "llama_cpp_not_installed"
+    if "cmake" in d:
+        return "build_toolchain_missing"
+    if "gguf model not found" in d or "model not found" in d:
+        return "model_file_missing"
+    return "model_load_failed"
+
+
+def _hint_for(detail: str) -> Optional[str]:
+    reason = _classify_failure(detail)
+    if reason == "llama_cpp_not_installed":
+        return ("install with 'pip install llama-cpp-python' (needs CMake "
+                "+ a C compiler). SILOS still runs without it; only the "
+                "semantic worker is skipped.")
+    if reason == "llama_cpp_no_wheel":
+        return ("no prebuilt wheel for this Python/OS combination; use a "
+                "supported Python version or build from source with CMake "
+                "+ a C toolchain.")
+    if reason == "build_toolchain_missing":
+        return ("CMake and a C compiler are required to build "
+                "llama-cpp-python from source.")
+    if reason == "model_file_missing":
+        return ("place the GGUF at the configured path or set "
+                "$SILOS_LLM_MODEL_PATH; see tools/download_model.py.")
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -457,11 +502,48 @@ class SemanticReasoner:
 
     def health(self) -> bool:
         """Returns True iff the model is loaded (or can be loaded) and ready."""
+        return self.diagnostics()["ready"]
+
+    def diagnostics(self) -> dict:
+        """Health with the *reason* a failure happened.
+
+        v0.6.0: ``health()`` returning False told an operator nothing
+        actionable. The usual cause on a fresh host is a missing
+        ``llama_cpp`` wheel (it needs CMake + a C toolchain to build),
+        which is a fixable environment problem, not a broken SILOS
+        install. This method surfaces the distinction so the CLI and
+        the UI can tell the user what to actually do.
+        """
         try:
             self._ensure_loaded()
-            return self._llama is not None
-        except ReasonerUnavailable:
-            return False
+            return {
+                "ready": self._llama is not None,
+                "reason": None,
+                "hint": None,
+                "model_path": str(self.model_path),
+                "model_present": os.path.isfile(self.model_path),
+            }
+        except ReasonerUnavailable as e:
+            detail = str(self._load_error) if self._load_error else str(e)
+            return {
+                "ready": False,
+                "reason": _classify_failure(detail),
+                "hint": _hint_for(detail),
+                "model_path": str(self.model_path),
+                "model_present": os.path.isfile(self.model_path),
+            }
+
+    def diagnostics_report(self) -> str:
+        """Human-readable one-liner for CLI output and the UI banner."""
+        d = self.diagnostics()
+        if d["ready"]:
+            return f"LLM ready ({Path(self.model_path).name})"
+        parts = [f"LLM unavailable: {d['reason']}"]
+        if not d["model_present"]:
+            parts.append("model file missing")
+        if d["hint"]:
+            parts.append(d["hint"])
+        return " | ".join(parts)
 
     # -----------------------------------------------------------------------
 

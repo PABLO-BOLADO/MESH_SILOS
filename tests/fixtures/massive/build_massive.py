@@ -66,14 +66,21 @@ def _iso_date(rng: random.Random) -> str:
     return d.isoformat()
 
 
-def _write_bank_a(path: Path, n: int, rng: random.Random) -> None:
-    """Bank A — Spanish IDs, IBAN, full address."""
+def _write_bank_a(path: Path, n: int, rng: random.Random,
+                  dnis: list[str] | None = None) -> None:
+    """Bank A — Spanish IDs, IBAN, full address.
+
+    v0.6.0: accepts a pre-generated DNI pool so several silos can model
+    the *same* customers. Without a shared pool every silo invents its
+    own DNIs, there is nothing to join, and the fixture cannot measure
+    recall — only that nothing crashes.
+    """
     with path.open("w", encoding="utf-8", newline="") as f:
         w = csv.writer(f)
         w.writerow(["id_cliente", "dni", "nombre", "email", "iban",
                     "importe_mensual", "fecha_alta", "ciudad", "cp", "segmento"])
         for i in range(n):
-            dni = _es_dni(rng)
+            dni = dnis[i] if dnis else _es_dni(rng)
             iban = _iban(rng)
             w.writerow([
                 1000 + i, dni,
@@ -88,13 +95,18 @@ def _write_bank_a(path: Path, n: int, rng: random.Random) -> None:
             ])
 
 
-def _write_bank_b(path: Path, n: int, rng: random.Random) -> None:
-    """Bank B — same customers, dotted DNI format (harder join key)."""
+def _write_bank_b(path: Path, n: int, rng: random.Random,
+                  dnis: list[str] | None = None) -> None:
+    """Bank B — same customers, dotted DNI format (harder join key).
+
+    With a shared ``dnis`` pool this column is genuinely joinable to
+    ``bank_a.dni``; the dotted formatting makes the match non-trivial.
+    """
     with path.open("w", encoding="utf-8", newline="") as f:
         w = csv.writer(f)
         w.writerow(["customer_id", "dni_dot", "iban_b", "phone", "monthly_fee"])
         for i in range(n):
-            dni = _es_dni(rng)
+            dni = dnis[i] if dnis else _es_dni(rng)
             dni_dot = f"{dni[:2]}.{dni[2:5]}.{dni[5:]}"  # 12.345.678-A
             w.writerow([
                 5000 + i,
@@ -105,7 +117,8 @@ def _write_bank_b(path: Path, n: int, rng: random.Random) -> None:
             ])
 
 
-def _write_insurance(path: Path, n: int, rng: random.Random) -> None:
+def _write_insurance(path: Path, n: int, rng: random.Random,
+                     dnis: list[str] | None = None) -> None:
     """Insurance — Spanish, foreign key = dotted DNI."""
     ramos = ["auto", "hogar", "salud", "vida", "decenal"]
     with path.open("w", encoding="utf-8", newline="") as f:
@@ -113,7 +126,7 @@ def _write_insurance(path: Path, n: int, rng: random.Random) -> None:
         w.writerow(["policy_ref", "dni_titular", "ramo", "prima_anual",
                     "fecha_alta", "estado"])
         for i in range(n):
-            dni = _es_dni(rng)
+            dni = dnis[i] if dnis else _es_dni(rng)
             dni_dot = f"{dni[:2]}.{dni[2:5]}.{dni[5:]}"
             w.writerow([
                 f"POL-{rng.randint(2015, 2025)}-{i:07d}",
@@ -125,11 +138,20 @@ def _write_insurance(path: Path, n: int, rng: random.Random) -> None:
             ])
 
 
-def _write_customers_xlsx(path: Path, n: int, rng: random.Random) -> None:
-    """Excel customers across 3 sheets."""
+def _write_customers_xlsx(path: Path, n: int, rng: random.Random,
+                          dnis: list[str] | None = None) -> None:
+    """Excel customers across 3 sheets.
+
+    v0.6.0: uses ``openpyxl.Workbook(write_only=True)``. The normal
+    (non-streaming) builder keeps every cell in an in-memory object
+    graph, which made a 1M-row sheet take ~20 minutes and gigabytes of
+    RAM. ``write_only`` appends rows to disk as they are produced, so
+    the same 1M-row sheet builds in roughly a minute with flat memory
+    usage.
+    """
     import openpyxl
-    wb = openpyxl.Workbook()
-    wb.remove(wb.active)
+
+    wb = openpyxl.Workbook(write_only=True)
 
     sheets = {
         "customers": ["dni", "nombre", "email", "phone", "ciudad", "importe"],
@@ -138,11 +160,12 @@ def _write_customers_xlsx(path: Path, n: int, rng: random.Random) -> None:
     }
     for name, cols in sheets.items():
         ws = wb.create_sheet(name)
+        # write_only worksheets need an explicit header append.
         ws.append(cols)
         if name == "customers":
             for i in range(n):
                 ws.append([
-                    _es_dni(rng),
+                    dnis[i] if dnis else _es_dni(rng),
                     f"{rng.choice(_FIRSTS)} {rng.choice(_LASTS)}",
                     f"c{i}@customers.example",
                     f"+34 6{rng.randint(10, 99)} {rng.randint(100, 999)} {rng.randint(100, 999)}",
@@ -153,7 +176,7 @@ def _write_customers_xlsx(path: Path, n: int, rng: random.Random) -> None:
             for i in range(n):
                 ws.append([
                     f"ORD-{i:08d}",
-                    _es_dni(rng),
+                    dnis[i] if dnis else _es_dni(rng),
                     round(rng.uniform(50, 2500), 2),
                     _iso_date(rng),
                 ])
@@ -167,23 +190,38 @@ def _write_customers_xlsx(path: Path, n: int, rng: random.Random) -> None:
                     rng.choice(estados),
                 ])
     wb.save(path)
-    wb.close()
 
 
-def build(out_dir: Path, *, rows: int = 1_000_000, seed: int = SEED) -> dict:
+def build(out_dir: Path, *, rows: int = 1_000_000, seed: int = SEED,
+          shared_entities: bool = True) -> dict:
     out_dir.mkdir(parents=True, exist_ok=True)
     rng = random.Random(seed)
+    # v0.6.0: a single DNI pool shared by every silo. This is what makes
+    # the fixture a *joinability* benchmark rather than a crash test:
+    # with shared entities, ``bank_a.dni`` and ``bank_b.dni_dot`` hold
+    # the same values, so a working matcher must find them and recall
+    # becomes measurable.
+    pool_size = rows if shared_entities else 0
+    dnis = [_es_dni(rng) for _ in range(pool_size)] if pool_size else None
+    if dnis:
+        print(f"[massive] shared DNI pool: {pool_size:,} customers",
+              flush=True)
     print(f"[massive] writing 4 silos x {rows:,} rows to {out_dir}", flush=True)
-    _write_bank_a(out_dir / "bank_a.csv", rows, rng)
+    _write_bank_a(out_dir / "bank_a.csv", rows, rng, dnis)
     print(f"  bank_a.csv   : {rows:,} rows", flush=True)
-    _write_bank_b(out_dir / "bank_b.csv", rows, rng)
+    _write_bank_b(out_dir / "bank_b.csv", rows, rng, dnis)
     print(f"  bank_b.csv   : {rows:,} rows", flush=True)
-    _write_insurance(out_dir / "insurance.csv", rows, rng)
+    _write_insurance(out_dir / "insurance.csv", rows, rng, dnis)
     print(f"  insurance.csv: {rows:,} rows", flush=True)
-    _write_customers_xlsx(out_dir / "customers.xlsx", rows, rng)
+    _write_customers_xlsx(out_dir / "customers.xlsx", rows, rng, dnis)
     print(f"  customers.xlsx: 3 sheets x {rows:,} rows", flush=True)
     sizes = {p.name: p.stat().st_size for p in out_dir.iterdir() if p.is_file()}
-    return {"rows": rows, "silos": 4, "files": sizes}
+    return {
+        "rows": rows,
+        "silos": 4,
+        "shared_entities": shared_entities,
+        "files": sizes,
+    }
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -192,8 +230,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--rows", type=int, default=1_000_000,
                     help="Number of rows per silo (default 1,000,000)")
     ap.add_argument("--seed", type=int, default=SEED)
+    ap.add_argument("--no-shared-entities", action="store_true",
+                    help="legacy behaviour: every silo invents its own "
+                         "identifiers, so nothing is joinable")
     args = ap.parse_args(argv)
-    summary = build(args.out_dir, rows=args.rows, seed=args.seed)
+    summary = build(args.out_dir, rows=args.rows, seed=args.seed,
+                    shared_entities=not args.no_shared_entities)
     print(f"[massive] done: {summary}")
     return 0
 

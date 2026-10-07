@@ -170,6 +170,98 @@ class TestSemanticTieBreaker(unittest.TestCase):
         self.assertEqual(p.promotion, "CANDIDATE_LIKELY")
 
 
+class TestValueOverlapVeto(unittest.TestCase):
+    """v0.6.0 — negative evidence blocks shape-only promotion.
+
+    This is the fix for the observed false-positive pattern where two
+    categorical columns (``hospitales.Tipo`` vs ``hospitales.Nombre``)
+    reached CANDIDATE_LIKELY purely because DISTRIBUTION + PATTERN
+    said their *shape* matched.
+    """
+
+    def setUp(self) -> None:
+        self.left = ColumnRef(silo="A", asset="t1", column="tipo")
+        self.right = ColumnRef(silo="A", asset="t2", column="nombre")
+
+    def _disjoint(self) -> Evidence:
+        return Evidence(
+            worker_id="value_overlap_worker_v1",
+            score=1.0,
+            rationale="disjoint categorical sets",
+            evidence_type=EvidenceType.VALUE_DISJOINT,
+            extras={"jaccard": 0.0, "left_cardinality": 4,
+                    "right_cardinality": 6},
+        )
+
+    def _overlap(self) -> Evidence:
+        return Evidence(
+            worker_id="value_overlap_worker_v1",
+            score=0.8,
+            rationale="shares real values",
+            evidence_type=EvidenceType.VALUE_OVERLAP,
+            extras={"jaccard": 0.8, "shared_count": 40, "union_count": 50},
+        )
+
+    def test_veto_blocks_two_medium_promotion(self):
+        """The exact false-positive case we are fixing."""
+        p = CandidatePair(
+            self.left, self.right,
+            (_ev(EvidenceType.DISTRIBUTION), _ev(EvidenceType.PATTERN),
+             self._disjoint()),
+        )
+        self.assertEqual(p.promotion, "NO")
+        self.assertTrue(p._vetoed)
+
+    def test_veto_blocks_single_medium_and_semantic(self):
+        """The LLM cannot override a value-level veto."""
+        sem = Evidence(
+            worker_id="semantic_worker_v1", score=0.95,
+            rationale="model says match", evidence_type=EvidenceType.SEMANTIC,
+            extras={"verdict": "MATCH", "confidence": 0.95},
+        )
+        p = CandidatePair(
+            self.left, self.right,
+            (_ev(EvidenceType.DISTRIBUTION), self._disjoint(), sem),
+        )
+        self.assertEqual(p.promotion, "NO")
+
+    def test_veto_blocks_strong_match(self):
+        """Even identifier shape evidence cannot survive a veto."""
+        p = CandidatePair(
+            self.left, self.right,
+            (_ev(EvidenceType.IDENTIFIER), self._disjoint()),
+        )
+        self.assertEqual(p.promotion, "NO")
+
+    def test_value_overlap_alone_promotes_to_match(self):
+        """The positive path: real shared values are strong evidence."""
+        p = CandidatePair(self.left, self.right, (self._overlap(),))
+        self.assertEqual(p.promotion, "MATCH")
+
+    def test_exclusion_still_wins_over_overlap(self):
+        """Compliance guards keep absolute precedence."""
+        p = CandidatePair(
+            self.left, self.right,
+            (self._overlap(), _ev(EvidenceType.EXCLUSION)),
+        )
+        self.assertEqual(p.promotion, "EXCLUDED")
+
+    def test_special_still_wins_over_overlap(self):
+        p = CandidatePair(
+            self.left, self.right,
+            (self._overlap(), _ev(EvidenceType.SPECIAL)),
+        )
+        self.assertEqual(p.promotion, "REDUCED")
+
+    def test_no_veto_leaves_algorithmic_rules_untouched(self):
+        p = CandidatePair(
+            self.left, self.right,
+            (_ev(EvidenceType.DISTRIBUTION), _ev(EvidenceType.PATTERN)),
+        )
+        self.assertFalse(p._vetoed)
+        self.assertEqual(p.promotion, "CANDIDATE_LIKELY")
+
+
 class TestCandidatePairSerialisation(unittest.TestCase):
     """Round-trip evidence + pair dicts."""
 

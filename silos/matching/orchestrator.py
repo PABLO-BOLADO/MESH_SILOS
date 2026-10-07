@@ -32,6 +32,7 @@ from .workers.lateral_worker import LateralWorker
 from .workers.semantic_worker import SemanticWorker
 from .workers.structural_worker import StructuralWorker
 from .workers.temporal_worker import TemporalWorker
+from .workers.value_overlap_worker import ValueOverlapWorker
 
 DEFAULT_WORKERS: tuple[type[Worker], ...] = (
     IdentifierWorker,
@@ -41,6 +42,7 @@ DEFAULT_WORKERS: tuple[type[Worker], ...] = (
     StructuralWorker,
     EmbeddingWorker,
     SemanticWorker,
+    ValueOverlapWorker,
 )
 
 
