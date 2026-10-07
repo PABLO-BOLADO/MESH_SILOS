@@ -139,6 +139,37 @@ def _safe(name: str) -> bool:
 
 
 # ---------------------------------------------------------------------------
+# What these URIs name on local disk.
+#
+# A warehouse DSN addresses a server, but two of these connectors are
+# handed a *local file* by the caller and really do read it:
+# ``private_key_path`` goes to the driver as ``private_key_file``, and
+# ``credentials_path`` goes to ``from_service_account_file``. The old
+# data-root boundary classified the whole module as remote on the
+# reasoning that "there is no local file for a data root to govern",
+# which is not true — it let
+# ``bigquery://proj?credentials_path=C:\\...`` name a file anywhere on
+# the server's disk.
+#
+# So the parameters are declared here, in the module that reads them,
+# and ``backend.app`` governs exactly what this table names (see
+# ``backend.app._remote_local_files``). This is not documentation: a
+# parameter read from a query string and absent from this table is a
+# parameter the boundary does not check, and
+# ``tests/integration/test_cloud_local_path_boundary.py`` fails.
+# ---------------------------------------------------------------------------
+
+#: scheme -> query parameters that connector reads as a local file.
+#: ``databricks`` is listed with none, deliberately: an absent scheme
+#: would be indistinguishable from an undeclared module.
+LOCAL_FILE_PARAMS: dict[str, tuple[str, ...]] = {
+    "snowflake": ("private_key_path",),
+    "bigquery": ("credentials_path",),
+    "databricks": (),
+}
+
+
+# ---------------------------------------------------------------------------
 # Snowflake.
 # ---------------------------------------------------------------------------
 

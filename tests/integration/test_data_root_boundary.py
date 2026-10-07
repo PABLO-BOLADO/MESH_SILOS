@@ -19,6 +19,8 @@ evidence of nothing:
     pq:C:\\...\\outside\\people.parquet            -> 201  (leak)
     xlsx+file:C:\\...\\outside\\people.xlsx        -> 201  (leak)
     sqlalchemy:sqlite:///C:\\...\\outside\\payroll.sqlite -> 201 (leak)
+    sqlalchemy:sqlite:///file:C:\\...\\outside\\payroll.sqlite?mode=rwc&uri=true
+                                                        -> 201 (leak)
 
 The same seven schemes also *rejected* a legitimate relative in-root
 path, because the check was what rewrote it to an absolute one. A test
@@ -26,10 +28,16 @@ that only attacked would have been happy to keep that; the control case
 in :func:`test_in_root_relative_path_still_opens` is here to stop the
 check being "fixed" by narrowing it.
 
+The second escape was in the ``dsn`` branch — the one branch that hands
+the caller's string to the driver unchanged. See
+:func:`test_sqlalchemy_sqlite_uri_file_escape_is_refused`.
+
 Drift is the failure mode that matters now: a connector registered later
 must inherit the boundary without anyone editing the validator, and a
 boundary that has fallen behind the registry must fail loudly. Both are
-asserted below.
+asserted below. The warehouse schemes' own boundary — a remote DSN that
+names a local file in its query string — is in
+``tests/integration/test_cloud_local_path_boundary.py``.
 """
 
 from __future__ import annotations
@@ -342,6 +350,75 @@ def test_remote_dsn_is_not_mistaken_for_a_path(client, scheme):
 )
 def test_traversal_and_encoded_forms_are_refused(client, uri):
     _assert_data_root_refusal(_register(client, uri, "traversal"), uri)
+
+
+# ---------------------------------------------------------------------------
+# The ``dsn`` branch, which reaches the driver verbatim.
+#
+# The scheme is classified by module, not by string shape, and the string
+# shape is what the caller controls. ``_dsn_database`` returned the URL's
+# path component; for ``sqlite:///file:C:/...`` that is ``/file:C:/...``,
+# whose Windows leading slash is stripped below, leaving
+# ``file:C:/...`` — which :class:`Path` calls *relative*, so it was joined
+# onto the data root and cleared. The DSN was then returned unchanged and
+# SQLite, told ``uri=true``, read the embedded path itself.
+#
+# Measured before the fix, through this endpoint: **201**, with assets
+# read from the outside-root ``payroll.sqlite``. A separate agent now
+# forces ``mode=ro`` on this connector, so the *write* half is closed
+# independently; the read half was open and is what is tested here.
+# ---------------------------------------------------------------------------
+
+
+def test_sqlalchemy_sqlite_uri_file_escape_is_refused(client):
+    """``?uri=true`` + ``file:`` made the database component invisible."""
+    uri = "sqlalchemy:sqlite:///file:" + _w(OUTSIDE / "payroll.sqlite") + "?mode=rwc&uri=true"
+    r = _register(client, uri, "attack-sqlite-uri")
+    _assert_data_root_refusal(r, uri)
+    assert "payroll" not in r.text, "the refusal carried the outside database's contents"
+
+
+def test_the_dsn_check_reads_the_file_the_driver_will_open():
+    """The mechanism, asserted rather than inferred from a status code.
+
+    SQLAlchemy parses ``sqlite:///file:C:/x?uri=true`` to the database
+    ``file:C:/x`` — the URL's leading slash is an empty authority, not
+    part of the filename. SQLite is then told ``uri=true`` and reads the
+    ``file:`` marker, opening ``C:/x``. So the string this validator must
+    check is SQLAlchemy's database with that marker removed: anything
+    else checks a name the driver never opens.
+    """
+    from sqlalchemy.engine import make_url
+
+    inner = "sqlite:///file:" + _w(OUTSIDE / "payroll.sqlite") + "?mode=rwc&uri=true"
+    database = make_url(inner).database
+    assert database.startswith("file:"), database
+    assert app_mod._dsn_database(inner) == database[len("file:"):]
+
+
+def test_a_relative_sqlite_dsn_opens_the_file_that_was_checked(client):
+    """A ``dsn`` URI is the one branch that reaches the driver verbatim.
+
+    ``sqlalchemy:sqlite:///payroll.sqlite`` was checked as
+    ``<root>/payroll.sqlite`` and opened as ``./payroll.sqlite`` — two
+    different files, and the one that was opened was never checked. The
+    database component is now rewritten to the path that was cleared, so
+    the registered URI names the in-root file.
+    """
+    r = _register(client, "sqlalchemy:sqlite:///payroll.sqlite", "rel-dsn")
+    assert r.status_code == 201, r.text[:300]
+    registered = r.json()["uri"]
+    assert _w(ROOT.resolve()) in registered, (
+        f"the boundary cleared <root>/payroll.sqlite but registered {registered!r}"
+    )
+
+
+def test_in_root_sqlite_uri_dsn_still_opens(client):
+    """The control for the case above: ``uri=true`` inside the root is fine."""
+    uri = "sqlalchemy:sqlite:///file:" + _w(ROOT / "payroll.sqlite") + "?mode=ro&uri=true"
+    r = _register(client, uri, "uri-in-root")
+    assert r.status_code == 201, r.text[:300]
+    assert r.json()["uri"].startswith("sqlalchemy:"), r.json()["uri"]
 
 
 @pytest.mark.parametrize(

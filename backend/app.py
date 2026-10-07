@@ -62,12 +62,13 @@ import logging
 import os
 import re
 import secrets
+import sys
 import time
 from collections import defaultdict, deque
 from pathlib import Path
 from threading import Lock
 from typing import Any, Callable
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qs, parse_qsl, unquote, urlencode, urlsplit
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -907,13 +908,24 @@ _SAFE_SCHEME_PATH = re.compile(r"^([a-z][a-z0-9+.\-]*):(.*)$", re.IGNORECASE)
 # factory knows the module that registered it) and classify by module:
 #
 #   ``remote``  a warehouse connector (Snowflake / BigQuery / Databricks).
-#              Its URI addresses a server; there is no local file for a
-#              data root to govern, so the check does not apply.
+#              Its remainder is a DSN, not a filesystem path, so it is
+#              returned verbatim — that is the whole of the exemption.
+#              It is **not** exempt from the data root: a remote DSN can
+#              still name a local file in its query string
+#              (``bigquery://proj?credentials_path=...``,
+#              ``snowflake://u@a/db/s?private_key_path=...``), and the
+#              connector really does read it — see
+#              :func:`_remote_local_files`.
 #   ``dsn``     a SQLAlchemy connector. The remainder is itself a URL, so
 #              its *database* component is checked rather than the whole
 #              string — that is the difference between
 #              ``sqlalchemy:sqlite:///C:\data\x.db`` (a local file) and
 #              ``sqlalchemy+postgresql://user@host/db`` (a server).
+#              Because a DSN is the one branch that reaches the driver
+#              verbatim, the database component is also rewritten to the
+#              path that was checked (see :func:`_rewrite_dsn_database`)
+#              — otherwise the boundary can clear ``<root>\x.db`` while
+#              ``sqlite3`` opens ``.\x.db`` from the process CWD.
 #   ``path``    everything else: the remainder is a filesystem path.
 #
 # The default is ``path``. A connector registered tomorrow, from a module
@@ -924,7 +936,12 @@ _SAFE_SCHEME_PATH = re.compile(r"^([a-z][a-z0-9+.\-]*):(.*)$", re.IGNORECASE)
 # declaration and the registry stop agreeing.
 # ---------------------------------------------------------------------------
 
-#: Modules whose factories open a *remote* warehouse, never a local file.
+#: Modules whose factories address a remote server, so their URI remainder
+#: is a DSN rather than a path. Declaring a module here exempts its
+#: *remainder* from being read as a filesystem path — nothing else. A
+#: remote module must publish ``LOCAL_FILE_PARAMS`` (a scheme -> query
+#: parameter mapping) naming every parameter it reads as a local file,
+#: and those files are then checked like any other.
 _REMOTE_DSN_MODULES = frozenset({"silos.connectors.cloud"})
 
 #: Modules whose factories take a DSN that may embed a local file
@@ -980,6 +997,76 @@ def _remote_dsn_schemes() -> frozenset[str]:
     return frozenset(s for s in _allowed_schemes() if _scheme_kind(s) == "remote")
 
 
+#: Attribute a remote module publishes: ``{scheme: (param, ...)}`` for the
+#: query parameters that connector reads as *local files*.
+_LOCAL_FILE_PARAMS_ATTR = "LOCAL_FILE_PARAMS"
+
+
+def _remote_local_files(scheme: str, uri: str) -> list[tuple[str, str]]:
+    """``(param, path)`` for every local file a remote DSN would read.
+
+    A warehouse DSN has no local file *in its remainder* — that is what
+    makes it ``remote``. Its query string can still name one, and the
+    connector really does read it: ``BigQueryConnector._open`` hands
+    ``credentials_path`` to ``from_service_account_file`` and
+    ``SnowflakeConnector._open`` hands ``private_key_path`` to the driver
+    as ``private_key_file``. Treating "remote" as "no local file" was
+    what let ``bigquery://proj?credentials_path=C:\\...`` name a file
+    outside the data root.
+
+    The list comes from the connector module that does the reading
+    (``cloud.LOCAL_FILE_PARAMS``), not from a list here, so the code
+    that opens the file and the code that governs it cannot drift. A
+    remote module that publishes no declaration gets ``()`` — which is
+    why the declaration is mandatory in review rather than optional in
+    practice; ``tests/integration/test_cloud_local_path_boundary.py``
+    fails if ``cloud.py`` reads a parameter it does not declare.
+    """
+    names = _remote_local_file_params(scheme)
+    if not names:
+        return []
+    query = parse_qs(urlsplit(uri).query or "")
+    out: list[tuple[str, str]] = []
+    for name in names:
+        for value in query.get(name, []):
+            if value:
+                out.append((name, value))
+    return out
+
+
+def _remote_local_file_params(scheme: str) -> tuple[str, ...]:
+    """Query parameters ``scheme``'s factory reads as local files."""
+    factory = _connector_factories().get(scheme)
+    if factory is None:
+        return ()
+    module = sys.modules.get(getattr(factory, "__module__", "") or "")
+    declared = getattr(module, _LOCAL_FILE_PARAMS_ATTR, None)
+    if not isinstance(declared, dict):
+        return ()
+    return tuple(declared.get(scheme) or ())
+
+
+def _rewrite_query_values(remainder: str, replacements: dict[tuple[str, str], str]) -> str:
+    """``remainder`` with the named ``(param, value)`` pairs replaced.
+
+    Only the query string changes, and only for a parameter that named
+    a local file — the authority, the path component and the fragment
+    are copied through. The point is the same as
+    :func:`_rewrite_dsn_database`: the file the boundary cleared must be
+    the file the connector opens, and a connector resolves a *relative*
+    parameter against its own CWD, not against the data root.
+    """
+    head, sep, tail = remainder.partition("?")
+    if not sep:
+        return remainder
+    body, frag_sep, frag = tail.partition("#")
+    pairs = parse_qsl(body, keep_blank_values=True)
+    if not any((k, v) in replacements for k, v in pairs):
+        return remainder
+    rebuilt = urlencode([(k, replacements.get((k, v), v)) for k, v in pairs])
+    return head + "?" + rebuilt + (frag_sep + frag if frag_sep else "")
+
+
 def _allowed_schemes() -> frozenset[str]:
     """Schemes this install can open, resolved against the live registry.
 
@@ -1014,21 +1101,27 @@ def _decoded_forms(text: str, rounds: int = 4) -> list[str]:
 
 
 def _file_uri_text(text: str) -> str:
-    """The path inside a ``file://`` URI, else ``text`` unchanged.
+    """The path inside a ``file:`` URI, else ``text`` unchanged.
 
     Mirrors ``silos.connectors._scheme.strip_scheme`` — including its
     Windows leading-slash rule — so this checks the path the connector
     will actually open rather than a different one that happens to look
     similar.
+
+    Both spellings are unwrapped: ``file:///C:/x`` and the authority-less
+    ``file:C:/x`` that SQLite and every URI library accepts. ``file:`` is
+    a marker, never part of a filename, and ``Path("file:C:/x")`` is
+    *relative* on Windows — joined onto the data root it passed the
+    containment test while the connector opened something else.
     """
-    if "://" not in text:
-        return text
-    head, _, rest = text.partition("://")
-    if head.lower() != "file":
-        return text
-    if os.name == "nt" and rest.startswith("/"):
-        rest = rest[1:]
-    return rest
+    if "://" in text:
+        head, _, rest = text.partition("://")
+        if head.lower() != "file":
+            return text
+        if os.name == "nt" and rest.startswith("/"):
+            rest = rest[1:]
+        return rest
+    return text[5:] if text[:5].lower() == "file:" else text
 
 
 def _path_forms(text: str) -> list[str]:
@@ -1086,6 +1179,46 @@ def _require_within_root(uri: str, text: str, roots: list[Path]) -> Path:
     return resolved if resolved is not None else Path(text)
 
 
+#: SQLAlchemy query-string spellings that switch a flag on. SQLite reads
+#: ``?uri=true`` as "parse the database component as a URI filename".
+_SQLITE_TRUE = frozenset({"1", "true", "yes", "on"})
+
+
+def _sqlite_filename(database: str, query: str) -> str:
+    """The filename ``sqlite3.connect`` will actually be handed.
+
+    Two translations, both of which used to be skipped and both of which
+    made the check test a name the driver never opens:
+
+    * SQLAlchemy treats the URL's leading slash as an *empty authority*
+      separator, not as part of the filename: ``sqlite:///file:C:/x``
+      parses to the database ``file:C:/x``. That is a string rule, not
+      a Windows one — ``sqlite:////x`` is how a caller spells a real
+      POSIX absolute path, and it keeps its slash here.
+    * With ``?uri=true`` SQLite then reads a leading ``file:`` as a URI
+      marker and opens what follows, so ``file:C:\\secrets\\id.json``
+      opens ``C:\\secrets\\id.json``. ``Path("file:C:/...")`` is
+      *relative* on Windows, so the unstripped string was joined onto
+      the data root and passed the containment test.
+
+    Without the flag SQLite takes the string literally and ``file:`` is
+    part of the filename; the DSN rewrite then makes the path that was
+    checked the path that is opened.
+    """
+    if database[:1] == "/":
+        database = database[1:]
+    if not any(v.strip().lower() in _SQLITE_TRUE for v in parse_qs(query or "").get("uri", [])):
+        return database
+    if database[:5].lower() != "file:":
+        return database
+    rest = database[5:]
+    if rest[:2] == "//":
+        rest = rest[2:]
+        slash = rest.find("/")
+        rest = rest[slash:] if slash >= 0 else ""
+    return rest
+
+
 def _dsn_database(inner: str) -> str | None:
     """The local file a SQLAlchemy DSN points at, or ``None`` if remote.
 
@@ -1095,7 +1228,9 @@ def _dsn_database(inner: str) -> str | None:
 
     ``None`` means "this DSN names a server": it carries a real
     authority, so no local file is involved and no data root applies.
-    Everything else is a path and is returned for checking.
+    Everything else is a path and is returned for checking — and it is
+    the path the driver will *open*, which is why the SQLAlchemy URL
+    rules are applied first (see :func:`_sqlite_filename`).
     """
     inner = inner.strip()
     if "://" not in inner:
@@ -1110,6 +1245,7 @@ def _dsn_database(inner: str) -> str | None:
         # claims to be: ``sqlite://C:/data/x.db`` carries a drive letter,
         # not a host.
         path = host + split.path if _DRIVE_HOST_RE.match(host) else split.path
+        path = _sqlite_filename(path, split.query)
     elif not host or _DRIVE_HOST_RE.match(host):
         # No authority at all (``sqlite:///db``, ``postgresql:///db``)
         # means a local socket or file, not a server.
@@ -1121,6 +1257,34 @@ def _dsn_database(inner: str) -> str | None:
     if os.name == "nt" and path.startswith("/"):
         path = path[1:]
     return path
+
+
+def _rewrite_dsn_database(inner: str, database: Path) -> str:
+    """``inner`` with its database component set to ``database``.
+
+    A ``dsn`` URI is the one branch that reaches the driver verbatim:
+    ``_validate_uri`` returns it untouched, so a relative database was
+    joined onto the data root for the check while ``sqlite3`` resolved
+    it against the process CWD — two different files, and the one that
+    was opened was never checked. Rewriting makes the path that was
+    checked the path that is opened, which is what the ``path`` branch
+    already does.
+
+    Only the path component changes: the driver prefix, the authority,
+    the query string (``?mode=ro``, ``?uri=true`` and friends are the
+    driver's business) and the fragment are preserved byte for byte. A
+    remote DSN never reaches here — :func:`_dsn_database` returns
+    ``None`` for it.
+    """
+    target = "/" + str(database).replace("\\", "/")
+    if "://" not in inner:
+        return target
+    split = urlsplit(inner)
+    try:
+        start = inner.index(split.path, inner.index("://") + 3)
+    except ValueError:  # pragma: no cover - path always follows the authority
+        return inner
+    return inner[:start] + target + inner[start + len(split.path):]
 
 
 def _data_roots() -> list[Path]:
@@ -1181,7 +1345,8 @@ def _validate_uri(uri: str, *, root: Path | None = None) -> tuple[str, str]:
 
     * unknown scheme (not in :data:`_ALLOWED_SCHEMES`);
     * a local path that escapes every configured data root after
-      :meth:`pathlib.Path.resolve`.
+      :meth:`pathlib.Path.resolve` — including a local file named in a
+      warehouse DSN's query string (``?credentials_path=``).
 
     Which schemes get the second check is *not* decided here: it comes
     from :func:`_scheme_kind`, which reads the connector registry, so a
@@ -1197,9 +1362,10 @@ def _validate_uri(uri: str, *, root: Path | None = None) -> tuple[str, str]:
     must resolve inside a configured root. A ``path`` scheme is rewritten
     to that resolved absolute form, so a relative in-root URI keeps
     working whichever alias the caller typed (``jsonl:``,
-    ``file+json:``, ``pq:``…). A ``dsn`` scheme is returned verbatim —
-    the DSN is SQLAlchemy's to parse, and rewriting it would change its
-    meaning.
+    ``file+json:``, ``pq:``…). A ``dsn`` scheme is returned verbatim
+    except that a *file-backed* database component is rewritten to the
+    path that was checked (see :func:`_rewrite_dsn_database`); a remote
+    DSN is SQLAlchemy's to parse and is untouched.
     """
     roots = [root.resolve()] if root is not None else _data_roots()
     m = _URI_SCHEME_RE.match(uri)
@@ -1215,8 +1381,18 @@ def _validate_uri(uri: str, *, root: Path | None = None) -> tuple[str, str]:
     rest = uri[m.end() :]
     kind = _scheme_kind(scheme)
     if kind == "remote":
-        # A warehouse DSN addresses a server. There is no local file, so
-        # the data root has nothing to say about it.
+        # The remainder is a DSN, not a filesystem path, so it is
+        # returned verbatim — except for any local file its query string
+        # names, which is checked against the same roots as a ``path``
+        # scheme *and* rewritten to the path that was checked. A remote
+        # scheme is not a licence to name a file.
+        replacements: dict[tuple[str, str], str] = {}
+        for _param, value in _remote_local_files(scheme, uri):
+            replacements[(_param, value)] = str(
+                _require_within_root(uri, value, roots)
+            )
+        if replacements:
+            rest = _rewrite_query_values(rest, replacements)
         return scheme, rest
     if kind == "dsn":
         # The remainder alone is not a DSN — ``_URI_SCHEME_RE`` already
@@ -1230,7 +1406,12 @@ def _validate_uri(uri: str, *, root: Path | None = None) -> tuple[str, str]:
                 break
         database = _dsn_database(inner)
         if database is not None and database.strip():
-            _require_within_root(uri, database, roots)
+            # Checked *and* rewritten: the DSN is returned verbatim
+            # otherwise, so the path cleared here would not be the path
+            # ``sqlite3`` opens.
+            return scheme, _rewrite_dsn_database(
+                inner, _require_within_root(uri, database, roots)
+            )
         return scheme, rest
     # ``path``: the remainder is a filesystem path. Accept it absolute
     # as-is; otherwise treat it as relative to the first configured root.
