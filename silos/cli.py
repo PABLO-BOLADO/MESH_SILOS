@@ -141,10 +141,28 @@ def build_parser() -> argparse.ArgumentParser:
 def cmd_init(args: argparse.Namespace) -> int:
     root = Path.cwd()
     (root / "silos.json").write_text(json.dumps({"silos": []}, indent=2), encoding="utf-8")
-    (root / "README.md").write_text(
-        "# silos project\n\nRun `silos fixtures` then `silos verify`.\n",
-        encoding="utf-8",
-    )
+
+    # v0.7.3: this used to overwrite README.md unconditionally. Two
+    # consequences, both observed: running `silos init` inside the SILOS
+    # checkout itself replaced a 10 KB README with a two-line stub, and
+    # `tests/integration/test_cli.py` runs `silos init` with the repo as
+    # the working directory — so a plain `pytest` silently destroyed the
+    # project's own README, repeatedly, and the file kept reverting
+    # after each attempt to restore it.
+    #
+    # Initialising a project must never destroy work that is already
+    # there. A pre-existing README is left alone and reported.
+    readme = root / "README.md"
+    if readme.exists():
+        print(f"[init] kept the existing {readme} "
+              f"({readme.stat().st_size} bytes).")
+    else:
+        readme.write_text(
+            "# silos project\n\n"
+            "Run `silos fixtures` then `silos verify`.\n",
+            encoding="utf-8",
+        )
+
     print(f"Created silos project at {root}.")
     return 0
 

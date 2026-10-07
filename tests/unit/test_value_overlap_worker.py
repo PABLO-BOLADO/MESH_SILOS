@@ -244,5 +244,57 @@ class TestValueOverlapWorker(unittest.TestCase):
                          "shared_dimension_not_identity")
 
 
+    def test_shared_values_are_not_written_verbatim(self):
+        """v0.7.3: weave.json must not carry personal data.
+
+    The evidence extras used to include the matched values themselves,
+    which meant a crosswalk artefact shipped raw email addresses and
+    national IDs. SILOS exists so that personal data does not have to be
+    copied into a new system; writing it into the artefact it produces
+    contradicted that. A digest still lets two runs prove they saw the
+    same value.
+        """
+        # 4 shared values out of 12 distinct each side -> Jaccard 4/12 =
+        # 0.33, comfortably above the 0.30 MATCH threshold, so the worker
+        # actually emits VALUE_OVERLAP and the assertions have something
+        # to inspect.
+        shared_ids = ["12345678A", "23456789B", "34567890C", "45678901D"]
+        a = _meta("dni",
+                  shared_ids + ["56789012E", "67890123F", "78901234G",
+                                "89012345H"],
+                  n=60, ctype=CType.NIF_ES)
+        b = _meta("nif",
+                  shared_ids + ["00000000X", "11111111Y", "22222222Z",
+                                "33333333W"],
+                  n=60, ctype=CType.NIF_ES)
+        evs = list(self.w.evidence(a, b))
+        self.assertEqual(len(evs), 1)
+        blob = repr(evs[0].extras)
+        for secret in ("12345678A", "23456789B", "34567890C"):
+            self.assertNotIn(secret, blob,
+                             f"raw value {secret!r} leaked into the "
+                             f"evidence extras: {evs[0].extras}")
+        self.assertNotIn("examples", evs[0].extras)
+        digests = evs[0].extras["shared_digests"]
+        self.assertEqual(len(digests), 3)
+        self.assertTrue(all(len(d) == 16 for d in digests))
+
+    def test_digest_is_stable_and_salted(self):
+        from silos.matching.workers.value_overlap_worker import _value_digest
+        import os
+        first = _value_digest("abc")
+        self.assertEqual(first, _value_digest("abc"))
+        self.assertNotEqual(first, _value_digest("abd"))
+        old = os.environ.get("SILOS_DIGEST_SALT")
+        try:
+            os.environ["SILOS_DIGEST_SALT"] = "another-install"
+            self.assertNotEqual(first, _value_digest("abc"))
+        finally:
+            if old is None:
+                os.environ.pop("SILOS_DIGEST_SALT", None)
+            else:
+                os.environ["SILOS_DIGEST_SALT"] = old
+
+
 if __name__ == "__main__":
     unittest.main()

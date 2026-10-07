@@ -25,26 +25,13 @@ from ..profilers.pii import pii_for
 from ..profilers.stats import signature_from_values
 from .evidence_graph import EvidenceGraph
 from .workers.base import ColumnMeta, Worker
-from .workers.distribution_worker import DistributionWorker
-from .workers.embedding_worker import EmbeddingWorker
-from .workers.identifier_worker import IdentifierWorker
-from .workers.lateral_worker import LateralWorker
-from .workers.semantic_worker import SemanticWorker
-from .workers.structural_worker import StructuralWorker
-from .workers.temporal_worker import TemporalWorker
-from .workers.value_overlap_worker import ValueOverlapWorker
 
-DEFAULT_WORKERS: tuple[type[Worker], ...] = (
-    IdentifierWorker,
-    DistributionWorker,
-    TemporalWorker,
-    LateralWorker,
-    StructuralWorker,
-    EmbeddingWorker,
-    SemanticWorker,
-    ValueOverlapWorker,
-)
-
+# v0.7.3: the pipeline has a single definition, in
+# ``silos.matching.workers.pipeline``. It used to be spelled out here
+# (eight workers) and separately in ``silos.matching.workers`` (two), so
+# the import path decided which product you got. Re-exported here
+# because this is where callers have always imported it from.
+from .workers.pipeline import DEFAULT_WORKERS  # noqa: E402,F401
 
 # ---------------------------------------------------------------------------
 # Manifest.

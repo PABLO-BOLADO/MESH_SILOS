@@ -1,6 +1,13 @@
-"""silos matching — deterministic orchestrator + content-evidence workers."""
+"""silos matching — deterministic orchestrator + content-evidence workers.
+
+v0.7.3: the worker pipeline has a single definition, in
+``silos.matching.workers.pipeline``, re-exported from both the workers
+package and the orchestrator. It used to be spelled out twice with
+different contents.
+"""
 
 from .evidence_graph import EvidenceGraph
-from .orchestrator import DEFAULT_WORKERS, weave
+from .orchestrator import weave
+from .workers.pipeline import DEFAULT_WORKERS
 
 __all__ = ["weave", "DEFAULT_WORKERS", "EvidenceGraph"]

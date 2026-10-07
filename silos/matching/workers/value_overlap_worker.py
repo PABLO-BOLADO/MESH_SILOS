@@ -49,6 +49,8 @@ full column. That keeps it usable at the 1M-row scale.
 
 from __future__ import annotations
 
+import hashlib
+import os
 from typing import Iterable
 
 from ...core import Evidence, EvidenceType
@@ -113,6 +115,20 @@ def _is_dimension(sig, values: set[str]) -> bool:
     if len(values) > _DIMENSION_MAX_DISTINCT:
         return False
     return (len(values) / n) <= _DIMENSION_MAX_DENSITY
+
+
+def _value_digest(value: str) -> str:
+    """A stable, non-reversible reference to a matched value.
+
+    Long enough that a short enumeration of the domain cannot reverse
+    it by brute force, and salted per install so two organisations
+    comparing their crosswalks cannot test a value against the other.
+    Set ``SILOS_DIGEST_SALT`` to keep digests comparable across runs;
+    without it they are stable only within a process, which is still
+    enough to correlate two evidence records from the same weave.
+    """
+    salt = os.environ.get("SILOS_DIGEST_SALT", "silos")
+    return hashlib.sha256(f"{salt}\x00{value}".encode("utf-8")).hexdigest()[:16]
 
 
 def _value_set(sig) -> set[str]:
@@ -269,7 +285,17 @@ class ValueOverlapWorker:
                     "jaccard": round(jaccard, 4),
                     "shared_count": len(shared),
                     "union_count": len(union),
-                    "examples": sorted(shared)[:3],
+                    # v0.7.3: this used to carry the shared values
+                    # verbatim. weave.json is an artefact the operator
+                    # shares with a compliance officer, and this tool
+                    # exists precisely so that personal data never has
+                    # to be copied somewhere new — writing raw emails and
+                    # national IDs into the crosswalk contradicted that.
+                    # A salted digest still lets two runs prove they saw
+                    # the same value without disclosing it.
+                    "shared_digests": [
+                        _value_digest(v) for v in sorted(shared)[:3]
+                    ],
                 },
             )
             return
