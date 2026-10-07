@@ -35,12 +35,16 @@ class TestSinglePipelineDefinition(unittest.TestCase):
     def test_pipeline_has_the_expected_workers(self):
         from silos.matching.workers.pipeline import DEFAULT_WORKERS
         names = [w.__name__ for w in DEFAULT_WORKERS]
-        self.assertEqual(len(names), 8, names)
         for required in ("IdentifierWorker", "ValueOverlapWorker",
+                         "FrameworkWorker",
                          "DistributionWorker", "TemporalWorker",
                          "LateralWorker", "StructuralWorker",
                          "EmbeddingWorker", "SemanticWorker"):
             self.assertIn(required, names)
+        self.assertEqual(
+            len(names), len(set(names)),
+            f"a worker is listed twice: {names}",
+        )
 
     def test_value_overlap_is_in_the_default_pipeline(self):
         """The worker that verifies real values must not be opt-in."""

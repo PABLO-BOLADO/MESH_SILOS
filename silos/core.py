@@ -141,17 +141,20 @@ SPECIAL_PATTERNS: tuple[str, ...] = (
 class EvidenceType(str, Enum):
     """Origin of a piece of evidence in a CandidatePair.
 
-    v0.7.5: ``LATERAL_2HOP`` and ``FRAMEWORK_GUIDED`` were removed. Both
-    were listed in :data:`STRONG_EVIDENCE` — so either would have
-    promoted a pair on its own — but no worker ever emitted them, and
-    nothing read the Knowledge Framework that ``FRAMEWORK_GUIDED`` was
-    meant to describe.
+    v0.7.5 removed ``LATERAL_2HOP`` and ``FRAMEWORK_GUIDED``: both were
+    listed in :data:`STRONG_EVIDENCE` — so either would have promoted a
+    pair alone — but nothing ever emitted them. A declared strong
+    signal that can never fire is worse than an absent one.
 
-    A declared strong signal that can never fire is worse than an
-    absent one: it inflates the promotion table and tells a reader the
-    tool does something it does not. Both may return as real
-    implementations — a genuine two-hop traversal, and a worker that
-    consumes the framework YAML — but as code, not as declarations.
+    v0.7.8 restored ``FRAMEWORK_GUIDED`` **as an implementation**:
+    ``silos/matching/workers/framework_worker.py`` now reads the
+    Knowledge Framework the intake captures and emits it. It returns as
+    code, which is what the removal note asked for.
+
+    ``LATERAL_2HOP`` stays removed. It needs a genuine two-hop
+    traversal (A~B, B~C, therefore A~C), which ``LateralWorker`` does
+    not do — it compares a pair directly and emits PATTERN. Adding the
+    enum back would reinstate the exact defect it was removed for.
     """
 
     IDENTIFIER = "IDENTIFIER"
@@ -159,6 +162,7 @@ class EvidenceType(str, Enum):
     EMBEDDING = "EMBEDDING"
     TEMPORAL = "TEMPORAL"
     FK_STRUCTURAL = "FK_STRUCTURAL"
+    FRAMEWORK_GUIDED = "FRAMEWORK_GUIDED"  # the Knowledge Framework pairs them
     PATTERN = "PATTERN"
     SPECIAL = "SPECIAL"  # GDPR Art. 9 hit
     EXCLUSION = "EXCLUSION"  # payroll hit
@@ -173,6 +177,7 @@ STRONG_EVIDENCE: frozenset[EvidenceType] = frozenset(
         EvidenceType.IDENTIFIER,
         EvidenceType.FK_STRUCTURAL,
         EvidenceType.VALUE_OVERLAP,
+        EvidenceType.FRAMEWORK_GUIDED,
     }
 )
 

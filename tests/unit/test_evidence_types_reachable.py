@@ -20,13 +20,6 @@ from silos.core import STRONG_EVIDENCE, EvidenceType
 WORKER_DIR = Path(__file__).resolve().parents[2] / "silos" / "matching" / "workers"
 
 
-class _StubMeta:
-    """Minimal stand-in: the scan only looks at class names."""
-
-    def __init__(self, **kw):
-        self.__dict__.update(kw)
-
-
 def _emitted_types() -> set[str]:
     """Evidence types any worker can actually produce.
 
@@ -71,12 +64,19 @@ class TestStrongEvidenceIsReachable(unittest.TestCase):
                          f"declared but never produced: {sorted(unused)}")
 
     def test_the_removed_types_are_gone(self):
-        for name in ("LATERAL_2HOP", "FRAMEWORK_GUIDED"):
-            self.assertFalse(
-                hasattr(EvidenceType, name),
-                f"{name} was removed in v0.7.5 as a declared-but-unreachable "
-                f"strong signal; it may return only as a real worker",
-            )
+        """LATERAL_2HOP must not come back as a bare declaration.
+
+        v0.7.5 removed both LATERAL_2HOP and FRAMEWORK_GUIDED because
+        neither had a worker. v0.7.8 reinstated FRAMEWORK_GUIDED *with*
+        an implementation, which is exactly what the removal note asked
+        for; LATERAL_2HOP needs a real two-hop traversal that
+        LateralWorker does not implement, so it stays removed.
+        """
+        self.assertFalse(
+            hasattr(EvidenceType, "LATERAL_2HOP"),
+            "LATERAL_2HOP may return only as a genuine A->B->C traversal, "
+            "not as a declaration LateralWorker cannot back",
+        )
 
 
 if __name__ == "__main__":

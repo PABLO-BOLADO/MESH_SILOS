@@ -22,6 +22,7 @@ from typing import Optional
 from .base import Worker
 from .distribution_worker import DistributionWorker
 from .embedding_worker import EmbeddingWorker
+from .framework_worker import FrameworkWorker
 from .identifier_worker import IdentifierWorker
 from .lateral_worker import LateralWorker
 from .semantic_worker import SemanticWorker
@@ -29,7 +30,7 @@ from .structural_worker import StructuralWorker
 from .temporal_worker import TemporalWorker
 from .value_overlap_worker import ValueOverlapWorker
 
-#: The eight-worker pipeline. Order matters only for readability; the
+#: The nine-worker pipeline. Order matters only for readability; the
 #: orchestrator runs them concurrently and combines their evidence.
 #:
 #: **SemanticWorker is in this tuple but is inert by default.** Listing
@@ -38,14 +39,19 @@ from .value_overlap_worker import ValueOverlapWorker
 #: which is False unless the operator set ``SILOS_LLM_ENABLED=1`` or
 #: passed ``--with-llm``, so the same tuple yields a rules-only run on a
 #: machine with a GGUF and on one without. This used to be the other way
-#: round — the worker scanned the disk for a model and loaded it — which
+#: round - the worker scanned the disk for a model and loaded it - which
 #: made the disk decide the product: 23 MATCH in 3.8 s with no model,
 #: 143 MATCH in ~13 min with one. See :func:`default_workers`, which
 #: makes the opt-in explicit at the wiring point rather than implicit in
 #: the constructor.
+#:
+#: **FrameworkWorker is context, not a decision.** It emits nothing when
+#: there is no Knowledge Framework at ``data/intake/framework.yml``, so
+#: a project that never ran the intake behaves exactly as before.
 DEFAULT_WORKERS: tuple[type[Worker], ...] = (
     IdentifierWorker,
     ValueOverlapWorker,
+    FrameworkWorker,
     DistributionWorker,
     TemporalWorker,
     LateralWorker,
