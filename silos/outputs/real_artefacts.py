@@ -376,6 +376,20 @@ def write_compliance_readiness_html(
         "ENS-media": "ens",
     }
 
+    # ``readiness.as_dict()`` publishes ``ens_media_score``, not
+    # ``ens_score`` — the framework key and the score key are not the same
+    # string for ENS. This writer looked up ``ens_score``, found nothing,
+    # and printed "not assessed" for ENS on every run: a control that *was*
+    # measured (``ens.integrity_chain``, read from the signed audit log)
+    # rendered as one nobody could measure. The score key is named
+    # explicitly here, with the old spelling kept as a fallback.
+    score_keys = {
+        "rgpd": "rgpd_score",
+        "lopdgdd": "lopdgdd_score",
+        "eu_ai_act": "eu_ai_act_score",
+        "ens": "ens_media_score",
+    }
+
     # Per-control rows. ``readiness.as_dict()`` ships every control with its
     # own ``assessed`` flag and its ``why``; without them a control nobody
     # could measure is indistinguishable from one that genuinely failed,
@@ -414,7 +428,10 @@ def write_compliance_readiness_html(
 
     rows = []
     for name, score_key in framework_keys.items():
-        score = compliance.get(f"{score_key}_score")
+        score = compliance.get(score_keys.get(score_key, f"{score_key}_score"))
+        if score is None:
+            # Tolerate a dict that carries only the historical spelling.
+            score = compliance.get(f"{score_key}_score")
         bucket = stats.get(score_key)
         # A framework counts as partly assessed when it has controls and at
         # least one of them was measured. Collapsing such a framework to
