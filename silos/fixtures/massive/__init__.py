@@ -1,0 +1,1 @@
+"""Synthetic massive fixture builder."""

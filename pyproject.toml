@@ -31,59 +31,109 @@ classifiers = [
     "Topic :: Office/Business :: Financial",
 ]
 dependencies = [
-    "pyarrow>=14.0",
-    "PyYAML>=6.0",
-    "SQLAlchemy>=2.0",
-    "argon2-cffi>=23.0",
+    # --- core data plane (every one of these is imported with no
+    # ImportError guard somewhere in silos/ or backend/) ---
+    "pyarrow>=14.0",       # silos/connectors/parquet_connector.py
+    "PyYAML>=6.0",         # silos/outputs/real_artefacts.py
+    "SQLAlchemy>=2.0",     # silos/connectors/sqlalchemy_connector.py
+    "argon2-cffi>=23.0",   # backend/auth.py
+    "cryptography>=41.0",  # silos/compliance/signed_audit_log.py (Ed25519 audit signatures)
+    "openpyxl>=3.1",       # silos/connectors/xlsx_connector.py
+    # --- web/API plane ---
+    # `python -m silos` with no arguments boots the FastAPI app via
+    # silos/launcher.py, which imports uvicorn at module scope. That makes
+    # the server stack part of the default entry point, not an add-on:
+    # these four are hard requirements, not a `server` extra.
+    "fastapi>=0.110",      # backend/app.py
+    "starlette>=0.36",     # silos/launcher.py (imported directly, not via fastapi)
+    "pydantic>=2.6",       # backend/app.py
+    "uvicorn>=0.27",       # silos/launcher.py
 ]
 
 [project.optional-dependencies]
+# Warehouse/lakehouse silo sources. Imported lazily inside
+# silos/connectors/cloud.py, which silos/connectors/__init__.py already
+# imports defensively - a missing driver degrades to "that scheme is
+# unavailable" and is reported by /healthz/deep.
 cloud = [
     "snowflake-connector-python>=3.0",
     "google-cloud-bigquery>=3.0",
     "databricks-sql-connector>=3.0",
 ]
-embeddings = [
-    "llama-cpp-python>=0.3",
-]
-reasoner = [
+# Local LLM inference (`silos reasoner`) plus the GGUF/tokenizer tooling the
+# conversion and merge helpers need. Collapses the old duplicate
+# `embeddings` and `reasoner` extras, which pinned the same llama-cpp-python.
+# WARNING: llama-cpp-python publishes no wheels for Windows (nor, in
+# practice, for Linux/macOS), so pip builds it from source and needs CMake +
+# a C/C++ toolchain. It is therefore NOT in `all` - see the note there.
+llm = [
     "llama-cpp-python>=0.3",
     "huggingface-hub>=0.20",
     "gguf>=0.6",
-    "sentencepiece>=0.2",
     "safetensors>=0.4",
+    "sentencepiece>=0.2",
 ]
+# QLoRA fine-tuning + GGUF merge/convert. GPU-host only, and the largest
+# extra by far (torch + bitsandbytes are multi-GB), so it is deliberately
+# NOT part of `all`. silos/slm/train/qlora.py itself tells the user to run
+# `pip install '.[train]'` on a GPU host before invoking `silos train qlora`.
+# `datasets` and `numpy` were previously missing here even though
+# qlora.py and merge.py import them.
 train = [
     "torch>=2.0",
     "transformers>=4.40",
     "peft>=0.10",
-    "bitsandbytes>=0.43",
     "trl>=0.9",
+    "bitsandbytes>=0.43",
+    "datasets>=2.18",
+    "numpy>=1.26",
     "huggingface-hub>=0.20",
     "gguf>=0.6",
     "sentencepiece>=0.2",
     "safetensors>=0.4",
 ]
-all = [
-    "pyarrow>=14.0",
-    "PyYAML>=6.0",
-    "SQLAlchemy>=2.0",
-    "pytest>=8.0",
-    "coverage>=7.0",
-]
+# Test + lint tooling. `httpx` is here, not in the runtime deps: it is only
+# needed by starlette's TestClient (fastapi.testclient), which the test-suite
+# uses and the shipped package never does.
 dev = [
     "pytest>=8.0",
     "coverage>=7.0",
+    "httpx>=0.27",
+    "ruff>=0.4",
+]
+# Everything the *shipped product* needs to work end to end on any platform:
+# the full connector matrix (incl. cloud warehouses) plus the GGUF/tokenizer
+# tooling. The hard `dependencies` above are always included, so `all` does
+# not repeat them.
+#
+# `all` deliberately EXCLUDES two things, because including either makes
+# `pip install silos[all]` fail on a clean machine:
+#   * `train` - GPU-only authoring path; torch + bitsandbytes are multi-GB.
+#     silos/slm/train/qlora.py itself tells the user to install
+#     `.[train]` on a GPU host.
+#   * `llama-cpp-python` - publishes no wheels, so pip compiles it from
+#     source and dies without CMake + a C/C++ toolchain (verified on a clean
+#     Windows venv: "CMake Error: CMAKE_CXX_COMPILER not set").
+# Use `silos[all,llm]` for local LLM inference once a toolchain is present,
+# and `silos[all,dev]` for the test tooling.
+all = [
+    "snowflake-connector-python>=3.0",
+    "google-cloud-bigquery>=3.0",
+    "databricks-sql-connector>=3.0",
+    "huggingface-hub>=0.20",
+    "gguf>=0.6",
+    "safetensors>=0.4",
+    "sentencepiece>=0.2",
 ]
 
 [project.scripts]
 silos = "silos.cli:main"
 
 [project.urls]
-Homepage = "https://example.invalid/silos"
-Documentation = "https://example.invalid/silos/docs"
-Issues = "https://example.invalid/silos/issues"
-Source = "https://example.invalid/silos"
+Homepage = "https://github.com/PABLO-BOLADO/SILOS"
+Source = "https://github.com/PABLO-BOLADO/SILOS"
+Issues = "https://github.com/PABLO-BOLADO/SILOS/issues"
+Changelog = "https://github.com/PABLO-BOLADO/SILOS/blob/main/CHANGELOG.md"
 
 [build-system]
 requires = ["setuptools>=68", "wheel"]
@@ -155,14 +205,37 @@ packages = [
     "silos.compliance",
     "silos.security",
     "silos.slm",
+    # Added: silos/slm/train/ is a real package on disk (qlora, merge,
+    # hf2gguf, dataset, cli) and `silos train ...` dispatches into
+    # silos/slm/train/cli.py, but it was missing from this list.
+    "silos.slm.train",
     "silos.embeddings",
     "silos.viz",
     "silos.extractors",
     "silos.fabric",
     "silos.translation",
     "silos.i18n",
+    # v0.7.1: the fixture builders live here so `silos verify` works
+    # from a wheel. Under `tests/` they were not part of the
+    # distribution and the product's own acceptance command failed
+    # with `ModuleNotFoundError: No module named 'tests'`.
+    "silos.fixtures",
+    "silos.fixtures.synthetic_bank",
+    "silos.fixtures.multi_vertical",
+    "silos.fixtures.public_data",
+    "silos.fixtures.massive",
+    # Added: silos/launcher.py does `from backend.app import app`, so the
+    # REST surface is required at runtime by `silos serve` / `python -m silos`.
+    # Shipping it as a top-level name is a namespace-collision hazard; the
+    # real fix is to move it under silos/, which is a code change.
+    "backend",
 ]
 
 [tool.setuptools.package-data]
 "silos.i18n" = ["en/*.json", "es/*.json"]
-"silos" = ["viz/templates/*.html"]
+# Added: backend/app.py loads Path(__file__).with_name("csp_hashes.json") at
+# runtime for the CSP allow-list. Without this the file is missing from the
+# wheel and the API's CSP middleware breaks.
+"backend" = ["csp_hashes.json"]
+# Removed: "silos" = ["viz/templates/*.html"] - silos/viz/templates/ does not
+# exist on disk; silos/viz/map_html.py builds its markup inline.

@@ -1,0 +1,48 @@
+# SILOS source distribution contents.
+#
+# Goal: ship the Python package plus the docs needed to build/use it, and
+# nothing else. The repo working tree holds ~1.7 GB of things that must never
+# enter an sdist (models/, out/, .venv/, frontend/node_modules/).
+
+include LICENSE
+include README.md
+include CHANGELOG.md
+include SECURITY.md
+include CONTRIBUTING.md
+include CITATION.cff
+include pyproject.toml
+include Makefile
+include Dockerfile
+include docker-compose.yml
+
+# Docs travel with the sdist so `pip install` users get the runbook.
+recursive-include docs *.md
+
+# The FastAPI surface is a real runtime package (silos/launcher.py imports it).
+recursive-include backend *.py *.json
+
+# Optional extras' toolchain (bench / sign / model download helpers).
+recursive-include tools *.py *.sh
+
+# CI + tests: shipped so `pip install silos[dev]` can actually run the suite.
+recursive-include tests *.py
+recursive-include .github *.yml *.yaml
+include .coveragerc
+
+# ---- everything below must stay OUT of the sdist ----
+prune models
+prune out
+prune data
+prune .silos
+prune vendor
+prune frontend
+prune .venv
+prune .venv-llm
+prune build
+prune dist
+prune htmlcov
+
+global-exclude *.gguf *.bin *.sqlite *.sqlite-journal *.log *.pyc *.pyo
+global-exclude .coverage .DS_Store
+prune **/__pycache__
+recursive-exclude * __pycache__/*

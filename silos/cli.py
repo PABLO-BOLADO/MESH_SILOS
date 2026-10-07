@@ -397,7 +397,7 @@ def cmd_demos(args: argparse.Namespace) -> int:
 def cmd_fixtures(args: argparse.Namespace) -> int:
     # Lazy import — fixture module ships in tests/fixtures; we add it
     # to sys.path so it works whether or not silos is installed.
-    from tests.fixtures.synthetic_bank.build_fixture import build
+    from .fixtures.synthetic_bank.build_fixture import build
 
     manifest = build(args.out_dir)
     print(json.dumps({"out_dir": str(args.out_dir), "assets": manifest}, indent=2))
@@ -433,7 +433,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
       5. Render map.html.
       6. Re-load weave.json and assert ≥ N MATCH pairs.
     """
-    from tests.fixtures.synthetic_bank.build_fixture import build
+    from .fixtures.synthetic_bank.build_fixture import build
 
     out_dir: Path = args.out_dir
     fx_dir = out_dir / "fixtures"
@@ -611,7 +611,7 @@ def cmd_model_download(args: argparse.Namespace) -> int:
         )
         return 3
     os.environ["SILOS_LLM_LOCAL_DIR"] = str(args.dir)
-    from tools.download_model import download  # type: ignore[import-not-found]
+    from .fixtures.download_model import download  # type: ignore[import-not-found]
 
     target = download()
     print(target)

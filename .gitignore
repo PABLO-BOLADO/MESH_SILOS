@@ -12,6 +12,7 @@ __pycache__/
 
 # Virtual environments
 .venv/
+.venv-llm/
 venv/
 env/
 
@@ -33,6 +34,10 @@ user_data/
 secrets/
 *.sqlite
 *.sqlite-journal
+# Runtime auth state + the bootstrap admin credentials file that the
+# FastAPI app writes on first boot. *.sqlite above already hid the db,
+# but not the directory or the credentials file beside it.
+.silos/
 
 # Frontend build artefacts
 frontend/.next/
