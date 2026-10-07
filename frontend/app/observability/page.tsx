@@ -1,158 +1,255 @@
 "use client";
 
+/**
+ * Observability — GOVERNANCE layer.
+ *
+ * Dense by design: the operator of this screen is looking for a failure, not
+ * browsing. Compact rows, mono timestamps, no decorative motion, and the
+ * status distribution stated as a proportion so an anomaly is readable at a
+ * glance. Read-only: nothing here mutates a job.
+ */
+
 import * as React from "react";
-import { motion } from "framer-motion";
+import {
+  Activity,
+  AlertCircle,
+  CheckCircle2,
+  Clock,
+  RefreshCw,
+} from "lucide-react";
+
 import { PageShell } from "@/components/page-shell";
-import { staggerContainer, staggerItem } from "@/components/page-transition";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { TableSkeleton } from "@/components/skeleton-strip";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { EmptyRow } from "@/components/ui/empty-state";
+import { ErrorState } from "@/components/ui/error-state";
+import { Metric, MetricGrid } from "@/components/ui/metric";
+import { SkeletonTable } from "@/components/ui/skeleton";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { DataSourceCallout } from "@/components/data-source-notice";
+import { useResource } from "@/components/use-resource";
 import { CountUp } from "@/components/count-up";
 import { getJobs } from "@/lib/api";
 import type { JobSummary } from "@/lib/types";
-import { Activity, AlertCircle, Clock, RefreshCw } from "lucide-react";
+
+type StatusVariant = "match" | "excluded" | "candidate" | "neutral";
+
+function statusVariant(status: JobSummary["status"]): StatusVariant {
+  if (status === "succeeded") return "match";
+  if (status === "failed") return "excluded";
+  if (status === "running") return "candidate";
+  return "neutral";
+}
 
 export default function ObservabilityPage() {
-  const [jobs, setJobs] = React.useState<JobSummary[] | null>(null);
+  const res = useResource<JobSummary[]>(() => getJobs(), []);
   const [autoRefresh, setAutoRefresh] = React.useState(false);
-
-  const reload = React.useCallback(async () => {
-    const j = await getJobs();
-    setJobs(j);
-  }, []);
-
-  React.useEffect(() => { reload(); }, [reload]);
 
   React.useEffect(() => {
     if (!autoRefresh) return;
-    const id = setInterval(reload, 5000);
+    const id = setInterval(res.reload, 5000);
     return () => clearInterval(id);
-  }, [autoRefresh, reload]);
+  }, [autoRefresh, res.reload]);
 
-  const list = jobs ?? [];
-  const succeeded = list.filter((j) => j.status === "succeeded").length;
-  const failed = list.filter((j) => j.status === "failed").length;
-  const avgDur = (() => {
-    const dur = list
+  const list = React.useMemo(() => res.data ?? [], [res.data]);
+
+  const stats = React.useMemo(() => {
+    const succeeded = list.filter((j) => j.status === "succeeded").length;
+    const failed = list.filter((j) => j.status === "failed").length;
+    const durations = list
       .filter((j) => j.started_at && j.finished_at)
-      .map((j) => (new Date(j.finished_at!).getTime() - new Date(j.started_at).getTime()) / 1000);
-    if (dur.length === 0) return 0;
-    return dur.reduce((a, b) => a + b, 0) / dur.length;
-  })();
+      .map(
+        (j) =>
+          (new Date(j.finished_at!).getTime() -
+            new Date(j.started_at).getTime()) /
+          1000,
+      );
+    const avg = durations.length
+      ? durations.reduce((a, b) => a + b, 0) / durations.length
+      : 0;
+    const last = list[0];
+    return {
+      succeeded,
+      failed,
+      running: list.filter((j) => j.status === "running").length,
+      avg,
+      lastAt: last?.started_at ?? null,
+      totalPairs: list.reduce((a, j) => a + (j.pair_count ?? 0), 0),
+    };
+  }, [list]);
 
   return (
     <PageShell
       title="Observability"
-      subtitle="Job runs, durations, failures. Operator-first."
-      status={{ label: `${list.length} jobs`, tone: failed > 0 ? "excluded" : "match" }}
+      subtitle="Job runs, durations and failures. Read-only — this screen never mutates a run."
+      status={
+        res.loading
+          ? { label: "loading", tone: "neutral" }
+          : {
+              label: `${list.length} runs`,
+              tone: stats.failed > 0 ? "excluded" : list.length ? "match" : "neutral",
+            }
+      }
+      showRunWeave={false}
+      eyebrow="Runs"
     >
-      <div className="flex justify-end gap-2">
-        <Button variant="outline" size="sm" onClick={() => setAutoRefresh((v) => !v)}>
-          {autoRefresh ? "Stop auto-refresh" : "Auto-refresh (5 s)"}
-        </Button>
-        <motion.div whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }}>
-          <Button variant="outline" size="sm" onClick={reload}>
-            <RefreshCw className="h-3.5 w-3.5" /> Refresh
-          </Button>
-        </motion.div>
-      </div>
+      <DataSourceCallout />
 
-      <motion.div variants={staggerContainer} initial="hidden" animate="show"
-                  className="grid grid-cols-3 gap-4">
-        <motion.div variants={staggerItem}>
-          <Card>
-            <CardHeader className="pb-2">
-              <CardDescription className="text-xs uppercase tracking-wider flex items-center gap-1.5">
-                <Activity className="h-3 w-3" />Succeeded
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="pt-0">
-              <span className="text-3xl font-semibold tabular-nums text-[var(--match)]">
-                <CountUp value={succeeded} />
-              </span>
-            </CardContent>
-          </Card>
-        </motion.div>
-        <motion.div variants={staggerItem}>
-          <Card>
-            <CardHeader className="pb-2">
-              <CardDescription className="text-xs uppercase tracking-wider flex items-center gap-1.5">
-                <AlertCircle className="h-3 w-3" />Failed
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="pt-0">
-              <span className="text-3xl font-semibold tabular-nums text-[var(--excluded)]">
-                <CountUp value={failed} />
-              </span>
-            </CardContent>
-          </Card>
-        </motion.div>
-        <motion.div variants={staggerItem}>
-          <Card>
-            <CardHeader className="pb-2">
-              <CardDescription className="text-xs uppercase tracking-wider flex items-center gap-1.5">
-                <Clock className="h-3 w-3" />Avg duration
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="pt-0">
-              <span className="text-3xl font-semibold tabular-nums">
-                <CountUp value={Math.round(avgDur * 10) / 10} decimals={1} suffix=" s" />
-              </span>
-            </CardContent>
-          </Card>
-        </motion.div>
-      </motion.div>
+      <MetricGrid cols={5}>
+        <Metric
+          size="sm"
+          label="Succeeded"
+          tone="match"
+          value={<CountUp value={stats.succeeded} />}
+          icon={CheckCircle2}
+          rule={false}
+        />
+        <Metric
+          size="sm"
+          label="Failed"
+          tone={stats.failed ? "excluded" : "neutral"}
+          value={<CountUp value={stats.failed} />}
+          icon={AlertCircle}
+        />
+        <Metric
+          size="sm"
+          label="Running"
+          tone={stats.running ? "candidate" : "neutral"}
+          value={<CountUp value={stats.running} />}
+          icon={Activity}
+        />
+        <Metric
+          size="sm"
+          label="Avg duration"
+          value={<CountUp value={Math.round(stats.avg * 10) / 10} decimals={1} suffix=" s" />}
+          icon={Clock}
+          rule={false}
+        />
+        <Metric
+          size="sm"
+          label="Pairs produced"
+          value={stats.totalPairs.toLocaleString()}
+          rule={false}
+        />
+      </MetricGrid>
 
       <Card>
-        <CardHeader>
-          <CardTitle className="text-base">All runs</CardTitle>
-          <CardDescription>Newest first.</CardDescription>
+        <CardHeader className="flex-row flex-wrap items-center justify-between gap-3 pb-3">
+          <div>
+            <CardTitle>All runs</CardTitle>
+            <p className="t-meta text-muted-foreground">
+              Newest first · last run{" "}
+              {stats.lastAt ? new Date(stats.lastAt).toLocaleString() : "never"}
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setAutoRefresh((v) => !v)}
+              aria-pressed={autoRefresh}
+            >
+              {autoRefresh ? "Stop auto-refresh" : "Auto-refresh 5s"}
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={res.reload}
+              disabled={res.loading}
+            >
+              <RefreshCw
+                aria-hidden
+                className={res.loading ? "h-3.5 w-3.5 animate-spin" : "h-3.5 w-3.5"}
+              />
+              Refresh
+            </Button>
+          </div>
         </CardHeader>
-        <CardContent className="px-0 pt-0">
-          {jobs === null ? (
-            <div className="p-6"><TableSkeleton rows={5} cols={7} /></div>
-          ) : list.length === 0 ? (
-            <div className="text-center py-12 text-muted-foreground text-sm">
-              No runs yet. Click <strong>Run weave</strong> in the topbar.
+
+        <CardContent className="px-0 pb-0 pt-0">
+          {res.error ? (
+            <div className="px-5 pb-5">
+              <ErrorState message={res.error} onRetry={res.reload} />
+            </div>
+          ) : res.loading ? (
+            <div className="px-5 pb-5">
+              <SkeletonTable rows={8} cols={7} />
             </div>
           ) : (
-            <Table>
+            <Table density="compact">
               <TableHeader>
                 <TableRow>
-                  <TableHead className="w-32">Job</TableHead>
-                  <TableHead className="w-24">Status</TableHead>
+                  <TableHead className="pl-5">Job</TableHead>
+                  <TableHead>Status</TableHead>
                   <TableHead>Started</TableHead>
                   <TableHead>Finished</TableHead>
+                  <TableHead className="text-right">Duration</TableHead>
                   <TableHead className="text-right">Pairs</TableHead>
-                  <TableHead className="text-right">MATCH</TableHead>
-                  <TableHead>Error</TableHead>
+                  <TableHead className="pr-5">Error</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {list.map((j, idx) => (
-                  <motion.tr
-                    key={j.id}
-                    initial={{ opacity: 0, y: 4 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ delay: Math.min(idx * 0.02, 0.4), duration: 0.2 }}
-                    className="border-b transition-colors hover:bg-muted/50"
-                  >
-                    <TableCell className="font-mono text-xs">{j.id}</TableCell>
-                    <TableCell>
-                      <Badge variant={j.status === "succeeded" ? "match" : j.status === "failed" ? "excluded" : "neutral"} className="text-[9px]">{j.status}</Badge>
-                    </TableCell>
-                    <TableCell className="text-xs text-muted-foreground">{new Date(j.started_at).toLocaleString()}</TableCell>
-                    <TableCell className="text-xs text-muted-foreground">{j.finished_at ? new Date(j.finished_at).toLocaleString() : "—"}</TableCell>
-                    <TableCell className="text-right tabular-nums">{j.pair_count ?? "—"}</TableCell>
-                    <TableCell className="text-right tabular-nums">{j.promotion_counts?.MATCH ?? "—"}</TableCell>
-                    <TableCell className="text-xs">
-                      {j.error_code && <code className="text-[var(--excluded)] font-mono">[{j.error_code}]</code>}
-                      {j.error_message && <span className="text-muted-foreground ml-2">{j.error_message}</span>}
-                    </TableCell>
-                  </motion.tr>
-                ))}
+                {list.length === 0 ? (
+                  <EmptyRow
+                    colSpan={7}
+                    title="No runs recorded"
+                    description="The orchestrator has not executed yet on this project."
+                  />
+                ) : (
+                  list.map((j) => {
+                    const dur =
+                      j.started_at && j.finished_at
+                        ? `${Math.round(
+                            (new Date(j.finished_at).getTime() -
+                              new Date(j.started_at).getTime()) /
+                              1000,
+                          )}s`
+                        : "—";
+                    return (
+                      <TableRow key={j.id}>
+                        <TableCell className="t-mono pl-5">{j.id}</TableCell>
+                        <TableCell>
+                          <Badge size="sm" variant={statusVariant(j.status)}>
+                            {j.status}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="t-mono text-muted-foreground">
+                          {new Date(j.started_at).toLocaleString()}
+                        </TableCell>
+                        <TableCell className="t-mono text-muted-foreground">
+                          {j.finished_at
+                            ? new Date(j.finished_at).toLocaleString()
+                            : "—"}
+                        </TableCell>
+                        <TableCell className="t-mono text-right">{dur}</TableCell>
+                        <TableCell className="t-mono text-right">
+                          {j.pair_count?.toLocaleString() ?? "—"}
+                        </TableCell>
+                        <TableCell className="t-mono pr-5">
+                          {j.error_code ? (
+                            <span className="text-destructive">[{j.error_code}]</span>
+                          ) : null}
+                          {j.error_message ? (
+                            <span className="ml-1.5 text-muted-foreground">
+                              {j.error_message}
+                            </span>
+                          ) : null}
+                          {!j.error_code && !j.error_message ? (
+                            <span className="text-muted-foreground">—</span>
+                          ) : null}
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })
+                )}
               </TableBody>
             </Table>
           )}

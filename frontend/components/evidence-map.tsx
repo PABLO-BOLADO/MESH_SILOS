@@ -1,9 +1,26 @@
 "use client";
 
+/**
+ * Cytoscape evidence graph.
+ *
+ * Public API unchanged (`pairs`, `highlightSilo`, `onSelect`, `height`, plus the
+ * imperative `fit` / `search` / `clearSearch` handle) — every existing caller
+ * keeps working.
+ *
+ * The one substantive change: colours are read from the active theme's CSS
+ * custom properties instead of hard-coded hex. The previous version painted the
+ * graph with light-mode hex values, so in dark mode the graph had light labels
+ * on a dark canvas and was effectively unreadable. The palette is re-read
+ * whenever the theme class on <html> flips.
+ */
+
 import * as React from "react";
 import cytoscape, { Core, LayoutOptions } from "cytoscape";
 import coseBilkent from "cytoscape-cose-bilkent";
-import type { CandidatePair } from "@/lib/types";
+import type { CandidatePair, Promotion } from "@/lib/types";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Network } from "lucide-react";
 
 let registered = false;
 function ensureRegistered() {
@@ -17,13 +34,81 @@ function ensureRegistered() {
   }
 }
 
-const PROMOTION_STYLE: Record<string, { color: string; width: number; dash?: number[]; label: string }> = {
-  MATCH: { color: "#16a34a", width: 2.5, label: "MATCH" },
-  CANDIDATE_LIKELY: { color: "#d97706", width: 1.6, dash: [4, 3], label: "CANDIDATE_LIKELY" },
-  NO: { color: "#9aa0a6", width: 0.6, dash: [1, 4], label: "NO" },
-  REDUCED: { color: "#7c3aed", width: 1.4, dash: [2, 2], label: "REDUCED" },
-  EXCLUDED: { color: "#dc2626", width: 2.2, dash: [6, 3], label: "EXCLUDED" },
+interface EdgeStyle {
+  width: number;
+  dash?: number[];
+  label: string;
+}
+
+const PROMOTION_STYLE: Record<Promotion, EdgeStyle> = {
+  MATCH: { width: 2.5, label: "MATCH" },
+  CANDIDATE_LIKELY: { width: 1.6, dash: [4, 3], label: "CANDIDATE_LIKELY" },
+  NO: { width: 0.6, dash: [1, 4], label: "NO" },
+  REDUCED: { width: 1.4, dash: [2, 2], label: "REDUCED" },
+  EXCLUDED: { width: 2.2, dash: [6, 3], label: "EXCLUDED" },
 };
+
+interface Palette {
+  match: string;
+  candidate: string;
+  reduced: string;
+  excluded: string;
+  neutral: string;
+  node: string;
+  nodeInk: string;
+  silo: string;
+  labelInk: string;
+  highlight: string;
+}
+
+const FALLBACK: Palette = {
+  match: "#2f7d51",
+  candidate: "#b07d2a",
+  reduced: "#6b4fa8",
+  excluded: "#b3372c",
+  neutral: "#7a8290",
+  node: "#2b5c73",
+  nodeInk: "#ffffff",
+  silo: "#1f5f7a",
+  labelInk: "#e6edf3",
+  highlight: "#2f7d51",
+};
+
+function readPalette(): Palette {
+  if (typeof window === "undefined") return FALLBACK;
+  const cs = getComputedStyle(document.documentElement);
+  const v = (name: string, fallback: string) => {
+    const raw = cs.getPropertyValue(name).trim();
+    return raw || fallback;
+  };
+  return {
+    match: v("--match", FALLBACK.match),
+    candidate: v("--candidate", FALLBACK.candidate),
+    reduced: v("--reduced", FALLBACK.reduced),
+    excluded: v("--excluded", FALLBACK.excluded),
+    neutral: v("--neutral", FALLBACK.neutral),
+    node: v("--layer-ops", FALLBACK.node),
+    nodeInk: v("--on-info", FALLBACK.nodeInk),
+    silo: v("--primary", FALLBACK.silo),
+    labelInk: v("--foreground", FALLBACK.labelInk),
+    highlight: v("--match", FALLBACK.highlight),
+  };
+}
+
+function edgeColor(p: Palette, promotion: string): string {
+  switch (promotion) {
+    case "MATCH":
+      return p.match;
+    case "CANDIDATE_LIKELY":
+      return p.candidate;
+    case "REDUCED":
+      return p.reduced;
+    case "EXCLUDED":
+      return p.excluded;
+    default:
+      return p.neutral;
+  }
+}
 
 interface EvidenceMapProps {
   pairs: CandidatePair[];
@@ -34,11 +119,16 @@ interface EvidenceMapProps {
 
 export interface EvidenceMapHandle {
   fit(): void;
-  search(query: string): number;  // returns count of matching nodes
+  /** Returns the count of matching nodes. */
+  search(query: string): number;
   clearSearch(): void;
 }
 
-interface NodeKey { silo: string; asset: string; column: string }
+interface NodeKey {
+  silo: string;
+  asset: string;
+  column: string;
+}
 
 function nodeId(k: NodeKey): string {
   return `${k.silo}::${k.asset}::${k.column}`;
@@ -46,226 +136,336 @@ function nodeId(k: NodeKey): string {
 
 export const EvidenceMap = React.forwardRef<EvidenceMapHandle, EvidenceMapProps>(
   function EvidenceMap({ pairs, highlightSilo, onSelect, height = 600 }: EvidenceMapProps, ref) {
-  const containerRef = React.useRef<HTMLDivElement>(null);
-  const cyRef = React.useRef<Core | null>(null);
-  const [stats, setStats] = React.useState<{ nodes: number; edges: number }>({ nodes: 0, edges: 0 });
+    const containerRef = React.useRef<HTMLDivElement>(null);
+    const cyRef = React.useRef<Core | null>(null);
+    const [palette, setPalette] = React.useState<Palette | null>(null);
+    const [stats, setStats] = React.useState({ nodes: 0, edges: 0 });
 
-  // Expose imperative API to parent (Fit / Search).
-  React.useImperativeHandle(ref, () => ({
-    fit() {
+    // Palette follows the theme.
+    React.useEffect(() => {
+      const sync = () => setPalette(readPalette());
+      sync();
+      const observer = new MutationObserver(sync);
+      observer.observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ["class", "style"],
+      });
+      return () => observer.disconnect();
+    }, []);
+
+    // Expose imperative API to parent (Fit / Search).
+    React.useImperativeHandle(ref, () => ({
+      fit() {
+        const cy = cyRef.current;
+        if (!cy) return;
+        cy.animate(
+          { fit: { eles: cy.elements(), padding: 30 } },
+          { duration: 320, easing: "ease-out" },
+        );
+      },
+      search(query: string) {
+        const cy = cyRef.current;
+        if (!cy) return 0;
+        const q = query.trim().toLowerCase();
+        cy.nodes().removeClass("highlight dim");
+        if (!q) return 0;
+        const matches = cy.nodes().filter((n) => {
+          const data: { label?: string; silo?: string } = n.data();
+          return (
+            (data.label ?? "").toLowerCase().includes(q) ||
+            (data.silo ?? "").toLowerCase().includes(q)
+          );
+        });
+        cy.nodes().difference(matches).addClass("dim");
+        matches.addClass("highlight");
+        if (matches.length > 0) {
+          cy.animate(
+            { fit: { eles: matches, padding: 50 } },
+            { duration: 280, easing: "ease-out" },
+          );
+        }
+        return matches.length;
+      },
+      clearSearch() {
+        cyRef.current?.nodes().removeClass("highlight dim");
+      },
+    }), []);
+
+    // Mount Cytoscape once per palette.
+    React.useEffect(() => {
+      if (!palette || !containerRef.current) return;
+      ensureRegistered();
+
+      const cy = cytoscape({
+        container: containerRef.current,
+        wheelSensitivity: 0.2,
+        style: [
+          {
+            selector: "node",
+            style: {
+              "background-color": palette.node,
+              "border-color": palette.labelInk,
+              "border-width": 1.5,
+              label: "data(label)",
+              color: palette.labelInk,
+              "font-size": 10,
+              "text-valign": "bottom",
+              "text-halign": "center",
+              "text-margin-y": 5,
+              "text-background-color": palette.labelInk,
+              "text-background-opacity": 0.82,
+              "text-background-padding": "2px",
+              "text-background-shape": "roundrectangle",
+              width: "34px",
+              height: "34px",
+            },
+          },
+          {
+            selector: "node[kind = 'silo']",
+            style: {
+              "background-color": palette.silo,
+              label: "data(label)",
+              color: palette.nodeInk,
+              "text-background-color": palette.silo,
+              "text-background-opacity": 1,
+              "font-size": 13,
+              "font-weight": 700,
+              width: "58px",
+              height: "58px",
+            },
+          },
+          {
+            selector: "node.highlight",
+            style: {
+              "border-color": palette.highlight,
+              "border-width": 4,
+            },
+          },
+          {
+            selector: "node.dim",
+            style: { opacity: 0.25 },
+          },
+          {
+            selector: "edge",
+            style: {
+              width: "data(width)",
+              "line-color": "data(color)",
+              "line-style": "solid",
+              "curve-style": "bezier",
+              opacity: 0.9,
+            },
+          },
+          {
+            selector:
+              "edge[promotion = 'CANDIDATE_LIKELY'], edge[promotion = 'NO'], edge[promotion = 'REDUCED'], edge[promotion = 'EXCLUDED']",
+            style: { "line-style": "dashed" },
+          },
+          {
+            selector: "edge.dim",
+            style: { opacity: 0.12 },
+          },
+        ],
+      });
+      cyRef.current = cy;
+
+      return () => {
+        cy.destroy();
+        cyRef.current = null;
+      };
+    }, [palette]);
+
+    // Update data on pair changes.
+    React.useEffect(() => {
       const cy = cyRef.current;
       if (!cy) return;
-      cy.animate({ fit: { eles: cy.elements(), padding: 30 } }, { duration: 320, easing: "ease-out" });
-    },
-    search(query: string) {
-      const cy = cyRef.current;
-      if (!cy) return 0;
-      const q = query.trim().toLowerCase();
-      cy.nodes().removeClass("highlight dim");
-      if (!q) return 0;
-      const matches = cy.nodes().filter((n) => {
-        const data: { label?: string; silo?: string } = n.data();
-        return ((data.label ?? "").toLowerCase().includes(q) ||
-                (data.silo ?? "").toLowerCase().includes(q));
-      });
-      const others = cy.nodes().difference(matches);
-      others.addClass("dim");
-      matches.addClass("highlight");
-      if (matches.length > 0) {
-        cy.animate({ fit: { eles: matches, padding: 50 } }, { duration: 280, easing: "ease-out" });
+
+      const silos = new Set<string>();
+      const nodeMap = new Map<string, NodeKey>();
+      const elements: cytoscape.ElementDefinition[] = [];
+
+      for (const p of pairs) {
+        silos.add(p.left.silo);
+        silos.add(p.right.silo);
+        const ln = nodeId(p.left);
+        const rn = nodeId(p.right);
+        if (!nodeMap.has(ln)) {
+          nodeMap.set(ln, p.left);
+          elements.push({
+            group: "nodes" as const,
+            data: {
+              id: ln,
+              label: p.left.column,
+              kind: "column",
+              silo: p.left.silo,
+              asset: p.left.asset,
+              column: p.left.column,
+            },
+          });
+        }
+        if (!nodeMap.has(rn)) {
+          nodeMap.set(rn, p.right);
+          elements.push({
+            group: "nodes" as const,
+            data: {
+              id: rn,
+              label: p.right.column,
+              kind: "column",
+              silo: p.right.silo,
+              asset: p.right.asset,
+              column: p.right.column,
+            },
+          });
+        }
+        const style = PROMOTION_STYLE[p.promotion] ?? PROMOTION_STYLE.NO;
+        elements.push({
+          group: "edges" as const,
+          data: {
+            id: `${ln}->${rn}`,
+            source: ln,
+            target: rn,
+            color: edgeColor(palette ?? FALLBACK, p.promotion),
+            width: style.width,
+            promotion: p.promotion,
+          },
+        });
       }
-      return matches.length;
-    },
-    clearSearch() {
+
+      for (const s of silos) {
+        elements.push({
+          group: "nodes" as const,
+          data: { id: `silo:${s}`, label: s, kind: "silo", silo: s },
+        });
+      }
+
+      cy.elements().remove();
+      if (elements.length === 0) {
+        setStats({ nodes: 0, edges: 0 });
+        return;
+      }
+      cy.add(elements);
+      cy.layout({
+        name: "cose-bilkent",
+        animate: false,
+        nodeRepulsion: 8000,
+        idealEdgeLength: 110,
+        edgeElasticity: 0.45,
+        gravity: 0.25,
+        numIter: 1500,
+        fit: true,
+        padding: 30,
+      } as LayoutOptions).run();
+
+      setStats({ nodes: cy.nodes().length, edges: cy.edges().length });
+    }, [pairs, palette]);
+
+    // Highlight silo filter.
+    React.useEffect(() => {
       const cy = cyRef.current;
       if (!cy) return;
       cy.nodes().removeClass("highlight dim");
-    },
-  }), []);
+      cy.edges().removeClass("dim");
+      if (!highlightSilo) return;
 
-  // Mount Cytoscape once.
-  React.useEffect(() => {
-    ensureRegistered();
-    if (!containerRef.current) return;
-    const cy = cytoscape({
-      container: containerRef.current,
-      wheelSensitivity: 0.2,
-      style: [
-        {
-          selector: "node",
-          style: {
-            "background-color": "#0b3954",
-            "border-color": "#fff",
-            "border-width": 2,
-            label: "data(label)",
-            color: "#0b3954",
-            "font-size": 10,
-            "text-valign": "bottom",
-            "text-halign": "center",
-            "text-margin-y": 4,
-            "text-background-color": "#fff",
-            "text-background-opacity": 0.85,
-            "text-background-padding": "2px",
-            "text-background-shape": "roundrectangle",
-            width: "36px",
-            height: "36px",
-          },
-        },
-        {
-          selector: "node[kind = 'silo']",
-          style: {
-            "background-color": "#1e40af",
-            label: "data(label)",
-            color: "#fff",
-            "text-background-color": "#1e40af",
-            "text-background-opacity": 1,
-            "font-size": 13,
-            "font-weight": 700,
-            width: "60px",
-            height: "60px",
-          },
-        },
-        {
-          selector: "node.highlight",
-          style: { "border-color": "#16a34a", "border-width": 4 },
-        },
-        {
-          selector: "node.dim",
-          style: { opacity: 0.35 },
-        },
-        {
-          selector: "edge",
-          style: {
-            width: "data(width)",
-            "line-color": "data(color)",
-            "line-style": "solid",
-            "curve-style": "bezier",
-            opacity: 0.85,
-          },
-        },
-        {
-          selector: "edge[promotion = 'CANDIDATE_LIKELY'], edge[promotion = 'NO'], edge[promotion = 'REDUCED'], edge[promotion = 'EXCLUDED']",
-          style: { "line-style": "dashed" },
-        },
-        {
-          selector: "edge.dim",
-          style: { opacity: 0.15 },
-        },
-      ],
-    });
-    cyRef.current = cy;
-
-    return () => { cy.destroy(); cyRef.current = null; };
-  }, []);
-
-  // Update data on pair changes.
-  React.useEffect(() => {
-    const cy = cyRef.current;
-    if (!cy) return;
-
-    const silos = new Set<string>();
-    const nodeMap = new Map<string, NodeKey>();
-    const elements: cytoscape.ElementDefinition[] = [];
-
-    for (const p of pairs) {
-      silos.add(p.left.silo);
-      silos.add(p.right.silo);
-      const ln = nodeId(p.left);
-      const rn = nodeId(p.right);
-      if (!nodeMap.has(ln)) {
-        nodeMap.set(ln, p.left);
-        elements.push({ group: "nodes" as const, data: { id: ln, label: p.left.column, kind: "column", silo: p.left.silo, asset: p.left.asset, column: p.left.column } });
-      }
-      if (!nodeMap.has(rn)) {
-        nodeMap.set(rn, p.right);
-        elements.push({ group: "nodes" as const, data: { id: rn, label: p.right.column, kind: "column", silo: p.right.silo, asset: p.right.asset, column: p.right.column } });
-      }
-      const style = PROMOTION_STYLE[p.promotion] || PROMOTION_STYLE.NO;
-      elements.push({
-        group: "edges" as const,
-        data: {
-          id: `${ln}->${rn}`,
-          source: ln,
-          target: rn,
-          color: style.color,
-          width: style.width,
-          promotion: p.promotion,
-        },
+      // Escape quotes/backslashes so a hostile silo name cannot inject a selector.
+      const safe = highlightSilo.replace(/["\\]/g, "\\$&");
+      cy.nodes(`[silo = "${safe}"]`).addClass("highlight");
+      cy.nodes().not(`[silo = "${safe}"]`).addClass("dim");
+      const nodeIds = new Set(cy.nodes(`[silo = "${safe}"]`).map((n) => n.id()));
+      cy.edges().forEach((e) => {
+        if (
+          !(
+            nodeIds.has(e.data("source") as string) &&
+            nodeIds.has(e.data("target") as string)
+          )
+        ) {
+          e.addClass("dim");
+        }
       });
-    }
+    }, [highlightSilo, pairs]);
 
-    // Add silo hub nodes.
-    for (const s of silos) {
-      elements.push({ group: "nodes" as const, data: { id: `silo:${s}`, label: s, kind: "silo", silo: s } });
-    }
+    // Click → select handler.
+    React.useEffect(() => {
+      const cy = cyRef.current;
+      if (!cy || !onSelect) return;
+      cy.off("tap");
+      cy.on("tap", "node", (evt) => {
+        const d = evt.target.data();
+        if (d.kind === "silo") return;
+        onSelect({
+          silo: d.silo,
+          asset: d.asset,
+          column: d.column,
+        });
+      });
+      cy.on("tap", (evt) => {
+        if (evt.target === cy) onSelect(null);
+      });
+    }, [onSelect, pairs]);
 
-    cy.elements().remove();
-    cy.add(elements);
-    cy.layout({
-      name: "cose-bilkent",
-      animate: false,
-      nodeRepulsion: 8000,
-      idealEdgeLength: 110,
-      edgeElasticity: 0.45,
-      gravity: 0.25,
-      numIter: 1500,
-      fit: true,
-      padding: 30,
-    } as LayoutOptions).run();
+    const legend = React.useMemo(
+      () =>
+        (Object.keys(PROMOTION_STYLE) as Promotion[]).map((k) => ({
+          key: k,
+          color: edgeColor(palette ?? FALLBACK, k),
+          dash: PROMOTION_STYLE[k].dash,
+        })),
+      [palette],
+    );
 
-    setStats({ nodes: cy.nodes().length, edges: cy.edges().length });
-  }, [pairs]);
-
-  // Highlight silo filter.
-  React.useEffect(() => {
-    const cy = cyRef.current;
-    if (!cy) return;
-    cy.nodes().removeClass("highlight dim");
-    cy.edges().removeClass("dim");
-    if (!highlightSilo) return;
-
-    cy.nodes(`[silo = "${highlightSilo}"]`).addClass("highlight");
-    cy.nodes().not(`[silo = "${highlightSilo}"]`).addClass("dim");
-    const nodeIds = new Set(cy.nodes(`[silo = "${highlightSilo}"]`).map((n) => n.id()));
-    cy.edges().forEach((e) => {
-      if (!(nodeIds.has(e.data("source") as string) && nodeIds.has(e.data("target") as string))) {
-        e.addClass("dim");
-      }
-    });
-  }, [highlightSilo, pairs]);
-
-  // Click → select handler.
-  React.useEffect(() => {
-    const cy = cyRef.current;
-    if (!cy || !onSelect) return;
-    cy.removeListener("tap");
-    cy.on("tap", "node", (evt) => {
-      const d = evt.target.data();
-      if (d.kind === "silo") return;
-      onSelect({ silo: d.silo, asset: d.asset, column: d.column });
-    });
-    cy.on("tap", (evt) => {
-      if (evt.target === cy) onSelect(null);
-    });
-  }, [onSelect, pairs]);
-
-  return (
-    <div className="relative rounded-lg border bg-card overflow-hidden" style={{ height }}>
-      <div ref={containerRef} className="cy-container" />
-      <div className="absolute top-2 left-2 flex gap-2">
-        {Object.entries(PROMOTION_STYLE).map(([k, v]) => (
-          <div key={k} className="flex items-center gap-1.5 rounded-md bg-background/90 border px-2 py-1 text-[10px] font-medium">
-            <span
-              className="inline-block h-2.5 w-3.5 rounded-sm"
-              style={{ backgroundColor: v.color, borderTop: v.dash ? `2px dashed ${v.color}` : undefined }}
+    return (
+      <div
+        className="relative overflow-hidden rounded-lg border border-hairline bg-surface-2"
+        style={{ height }}
+      >
+        {pairs.length === 0 ? (
+          <div className="grid h-full place-items-center p-6">
+            <EmptyState
+              icon={Network}
+              title="No evidence to display"
+              description="Run a weave to produce the graph."
+              className="border-0 bg-transparent"
             />
-            {k}
           </div>
-        ))}
+        ) : !palette ? (
+          /* First paint only: the palette is read after mount. Showing the
+             "no evidence" empty state here would be a lie for one frame. */
+          <div className="h-full w-full p-4">
+            <Skeleton variant="block" className="h-full" />
+          </div>
+        ) : (
+          <>
+            <div
+              ref={containerRef}
+              className="cy-container"
+              role="application"
+              aria-label={`Evidence graph: ${stats.nodes} nodes and ${stats.edges} edges. Use the silo filter and the search box to narrow it.`}
+            />
+
+            <ul className="absolute left-2 top-2 flex flex-wrap gap-1.5" aria-label="Edge legend">
+              {legend.map((l) => (
+                <li
+                  key={l.key}
+                  className="flex items-center gap-1.5 rounded-md border border-hairline bg-background/90 px-1.5 py-0.5"
+                >
+                  <span
+                    aria-hidden
+                    className="inline-block h-0 w-4 border-t-2"
+                    style={{
+                      borderTopColor: l.color,
+                      borderTopStyle: l.dash ? "dashed" : "solid",
+                    }}
+                  />
+                  <span className="t-mono text-[10px]">{l.key}</span>
+                </li>
+              ))}
+            </ul>
+
+            <p className="t-mono absolute bottom-2 right-2 rounded-md border border-hairline bg-background/90 px-2 py-0.5 text-muted-foreground">
+              {stats.nodes} nodes · {stats.edges} edges
+            </p>
+          </>
+        )}
       </div>
-      <div className="absolute bottom-2 right-2 rounded-md bg-background/90 border px-2.5 py-1 text-[10px] font-mono">
-        {stats.nodes} nodes · {stats.edges} edges
-      </div>
-    </div>
-  );
-});
+    );
+  },
+);

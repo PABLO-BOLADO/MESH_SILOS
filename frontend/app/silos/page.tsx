@@ -1,21 +1,50 @@
 "use client";
 
+/**
+ * Sources — step 1 of the OPERATIONS layer.
+ *
+ * Read-only with respect to user data (SILOS never writes to a silo), but
+ * registration is a mutation, so this page carries the only "add" form in the
+ * layer. Identifiers are set in mono throughout: a silo URI is an identifier,
+ * not prose.
+ */
+
 import * as React from "react";
-import { usePathname } from "next/navigation";
-import { motion } from "framer-motion";
-import { Topbar } from "@/components/topbar";
-import { PageTransition, staggerContainer, staggerItem } from "@/components/page-transition";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { AnimatePresence, motion } from "framer-motion";
+import {
+  Database,
+  FileCode2,
+  FileJson,
+  FileSpreadsheet,
+  Plus,
+  RefreshCw,
+  X,
+} from "lucide-react";
+import { toast } from "sonner";
+
+import { PageShell } from "@/components/page-shell";
+import { staggerContainer, staggerItem } from "@/components/page-transition";
+import { AlertBanner } from "@/components/ui/alert-banner";
 import { Badge } from "@/components/ui/badge";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/empty-state";
+import { ErrorState } from "@/components/ui/error-state";
 import { Input } from "@/components/ui/input";
-import { Separator } from "@/components/ui/separator";
-import { CardSkeleton } from "@/components/skeleton-strip";
+import { Metric, MetricGrid } from "@/components/ui/metric";
+import { Skeleton, SkeletonTable } from "@/components/ui/skeleton";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { DataSourceCallout } from "@/components/data-source-notice";
+import { useResource } from "@/components/use-resource";
 import { getSilos, registerSilo } from "@/lib/api";
 import type { SiloSummary } from "@/lib/types";
-import { Database, FileSpreadsheet, FileJson, FileCode2, Plus, X, RefreshCw } from "lucide-react";
-import { toast } from "sonner";
 
 const ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   table: Database,
@@ -27,167 +56,188 @@ const ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   xlsx: FileSpreadsheet,
 };
 
+const SCHEMES = ["csv:", "tsv:", "json:", "parquet:", "xlsx:", "excel:", "sqlite:"];
+
 export default function SilosPage() {
-  const pathname = usePathname();
-  const [silos, setSilos] = React.useState<SiloSummary[] | null>(null);
+  const silos = useResource<SiloSummary[]>(() => getSilos(), []);
+
   const [showForm, setShowForm] = React.useState(false);
   const [name, setName] = React.useState("");
   const [uri, setUri] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
 
-  const reload = React.useCallback(async () => {
-    const s = await getSilos();
-    setSilos(s);
-  }, []);
+  const list = React.useMemo(() => silos.data ?? [], [silos.data]);
 
-  React.useEffect(() => {
-    let cancelled = false;
-    reload().then(() => { if (!cancelled) {} });
-    return () => { cancelled = true; };
-  }, [reload]);
-
-  const onSubmit = React.useCallback(async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!name.trim() || !uri.trim()) return;
-    setSubmitting(true);
-    try {
-      await registerSilo(name.trim(), uri.trim());
-      toast.success("Silo registered", { description: `${name} -> ${uri}` });
-      setName(""); setUri(""); setShowForm(false);
-      await reload();
-    } catch (e) {
-      toast.error("Registration failed", {
-        description: e instanceof Error ? e.message : String(e),
-      });
-    } finally {
-      setSubmitting(false);
+  const totals = React.useMemo(() => {
+    let assets = 0;
+    let columns = 0;
+    let rows = 0;
+    for (const s of list) {
+      assets += s.assets.length;
+      for (const a of s.assets) {
+        columns += a.columns.length;
+        rows += a.row_count;
+      }
     }
-  }, [name, uri, reload]);
+    return { assets, columns, rows };
+  }, [list]);
 
-  if (silos === null) {
-    return (
-      <PageTransition routeKey={pathname}>
-        <Topbar title="Silo registry" subtitle="Loading…" />
-        <div className="flex-1 p-6 space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-            <CardSkeleton rows={2} /><CardSkeleton rows={2} /><CardSkeleton rows={2} />
-          </div>
-        </div>
-      </PageTransition>
-    );
-  }
+  const onSubmit = React.useCallback(
+    async (e: React.FormEvent) => {
+      e.preventDefault();
+      if (!name.trim() || !uri.trim()) return;
+      setSubmitting(true);
+      try {
+        await registerSilo(name.trim(), uri.trim());
+        toast.success("Silo registered", { description: `${name.trim()} → ${uri.trim()}` });
+        setName("");
+        setUri("");
+        setShowForm(false);
+        silos.reload();
+      } catch (err) {
+        toast.error("Registration failed", {
+          description: err instanceof Error ? err.message : String(err),
+        });
+      } finally {
+        setSubmitting(false);
+      }
+    },
+    [name, uri, silos],
+  );
 
   return (
-    <PageTransition routeKey={pathname}>
-      <Topbar
-        title="Silo registry"
-        subtitle="Registered data sources. Read-only — SILOS never writes to user data."
-        status={{ label: `${silos.length} silos`, tone: "match" }}
-      />
-      <div className="flex-1 overflow-y-auto p-6 space-y-6">
-        <div className="flex justify-end gap-2">
-          <motion.div whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }}>
-            <Button variant="outline" size="sm" onClick={reload}>
-              <RefreshCw className="h-3.5 w-3.5" /> Refresh
-            </Button>
-          </motion.div>
-          <motion.div whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }}>
-            <Button size="sm" onClick={() => setShowForm((v) => !v)}>
-              {showForm ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
-              {showForm ? "Cancel" : "Add silo"}
-            </Button>
-          </motion.div>
+    <PageShell
+      title="Sources"
+      subtitle="Registered silos. SILOS reads them in place — it never copies, moves or writes to user data."
+      status={
+        silos.loading
+          ? { label: "loading", tone: "neutral" }
+          : { label: `${list.length} silos`, tone: list.length ? "match" : "neutral" }
+      }
+      showRunWeave={false}
+    >
+      <DataSourceCallout />
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-sm font-semibold">Registered silos</h2>
+          <p className="t-meta text-muted-foreground">
+            Schema is auto-detected on registration.
+          </p>
         </div>
-
-        {showForm && (
-          <motion.div
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: "auto" }}
-            exit={{ opacity: 0, height: 0 }}
-            transition={{ duration: 0.25 }}
+        <div className="flex gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={silos.reload}
+            disabled={silos.loading}
           >
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-base">Register a silo</CardTitle>
-                <CardDescription>
-                  URIs accept schemes <code className="font-mono">csv:</code>,{" "}
-                  <code className="font-mono">tsv:</code>, <code className="font-mono">json:</code>,{" "}
-                  <code className="font-mono">parquet:</code>, <code className="font-mono">xlsx:</code>,{" "}
-                  <code className="font-mono">excel:</code>, <code className="font-mono">sqlite:</code>.
-                  Schema is auto-detected.
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <form onSubmit={onSubmit} className="grid grid-cols-1 md:grid-cols-3 gap-3 items-end">
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-medium">Silo name</label>
-                    <Input value={name} onChange={(e) => setName(e.target.value)}
-                           placeholder="e.g. customers_es" required />
-                  </div>
-                  <div className="space-y-1.5 md:col-span-1">
-                    <label className="text-xs font-medium">URI</label>
-                    <Input value={uri} onChange={(e) => setUri(e.target.value)}
-                           placeholder="csv:./data/customers.csv" required />
-                  </div>
-                  <motion.div whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.97 }}>
-                    <Button type="submit" disabled={submitting}>
-                      {submitting ? "Registering…" : "Register"}
-                    </Button>
-                  </motion.div>
-                </form>
-              </CardContent>
-            </Card>
-          </motion.div>
-        )}
+            <RefreshCw aria-hidden className="h-3.5 w-3.5" />
+            Refresh
+          </Button>
+          <Button size="sm" onClick={() => setShowForm((v) => !v)} aria-expanded={showForm}>
+            {showForm ? (
+              <X aria-hidden className="h-3.5 w-3.5" />
+            ) : (
+              <Plus aria-hidden className="h-3.5 w-3.5" />
+            )}
+            {showForm ? "Cancel" : "Add silo"}
+          </Button>
+        </div>
+      </div>
 
+      {showForm && (
+        <RegisterForm
+          name={name}
+          uri={uri}
+          submitting={submitting}
+          onName={setName}
+          onUri={setUri}
+          onSubmit={onSubmit}
+        />
+      )}
+
+      {silos.error ? (
+        <ErrorState message={silos.error} onRetry={silos.reload} />
+      ) : silos.loading ? (
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {[0, 1, 2].map((i) => (
+            <Card key={i} className="space-y-3 p-5">
+              <Skeleton className="h-4 w-1/3" />
+              <Skeleton className="h-3 w-2/3" />
+              <Skeleton className="h-16 w-full" variant="block" />
+            </Card>
+          ))}
+        </div>
+      ) : list.length === 0 ? (
+        <EmptyState
+          icon={Database}
+          title="No silos registered yet"
+          description="Point SILOS at a CSV, JSON, Parquet, XLSX or SQLite source. It profiles the schema without moving any data."
+          action={
+            <Button size="sm" onClick={() => setShowForm(true)}>
+              <Plus aria-hidden className="h-3.5 w-3.5" />
+              Register the first silo
+            </Button>
+          }
+        />
+      ) : (
         <motion.div
           variants={staggerContainer}
           initial="hidden"
           animate="show"
-          className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"
+          className="grid gap-4 md:grid-cols-2 xl:grid-cols-3"
         >
-          {silos.length === 0 && (
-            <Card className="md:col-span-2 xl:col-span-3">
-              <CardContent className="p-12 text-center text-muted-foreground">
-                <Database className="h-10 w-10 mx-auto mb-3 opacity-40" />
-                <p className="text-sm">No silos registered yet.</p>
-                <p className="text-xs mt-1">Click <strong>Add silo</strong> above to register your first data source.</p>
-              </CardContent>
-            </Card>
-          )}
-          {silos.map((s) => (
+          {list.map((s) => (
             <motion.div key={s.name} variants={staggerItem}>
-              <Card className="h-full">
-                <CardHeader>
-                  <div className="flex items-start gap-3">
-                    <div className="h-10 w-10 rounded-lg bg-primary/10 text-primary grid place-items-center shrink-0">
-                      <Database className="h-5 w-5" />
-                    </div>
+              <Card className="flex h-full flex-col">
+                <CardHeader className="pb-2">
+                  <div className="flex items-start gap-2.5">
+                    <span
+                      aria-hidden
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-layer-ops/10 text-layer-ops"
+                    >
+                      <Database className="h-4 w-4" />
+                    </span>
                     <div className="min-w-0 flex-1">
-                      <CardTitle className="text-base truncate">{s.name}</CardTitle>
-                      <CardDescription className="font-mono text-[11px] truncate" title={s.uri}>{s.uri}</CardDescription>
+                      <CardTitle className="truncate">{s.name}</CardTitle>
+                      <p className="t-mono truncate text-muted-foreground" title={s.uri}>
+                        {s.uri}
+                      </p>
                     </div>
                   </div>
                 </CardHeader>
-                <CardContent className="space-y-3">
+                <CardContent className="flex-1 space-y-2.5">
                   {s.assets.map((a) => {
-                    const Icon = ICONS[a.kind] || Database;
+                    const Icon = ICONS[a.kind] ?? Database;
                     return (
-                      <div key={a.name} className="space-y-2">
-                        <div className="flex items-center justify-between">
-                          <div className="flex items-center gap-2">
-                            <Icon className="h-3.5 w-3.5 text-muted-foreground" />
-                            <code className="text-xs font-medium">{a.name}</code>
-                            <Badge variant="outline" className="text-[9px]">{a.kind}</Badge>
-                          </div>
-                          <span className="text-xs text-muted-foreground tabular-nums">{a.row_count.toLocaleString()} rows</span>
+                      <div key={a.name} className="rounded-md bg-surface-1 p-2.5">
+                        <div className="flex items-center gap-2">
+                          <Icon aria-hidden className="h-3 w-3 shrink-0 text-muted-foreground" />
+                          <code className="t-mono min-w-0 flex-1 truncate font-medium">
+                            {a.name}
+                          </code>
+                          <Badge size="sm" variant="soft">
+                            {a.kind}
+                          </Badge>
+                          <span className="t-mono shrink-0 text-muted-foreground">
+                            {a.row_count.toLocaleString()}
+                          </span>
                         </div>
-                        <div className="flex flex-wrap gap-1">
-                          {a.columns.map((c) => (
-                            <code key={c} className="text-[10px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground font-mono">
+                        <div className="mt-2 flex flex-wrap gap-1">
+                          {a.columns.slice(0, 12).map((c) => (
+                            <code
+                              key={c}
+                              className="t-mono rounded border border-hairline bg-surface-2 px-1 py-px text-muted-foreground"
+                            >
                               {c}
                             </code>
                           ))}
+                          {a.columns.length > 12 && (
+                            <span className="t-mono self-center text-muted-foreground/70">
+                              +{a.columns.length - 12}
+                            </span>
+                          )}
                         </div>
                       </div>
                     );
@@ -197,50 +247,144 @@ export default function SilosPage() {
             </motion.div>
           ))}
         </motion.div>
+      )}
 
-        <Separator />
+      {list.length > 0 && (
+        <>
+          <MetricGrid cols={4}>
+            <Metric size="md" label="Silos" value={list.length} icon={Database} />
+            <Metric size="md" label="Assets" value={totals.assets} />
+            <Metric size="md" label="Columns" value={totals.columns.toLocaleString()} />
+            <Metric size="md" label="Rows in scope" value={totals.rows.toLocaleString()} hint="capped per silo" />
+          </MetricGrid>
 
-        <motion.div
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.3, duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
-        >
           <Card>
             <CardHeader>
-              <CardTitle className="text-base">Asset column catalogue</CardTitle>
-              <CardDescription>All columns across all silos, with inferred content type.</CardDescription>
+              <CardTitle>Column catalogue</CardTitle>
+              <p className="t-meta text-muted-foreground">
+                Every column across every silo — the raw material the evidence
+                map is built from.
+              </p>
             </CardHeader>
-            <CardContent className="px-0 pt-0">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Silo</TableHead>
-                    <TableHead>Asset</TableHead>
-                    <TableHead>Column</TableHead>
-                    <TableHead>Content type</TableHead>
-                    <TableHead>PII level</TableHead>
-                    <TableHead className="text-right">Rows</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {silos.flatMap((s) => s.assets.map((a) => (
-                    a.columns.map((c) => (
-                      <TableRow key={`${s.name}.${a.name}.${c}`}>
-                        <TableCell className="font-mono text-xs">{s.name}</TableCell>
-                        <TableCell className="font-mono text-xs text-muted-foreground">{a.name}</TableCell>
-                        <TableCell className="font-mono text-xs">{c}</TableCell>
-                        <TableCell><Badge variant="outline" className="text-[9px]">— inferred —</Badge></TableCell>
-                        <TableCell><Badge variant="outline" className="text-[9px]">— inferred —</Badge></TableCell>
-                        <TableCell className="text-right tabular-nums">{a.row_count.toLocaleString()}</TableCell>
-                      </TableRow>
-                    ))
-                  )))}
-                </TableBody>
-              </Table>
+            <CardContent className="px-0 pb-0 pt-0">
+              {silos.loading ? (
+                <div className="px-5 pb-5">
+                  <SkeletonTable rows={6} cols={4} />
+                </div>
+              ) : (
+                <Table density="compact">
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead className="pl-5">Silo</TableHead>
+                      <TableHead>Asset</TableHead>
+                      <TableHead>Column</TableHead>
+                      <TableHead className="text-right">Rows</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {list.flatMap((s) =>
+                      s.assets.flatMap((a) =>
+                        a.columns.map((c) => (
+                          <TableRow key={`${s.name}.${a.name}.${c}`}>
+                            <TableCell className="t-mono pl-5">{s.name}</TableCell>
+                            <TableCell className="t-mono text-muted-foreground">
+                              {a.name}
+                            </TableCell>
+                            <TableCell className="t-mono">{c}</TableCell>
+                            <TableCell className="t-mono pr-5 text-right">
+                              {a.row_count.toLocaleString()}
+                            </TableCell>
+                          </TableRow>
+                        )),
+                      ),
+                    )}
+                  </TableBody>
+                </Table>
+              )}
             </CardContent>
           </Card>
-        </motion.div>
-      </div>
-    </PageTransition>
+        </>
+      )}
+    </PageShell>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+
+function RegisterForm({
+  name,
+  uri,
+  submitting,
+  onName,
+  onUri,
+  onSubmit,
+}: {
+  name: string;
+  uri: string;
+  submitting: boolean;
+  onName: (v: string) => void;
+  onUri: (v: string) => void;
+  onSubmit: (e: React.FormEvent) => void;
+}) {
+  return (
+    <AnimatePresence initial={false}>
+      <motion.div
+        key="register"
+        initial={{ opacity: 0, height: 0 }}
+        animate={{ opacity: 1, height: "auto" }}
+        exit={{ opacity: 0, height: 0 }}
+        transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+        className="overflow-hidden"
+      >
+        <Card tone="well">
+          <CardContent className="pt-5">
+            <form
+              onSubmit={onSubmit}
+              className="grid items-end gap-3 sm:grid-cols-[1fr_1.4fr_auto]"
+            >
+              <div className="space-y-1.5">
+                <label htmlFor="silo-name" className="t-label block text-muted-foreground">
+                  Silo name
+                </label>
+                <Input
+                  id="silo-name"
+                  value={name}
+                  onChange={(e) => onName(e.target.value)}
+                  placeholder="customers_es"
+                  required
+                  className="t-mono"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label htmlFor="silo-uri" className="t-label block text-muted-foreground">
+                  URI
+                </label>
+                <Input
+                  id="silo-uri"
+                  value={uri}
+                  onChange={(e) => onUri(e.target.value)}
+                  placeholder="csv:./data/customers.csv"
+                  required
+                  className="t-mono"
+                />
+              </div>
+              <Button type="submit" disabled={submitting}>
+                {submitting ? "Registering…" : "Register"}
+              </Button>
+            </form>
+            <AlertBanner tone="info" className="mt-4">
+              Accepted schemes:{" "}
+              {SCHEMES.map((s, i) => (
+                <code key={s} className="t-mono">
+                  {s}
+                  {i < SCHEMES.length - 1 ? " " : ""}
+                </code>
+              ))}
+              . SILOS profiles the schema in place; no rows are moved.
+            </AlertBanner>
+          </CardContent>
+        </Card>
+      </motion.div>
+    </AnimatePresence>
   );
 }

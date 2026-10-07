@@ -2,62 +2,131 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-:root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.45 0.18 264);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --destructive-foreground: oklch(0.985 0 0);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.45 0.18 264);
-  --radius: 0.625rem;
+/* ============================================================================
+   SILOS design system — "instrument panel for governed data"
+   ----------------------------------------------------------------------------
+   Cool blue-grey neutrals (never pure #fff / #000 on the page), a teal SIGNAL
+   hue reserved for the operational layer and a VIOLET hue reserved for the
+   governance layer, and mono for every identifier, score and hash.
 
-  /* SILOS semantic palette */
-  --match: oklch(0.55 0.16 145);
-  --candidate: oklch(0.7 0.18 70);
-  --reduced: oklch(0.55 0.18 285);
-  --excluded: oklch(0.55 0.22 25);
-  --neutral: oklch(0.6 0.005 240);
+   Surfaces are stacked rather than outlined:
+     surface-1  inset well / rails / table headers
+     surface-2  raised panel (the default container)
+     surface-3  highest: popovers, selected rows, active nav item
+   Panels carry a soft directional shadow instead of a 1px box all round, so a
+   dense governance table never reads as "20 identical grey cards".
+
+   All colours are OKLCH. Muted foreground and every semantic chip are sized for
+   WCAG AA (>= 4.5:1) against the surface they sit on, in both themes.
+   ========================================================================= */
+
+:root {
+  /* --- neutrals ------------------------------------------------------- */
+  --background: oklch(0.975 0.005 232);
+  --foreground: oklch(0.205 0.02 252);
+  --card: oklch(0.998 0.002 230);
+  --card-foreground: oklch(0.205 0.02 252);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.205 0.02 252);
+  --primary: oklch(0.47 0.11 212);
+  --primary-foreground: oklch(0.99 0.004 200);
+  --secondary: oklch(0.95 0.008 232);
+  --secondary-foreground: oklch(0.3 0.022 250);
+  --muted: oklch(0.955 0.007 232);
+  --muted-foreground: oklch(0.47 0.018 250);
+  --accent: oklch(0.935 0.015 212);
+  --accent-foreground: oklch(0.26 0.022 250);
+  --destructive: oklch(0.5 0.19 27);
+  --destructive-foreground: oklch(0.99 0.004 27);
+  --border: oklch(0.9 0.008 234);
+  --input: oklch(0.885 0.01 234);
+  --ring: oklch(0.47 0.11 212);
+  --radius: 0.5rem;
+
+  /* --- stacked surfaces ---------------------------------------------- */
+  --surface-1: oklch(0.955 0.006 234);
+  --surface-2: oklch(0.998 0.002 230);
+  --surface-3: oklch(1 0 0);
+  --hairline: oklch(0.9 0.008 234);
+  --grid-line: oklch(0.45 0.03 245 / 6%);
+  --shadow-panel: 0 1px 1px oklch(0.25 0.03 250 / 0.04),
+    0 12px 30px -20px oklch(0.25 0.03 250 / 0.3);
+  --shadow-pop: 0 2px 4px oklch(0.25 0.03 250 / 0.06),
+    0 24px 48px -24px oklch(0.25 0.03 250 / 0.4);
+
+  /* --- layer identity -------------------------------------------------- */
+  --layer-ops: oklch(0.47 0.12 205);
+  --layer-ops-soft: oklch(0.47 0.12 205 / 10%);
+  --layer-gov: oklch(0.45 0.14 300);
+  --layer-gov-soft: oklch(0.45 0.14 300 / 10%);
+
+  /* --- SILOS semantics (kept: many pages read these directly) ---------- */
+  --match: oklch(0.45 0.125 156);
+  --on-match: oklch(0.99 0.004 156);
+  --candidate: oklch(0.8 0.14 82);
+  --on-candidate: oklch(0.2 0.04 82);
+  --reduced: oklch(0.47 0.145 296);
+  --on-reduced: oklch(0.99 0.004 296);
+  --excluded: oklch(0.5 0.18 28);
+  --on-excluded: oklch(0.99 0.004 28);
+  --neutral: oklch(0.46 0.012 245);
+  --on-neutral: oklch(0.99 0 0);
+  --attention: oklch(0.6 0.16 62);
+  --on-attention: oklch(0.2 0.04 62);
+  --info: oklch(0.47 0.11 212);
+  --on-info: oklch(0.99 0.004 200);
 }
 
 .dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.7 0.18 264);
-  --primary-foreground: oklch(0.145 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.55 0.22 25);
-  --destructive-foreground: oklch(0.985 0 0);
-  --border: oklch(1 0 0 / 12%);
-  --input: oklch(1 0 0 / 18%);
-  --ring: oklch(0.7 0.18 264);
+  --background: oklch(0.165 0.016 250);
+  --foreground: oklch(0.955 0.004 230);
+  --card: oklch(0.215 0.018 250);
+  --card-foreground: oklch(0.955 0.004 230);
+  --popover: oklch(0.225 0.02 250);
+  --popover-foreground: oklch(0.955 0.004 230);
+  --primary: oklch(0.79 0.105 205);
+  --primary-foreground: oklch(0.17 0.02 250);
+  --secondary: oklch(0.265 0.018 250);
+  --secondary-foreground: oklch(0.955 0.004 230);
+  --muted: oklch(0.255 0.017 250);
+  --muted-foreground: oklch(0.735 0.014 235);
+  --accent: oklch(0.285 0.022 232);
+  --accent-foreground: oklch(0.96 0.004 230);
+  --destructive: oklch(0.76 0.16 27);
+  --destructive-foreground: oklch(0.17 0.03 27);
+  --border: oklch(0.32 0.016 250);
+  --input: oklch(0.345 0.018 250);
+  --ring: oklch(0.79 0.105 205);
 
-  --match: oklch(0.7 0.18 145);
-  --candidate: oklch(0.75 0.18 70);
-  --reduced: oklch(0.7 0.18 285);
-  --excluded: oklch(0.65 0.22 25);
-  --neutral: oklch(0.55 0.005 240);
+  --surface-1: oklch(0.195 0.016 250);
+  --surface-2: oklch(0.225 0.018 250);
+  --surface-3: oklch(0.265 0.02 250);
+  --hairline: oklch(0.33 0.016 250);
+  --grid-line: oklch(0.85 0.02 230 / 5%);
+  --shadow-panel: inset 0 1px 0 oklch(1 0 0 / 4%),
+    0 16px 36px -24px oklch(0 0 0 / 0.9);
+  --shadow-pop: inset 0 1px 0 oklch(1 0 0 / 6%),
+    0 28px 56px -28px oklch(0 0 0 / 1);
+
+  --layer-ops: oklch(0.8 0.11 200);
+  --layer-ops-soft: oklch(0.8 0.11 200 / 14%);
+  --layer-gov: oklch(0.78 0.12 300);
+  --layer-gov-soft: oklch(0.78 0.12 300 / 14%);
+
+  --match: oklch(0.79 0.15 156);
+  --on-match: oklch(0.18 0.03 156);
+  --candidate: oklch(0.84 0.14 82);
+  --on-candidate: oklch(0.2 0.05 82);
+  --reduced: oklch(0.78 0.13 296);
+  --on-reduced: oklch(0.18 0.03 296);
+  --excluded: oklch(0.76 0.16 28);
+  --on-excluded: oklch(0.18 0.04 28);
+  --neutral: oklch(0.73 0.012 245);
+  --on-neutral: oklch(0.18 0.02 245);
+  --attention: oklch(0.8 0.15 75);
+  --on-attention: oklch(0.19 0.04 75);
+  --info: oklch(0.79 0.105 205);
+  --on-info: oklch(0.17 0.02 250);
 }
 
 @theme inline {
@@ -80,39 +149,217 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+
+  --color-surface-1: var(--surface-1);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-hairline: var(--hairline);
+  --color-layer-ops: var(--layer-ops);
+  --color-layer-gov: var(--layer-gov);
+
   --color-match: var(--match);
+  --color-on-match: var(--on-match);
   --color-candidate: var(--candidate);
+  --color-on-candidate: var(--on-candidate);
   --color-reduced: var(--reduced);
+  --color-on-reduced: var(--on-reduced);
   --color-excluded: var(--excluded);
+  --color-on-excluded: var(--on-excluded);
   --color-neutral: var(--neutral);
+  --color-on-neutral: var(--on-neutral);
+  --color-attention: var(--attention);
+  --color-on-attention: var(--on-attention);
+  --color-info: var(--info);
+  --color-on-info: var(--on-info);
+
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system,
+    "Segoe UI", Roboto, sans-serif;
+  --font-mono: var(--font-jb), ui-monospace, "SFMono-Regular", "Cascadia Mono",
+    Menlo, Consolas, monospace;
+
+  --shadow-panel: var(--shadow-panel);
+  --shadow-pop: var(--shadow-pop);
+
   --radius-lg: var(--radius);
   --radius-md: calc(var(--radius) - 2px);
   --radius-sm: calc(var(--radius) - 4px);
   --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) + 10px);
 }
 
 @layer base {
   * {
     border-color: var(--border);
   }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
   body {
     background-color: var(--background);
+    /* Faint measurement grid — only ever visible in the gutters between
+       panels, which is what gives the app its "instrument" read. */
+    background-image:
+      linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
+    background-size: 34px 34px;
+    background-attachment: fixed;
     color: var(--foreground);
     font-feature-settings: "rlig" 1, "calt" 1;
-    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    font-family: var(--font-inter), ui-sans-serif, system-ui, -apple-system,
+      "Segoe UI", Roboto, sans-serif;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* One visible focus treatment for every interactive element, including the
+     ones that render as <a> or <div>. */
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+    border-radius: 3px;
+  }
+
+  ::selection {
+    background: var(--accent);
+    color: var(--accent-foreground);
   }
 }
 
-/* Subtle scrollbar in dark mode */
-.dark ::-webkit-scrollbar { width: 10px; height: 10px; }
-.dark ::-webkit-scrollbar-thumb {
-  background-color: var(--border);
-  border-radius: 5px;
+/* ------------------------------------------------------------------ *
+ * Typographic hierarchy + layout helpers used across both layers.
+ * ------------------------------------------------------------------ */
+@layer components {
+  /* Page title. Large, tight, optical. */
+  .t-display {
+    font-size: clamp(1.5rem, 1.2rem + 1.1vw, 2rem);
+    line-height: 1.1;
+    letter-spacing: -0.022em;
+    font-weight: 600;
+  }
+
+  /* Section eyebrow. Small, uppercase, tracked. */
+  .t-label {
+    font-size: 0.6875rem;
+    line-height: 1.2;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    font-weight: 600;
+  }
+
+  /* Secondary line under a title. */
+  .t-meta {
+    font-size: 0.8125rem;
+    line-height: 1.45;
+  }
+
+  /* Every identifier, score, hash and timestamp. */
+  .t-mono {
+    font-family: var(--font-jb), ui-monospace, "SFMono-Regular", Menlo,
+      Consolas, monospace;
+    font-size: 0.75rem;
+    letter-spacing: -0.01em;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Sticky table header for dense governance tables. */
+  .th-dense {
+    font-size: 0.6875rem;
+    line-height: 1.2;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    font-weight: 600;
+    color: var(--muted-foreground);
+    text-align: left;
+    padding: 0.5rem 0.75rem;
+    background: var(--surface-1);
+    white-space: nowrap;
+  }
+
+  /* Horizontal hairline that reads as a drawn rule, not a box. */
+  .rule {
+    height: 1px;
+    background: var(--hairline);
+  }
+
+  /* Skip link — visible only once focused. */
+  .skip-link {
+    position: absolute;
+    left: 0.75rem;
+    top: -3rem;
+    z-index: 100;
+    border-radius: var(--radius-sm);
+    background: var(--primary);
+    color: var(--primary-foreground);
+    padding: 0.5rem 0.75rem;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    transition: top 0.15s ease;
+  }
+  .skip-link:focus {
+    top: 0.75rem;
+  }
+
+  /* Shimmer used by skeleton primitives. */
+  @keyframes silos-shimmer {
+    0% {
+      transform: translateX(-100%);
+    }
+    100% {
+      transform: translateX(100%);
+    }
+  }
+
+  @keyframes silos-pulse {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.45;
+    }
+  }
 }
 
 /* Cytoscape container default */
 .cy-container {
   width: 100%;
   height: 100%;
-  background-color: var(--background);
+  background-color: var(--surface-1);
+  background-image:
+    linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
+  background-size: 34px 34px;
+}
+
+/* Scrollbars — quiet in both themes. */
+::-webkit-scrollbar {
+  width: 11px;
+  height: 11px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background-color: var(--border);
+  border-radius: 6px;
+  border: 3px solid transparent;
+  background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--muted-foreground);
+  background-clip: content-box;
+}
+
+/* Reduced motion: framer is already handled by <MotionConfig reducedMotion="user">.
+   This covers the CSS-driven shimmer + any third-party transitions. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
 }

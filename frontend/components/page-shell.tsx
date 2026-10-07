@@ -1,17 +1,26 @@
 "use client";
 
+/**
+ * Shell that wraps a route page in:
+ *  - the sticky topbar (which carries the persistent backend banner)
+ *  - a route-keyed page transition
+ *  - a container whose padding and rhythm follow the ACTIVE LAYER
+ *
+ * Density is derived from the route, not passed in, so a page cannot silently
+ * end up with the wrong rhythm:
+ *   Operations -> generous padding, wide gaps, room to breathe
+ *   Governance -> tighter padding, smaller gaps, maximises rows above the fold
+ */
+
 import * as React from "react";
 import { usePathname } from "next/navigation";
 import { Topbar } from "@/components/topbar";
 import { PageTransition } from "@/components/page-transition";
 import { motion } from "framer-motion";
+import { cn } from "@/lib/utils";
+import { layerForPath } from "@/components/nav-config";
 
 /**
- * Shell that wraps every route page in:
- *  - a sticky topbar
- *  - a route-keyed page transition
- *  - a fade-in container with padding
- *
  * Use:
  *   <PageShell title="…" subtitle="…"><div>…</div></PageShell>
  */
@@ -22,23 +31,46 @@ export function PageShell({
   showRunWeave = true,
   children,
   padded = true,
+  eyebrow,
+  /** Override the layer-derived rhythm when a page is a special case. */
+  density,
 }: {
   title: string;
   subtitle?: string;
-  status?: { label: string; tone: "match" | "candidate" | "reduced" | "excluded" | "neutral" };
+  status?: {
+    label: string;
+    tone: "match" | "candidate" | "reduced" | "excluded" | "neutral";
+  };
   showRunWeave?: boolean;
   children: React.ReactNode;
   padded?: boolean;
+  eyebrow?: string;
+  density?: "airy" | "dense";
 }) {
   const pathname = usePathname();
+  const layer = layerForPath(pathname);
+  const mode = density ?? (layer.id === "gov" ? "dense" : "airy");
+
   return (
     <PageTransition routeKey={pathname}>
-      <Topbar title={title} subtitle={subtitle} status={status} showRunWeave={showRunWeave} />
+      <Topbar
+        title={title}
+        subtitle={subtitle}
+        status={status}
+        showRunWeave={showRunWeave}
+        eyebrow={eyebrow}
+      />
       <motion.div
         initial={{ opacity: 0, y: 6 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
-        className={`flex-1 overflow-y-auto ${padded ? "p-6" : ""} space-y-6`}
+        transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+        className={cn(
+          "min-w-0 flex-1",
+          padded &&
+            (mode === "airy"
+              ? "space-y-6 p-4 sm:p-6 lg:space-y-8 lg:p-8"
+              : "space-y-4 p-4 sm:p-5"),
+        )}
       >
         {children}
       </motion.div>

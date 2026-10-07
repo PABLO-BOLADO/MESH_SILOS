@@ -1,7 +1,18 @@
 "use client";
 
+/**
+ * Sticky page header. Three jobs:
+ *   1. Typographic hierarchy — eyebrow (layer · section), big title, subtitle.
+ *   2. Primary action — "Run weave", shown ONLY on the operational layer.
+ *      Governance is read-only by design, so a compliance officer is never
+ *      offered a mutation they should not perform.
+ *   3. Provenance — the persistent backend banner lives here, which means every
+ *      route (including routes owned by other people) shows it.
+ */
+
 import * as React from "react";
-import { Bell, Search, Play } from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
+import { Bell, Play, Search, X } from "lucide-react";
 import { motion } from "framer-motion";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,19 +20,52 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { startWeave, getAuditLog } from "@/lib/api";
+import { cn } from "@/lib/utils";
+import { DataSourceBanner } from "@/components/data-source-notice";
+import {
+  layerAccentClasses,
+  layerForPath,
+  navItemForPath,
+} from "@/components/nav-config";
 
 interface TopbarProps {
   title: string;
   subtitle?: string;
-  status?: { label: string; tone: "match" | "candidate" | "reduced" | "excluded" | "neutral" };
+  status?: {
+    label: string;
+    tone: "match" | "candidate" | "reduced" | "excluded" | "neutral";
+  };
   showRunWeave?: boolean;
+  /** Optional override for the eyebrow line. */
+  eyebrow?: string;
 }
 
-export function Topbar({ title, subtitle, status, showRunWeave = true }: TopbarProps) {
+export function Topbar({
+  title,
+  subtitle,
+  status,
+  showRunWeave = true,
+  eyebrow,
+}: TopbarProps) {
+  const pathname = usePathname();
+  const router = useRouter();
+
   const [running, setRunning] = React.useState(false);
-  const [openNotif, setOpenNotif] = React.useState(false);
-  const [notifEntries, setNotifEntries] = React.useState<Array<{ ts: string; kind: string; summary: string }>>([]);
+  const [query, setQuery] = React.useState("");
+  const [notifOpen, setNotifOpen] = React.useState(false);
+  const [notifEntries, setNotifEntries] = React.useState<
+    Array<{ ts: string; kind: string; summary: string }>
+  >([]);
   const [loadingNotif, setLoadingNotif] = React.useState(false);
+  const notifPanelRef = React.useRef<HTMLDivElement>(null);
+  const notifButtonRef = React.useRef<HTMLButtonElement>(null);
+
+  const layer = layerForPath(pathname);
+  const section = navItemForPath(pathname);
+  const accent = layerAccentClasses(layer.id);
+  // Read-only layer: never offer a mutating action here.
+  const canRunWeave = showRunWeave && layer.id === "ops";
+
   const onRunWeave = React.useCallback(async () => {
     setRunning(true);
     try {
@@ -39,19 +83,26 @@ export function Topbar({ title, subtitle, status, showRunWeave = true }: TopbarP
   }, []);
 
   const onOpenNotif = React.useCallback(async () => {
-    setOpenNotif(true);
+    setNotifOpen(true);
     setLoadingNotif(true);
     try {
       const entries = await getAuditLog();
-      const recent = entries.slice(-15).reverse().map((e) => {
-        const p = e.payload as Record<string, unknown> | undefined;
-        const summary = p
-          ? Object.entries(p).slice(0, 2)
-              .map(([k, v]) => `${k}=${typeof v === "string" ? v.slice(0, 24) : JSON.stringify(v)}`)
-              .join(", ")
-          : "";
-        return { ts: e.ts, kind: e.kind, summary };
-      });
+      const recent = entries
+        .slice(-15)
+        .reverse()
+        .map((e) => {
+          const p = e.payload as Record<string, unknown> | undefined;
+          const summary = p
+            ? Object.entries(p)
+                .slice(0, 2)
+                .map(
+                  ([k, v]) =>
+                    `${k}=${typeof v === "string" ? v.slice(0, 24) : JSON.stringify(v)}`,
+                )
+                .join(", ")
+            : "";
+          return { ts: e.ts, kind: e.kind, summary };
+        });
       setNotifEntries(recent);
     } catch (e) {
       toast.error("Audit log fetch failed", {
@@ -61,83 +112,193 @@ export function Topbar({ title, subtitle, status, showRunWeave = true }: TopbarP
       setLoadingNotif(false);
     }
   }, []);
+
+  // Dismiss the audit popover: Escape anywhere, or a click on the backdrop.
+  React.useEffect(() => {
+    if (!notifOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setNotifOpen(false);
+        notifButtonRef.current?.focus();
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [notifOpen]);
+
+  const onSubmitSearch = React.useCallback(
+    (e: React.FormEvent) => {
+      e.preventDefault();
+      const q = query.trim();
+      router.push(q ? `/results?q=${encodeURIComponent(q)}` : "/results");
+    },
+    [query, router],
+  );
+
   return (
-    <header className="sticky top-0 z-10 border-b bg-background/80 backdrop-blur-sm">
-      <div className="flex h-16 items-center gap-4 px-6">
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2">
-            <h1 className="text-base font-semibold truncate">{title}</h1>
+    <header className="sticky top-14 z-30 border-b bg-background/92 backdrop-blur-md md:top-0">
+      <div className="flex min-h-16 flex-wrap items-center gap-x-4 gap-y-3 px-4 py-3 sm:px-6">
+        <div className="min-w-0 flex-1">
+          <p className="t-label flex items-center gap-1.5 text-muted-foreground">
+            <span aria-hidden className={cn("h-1.5 w-1.5 rounded-full", accent.bg)} />
+            {layer.label}
+            {eyebrow ? ` · ${eyebrow}` : section ? ` · ${section.label}` : ""}
+          </p>
+
+          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+            <h1 className="t-display truncate">{title}</h1>
             {status && (
               <motion.span
                 initial={{ opacity: 0, scale: 0.9 }}
                 animate={{ opacity: 1, scale: 1 }}
                 transition={{ type: "spring", stiffness: 260, damping: 22 }}
               >
-                <Badge variant={status.tone} className="text-[10px] uppercase">
+                <Badge variant={status.tone} className="t-label">
                   {status.label}
                 </Badge>
               </motion.span>
             )}
           </div>
+
           {subtitle && (
-            <p className="text-xs text-muted-foreground truncate">{subtitle}</p>
+            <p className="t-meta mt-1 truncate text-muted-foreground">
+              {subtitle}
+            </p>
           )}
         </div>
-        <div className="hidden lg:flex items-center gap-2 max-w-md flex-1">
-          <div className="relative w-full">
-            <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
-            <Input placeholder="Search silos, columns, evidence…" className="pl-8 h-9" />
+
+        {/* Global search hands off to the crosswalk — the only place a global
+            query is meaningful. Replaces the previous decorative input that
+            never did anything. */}
+        <form
+          role="search"
+          onSubmit={onSubmitSearch}
+          className="order-last w-full lg:order-none lg:w-auto lg:max-w-xs lg:flex-1"
+        >
+          <label htmlFor="global-search" className="sr-only">
+            Search silos, assets and columns
+          </label>
+          <div className="relative">
+            <Search
+              aria-hidden
+              className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
+            />
+            <Input
+              id="global-search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search silos, assets, columns…"
+              className="h-9 pl-8"
+            />
           </div>
-        </div>
-        {showRunWeave && (
-          <motion.div whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.97 }}>
-            <Button
-              size="sm"
-              onClick={onRunWeave}
-              disabled={running}
-              className="hidden md:inline-flex"
-            >
-              <Play className="h-3.5 w-3.5 mr-1.5" />
+        </form>
+
+        {canRunWeave && (
+          <motion.div
+            whileHover={{ scale: 1.02 }}
+            whileTap={{ scale: 0.97 }}
+            className="hidden shrink-0 sm:block"
+          >
+            <Button size="sm" onClick={onRunWeave} disabled={running}>
+              <Play className="h-3.5 w-3.5" aria-hidden />
               {running ? "Starting…" : "Run weave"}
             </Button>
           </motion.div>
         )}
-        <Button variant="ghost" size="icon" aria-label="Notifications" onClick={onOpenNotif}>
-          <Bell className="h-4 w-4" />
-        </Button>
-        <ThemeToggle />
 
-        {openNotif && (
-          <div className="fixed left-1/2 top-20 z-50 w-[480px] max-w-[92vw] -translate-x-1/2 rounded-lg border bg-card p-6 shadow-xl">
-            <div className="flex items-center justify-between mb-1">
-              <h2 className="text-base font-semibold">Recent audit entries</h2>
-              <Button variant="ghost" size="sm" onClick={() => setOpenNotif(false)}>Close</Button>
+        <div className="flex shrink-0 items-center gap-1">
+          <Button
+            ref={notifButtonRef}
+            variant="ghost"
+            size="icon"
+            aria-label="Recent audit entries"
+            aria-expanded={notifOpen}
+            aria-haspopup="dialog"
+            onClick={onOpenNotif}
+          >
+            <Bell className="h-4 w-4" aria-hidden />
+          </Button>
+          <ThemeToggle />
+        </div>
+      </div>
+
+      <DataSourceBanner />
+
+      {notifOpen && (
+        <>
+          <button
+            type="button"
+            aria-label="Close audit entries"
+            onClick={() => {
+              setNotifOpen(false);
+              notifButtonRef.current?.focus();
+            }}
+            className="fixed inset-0 z-40 cursor-default"
+          />
+          <motion.div
+            ref={notifPanelRef}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Recent audit entries"
+            initial={{ opacity: 0, y: -6, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            transition={{ duration: 0.18 }}
+            className="fixed left-1/2 top-28 z-50 w-[30rem] max-w-[92vw] -translate-x-1/2 rounded-xl border bg-popover p-4 shadow-pop"
+          >
+            <div className="mb-1 flex items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold">Recent audit entries</h2>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Close audit entries"
+                onClick={() => {
+                  setNotifOpen(false);
+                  notifButtonRef.current?.focus();
+                }}
+              >
+                <X className="h-4 w-4" aria-hidden />
+              </Button>
             </div>
-            <p className="text-xs text-muted-foreground mb-4">
-              The last 15 orchestrator decisions. Full chain lives in the Audit page.
+            <p className="t-meta mb-3 text-muted-foreground">
+              The last 15 orchestrator decisions. Full chain lives in the Audit
+              page.
             </p>
+
             {loadingNotif ? (
-              <div className="text-sm text-muted-foreground p-8 text-center">Loading…</div>
+              <p className="py-8 text-center text-sm text-muted-foreground">
+                Loading…
+              </p>
             ) : notifEntries.length === 0 ? (
-              <div className="text-sm text-muted-foreground p-8 text-center">
+              <p className="py-8 text-center text-sm text-muted-foreground">
                 No audit entries yet.
-              </div>
+              </p>
             ) : (
-              <ul className="space-y-2 max-h-[60vh] overflow-y-auto">
+              <ul className="max-h-[60vh] space-y-1.5 overflow-y-auto">
                 {notifEntries.map((e, i) => (
-                  <li key={i} className="rounded-md border p-2 text-xs">
+                  <li
+                    key={`${e.ts}-${i}`}
+                    className="rounded-md bg-surface-1 p-2 text-xs"
+                  >
                     <div className="flex items-center justify-between gap-2">
-                      <Badge variant="outline" className="text-[9px] font-mono">{e.kind}</Badge>
-                      <span className="text-[10px] text-muted-foreground">{new Date(e.ts).toLocaleTimeString()}</span>
+                      <Badge variant="outline" className="t-mono">
+                        {e.kind}
+                      </Badge>
+                      <span className="t-mono text-muted-foreground">
+                        {new Date(e.ts).toLocaleTimeString()}
+                      </span>
                     </div>
-                    {e.summary && <div className="font-mono text-[10px] text-muted-foreground mt-1 truncate">{e.summary}</div>}
+                    {e.summary && (
+                      <div className="t-mono mt-1 truncate text-muted-foreground">
+                        {e.summary}
+                      </div>
+                    )}
                   </li>
                 ))}
               </ul>
             )}
-          </div>
-        )}
-      </div>
+          </motion.div>
+        </>
+      )}
     </header>
   );
 }

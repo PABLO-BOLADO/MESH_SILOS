@@ -1,138 +1,441 @@
 "use client";
 
+/**
+ * Two-layer rail.
+ *
+ * Decision — a SEGMENTED LAYER SWITCHER, not a 9-item stacked list.
+ *
+ * Rationale: the two audiences do not want different pages, they want a
+ * different *ordering* of the same nine routes. Stacking all nine (the old
+ * behaviour) makes a compliance officer scroll past five data-steward screens
+ * before reaching the audit log, and makes a steward perceive a 9-step
+ * pipeline that does not exist. A switcher caps the visible list at five items,
+ * makes the audience model explicit before anything is read, and lets each
+ * layer carry its own density. The route still wins on navigation, so a deep
+ * link to /audit always opens with Governance already selected.
+ *
+ * Mobile previously had NO navigation at all (`hidden md:flex`). This file now
+ * renders a sticky bar plus a modal drawer for < md.
+ */
+
 import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { motion } from "framer-motion";
-import {
-  Database, FileSpreadsheet, ShieldCheck, ListChecks, Sparkles, Activity,
-  FileSearch, ScrollText, BarChart3, Settings2, Workflow,
-} from "lucide-react";
+import { AnimatePresence, motion } from "framer-motion";
+import { ArrowUpRight, Menu, X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
+import { DataSourcePill } from "@/components/data-source-notice";
+import {
+  LAYERS,
+  SECONDARY_NAV,
+  isItemActive,
+  layerAccentClasses,
+  layerForPathOrNull,
+  type LayerDef,
+  type LayerId,
+} from "@/components/nav-config";
 
-interface NavItem {
-  href: string;
-  label: string;
-  description: string;
-  icon: React.ComponentType<{ className?: string }>;
-  group: "Project" | "Evidence" | "Compliance";
+const STORAGE_KEY = "silos.layer";
+
+function readStoredLayer(): LayerId | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const v = window.localStorage.getItem(STORAGE_KEY);
+    return v === "ops" || v === "gov" ? v : null;
+  } catch {
+    return null;
+  }
 }
-
-const navItems: NavItem[] = [
-  { href: "/", label: "Overview", description: "Project KPIs at a glance", icon: Activity, group: "Project" },
-  { href: "/silos", label: "Silos", description: "Registered data sources", icon: Database, group: "Project" },
-  { href: "/intake", label: "Intake", description: "Knowledge Framework wizard", icon: Workflow, group: "Project" },
-  { href: "/map", label: "Evidence map", description: "Interactive graph of every match", icon: FileSearch, group: "Evidence" },
-  { href: "/results", label: "Results", description: "Promoted crosswalk table", icon: FileSpreadsheet, group: "Evidence" },
-  { href: "/review", label: "Review queue", description: "Manual accept / reject", icon: ListChecks, group: "Evidence" },
-  { href: "/artifacts", label: "Artefacts", description: "Downloadable outputs", icon: Sparkles, group: "Evidence" },
-  { href: "/compliance", label: "Compliance", description: "RGPD · EU AI Act · ENS", icon: ShieldCheck, group: "Compliance" },
-  { href: "/audit", label: "Audit log", description: "Signed decision trail", icon: ScrollText, group: "Compliance" },
-  { href: "/observability", label: "Observability", description: "Job runs, errors, traces", icon: BarChart3, group: "Compliance" },
-];
-
-const groupContainer = {
-  hidden: { opacity: 0 },
-  show: { opacity: 1, transition: { staggerChildren: 0.04, delayChildren: 0.05 } },
-};
-const groupItem = {
-  hidden: { opacity: 0, x: -6 },
-  show: { opacity: 1, x: 0, transition: { type: "spring", stiffness: 280, damping: 24 } },
-};
 
 export function Sidebar() {
   const pathname = usePathname();
-  const groups = Array.from(new Set(navItems.map((i) => i.group)));
+  const [drawerOpen, setDrawerOpen] = React.useState(false);
+  const [storedLayer] = React.useState<LayerId | null>(readStoredLayer);
+  const menuButtonRef = React.useRef<HTMLButtonElement>(null);
+  const drawerRef = React.useRef<HTMLDivElement>(null);
+  const closeButtonRef = React.useRef<HTMLButtonElement>(null);
+
+  /**
+   * Layer selection is PURELY DERIVED — no effect, no cascading render:
+   *
+   *   1. The route always wins by default, so a deep link to /audit opens on
+   *      Governance and a deep link to / opens on Operations.
+   *   2. An explicit switcher press overrides that, but only until the operator
+   *      navigates: every nav link calls `onNavigate`, which clears the
+   *      override so the destination route re-asserts its own layer.
+   *   3. `storedLayer` (read once, lazily) only decides what a route that maps
+   *      to no layer — /intake, unknown URLs — falls back to.
+   */
+  const [override, setOverride] = React.useState<LayerId | null>(null);
+  const layer: LayerId =
+    override ??
+    layerForPathOrNull(pathname)?.id ??
+    storedLayer ??
+    "ops";
+  const activeLayer: LayerDef = LAYERS.find((l) => l.id === layer) ?? LAYERS[0];
+
+  const chooseLayer = React.useCallback((next: LayerId) => {
+    setOverride(next);
+    try {
+      window.localStorage.setItem(STORAGE_KEY, next);
+    } catch {
+      /* private mode — preference simply will not persist */
+    }
+  }, []);
+
+  // Navigation re-asserts the route's layer. Done in the link's click handler
+  // rather than in an effect so the drawer also closes on the same tap.
+  const onNavigate = React.useCallback(() => {
+    setOverride(null);
+    setDrawerOpen(false);
+  }, []);
+
+  // Drawer: escape to close, scroll lock, focus in / back out.
+  React.useEffect(() => {
+    if (!drawerOpen) return;
+
+    const menuButton = menuButtonRef.current;
+    const previouslyFocused = document.activeElement as HTMLElement | null;
+    const { overflow } = document.body.style;
+    document.body.style.overflow = "hidden";
+    closeButtonRef.current?.focus();
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        setDrawerOpen(false);
+        return;
+      }
+      if (e.key !== "Tab") return;
+      // Minimal focus trap: keep Tab inside the drawer.
+      const root = drawerRef.current;
+      if (!root) return;
+      const focusables = Array.from(
+        root.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input, select, textarea, [tabindex]:not([tabindex="-1"])',
+        ),
+      ).filter((el) => el.offsetParent !== null);
+      if (focusables.length === 0) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown, true);
+      document.body.style.overflow = overflow;
+      (previouslyFocused ?? menuButton)?.focus?.();
+    };
+  }, [drawerOpen]);
 
   return (
-    <aside className="hidden md:flex md:w-72 md:flex-col md:border-r md:bg-card md:sticky md:top-0 md:h-screen">
-      <motion.div
-        initial={{ opacity: 0, y: -8 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
-        className="flex h-16 items-center gap-2 border-b px-5"
-      >
-        <motion.div
-          whileHover={{ rotate: -8, scale: 1.05 }}
-          whileTap={{ scale: 0.94 }}
-          transition={{ type: "spring", stiffness: 400, damping: 20 }}
-          className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary text-primary-foreground font-bold"
-        >
-          S
-        </motion.div>
-        <div className="flex flex-col">
-          <span className="text-sm font-semibold leading-tight">SILOS</span>
-          <span className="text-[10px] text-muted-foreground leading-tight">Local-first silo mapping</span>
-        </div>
-      </motion.div>
-      <nav className="flex-1 overflow-y-auto px-3 py-4">
-        {groups.map((group, gi) => (
-          <motion.div
-            key={group}
-            variants={groupContainer}
-            initial="hidden"
-            animate="show"
-            transition={{ delay: gi * 0.05 }}
-            className={cn("space-y-1", gi > 0 && "mt-6")}
+    <>
+      {/* ---------------------------------------------------------------- *
+       * Mobile bar (< md) — the navigation that used to be missing entirely.
+       * ---------------------------------------------------------------- */}
+      <div className="md:hidden">
+        <div className="sticky top-0 z-40 flex h-14 items-center gap-2 border-b bg-background/95 px-3 backdrop-blur-sm">
+          <button
+            ref={menuButtonRef}
+            type="button"
+            onClick={() => setDrawerOpen(true)}
+            aria-expanded={drawerOpen}
+            aria-haspopup="dialog"
+            aria-label="Open navigation"
+            className={cn(
+              "inline-flex h-9 w-9 items-center justify-center rounded-md border border-hairline",
+              "bg-surface-2 transition-colors hover:bg-surface-3",
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+            )}
           >
-            <h3 className="px-3 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-              {group}
-            </h3>
-            {navItems.filter((i) => i.group === group).map((item) => {
-              const Icon = item.icon;
-              const active = pathname === item.href || (item.href !== "/" && pathname.startsWith(item.href));
-              return (
-                <motion.div key={item.href} variants={groupItem} layout="position">
-                  <Link
-                    href={item.href}
-                    className={cn(
-                      "relative flex items-start gap-3 rounded-md px-3 py-2 text-sm transition-colors",
-                      active
-                        ? "text-foreground font-medium"
-                        : "text-muted-foreground hover:bg-accent hover:text-foreground"
-                    )}
-                  >
-                    {active && (
-                      <motion.span
-                        layoutId="sidebar-active"
-                        className="absolute inset-0 rounded-md bg-primary/10"
-                        transition={{ type: "spring", stiffness: 320, damping: 30 }}
-                      />
-                    )}
-                    <Icon
-                      className={cn(
-                        "mt-0.5 h-4 w-4 shrink-0 relative z-[1]",
-                        active ? "text-primary" : "text-muted-foreground"
-                      )}
-                    />
-                    <div className="flex flex-col relative z-[1]">
-                      <span className="leading-tight">{item.label}</span>
-                      <span className="text-[11px] text-muted-foreground leading-tight">{item.description}</span>
-                    </div>
-                  </Link>
-                </motion.div>
-              );
-            })}
-          </motion.div>
-        ))}
-      </nav>
-      <Separator />
-      <div className="px-5 py-3 text-[11px] text-muted-foreground space-y-1">
-        <div className="flex items-center justify-between">
-          <span>Mode</span>
-          <Badge variant="outline" className="text-[10px]">Steward</Badge>
-        </div>
-        <div className="flex items-center justify-between">
-          <span>Air-gap</span>
-          <Badge variant="match" className="text-[10px]">enforced</Badge>
-        </div>
-        <div className="flex items-center justify-between">
-          <span>Version</span>
-          <code className="text-[10px]">0.1.0</code>
+            <Menu className="h-4 w-4" aria-hidden />
+          </button>
+
+          <div className="flex min-w-0 flex-1 flex-col">
+            <span className="t-label truncate">SILOS</span>
+            <span className="t-mono truncate text-muted-foreground">
+              {activeLayer.short}
+            </span>
+          </div>
+
+          <DataSourcePill className="max-w-[45%] shrink-0" />
         </div>
       </div>
-    </aside>
+
+      {/* Modal drawer for < md. */}
+      <AnimatePresence>
+        {drawerOpen && (
+          <div className="md:hidden">
+            <motion.button
+              type="button"
+              aria-label="Close navigation"
+              onClick={() => setDrawerOpen(false)}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.18 }}
+              className="fixed inset-0 z-50 cursor-default bg-foreground/40 backdrop-blur-[2px]"
+            />
+            <motion.div
+              ref={drawerRef}
+              role="dialog"
+              aria-modal="true"
+              aria-label="Site navigation"
+              initial={{ x: "-100%" }}
+              animate={{ x: 0 }}
+              exit={{ x: "-100%" }}
+              transition={{ type: "spring", stiffness: 320, damping: 34 }}
+              className="fixed inset-y-0 left-0 z-50 flex w-[86vw] max-w-[19rem] flex-col border-r bg-card shadow-pop"
+            >
+              <div className="flex h-14 shrink-0 items-center justify-between gap-2 border-b px-4">
+                <span className="t-label">Navigation</span>
+                <button
+                  ref={closeButtonRef}
+                  type="button"
+                  onClick={() => setDrawerOpen(false)}
+                  aria-label="Close navigation"
+                  className={cn(
+                    "inline-flex h-8 w-8 items-center justify-center rounded-md",
+                    "transition-colors hover:bg-accent",
+                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+                  )}
+                >
+                  <X className="h-4 w-4" aria-hidden />
+                </button>
+              </div>
+              <div className="min-h-0 flex-1 overflow-y-auto">
+                <RailBody
+                  layer={layer}
+                  onChooseLayer={chooseLayer}
+                  onNavigate={onNavigate}
+                  pathname={pathname}
+                  layoutScope="drawer"
+                />
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* ---------------------------------------------------------------- *
+       * Desktop rail (>= md)
+       * ---------------------------------------------------------------- */}
+      <aside
+        aria-label="Primary"
+        className="sticky top-0 hidden h-screen w-[16.5rem] shrink-0 flex-col border-r bg-card md:flex"
+      >
+        <div className="flex h-14 shrink-0 items-center gap-2.5 border-b px-4">
+          <span
+            aria-hidden
+            className="flex h-8 w-8 items-center justify-center rounded-md bg-primary text-sm font-bold text-primary-foreground"
+          >
+            S
+          </span>
+          <div className="flex min-w-0 flex-col">
+            <span className="t-label">SILOS</span>
+            <span className="t-mono truncate text-muted-foreground">
+              local-first mapping
+            </span>
+          </div>
+        </div>
+
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <RailBody
+            layer={layer}
+            onChooseLayer={chooseLayer}
+            onNavigate={onNavigate}
+            pathname={pathname}
+            layoutScope="rail"
+          />
+        </div>
+      </aside>
+    </>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+
+interface RailBodyProps {
+  layer: LayerId;
+  onChooseLayer: (next: LayerId) => void;
+  /** Called on every nav link activation: clears the switcher override so the
+   *  destination route re-asserts its own layer, and closes the drawer. */
+  onNavigate: () => void;
+  pathname: string;
+  layoutScope: "rail" | "drawer";
+}
+
+function RailBody({
+  layer,
+  onChooseLayer,
+  onNavigate,
+  pathname,
+  layoutScope,
+}: RailBodyProps) {
+  const active = LAYERS.find((l) => l.id === layer) ?? LAYERS[0];
+  const accent = layerAccentClasses(active.id);
+  const activeIndicatorId =
+    layoutScope === "rail" ? "nav-active-rail" : "nav-active-drawer";
+
+  return (
+    <div className="flex min-h-full flex-col">
+      <nav aria-label="Workspace" className="px-3 pt-4">
+        {/* Layer switcher — the whole point of the redesign. */}
+        <div
+          role="group"
+          aria-label="Workspace layer"
+          className="relative grid grid-cols-2 gap-1 rounded-lg bg-surface-1 p-1"
+        >
+          {LAYERS.map((l) => {
+            const selected = l.id === layer;
+            const a = layerAccentClasses(l.id);
+            return (
+              <button
+                key={l.id}
+                type="button"
+                onClick={() => onChooseLayer(l.id)}
+                aria-pressed={selected}
+                title={`${l.label} — ${l.question}`}
+                className={cn(
+                  "relative isolate rounded-md px-2 py-1.5 text-xs font-semibold transition-colors",
+                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-1",
+                  selected ? cn("text-foreground") : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {selected && (
+                  <motion.span
+                    layoutId={`layer-pill-${layoutScope}`}
+                    transition={{ type: "spring", stiffness: 380, damping: 32 }}
+                    className={cn(
+                      "absolute inset-0 -z-10 rounded-md bg-surface-3 shadow-panel",
+                      a.border,
+                      "border",
+                    )}
+                  />
+                )}
+                <span className="flex items-center justify-center gap-1.5">
+                  <span
+                    aria-hidden
+                    className={cn(
+                      "h-1.5 w-1.5 shrink-0 rounded-full",
+                      selected ? a.bg : "bg-muted-foreground/40",
+                    )}
+                  />
+                  {l.label}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* The question this layer answers — makes the split legible without
+            reading a single nav item. */}
+        <p className="mt-3 px-1 text-[11px] leading-snug text-muted-foreground">
+          <span className="font-semibold text-foreground">{active.audience}</span>
+          <br />
+          {active.question}
+        </p>
+      </nav>
+
+      <nav aria-label={`${active.label} sections`} className="mt-4 flex-1 px-3">
+        <ul className="space-y-0.5">
+          {active.items.map((item) => {
+            const isActive = isItemActive(pathname, item.href);
+            const Icon = item.icon;
+            return (
+              <li key={item.href}>
+                <Link
+                  href={item.href}
+                  onClick={onNavigate}
+                  aria-current={isActive ? "page" : undefined}
+                  className={cn(
+                    "group relative flex items-start gap-2.5 rounded-md py-2 pl-3 pr-2 transition-colors",
+                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card",
+                    isActive
+                      ? "bg-surface-3 font-medium text-foreground shadow-panel"
+                      : "text-muted-foreground hover:bg-surface-1 hover:text-foreground",
+                  )}
+                >
+                  {isActive && (
+                    <motion.span
+                      layoutId={activeIndicatorId}
+                      transition={{ type: "spring", stiffness: 340, damping: 30 }}
+                      aria-hidden
+                      className={cn(
+                        "absolute inset-y-1 left-0 w-[3px] rounded-r-full",
+                        accent.rail,
+                      )}
+                    />
+                  )}
+                  <Icon
+                    aria-hidden
+                    className={cn(
+                      "mt-0.5 h-4 w-4 shrink-0",
+                      isActive ? accent.text : "text-muted-foreground",
+                    )}
+                  />
+                  <span className="flex min-w-0 flex-col">
+                    <span className="truncate text-sm leading-tight">
+                      {item.label}
+                    </span>
+                    <span className="truncate text-[11px] leading-tight text-muted-foreground">
+                      {item.description}
+                    </span>
+                  </span>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </nav>
+
+      <div className="mt-4 px-3">
+        <Separator />
+        <ul className="space-y-0.5 py-3">
+          {SECONDARY_NAV.map((item) => {
+            const isActive = isItemActive(pathname, item.href);
+            const Icon = item.icon;
+            return (
+              <li key={item.href}>
+                <Link
+                  href={item.href}
+                  onClick={onNavigate}
+                  aria-current={isActive ? "page" : undefined}
+                  className={cn(
+                    "flex items-center gap-2 rounded-md px-2 py-1.5 text-xs transition-colors",
+                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card",
+                    isActive
+                      ? "bg-surface-3 font-medium text-foreground"
+                      : "text-muted-foreground hover:bg-surface-1 hover:text-foreground",
+                  )}
+                >
+                  <Icon aria-hidden className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">{item.label}</span>
+                  <ArrowUpRight aria-hidden className="ml-auto h-3 w-3 opacity-50" />
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+
+      <div className="mt-auto space-y-2 border-t px-3 py-3">
+        <DataSourcePill className="w-full" />
+        <dl className="grid grid-cols-2 gap-x-2 gap-y-1 text-[11px]">
+          <dt className="text-muted-foreground">Air-gap</dt>
+          <dd className="text-right font-medium text-[var(--match)]">enforced</dd>
+          <dt className="text-muted-foreground">Licence</dt>
+          <dd className="t-mono text-right">EUPL-1.2</dd>
+        </dl>
+      </div>
+    </div>
   );
 }

@@ -1,199 +1,344 @@
 "use client";
 
+/**
+ * Evidence map — step 3 of the OPERATIONS layer.
+ *
+ * Fixes a pre-existing build break: `getPairs()` returns
+ * `{ items, total, offset, limit }` and the old file assigned it straight to a
+ * `CandidatePair[]` state.
+ */
+
 import * as React from "react";
-import { Topbar } from "@/components/topbar";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { EvidenceMap } from "@/components/evidence-map";
-import type { EvidenceMapHandle } from "@/components/evidence-map";
-import { getPairs, submitReview } from "@/lib/api";
-import type { CandidatePair } from "@/lib/types";
-import { RefreshCcw, Search, Maximize2 } from "lucide-react";
-import { Input } from "@/components/ui/input";
+import {
+  Maximize2,
+  Network,
+  RefreshCw,
+  Search,
+  Waypoints,
+} from "lucide-react";
 import { toast } from "sonner";
 
+import { PageShell } from "@/components/page-shell";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/empty-state";
+import { ErrorState } from "@/components/ui/error-state";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
+import { EvidenceMap } from "@/components/evidence-map";
+import type { EvidenceMapHandle } from "@/components/evidence-map";
+import { DataSourceCallout } from "@/components/data-source-notice";
+import { useResource } from "@/components/use-resource";
+import { getPairs, submitReview } from "@/lib/api";
+
+interface NodeKey {
+  silo: string;
+  asset: string;
+  column: string;
+}
+
 export default function MapPage() {
-  const [pairs, setPairs] = React.useState<CandidatePair[]>([]);
-  const [silo, setSilo] = React.useState<string>("__all__");
-  const [selected, setSelected] = React.useState<{ silo: string; asset: string; column: string } | null>(null);
-  const [loading, setLoading] = React.useState(true);
+  const res = useResource<Awaited<ReturnType<typeof getPairs>>>(
+    () => getPairs(),
+    [],
+  );
+  const [silo, setSilo] = React.useState("__all__");
+  const [selected, setSelected] = React.useState<NodeKey | null>(null);
   const [search, setSearch] = React.useState("");
+  const [matchCount, setMatchCount] = React.useState<number | null>(null);
   const mapRef = React.useRef<EvidenceMapHandle>(null);
 
-  React.useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    getPairs().then((p) => {
-      if (!cancelled) {
-        setPairs(p);
-        setLoading(false);
-      }
-    });
-    return () => { cancelled = true; };
-  }, []);
+  const pairs = React.useMemo(() => res.data?.items ?? [], [res.data]);
 
   const silos = React.useMemo(() => {
     const set = new Set<string>();
-    for (const p of pairs) { set.add(p.left.silo); set.add(p.right.silo); }
+    for (const p of pairs) {
+      set.add(p.left.silo);
+      set.add(p.right.silo);
+    }
     return [...set].sort();
   }, [pairs]);
 
-  const visiblePairs = React.useMemo(() => {
-    if (silo === "__all__") return pairs;
-    return pairs.filter((p) => p.left.silo === silo || p.right.silo === silo);
-  }, [pairs, silo]);
+  const visiblePairs = React.useMemo(
+    () =>
+      silo === "__all__"
+        ? pairs
+        : pairs.filter((p) => p.left.silo === silo || p.right.silo === silo),
+    [pairs, silo],
+  );
 
-  // Find the matching counterpart of a selected node.
   const relatedPairs = React.useMemo(() => {
     if (!selected) return [];
     return pairs.filter(
       (p) =>
-        (p.left.silo === selected.silo && p.left.asset === selected.asset && p.left.column === selected.column) ||
-        (p.right.silo === selected.silo && p.right.asset === selected.asset && p.right.column === selected.column),
+        (p.left.silo === selected.silo &&
+          p.left.asset === selected.asset &&
+          p.left.column === selected.column) ||
+        (p.right.silo === selected.silo &&
+          p.right.asset === selected.asset &&
+          p.right.column === selected.column),
     );
   }, [pairs, selected]);
 
-  const onDecide = React.useCallback(async (decision: "accept" | "reject" | "unsure") => {
-    if (relatedPairs.length === 0) return;
-    const p = relatedPairs[0];
-    try {
-      await submitReview(
-        `${p.left.silo}.${p.left.asset}.${p.left.column}<->${p.right.silo}.${p.right.asset}.${p.right.column}`,
-        decision,
-      );
-      toast.success(`Pair ${decision}ed`, {
-        description: `${p.left.column} ↔ ${p.right.column}`,
-      });
-    } catch (e) {
-      toast.error("Review not submitted", {
-        description: e instanceof Error ? e.message : String(e),
-      });
+  const runSearch = React.useCallback(() => {
+    const q = search.trim();
+    if (!q) {
+      mapRef.current?.clearSearch();
+      setMatchCount(null);
+      return;
     }
-  }, [relatedPairs]);
+    setMatchCount(mapRef.current?.search(q) ?? 0);
+  }, [search]);
+
+  const onDecide = React.useCallback(
+    async (decision: "accept" | "reject" | "unsure") => {
+      const p = relatedPairs[0];
+      if (!p) return;
+      try {
+        await submitReview(
+          `${p.left.silo}.${p.left.asset}.${p.left.column}<->${p.right.silo}.${p.right.asset}.${p.right.column}`,
+          decision,
+        );
+        toast.success(`Pair ${decision === "accept" ? "accepted" : decision === "reject" ? "rejected" : "flagged"}`, {
+          description: `${p.left.column} ↔ ${p.right.column} — written to the audit log.`,
+        });
+      } catch (e) {
+        toast.error("Review not submitted", {
+          description: e instanceof Error ? e.message : String(e),
+        });
+      }
+    },
+    [relatedPairs],
+  );
+
+  const hasSelection = !!selected && relatedPairs.length > 0;
 
   return (
-    <>
-      <Topbar
-        title="Evidence map"
-        subtitle="Interactive graph of every match decision the orchestrator produced."
-        status={{ label: loading ? "loading" : `${visiblePairs.length} visible`, tone: "match" }}
-      />
-      <div className="flex-1 p-6">
-        <div className="grid grid-cols-1 xl:grid-cols-[1fr_360px] gap-4 h-[calc(100vh-9.5rem)]">
-          <div className="flex flex-col gap-3 min-h-0">
-            <div className="flex items-center gap-3">
-              <Select value={silo} onValueChange={setSilo}>
-                <SelectTrigger className="w-[200px]">
-                  <SelectValue placeholder="Filter by silo" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="__all__">All silos</SelectItem>
-                  {silos.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}
-                </SelectContent>
-              </Select>
-              <div className="flex-1" />
-              <Input
-                value={search}
-                onChange={(e) => { setSearch(e.target.value); mapRef.current?.search(e.target.value); }}
-                placeholder="Search nodes…"
-                className="h-8 w-[180px] text-xs"
-              />
-              <Button variant="outline" size="sm"
-                      onClick={() => mapRef.current?.search(search)}
-                      disabled={!search.trim()}>
-                <Search className="h-3.5 w-3.5" /> Search
-              </Button>
-              <Button variant="outline" size="sm" onClick={() => mapRef.current?.fit()}>
-                <Maximize2 className="h-3.5 w-3.5" /> Fit
-              </Button>
-              <Button variant="outline" size="sm" onClick={() => location.reload()}><RefreshCcw className="h-3.5 w-3.5" /> Refresh</Button>
-            </div>
-            <div className="flex-1 min-h-0">
-              {loading ? (
-                <div className="grid place-items-center h-full rounded-lg border bg-card text-sm text-muted-foreground">
-                  Loading evidence graph…
-                </div>
-              ) : (
-                <EvidenceMap ref={mapRef} pairs={visiblePairs} highlightSilo={silo === "__all__" ? undefined : silo} onSelect={setSelected} />
-              )}
-            </div>
+    <PageShell
+      title="Evidence map"
+      subtitle="Every match decision the orchestrator produced, as a graph you can interrogate."
+      status={
+        res.loading
+          ? { label: "loading", tone: "neutral" }
+          : {
+              label: `${visiblePairs.length} edges`,
+              tone: visiblePairs.length ? "match" : "neutral",
+            }
+      }
+      eyebrow="Evidence"
+      padded={false}
+    >
+      <div className="flex flex-col gap-4 p-4 sm:p-6">
+        <DataSourceCallout />
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Select value={silo} onValueChange={setSilo}>
+            <SelectTrigger className="w-[13rem]" aria-label="Filter the graph by silo">
+              <SelectValue placeholder="All silos" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__all__">All silos</SelectItem>
+              {silos.map((s) => (
+                <SelectItem key={s} value={s} className="t-mono">
+                  {s}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+
+          <div className="flex min-w-[12rem] flex-1 items-center gap-2">
+            <label htmlFor="map-search" className="sr-only">
+              Search nodes in the graph
+            </label>
+            <Input
+              id="map-search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") runSearch();
+              }}
+              placeholder="Search nodes…"
+              className="t-mono"
+            />
+            <Button variant="outline" size="sm" onClick={runSearch} disabled={!search.trim()}>
+              <Search aria-hidden className="h-3.5 w-3.5" />
+              <span className="sr-only sm:not-sr-only">Find</span>
+            </Button>
           </div>
 
-          <aside className="space-y-3 overflow-y-auto pr-1">
+          {matchCount !== null && (
+            <span className="t-mono text-muted-foreground" role="status">
+              {matchCount} node{matchCount === 1 ? "" : "s"} matched
+            </span>
+          )}
+
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => mapRef.current?.fit()}
+            disabled={!visiblePairs.length}
+          >
+            <Maximize2 aria-hidden className="h-3.5 w-3.5" />
+            Fit
+          </Button>
+          <Button variant="outline" size="sm" onClick={res.reload} disabled={res.loading}>
+            <RefreshCw aria-hidden className="h-3.5 w-3.5" />
+            <span className="sr-only sm:not-sr-only">Refresh</span>
+          </Button>
+        </div>
+
+        <div className="grid min-h-0 grid-cols-1 gap-4 xl:h-[calc(100dvh-15rem)] xl:min-h-[28rem] xl:grid-cols-[minmax(0,1fr)_21rem]">
+          <div className="min-h-[24rem] xl:min-h-0">
+            {res.error ? (
+              <ErrorState message={res.error} onRetry={res.reload} />
+            ) : res.loading ? (
+              <Skeleton variant="block" className="h-full min-h-[24rem]" />
+            ) : visiblePairs.length === 0 ? (
+              <EmptyState
+                icon={Network}
+                title="Nothing to draw yet"
+                description={
+                  silo === "__all__"
+                    ? "Run a weave from the top bar to produce evidence, or register a silo first."
+                    : "No evidence touches this silo. Clear the filter to see the whole graph."
+                }
+              />
+            ) : (
+              <EvidenceMap
+                ref={mapRef}
+                pairs={visiblePairs}
+                highlightSilo={silo === "__all__" ? undefined : silo}
+                onSelect={setSelected}
+                height="100%"
+              />
+            )}
+          </div>
+
+          <aside aria-label="Selected node" className="space-y-4 xl:overflow-y-auto">
             <Card>
-              <CardHeader>
-                <CardTitle className="text-sm">Selection</CardTitle>
-                <CardDescription>Click a node to see its matches.</CardDescription>
+              <CardHeader className="pb-2">
+                <CardTitle>Selection</CardTitle>
               </CardHeader>
-              <CardContent className="space-y-2 text-xs">
+              <CardContent className="space-y-2">
                 {!selected ? (
-                  <p className="text-muted-foreground">No node selected. Click any column node in the graph.</p>
+                  <p className="t-meta text-muted-foreground">
+                    Click any column node in the graph to see the pairs it took
+                    part in.
+                  </p>
                 ) : (
                   <>
-                    <Row label="Silo" value={selected.silo} />
-                    <Row label="Asset" value={selected.asset} />
-                    <Row label="Column" value={selected.column} mono />
-                    <div className="pt-2 border-t mt-2">
-                      <div className="font-medium mb-1.5">Matches ({relatedPairs.length})</div>
-                      <ul className="space-y-1.5">
-                        {relatedPairs.map((p, i) => {
-                          const other = (p.left.silo === selected.silo && p.left.column === selected.column) ? p.right : p.left;
-                          return (
-                            <li key={i} className="rounded-md border p-2 bg-background">
-                              <div className="flex items-center justify-between gap-2">
-                                <code className="text-[11px] truncate">{other.silo}.{other.asset}.{other.column}</code>
-                                <Badge variant={p.promotion === "MATCH" ? "match" : p.promotion === "CANDIDATE_LIKELY" ? "candidate" : "neutral"} className="text-[9px]">
-                                  {p.promotion}
-                                </Badge>
-                              </div>
-                              <div className="text-muted-foreground mt-1 text-[11px]">{p.evidence[0]?.rationale || "—"}</div>
-                            </li>
-                          );
-                        })}
-                      </ul>
+                    <dl className="space-y-1">
+                      <Row label="Silo" value={selected.silo} />
+                      <Row label="Asset" value={selected.asset} />
+                      <Row label="Column" value={selected.column} />
+                    </dl>
+                    <div className="border-t pt-3">
+                      <p className="t-label mb-2 text-muted-foreground">
+                        Matches ({relatedPairs.length})
+                      </p>
+                      {relatedPairs.length === 0 ? (
+                        <p className="t-meta text-muted-foreground">
+                          This column produced no matches.
+                        </p>
+                      ) : (
+                        <ul className="space-y-1.5">
+                          {relatedPairs.map((p, i) => {
+                            const other =
+                              p.left.silo === selected.silo &&
+                              p.left.column === selected.column
+                                ? p.right
+                                : p.left;
+                            return (
+                              <li
+                                key={i}
+                                className="rounded-md bg-surface-1 p-2"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <code className="t-mono min-w-0 flex-1 truncate">
+                                    {other.silo}.{other.asset}.{other.column}
+                                  </code>
+                                  <Badge
+                                    size="sm"
+                                    variant={
+                                      p.promotion === "MATCH"
+                                        ? "match"
+                                        : p.promotion === "CANDIDATE_LIKELY"
+                                          ? "candidate"
+                                          : "neutral"
+                                    }
+                                  >
+                                    {p.promotion}
+                                  </Badge>
+                                </div>
+                                <p className="t-meta mt-1 line-clamp-2 text-muted-foreground">
+                                  {p.evidence[0]?.rationale || "—"}
+                                </p>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      )}
                     </div>
                   </>
                 )}
               </CardContent>
             </Card>
 
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-sm">Promote / reject</CardTitle>
-                <CardDescription>Reviewer actions are written to the signed audit log.</CardDescription>
+            <Card tone="well">
+              <CardHeader className="pb-2">
+                <CardTitle>Promote / reject</CardTitle>
               </CardHeader>
               <CardContent className="space-y-2">
-                <Button className="w-full" size="sm" disabled={!selected || relatedPairs.length === 0}
-                        onClick={() => onDecide("accept")}>
+                <Button
+                  className="w-full"
+                  size="sm"
+                  disabled={!hasSelection}
+                  onClick={() => onDecide("accept")}
+                >
                   Accept selected
                 </Button>
-                <Button variant="outline" className="w-full" size="sm" disabled={!selected || relatedPairs.length === 0}
-                        onClick={() => onDecide("reject")}>
+                <Button
+                  variant="outline"
+                  className="w-full"
+                  size="sm"
+                  disabled={!hasSelection}
+                  onClick={() => onDecide("reject")}
+                >
                   Reject selected
                 </Button>
-                <Button variant="ghost" className="w-full" size="sm" disabled={!selected || relatedPairs.length === 0}
-                        onClick={() => onDecide("unsure")}>
+                <Button
+                  variant="ghost"
+                  className="w-full"
+                  size="sm"
+                  disabled={!hasSelection}
+                  onClick={() => onDecide("unsure")}
+                >
                   Mark needs-review
                 </Button>
-                <p className="text-[10px] text-muted-foreground pt-1">
-                  Decisions are written to the signed audit log.
+                <p className="t-mono pt-1 text-muted-foreground">
+                  Written to the signed audit log.
                 </p>
               </CardContent>
             </Card>
+
+            <p className="flex items-start gap-1.5 text-[11px] text-muted-foreground">
+              <Waypoints aria-hidden className="mt-0.5 h-3 w-3 shrink-0" />
+              Edge thickness encodes score; the legend is drawn on the canvas.
+            </p>
           </aside>
         </div>
       </div>
-    </>
+    </PageShell>
   );
 }
 
-function Row({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
+function Row({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex items-center justify-between gap-2">
-      <span className="text-muted-foreground">{label}</span>
-      <span className={mono ? "font-mono text-[11px]" : "font-medium truncate max-w-[180px]"}>{value}</span>
+    <div className="flex items-baseline justify-between gap-3">
+      <dt className="t-label shrink-0 text-muted-foreground">{label}</dt>
+      <dd className="t-mono min-w-0 truncate text-right">{value}</dd>
     </div>
   );
 }
