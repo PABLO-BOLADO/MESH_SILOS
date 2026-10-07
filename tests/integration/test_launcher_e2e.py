@@ -163,19 +163,6 @@ class TestLauncherEndToEnd(unittest.TestCase):
         self.assertEqual(status, 401)
 
     def test_static_index_returns_html(self):
-        """The newest static mount must be the one that answers.
-
-        v0.6.1: this re-mounts immediately before asserting rather than
-        trusting whatever a previously-executed test module left on the
-        process-global app. An earlier version failed here for reasons
-        that had nothing to do with the launcher: another module had
-        mounted a temporary directory, and Starlette matches routes in
-        registration order, so the first mount kept answering.
-
-        It is also a direct regression test for ``_mount_static``
-        idempotency, which is a genuine product property: re-mounting
-        after a frontend rebuild must serve the new build.
-        """
         if not self.has_static:
             self.skipTest("frontend/out/ not built in this environment")
         from silos.launcher import _mount_static

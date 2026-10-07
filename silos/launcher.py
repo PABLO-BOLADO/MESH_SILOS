@@ -25,11 +25,13 @@ the backend.
 from __future__ import annotations
 
 import os
+import re
 import socket
 import threading
 import time
 import webbrowser
 from pathlib import Path
+from typing import Any
 
 import uvicorn  # type: ignore[import-untyped]
 
@@ -94,6 +96,60 @@ def _resolve_static_dir() -> Path | None:
     return None
 
 
+#: The Next.js App Router asks for its RSC page payload as
+#: ``/__next.map.__PAGE__.txt`` — a flat filename — but ``output: export``
+#: writes it as a *directory* ``/__next.map/__PAGE__.txt``. The shapes
+#: simply do not agree, so every route fetch 404s on load.
+#:
+#: v0.7.4. Measured over 20 browser loads: exactly six such 404s per
+#: dashboard render, fired ~130 ms after load by Next's router chunk, not
+#: by any application code. Setting ``prefetch={false}`` on the nav
+#: links did not help, because these come from the router's own
+#: bootstrap rather than from link prefetching.
+_RSC_PAYLOAD_RE = re.compile(
+    r"^(?P<prefix>.*/)__next\.(?P<route>[^/]+)\.__PAGE__\.txt$"
+)
+
+
+class _NextPayloadPathFixer:
+    """ASGI middleware that rewrites the RSC payload path to what exists.
+
+    Registered before the static mount so it sees the request first. It
+    only touches the one shape that is wrong; every other path passes
+    through untouched.
+    """
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope.get("type") == "http":
+            path = scope.get("path", "")
+            m = _RSC_PAYLOAD_RE.match(path)
+            if m:
+                scope = dict(scope)
+                scope["path"] = (
+                    f"{m.group('prefix')}"
+                    f"__next.{m.group('route')}/__PAGE__.txt"
+                )
+                # ``raw_path`` is the undecoded bytes Starlette hands to
+                # StaticFiles. If it is left stale it keeps the OLD
+                # path, so the rewrite silently does nothing. v0.7.4.
+                if "raw_path" in scope:
+                    raw = scope["raw_path"]
+                    if isinstance(raw, (bytes, bytearray)):
+                        scope["raw_path"] = (
+                            scope["path"].encode("utf-8")
+                        )
+                    else:
+                        scope["raw_path"] = scope["path"]
+                # The ``?_rsc=`` marker Next appends distinguishes a
+                # payload request from a plain asset fetch; it lives in
+                # ``query_string``, which is untouched, so nothing to
+                # do here — but ``raw_path`` (above) had to follow.
+        await self.app(scope, receive, send)
+
+
 def _mount_static(static_dir: Path) -> None:
     """Mount the static frontend at / so SPA + API share origin.
 
@@ -103,11 +159,37 @@ def _mount_static(static_dir: Path) -> None:
     deployment that re-mounted after a frontend rebuild would silently
     continue to serve the stale build. We now drop any previous mount
     at the same paths before installing the new one.
+
+    v0.7.4 — also installs :class:`_NextPayloadPathFixer` so the router's
+    RSC payload requests resolve. See the note on
+    :data:`_RSC_PAYLOAD_RE`.
     """
     from fastapi.staticfiles import StaticFiles  # type: ignore
     from starlette.routing import Mount
 
     application = _current_app()
+
+    # Idempotency: drop any previous mount AND the middleware this
+    # function installs, so repeated calls do not stack either.
+    #
+    # The middleware stack is deliberately NOT reset. Nulling it
+    # discards the server state Starlette builds on first use, which
+    # left later TestClient instances without a lifespan and broke 24
+    # unrelated integration tests. Removing just this one entry and
+    # letting Starlette rebuild is enough for idempotency.
+    #
+    # ``add_middleware`` raises once the app has started
+    # ("Cannot add middleware after an application has started"), so
+    # this is a no-op after the first call — which is exactly what we
+    # want, and why the guard below matters.
+    application.user_middleware[:] = [
+        mw for mw in application.user_middleware
+        if getattr(mw, "cls", None) is not _NextPayloadPathFixer
+    ]
+    # Only add while the app has not started; re-adding would raise and
+    # the middleware is already installed and idempotent.
+    if not getattr(application, "middleware_stack", None):
+        application.add_middleware(_NextPayloadPathFixer)
 
     # Next.js export emits assets under _next/static and the HTML at
     # index.html. The ``html=True`` flag makes StaticFiles serve

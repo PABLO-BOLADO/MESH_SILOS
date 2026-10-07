@@ -1,33 +1,343 @@
-# Contributing
+# Contributing to SILOS
 
-Thanks for taking an interest in `silos`. The full contributor
-guide lives in `docs/CONVERSATION_LOG.md` and
-`docs/ANTI_SLOP.md`. The TL;DR:
+Thanks for looking. This guide is written by the maintainer, who has been
+wrong before — the 0.6.1–0.6.5 and 0.7.1 patches exist because bugs were found
+*after* being called done (see [CHANGELOG.md](CHANGELOG.md), and note those
+patches shipped without release notes or tags, so the commit subjects are all
+that survived). Read §7 before you change anything: some things in this repo
+look like defects and are not.
 
-1. The non-negotiables in master prompt §2 are *not* aspirational.
-   If a PR violates one, it's rejected.
-2. Match by content, not by header. See
-   `silos/matching/workers/identifier_worker.py` for the rule.
-3. Every PR must keep `make verify` green.
-4. No undocumented feature claim. `README`, docs, `--help` must
-   match what ships.
-5. New connectors, workers, exporters each ship with at least one
-   synthetic test that emits real evidence on the synthetic bank
-   fixture.
+SILOS is licensed under **EUPL-1.2** (see [LICENSE](LICENSE)). By contributing
+you agree your contribution is licensed under it.
 
-## Branching
+---
 
-* `main` is the working branch.
-* Feature branches: `feat/<slug>`.
-* Bug fixes: `fix/<slug>`.
-* Releases: `release/<version>`.
+## 1. Set up the dev environment
 
-## Commit messages
+Python **3.11+**. There is no compiled step in the core package.
 
-Use Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:` …).
-Each commit must leave the test suite green.
+```bash
+git clone https://github.com/PABLO-BOLADO/SILOS
+cd SILOS
 
-## Licence
+python -m venv .venv
+.venv/Scripts/python -m pip install -U pip          # Windows
+# source .venv/bin/activate && pip install -U pip   # POSIX
+.venv/Scripts/python -m pip install -e ".[dev]"
+```
 
-By contributing you agree your contribution is licensed under
-EUPL-1.2.
+`make venv` does the same thing and prefers `uv` when it is on the `PATH`.
+
+The extras are deliberately split (`pyproject.toml:53-127`):
+
+| Extra | Installs | Why it is separate |
+|---|---|---|
+| `.[dev]` | pytest, coverage, httpx, ruff | what CI and contributors need |
+| `.[cloud]` | snowflake-connector-python, google-cloud-bigquery, databricks-sql-connector | warehouse drivers; a missing one degrades to "scheme unavailable" rather than breaking the connector package |
+| `.[llm]` | llama-cpp-python + HF/GGUF tooling | **requires CMake and a C/C++ toolchain**; see §7.4 |
+| `.[train]` | torch, transformers, peft, trl, bitsandbytes | GPU-host only and multi-GB |
+| `.[all]` | everything installable on any platform | used by `make venv` |
+
+`[all]` **deliberately excludes two things**, because including either makes
+`pip install silos[all]` fail on a clean machine (`pyproject.toml:109-118`):
+
+- `train` — GPU-only authoring path.
+- `llama-cpp-python` — publishes no wheels, so pip compiles from source and
+  dies without a toolchain. Verified on a clean Windows venv: *"CMake Error:
+  CMAKE_CXX_COMPILER not set"*.
+
+So it is `pip install "silos[all,llm]"` for local LLM inference, and
+`pip install "silos[all,dev]"` for the test tooling. There is no `sql` extra;
+SQLAlchemy is a hard runtime dependency.
+
+The frontend is a separate Next.js app and is **not** part of the Python package:
+
+```bash
+make frontend      # npm ci --no-audit --no-fund && npm run build
+```
+
+That writes `frontend/out/`, which is what the backend serves as static files.
+Skip it if you are only touching the matching engine.
+
+---
+
+## 2. Run the tests
+
+Two entry points, and they are not equivalent.
+
+```bash
+make test                    # python scripts/run_tests.py -v   (stdlib unittest)
+.venv/Scripts/python -m pytest tests/unit tests/integration -q
+```
+
+**Use `make test` for release work.** `scripts/run_tests.py` exists because the
+release gate has to pass on a bare interpreter with no `pip install`
+(`scripts/run_tests.py:1-10`). It discovers `unittest.TestCase` classes only.
+pytest works because every test file is a normal `unittest.TestCase`, but a
+pytest-only feature will not be seen by the release gate.
+
+```bash
+make coverage                # coverage run --source=silos,backend ... --fail-under=85
+make air-gap                 # python -m silos check-air-gap
+make verify                  # test + air-gap + demo
+```
+
+`make verify` is the canonical release check: it rebuilds the synthetic-bank
+fixture, runs the suite, runs `silos verify` end-to-end, and writes the
+SHA-256 chain-of-custody over the artefacts.
+
+Two things to know before you trust a green run:
+
+- The test process sets `SILOS_ALLOW_NETWORK=1` (`scripts/run_tests.py:24`).
+  The air-gap guard is deliberately *off* during tests, because pyarrow and the
+  sqlite drivers may touch sockets internally. The guard is covered by its own
+  test and by `make air-gap`.
+- Tests that need the GGUF model skip themselves when it is absent. On a
+  checkout without `.venv-llm`, four reasoner tests are skipped, not failed.
+
+### The four release verifiers
+
+These are not pytest tests and they are not part of `make verify`. They are
+release gates; run them before you tag:
+
+```bash
+python tools/_verify_csp.py           # no unsafe-inline, no remote origins, hashes match the build
+python tools/_verify_readme.py        # documented commands exist, no stale counts
+python tools/_verify_audit_chain.py   # weave.json audit hash chain is intact
+python tools/_verify_wheel_install.py # the built wheel imports and runs outside the checkout
+```
+
+`tools/ci.py` runs them in the same order it releases in. If you change the CSP
+policy, the frontend build, the audit format or the packaging, run all four —
+those are exactly the four things they exist to catch.
+
+---
+
+## 3. Code conventions
+
+Ruff is the only linter, configured in `pyproject.toml`:
+
+- `line-length = 120`
+- `select = ["F", "E", "I", "B"]` — pyflakes, pycodestyle *errors* (not the W
+  warnings), isort, bugbear.
+- `ignore = ["B008", "B904", "B905", "B007"]` — these four are FastAPI/argparse
+  idioms. `B008` in particular is `Depends(...)` in a default argument, which is
+  how FastAPI is *supposed* to be written.
+- `frontend`, `tests`, `vendor` and `.venv` are excluded from linting. Tests are
+  excluded on purpose: the parametrized assertions are long and reflowing them
+  hurts the failure message more than it helps the line length.
+
+```bash
+.venv/Scripts/python -m ruff check .
+.venv/Scripts/python -m ruff format --check .
+```
+
+### The per-file-ignores are load-bearing
+
+Each one exists because of a specific reason. Do not "clean them up" casually.
+
+| File | Ignore | Why |
+|---|---|---|
+| `silos/cli.py` | `E402` | The air-gap socket guard is installed **before** anything that could open a socket. The late imports are the security mechanism working. Moving them up silently defeats the guard. |
+| `silos/launcher.py` | `E402` | Resolves the FastAPI app lazily so a module reload cannot desynchronise the mounted routes. |
+| `silos/connectors/sqlalchemy_connector.py` | `E402` | Optional dependency imported inside `try/except`, so a missing driver degrades to "this scheme is unavailable" instead of breaking the whole connector package. |
+| `backend/auth.py` | `E501`, `E501` | The role matrix is a Markdown table in the docstring, and a test asserts it matches `render_role_matrix_doc()` byte for byte. Reflowing it breaks the test *and* the table. |
+| `silos/compliance/generators.py` | `E501` | Markdown control tables written into the compliance report. Wrapping a cell misaligns the rendered table. |
+| `silos/profilers/cache.py` | `E501` | One long SQL statement; splitting it obscures the query. |
+| `silos/viz/map_html.py` | `E501` | Generated HTML/JS where line breaks change behaviour. |
+| `tools/_*.py` | `E402`, `F401` | Glue scripts legitimately import late; `F401` is how they pull CLI arguments out of `tools/`. |
+| `tools/*` | `PLW1510`, `S603`, `S607` | These scripts legitimately `subprocess.run` their own sibling tools. |
+
+---
+
+## 4. How to work on a bug: test first, then fix, then mutate
+
+This is the habit that produced the 0.6.x releases, and it is the reason they
+contain named defects instead of vague "improvements".
+
+1. **Write the failing test first.** It must fail for the reason you are fixing,
+   and the failure message must say what the product *should* have done. A test
+   that fails for an unrelated reason is worse than no test, because it will be
+   "fixed" later by something unrelated.
+2. **Fix the smallest thing that makes it pass.**
+3. **Mutation-check the fix.** Revert the fix, leave the test in place, and
+   confirm the test goes red again. If it stays green, the test is not testing
+   the fix and you have found a hole in your own work.
+4. Only then commit.
+
+Step 3 is not optional here, and the history shows why:
+
+- v0.6.4 shipped rate limiting and token revocation *verified by mutation* —
+  the middleware was written so that removing it turns a specific test red.
+- The `test_version_matches_cli_output` test used to assert a hardcoded `"0.1"`,
+  so it failed on every release from 0.1.1 onward and the team learned to
+  ignore it. It now asserts the version the package actually reports
+  (`tests/integration/test_cli.py:39-44`). That comment is in the test on purpose.
+
+**A green suite is not evidence.** The 0.6.5 release exists because the shipped
+UI was a blank page while every test passed — the tests covered the API, and
+nothing covered "does the built page actually load data".
+
+---
+
+## 5. Adding a connector
+
+The registry is **import-time**. `silos/connectors/__init__.py` imports each
+connector module eagerly, and each module registers itself at import:
+
+```python
+from .registry import CONNECTORS, register
+
+@register
+class MyConnector:
+    ...
+```
+
+There is no plugin discovery, no entry points, no filesystem scan. A connector
+that is not imported in `silos/connectors/__init__.py` does not exist, and a
+typo in that file is a hard import error, not a silent skip. When you add a
+connector, add the import there in the same commit.
+
+The contract every connector honours:
+
+- **Read-only.** `SQLiteConnector` opens the file as `file:{path}?mode=ro`
+  (`silos/connectors/sqlite_connector.py:40-44`) — the database *cannot* be
+  written by SILOS, it is not a policy, it is enforced by the driver. The SQL
+  connectors emit `SELECT`/`information_schema` queries only. A connector that
+  can write is out of scope for this project; we do not move data.
+- **No data leaves the process.** No connector makes a network call. Profiling
+  reads up to `max_rows_per_column` rows per column and discards them.
+- **Table and column names are untrusted input.** This is not theoretical:
+  v0.6.2 was a SQL injection through untrusted table names, shipped as
+  MATCH-level false positives. Identifiers are validated against a strict
+  pattern and interpolated, never string-concatenated into SQL. Copy
+  `sqlalchemy_connector.py` and follow it exactly.
+- **Hostile tables are skipped, not fatal.** One table that does not exist
+  should be logged and skipped so the other tables still get profiled. There is
+  a test for exactly this (`tests/unit/test_cloud_connectors.py:306`).
+
+A new connector ships with at least one synthetic test that emits real evidence
+against the synthetic-bank fixture. A connector whose tests only mock the
+database is not done — see §7 on the cloud connectors.
+
+---
+
+## 6. Commit messages
+
+This repo does **not** use Conventional Commits, despite what an older version
+of this file claimed. Follow the actual history:
+
+```
+v0.7.2 — the installed package works, which the checkout never proved
+v0.6.2 — SQL injection via untrusted table names; MATCH-level false positives
+Promote the release verifiers into tools/ and make them robust
+Regenerate the CSP allow-list for the v0.7.0 build
+Formatting: blank-line normalisation in SECURITY.md and run_tests.py
+Ignore stray commit-message scratch files
+```
+
+The pattern: an imperative subject line, and for anything that fixed a real
+defect, **name the defect**. `v0.6.5 — the shipped UI was a blank page; four
+product pages did not exist` is a better commit message than
+`fix: frontend issues`, because it tells the next person what to be afraid of.
+
+Every commit leaves the suite green. Release commits that change version do
+not: they bump `pyproject.toml` and `silos/__init__.py` in one commit so the
+built wheel and the source tree never disagree.
+
+Branch naming: `feat/<slug>`, `fix/<slug>`, `release/<version>`.
+
+---
+
+## 7. What we do not accept
+
+These are the rules that make the rest of the claims worth anything. They are
+not style preferences, and a PR that breaks one is rejected regardless of how
+good the rest of it is.
+
+### 7.1 No `unsafe-inline` in the CSP
+
+`tools/_verify_csp.py:100-101` fails the build if `unsafe-inline` appears in the
+script-src directive. This is not pedantry: the CSP is the control that stops a
+malicious cell value from becoming JavaScript in the map page. `unsafe-inline`
+would hand that back. If you need a script or style that CSP rejects, the fix
+is a nonce or a hashed allow-list entry — `tools/csp_hashes.py` regenerates
+those from the frontend build, and `csp_hashes.json` is checked in. Add a
+hash; do not add an escape hatch.
+
+### 7.2 No circular golden set
+
+A golden set that is *derived from the thing it is supposed to score* is a
+ruler that measures itself. `tools/golden_set.py:76-102` documents the failure
+mode: if truth comes from the pipeline's own `VALUE_OVERLAP` / `FK_STRUCTURAL`
+evidence, then the score is `F1 = 1.0` by construction, every time, forever —
+and it will keep reporting 1.0 after the worker that produced the evidence has
+been broken. Truth has to come from the fixture manifest, from a human, or from
+somewhere the pipeline does not read.
+
+**Current state, honestly: the shipped bench still does this.** `main()` calls
+`build_golden_set` (`tools/golden_set.py:250`), which reads pipeline evidence
+(`tools/golden_set.py:178-183`), and `golden_bench.py:106` calls
+`derive_truth_from_evidence`, whose docstring claims a manifest-derived truth
+its body does not implement (`tools/golden_set.py:106-147`). Treat the shipped
+F1 number as **not yet a valid accuracy claim**. If you fix this, it is the
+single most valuable contribution to this project — and the fix is not optional
+for anyone who wants to quote the number.
+
+### 7.3 No hardcoded compliance score
+
+There used to be a `score = 98` in the compliance generator. It is gone.
+`silos/compliance/readiness.py:1-21` explains why: a self-awarded number is not
+an assessment, and publishing one is a compliance liability. Every score is now
+computed from evidence that exists in the artefacts —
+`silos/compliance/readiness.py:_score` returns `0.0` when there are no controls,
+rather than defaulting to a flattering value. If you add a control, it must be
+derived from something the pipeline actually did, and it must fail closed.
+
+### 7.4 Two more you will run into
+
+- **`llama-cpp-python` does not have a Windows wheel.** It needs CMake and a C
+  toolchain, so `pip install silos[all]` deliberately excludes it and the
+  `.[llm]` extra exists for people who have built it. Do not "fix" this by
+  making `[all]` include it; that breaks install on Windows for everyone.
+- **The cloud connectors are tested against fake cursors, not real drivers.**
+  Snowflake, BigQuery and Databricks are exercised with recording fakes
+  (`tests/unit/test_cloud_connectors.py:1-55`) that capture the SQL. That proves
+  the SQL is correct; it does **not** prove the connector works against a real
+  warehouse. Do not describe cloud support as tested end-to-end.
+
+---
+
+## 8. A warning that will cost you an afternoon
+
+**Do not run the test suite in a checkout whose `README.md` you care about.**
+
+`cmd_init` writes `README.md` unconditionally (`silos/cli.py:141-149`) into
+`Path.cwd()`. The integration test `test_init_creates_project` runs
+`silos init` with the repository as the working directory
+(`tests/integration/test_cli.py:27,51-54`), so **every full test run overwrites
+the repository `README.md` with a three-line stub.** This is a known, unfixed
+bug — it is recorded as B-01 in [docs/AUDIT.md](docs/AUDIT.md) and it has
+already destroyed the README three times.
+
+Until it is fixed: `git checkout -- README.md` after a full test run, and do not
+run `silos init` in a directory whose `README.md` matters to you.
+
+---
+
+## 9. Honest state of the project
+
+SILOS is **not** "production ready", and a contributor should not make it sound
+like that. As of 0.7.2:
+
+- Two declared evidence types (`LATERAL_2HOP`, `FRAMEWORK_GUIDED`) are never
+  emitted by any worker, and `FK_STRUCTURAL` never fires in the pipeline because
+  the bloom pre-pass that would enable it was never written.
+- `backend/` is shipped as a top-level package and collides with anything else
+  installed as `backend`.
+- The golden set is circular (§7.2).
+- Cloud connectors are unverified against real warehouses (§7.4).
+
+The full list, with file and line references, is in
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) §8. If you fix something on that
+list, say so in the commit message with the evidence that it is fixed.
