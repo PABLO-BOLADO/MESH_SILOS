@@ -34,6 +34,7 @@ from backend.errors import (
     E001_INVALID_URI, E002_FILE_NOT_FOUND, E003_PAYLOAD_TOO_LARGE,
     E004_UNAUTHORIZED, E005_FORBIDDEN, E006_INVALID_YAML,
     E007_PROJECT_NOT_FOUND, E008_ALREADY_RUNNING,
+    E010_RATE_LIMITED,
     E101_CONNECTOR_TIMEOUT, E102_PROFILE_FAILED, E103_WORKER_CRASHED,
     E104_NO_SILOS, E201_PAYROLL_DETECTED, E202_AUDIT_TAMPERED,
     E203_AIRGAP_VIOLATION,
@@ -61,7 +62,14 @@ class TestErrors(unittest.TestCase):
         self.assertEqual(http_status_for("SILOS_E201"), 422)
         self.assertEqual(http_status_for("SILOS_E202"), 422)
         self.assertEqual(http_status_for("SILOS_E203"), 422)
+        self.assertEqual(http_status_for("SILOS_E010"), 429)  # rate limited
         self.assertEqual(http_status_for("SILOS_E999"), 400)  # unknown -> 400
+
+    def test_rate_limited_error_carries_retry_after(self):
+        err = make_error(E010_RATE_LIMITED, "Too many requests", http_status=429, retry_after=42)
+        self.assertEqual(err.http_status, 429)
+        self.assertEqual(http_status_for(err.code), 429)
+        self.assertEqual(err.to_payload()["details"]["retry_after"], 42)
 
     def test_silos_error_to_payload(self):
         err = make_error(E103_WORKER_CRASHED, "boom", http_status=500)

@@ -7,8 +7,18 @@ Security hardening (0.1.1 → 0.5.0):
   ``$SILOS_BOOTSTRAP_USER`` / ``$SILOS_BOOTSTRAP_PASSWORD``.
 * JWT-shaped HS256 tokens with ``iat`` / ``nbf`` / ``exp`` / ``aud``
   / ``iss`` / ``jti`` claims.
-* Rate limiting on ``/auth/token`` (5 attempts / minute / IP) via a
-  tiny in-memory token bucket. Multi-worker deploys swap for Redis.
+* Rate limiting on ``/auth/token`` via a tiny in-memory fixed-window
+  limiter with **two independent budgets**: wrong passwords
+  (``$SILOS_AUTH_RATELIMIT_MAX``, default 5 / 60 s) are counted apart
+  from total attempts (``$SILOS_AUTH_RATELIMIT_TOTAL_MAX``, default 60),
+  so a run of *successful* logins can never lock a legitimate user out.
+  The client identity is the TCP peer; ``X-Forwarded-For`` is honoured
+  only when the operator opts in with ``$SILOS_TRUSTED_PROXY=1``.
+  Multi-worker deploys swap for Redis.
+* Rate limiting on every state-changing endpoint
+  (``$SILOS_WRITE_RATELIMIT_MAX``, default 20 / 60 s per
+  ``ip | user | route``) — generous enough for interactive use, tight
+  enough to stop a write flood.
 * Security headers middleware: CSP, HSTS, X-Content-Type-Options,
   X-Frame-Options, Referrer-Policy, Permissions-Policy, COOP, CORP.
 * URI scheme allowlist on ``POST /silos`` — only ``csv``, ``tsv``,
@@ -22,12 +32,23 @@ Security hardening (0.1.1 → 0.5.0):
   written to disk — block arbitrary tags, deep nesting, and binary
   payloads.
 * Pydantic field validators on every input model.
+* Token revocation: ``verify_token`` re-checks the user store on
+  every request, so disabling an account kills its live tokens
+  immediately instead of at ``exp``. ``POST /auth/logout`` revokes
+  the calling token's ``jti``.
+* Authorization is driven by ``backend.auth.ROLE_MATRIX`` — one
+  declarative roles x endpoints table, enforced by
+  ``require_role(principal, "<key>")`` and regression-tested cell by
+  cell in ``tests/integration/test_role_matrix.py``. Notably
+  ``engineer`` cannot ``POST /review``: engineers build candidate
+  pairs, reviewers grade them.
 
 Air-gap guard: same ``socket.create_connection`` patch the CLI uses.
 """
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import os
 import re
@@ -38,7 +59,7 @@ import time
 from collections import defaultdict, deque
 from pathlib import Path
 from threading import Lock
-from typing import Any
+from typing import Any, Callable
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -64,9 +85,11 @@ from .auth import (
     bootstrap_admin,
     issue_token,
     require_role,
+    revoke_jti,
+    set_active_store,
     verify_token,
 )
-from .errors import SilosError
+from .errors import E010_RATE_LIMITED, SilosError
 from .jobs import JobQueue
 from .observability import RequestTrackerMiddleware, healthcheck_deep, metrics
 from .state import StateManager
@@ -78,6 +101,9 @@ from .state import StateManager
 _state = StateManager()
 _queue = JobQueue(_state, out_dir=Path(os.environ.get("SILOS_OUT_DIR", "./out/api")))
 _user_store = UserStore()
+# Registered as the process-wide store so ``verify_token`` cannot be
+# called without an account check (see backend/auth.py).
+set_active_store(_user_store)
 bootstrap_admin(_user_store)
 
 
@@ -268,35 +294,142 @@ class RequestSizeLimitMiddleware:
 
 
 # ---------------------------------------------------------------------------
-# Rate limiter (in-memory token bucket).
+# Rate limiting — in-memory fixed window, per identity.
+#
+# Every limiter here keeps *two independent* budgets:
+#
+# * ``total``   — every request that reaches the guarded surface.
+# * ``failure`` — only the events the caller explicitly books as failures.
+#
+# Keeping them apart is what stops a *legitimate* user from locking
+# themselves out. The original single counter mixed both, so the 6th
+# **successful** login was answered with a 429 and the brute-force
+# protection it provided was pure collateral damage.
 # ---------------------------------------------------------------------------
+
+# State-changing verbs. ``PATCH`` is included even though the API has no
+# PATCH route today: forgetting to extend this set is the classic way a
+# "we limited all writes" claim rots.
+_WRITE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+
+_TRUTHY = frozenset({"1", "true", "yes", "on"})
+
+
+def _env_int(name: str, default: int) -> int:
+    """Read an int from the environment, degrading to ``default``.
+
+    Resolved on *every* call rather than at import so an operator — or a
+    test — can retune a live process, the same trick
+    ``RequestSizeLimitMiddleware`` uses. A malformed value falls back to
+    the default instead of failing the request; an explicit ``0`` is
+    honoured and means "deny everything on this surface".
+    """
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        return int(raw.strip())
+    except ValueError:
+        return default
+
+
+def _env_float(name: str, default: float) -> float:
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        return float(raw.strip())
+    except ValueError:
+        return default
+
+
+def _env_flag(name: str, default: bool = False) -> bool:
+    """Read a boolean flag. Only ``1/true/yes/on`` are true; anything
+    else (including ``0``) is false, so a test can switch a limiter back
+    on without clearing the variable."""
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return default
+    return raw.strip().lower() in _TRUTHY
+
+
+def _rate_limits_disabled() -> bool:
+    """Master switch: ``$SILOS_RATE_LIMIT_DISABLE=1`` disables every
+    limiter in this module. Escape hatch for load tests and for
+    deployments that front SILOS with their own WAF."""
+    return _env_flag("SILOS_RATE_LIMIT_DISABLE", False)
 
 
 class RateLimiter:
-    """In-memory fixed-window rate limiter, per IP + per route.
+    """In-memory fixed-window rate limiter with two independent buckets.
 
     Suitable for single-process deployment. Multi-worker deploys swap
-    for Redis (``slowapi`` is the recommended library). Each window
-    is ``window_seconds`` long; each key gets ``max_requests`` in
-    that window before we return 429.
+    for Redis (``slowapi`` is the recommended library). Each window is
+    ``window_seconds`` long; each ``(bucket, key)`` pair gets
+    ``max_requests`` bookings per window before we answer 429.
+
+    ``max_requests`` / ``window_seconds`` / ``enabled`` are callables so
+    the operator can retune the limits without a restart; they are
+    resolved on every :meth:`check`.
     """
 
-    def __init__(self, *, max_requests: int, window_seconds: float, enabled: bool = True) -> None:
-        self.max = max_requests
-        self.window = window_seconds
-        self.enabled = enabled
-        self._lock = Lock()
-        self._hits: dict[str, deque[float]] = defaultdict(deque)
+    TOTAL = "total"
+    FAILURE = "failure"
 
-    def check(self, key: str) -> bool:
-        if not self.enabled:
+    def __init__(
+        self,
+        *,
+        max_requests: Callable[[], int],
+        window_seconds: Callable[[], float],
+        enabled: Callable[[], bool],
+        failure_max_requests: Callable[[], int] | None = None,
+    ) -> None:
+        self._max = max_requests
+        self._window = window_seconds
+        self._enabled = enabled
+        self._failure_max = failure_max_requests
+        self._lock = Lock()
+        self._hits: dict[tuple[str, str], deque[float]] = defaultdict(deque)
+
+    def is_enabled(self) -> bool:
+        return bool(self._enabled())
+
+    def window(self) -> float:
+        return max(0.001, self._window())
+
+    def limit(self, bucket: str = TOTAL) -> int:
+        """Bookings allowed per window in ``bucket`` (0 = deny all)."""
+        if bucket == self.FAILURE and self._failure_max is not None:
+            return max(0, self._failure_max())
+        return max(0, self._max())
+
+    def retry_after(self, key: str, bucket: str = TOTAL) -> int:
+        """Seconds until the oldest live booking in ``bucket`` expires."""
+        window = self.window()
+        with self._lock:
+            dq = self._hits.get((bucket, key))
+            if not dq:
+                return max(1, int(window))
+            return max(1, int(dq[0] + window - time.time()))
+
+    def check(self, key: str, *, bucket: str = TOTAL) -> bool:
+        """Book one slot in ``bucket``. ``False`` → answer 429.
+
+        A rejected booking consumes nothing, so a blocked caller cannot
+        push the window further out by hammering.
+        """
+        if not self.is_enabled():
             return True
+        max_requests = self.limit(bucket)
+        if max_requests <= 0:
+            return False  # operator asked for a closed surface
+        window = self.window()
         now = time.time()
         with self._lock:
-            dq = self._hits[key]
-            while dq and now - dq[0] > self.window:
+            dq = self._hits[(bucket, key)]
+            while dq and now - dq[0] > window:
                 dq.popleft()
-            if len(dq) >= self.max:
+            if len(dq) >= max_requests:
                 return False
             dq.append(now)
             return True
@@ -306,11 +439,161 @@ class RateLimiter:
             self._hits.clear()
 
 
+def _auth_limiter_enabled() -> bool:
+    # ``$SILOS_AUTH_RATELIMIT_DISABLE`` keeps its historical meaning (auth
+    # surface only) so existing operator scripts and test harnesses do not
+    # silently change behaviour.
+    return not _rate_limits_disabled() and not _env_flag("SILOS_AUTH_RATELIMIT_DISABLE")
+
+
+# ``/auth/token`` — two budgets per client identity:
+#
+# * FAILURE ($SILOS_AUTH_RATELIMIT_MAX, default 5/window): wrong
+#   passwords only. Tight, because that is the brute-force signal.
+# * TOTAL ($SILOS_AUTH_RATELIMIT_TOTAL_MAX, default 60/window): every
+#   attempt. Loose, because each one costs an Argon2 verification and an
+#   unbounded flood is a cheap CPU DoS, while a human never issues 60
+#   logins a minute.
+#
+# BEHAVIOUR CHANGE: ``$SILOS_AUTH_RATELIMIT_MAX`` now counts *failures*
+# only. It used to count successes too, which is precisely what locked
+# honest users out of their own API.
 _auth_limiter = RateLimiter(
-    max_requests=int(os.environ.get("SILOS_AUTH_RATELIMIT_MAX", "5")),
-    window_seconds=float(os.environ.get("SILOS_AUTH_RATELIMIT_WINDOW", "60")),
-    enabled=os.environ.get("SILOS_AUTH_RATELIMIT_DISABLE") != "1",
+    max_requests=lambda: _env_int("SILOS_AUTH_RATELIMIT_TOTAL_MAX", 60),
+    window_seconds=lambda: _env_float("SILOS_AUTH_RATELIMIT_WINDOW", 60.0),
+    enabled=_auth_limiter_enabled,
+    failure_max_requests=lambda: _env_int("SILOS_AUTH_RATELIMIT_MAX", 5),
 )
+
+# Every state-changing endpoint. Keyed by identity *and* route so the
+# budget is per endpoint: importing 30 silos cannot starve the reviewer
+# accepting pairs on the same box, while a single endpoint still cannot
+# be hammered.
+_write_limiter = RateLimiter(
+    max_requests=lambda: _env_int("SILOS_WRITE_RATELIMIT_MAX", 20),
+    window_seconds=lambda: _env_float("SILOS_WRITE_RATELIMIT_WINDOW", 60.0),
+    enabled=lambda: not _rate_limits_disabled(),
+)
+
+
+def _rate_limited_error(
+    message: str, limiter: RateLimiter, key: str, bucket: str = RateLimiter.TOTAL
+) -> SilosError:
+    """Build the 429 in the same envelope every other SILOS error uses,
+    plus a machine-readable ``retry_after`` for operators."""
+    return SilosError(
+        E010_RATE_LIMITED,
+        message,
+        http_status=429,
+        details={"retry_after": limiter.retry_after(key, bucket)},
+    )
+
+
+def _bearer_subject(scope) -> str:
+    """``sub`` of a valid bearer token in ``scope``, else ``anon``.
+
+    Used to bucket writes per *user* rather than per IP: without it an
+    unauthenticated flood sharing a NAT or a reverse proxy with an honest
+    user would spend that user's budget and lock them out — the same
+    denial-of-service the auth bucket split just fixed. Verification here
+    is HMAC + JSON, no key derivation, so it stays cheap; any malformed
+    token degrades to ``anon`` rather than becoming a 500.
+    """
+    for raw_key, raw_value in scope.get("headers") or ():
+        if raw_key != b"authorization":
+            continue
+        scheme, _, token = raw_value.decode("latin-1", errors="ignore").partition(" ")
+        if scheme.lower() != "bearer" or not token:
+            return "anon"
+        try:
+            return verify_token(token).sub
+        except SilosError:
+            return "anon"
+        except Exception:  # pragma: no cover — defence in depth
+            return "anon"
+    return "anon"
+
+
+class WriteRateLimitMiddleware:
+    """Cap the request rate of every state-changing endpoint.
+
+    Registered *innermost* (first ``add_middleware`` call below) on
+    purpose: a 429 produced here still passes back through CORS and the
+    security-headers middleware, so a browser can read the rejection
+    instead of reporting an opaque CORS error.
+
+    The bucket key is ``ip | subject | route``:
+
+    * ``ip`` — from :func:`_client_ip`, i.e. the TCP peer unless the
+      operator opted into ``$SILOS_TRUSTED_PROXY``.
+    * ``subject`` — :func:`_bearer_subject`.
+    * ``route`` — the matched path *template* (``/silos/{name}``, not
+      ``/silos/accounts``), resolved with the router's own compiled
+      regexes so a path parameter cannot fan out into a fresh bucket
+      per request.
+
+    ``/auth/token`` is exempt: it carries its own two-bucket limiter, and
+    counting it here as well would silently re-couple successes to
+    failures.
+    """
+
+    EXEMPT_PATHS = frozenset({"/auth/token"})
+
+    def __init__(self, app) -> None:
+        self.app = app
+        self._table_source: Any = None
+        self._route_table: list[tuple[Any, str]] | None = None
+
+    def _routes(self, root: Any) -> list[tuple[Any, str]]:
+        # ``root`` is the FastAPI app. In a middleware stack ``self.app``
+        # is only the *next* hop (CORS here), which has no ``routes``, so
+        # the route table is read from ``scope["app"]`` — Starlette sets
+        # that before running the middleware stack. Cached per source so a
+        # reload of ``backend.app`` cannot leave a stale table behind.
+        if self._route_table is None or root is not self._table_source:
+            table: list[tuple[Any, str]] = []
+            for route in getattr(root, "routes", None) or ():
+                path = getattr(route, "path", None)
+                matcher = getattr(route, "path_regex", None)
+                if path and matcher is not None:
+                    table.append((matcher, path))
+            self._table_source = root
+            self._route_table = table
+        return self._route_table
+
+    def route_key(self, path: str, root: Any = None) -> str:
+        """Path template for ``path``, or ``path`` itself when unknown."""
+        for matcher, template in self._routes(self.app if root is None else root):
+            if matcher.match(path):
+                return template
+        return path
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope.get("method", "GET").upper() not in _WRITE_METHODS:
+            await self.app(scope, receive, send)
+            return
+        path = scope.get("path", "/")
+        if path in self.EXEMPT_PATHS:
+            await self.app(scope, receive, send)
+            return
+        # Only the peer address and headers are read; the body is left
+        # untouched, so a rejected flood costs almost nothing.
+        request = Request(scope, receive=receive)
+        key = f"{_client_ip(request)}|{_bearer_subject(scope)}|{self.route_key(path, scope.get('app'))}"
+        if not _write_limiter.check(key):
+            retry_after = _write_limiter.retry_after(key)
+            resp = JSONResponse(
+                status_code=429,
+                content={
+                    "code": E010_RATE_LIMITED,
+                    "message": f"Write rate limit exceeded ({path})",
+                    "details": {"retry_after": retry_after},
+                },
+                headers={"Retry-After": str(retry_after)},
+            )
+            await resp(scope, receive, send)
+            return
+        await self.app(scope, receive, send)
 
 
 # ---------------------------------------------------------------------------
@@ -393,6 +676,10 @@ cors_origins = [
 # Never let credentials + wildcard coexist.
 if not cors_origins or "*" in cors_origins:
     cors_origins = ["http://localhost:3000"]
+# Innermost: every other middleware still sees the request (so 429s show
+# up in metrics) *and* still decorates our response — a browser must be
+# able to read the rejection instead of reporting an opaque CORS error.
+app.add_middleware(WriteRateLimitMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=cors_origins,
@@ -420,11 +707,61 @@ def _oversize_handler(request: Request, exc: HTTPException) -> JSONResponse:
 # ---------------------------------------------------------------------------
 
 
+def _trust_forwarded_for() -> bool:
+    """Whether the operator declares a trusted reverse proxy in front.
+
+    Off by default: ``X-Forwarded-For`` is an ordinary request header,
+    so a direct client can mint a fresh value per request and walk
+    straight around an IP-keyed limiter. See :func:`_client_ip`.
+    """
+    return _env_flag("SILOS_TRUSTED_PROXY", False)
+
+
+def _normalise_ip(value: str) -> str:
+    """Canonical form of an IP literal, or ``""`` when it is not one.
+
+    Tolerates the shapes proxies emit in practice — bare IPv4/IPv6,
+    ``1.2.3.4:8443`` and ``[2001:db8::1]:443`` — so a malformed or
+    hostile header value degrades to "no usable address" instead of
+    poisoning the bucket key.
+    """
+    v = value.strip()
+    if v.startswith("[") and "]" in v:  # bracketed IPv6, optional port
+        v = v[1 : v.index("]")]
+    elif v.count(":") == 1 and "." in v:  # IPv4 with port
+        v = v.split(":", 1)[0]
+    try:
+        return str(ipaddress.ip_address(v))
+    except ValueError:
+        return ""
+
+
 def _client_ip(request: Request) -> str:
+    """Identity that rate-limit buckets are keyed on.
+
+    Defaults to ``request.client.host`` — the TCP peer — which the
+    client cannot forge.
+
+    ``X-Forwarded-For`` is ignored unless the operator sets
+    ``$SILOS_TRUSTED_PROXY=1``. Opting in is only safe when the reverse
+    proxy is the *only* thing that can reach the listening port (bind the
+    app to a loopback / private address, or firewall the port); otherwise
+    a direct client can still spoof the header and the hole reopens.
+
+    Even when enabled we take the **right-most** entry, never the
+    left-most: every proxy in the chain appends the address of the host
+    that connected to it, so the last entry is the only one the nearest
+    trusted proxy actually vouches for. A client that prepends its own
+    value (``X-Forwarded-For: 1.2.3.4``) therefore cannot move the key.
+    """
+    peer = request.client.host if request.client else "unknown"
+    if not _trust_forwarded_for():
+        return peer
     fwd = request.headers.get("x-forwarded-for")
-    if fwd:
-        return fwd.split(",")[0].strip()
-    return request.client.host if request.client else "unknown"
+    if not fwd:
+        return peer
+    candidate = _normalise_ip(fwd.rsplit(",", 1)[-1])
+    return candidate or peer
 
 
 def get_principal(authorization: str | None = Header(default=None)) -> Principal:
@@ -446,7 +783,9 @@ def get_principal(authorization: str | None = Header(default=None)) -> Principal
             },
         )
     try:
-        return verify_token(token)
+        # Pass the store explicitly so the disabled/deleted-account check
+        # is impossible to forget on the hot path.
+        return verify_token(token, store=_user_store)
     except SilosError as e:
         raise HTTPException(status_code=e.http_status, detail={"code": e.code, "message": e.message})
 
@@ -675,11 +1014,29 @@ def version() -> dict[str, Any]:
 @app.post("/auth/token", response_model=AuthResponse)
 def auth_token(req: AuthRequest, request: Request) -> AuthResponse:
     ip = _client_ip(request)
+    # Budget 1 — total volume. Every attempt costs an Argon2 verification,
+    # so an unbounded flood is a cheap CPU DoS, but 60/min per identity is
+    # far above anything a human produces.
     if not _auth_limiter.check(ip):
-        raise SilosError("SILOS_E004", "Rate limit exceeded on /auth/token (5/min)", http_status=429)
+        raise _rate_limited_error(
+            "Rate limit exceeded on /auth/token (too many requests)", _auth_limiter, ip
+        )
     try:
         role = _user_store.authenticate(req.username, req.password)
     except SilosError:
+        # Budget 2 — failures only. Booking the slot *is* the decision:
+        # once the failure budget is spent the attempt is refused with a
+        # 429 before the password is ever checked, which also removes any
+        # "how far into the bucket am I" timing signal. A successful
+        # login below never touches this budget, so honest users cannot
+        # lock themselves out.
+        if not _auth_limiter.check(ip, bucket=RateLimiter.FAILURE):
+            raise _rate_limited_error(
+                "Rate limit exceeded on /auth/token (too many failed attempts)",
+                _auth_limiter,
+                ip,
+                RateLimiter.FAILURE,
+            )
         # Constant-time failure: never leak whether the user exists.
         raise
     token = issue_token(req.username, role)
@@ -688,15 +1045,53 @@ def auth_token(req: AuthRequest, request: Request) -> AuthResponse:
 
 @app.get("/auth/users")
 def list_users(_: Principal = Depends(get_principal)) -> list[dict]:
-    require_role(_, "steward")
+    require_role(_, "GET /auth/users")
     return _user_store.list_users()
 
 
 @app.post("/auth/users", status_code=201)
 def create_user(req: UserCreateRequest, _: Principal = Depends(get_principal)) -> dict:
-    require_role(_, "steward")
+    require_role(_, "POST /auth/users")
     _user_store.create_user(req.username, req.password, req.role)
     return {"username": req.username, "role": req.role}
+
+
+@app.delete("/auth/users/{username}")
+def disable_user(username: str, principal: Principal = Depends(get_principal)) -> dict[str, Any]:
+    """Disable an account. Steward-only.
+
+    ``UserStore.disable_user`` used to be dead code — nothing reachable
+    over HTTP could flip ``users.disabled``, so the only way to revoke a
+    leaver's access was to let their token expire. This endpoint makes
+    it reachable, and :func:`backend.auth.verify_token` re-checks the
+    store per request, so tokens issued before this call stop working on
+    the very next request (they are not merely blocked at login).
+
+    Refuses to disable the caller: locking yourself out of the only
+    account that can undo it needs a second steward, not an API call.
+    """
+    require_role(principal, "DELETE /auth/users/{username}")
+    if username == principal.sub:
+        raise SilosError("SILOS_E005", "Refusing to disable your own account", http_status=400)
+    if not _user_store.get_user(username):
+        raise SilosError("SILOS_E007", f"User {username!r} not found", http_status=404)
+    _user_store.disable_user(username)
+    _state.project.append_audit("user.disable", {"username": username, "by": principal.sub})
+    return {"username": username, "disabled": True, "by": principal.sub}
+
+
+@app.post("/auth/logout")
+def logout(principal: Principal = Depends(get_principal)) -> dict[str, Any]:
+    """Revoke the token used to call this endpoint.
+
+    Blacklists this token's ``jti`` until it would have expired anyway.
+    Other sessions of the same user are untouched — use
+    ``DELETE /auth/users/{username}`` to cut off an account entirely.
+    Idempotent: logging out twice, or replaying a logout, is a no-op
+    rather than an error, so a client can retry without bookkeeping.
+    """
+    revoke_jti(principal.jti, principal.expires_at)
+    return {"ok": True, "sub": principal.sub}
 
 
 @app.get("/overview")
@@ -724,7 +1119,7 @@ def list_silos(_: Principal = Depends(get_principal)) -> list[dict[str, Any]]:
 
 @app.post("/silos", status_code=201)
 def register_silo(req: SiloRegisterRequest, _: Principal = Depends(get_principal)) -> dict[str, Any]:
-    require_role(_, "engineer", "steward")
+    require_role(_, "POST /silos")
     scheme, remainder = _validate_uri(req.uri)
     # _validate_uri rewrites local paths to absolute; rebuild the URI.
     final_uri = f"{scheme}:{remainder}"
@@ -743,7 +1138,7 @@ def register_silo(req: SiloRegisterRequest, _: Principal = Depends(get_principal
 
 @app.delete("/silos/{name}", status_code=204)
 def remove_silo(name: str, _: Principal = Depends(get_principal)) -> None:
-    require_role(_, "engineer", "steward")
+    require_role(_, "DELETE /silos/{name}")
     proj = _state.project
     proj.silos = [s for s in proj.silos if s["name"] != name]
     proj.append_audit("silo.remove", {"name": name})
@@ -822,7 +1217,7 @@ def get_job(job_id: str, _: Principal = Depends(get_principal)) -> dict[str, Any
 
 @app.post("/jobs/weave", status_code=202)
 def start_weave(_: Principal = Depends(get_principal)) -> dict[str, Any]:
-    require_role(_, "engineer", "steward")
+    require_role(_, "POST /jobs/weave")
     _state.project.require_silos()
     job = _queue.submit_weave()
     return job.__dict__
@@ -913,8 +1308,15 @@ class ReviewRequest(BaseModel):
 def submit_review(req: ReviewRequest, principal: Principal = Depends(get_principal)) -> dict[str, Any]:
     """Persist a reviewer decision. Writes to the audit log with the
     reviewer's identity (so the chain of custody records who, not
-    just that something happened)."""
-    require_role(principal, "reviewer", "engineer", "steward")
+    just that something happened).
+
+    Role-gate: steward + reviewer only (``engineer`` excluded — see
+    ``backend.auth.ROLE_MATRIX["POST /review"]``). An engineer builds
+    the candidate pairs, so letting engineers accept or reject them
+    would defeat the separation of duties this audit trail exists to
+    evidence.
+    """
+    require_role(principal, "POST /review")
     _state.project.append_audit(
         "review.decision",
         {
@@ -994,7 +1396,7 @@ def save_intake(
     The audit log captures the file size + content sha256 so the
     draft is reproducible.
     """
-    require_role(principal, "engineer", "steward")
+    require_role(principal, "POST /intake/save")
     _INTAKE_DIR.mkdir(parents=True, exist_ok=True)
     target = _INTAKE_DIR / "framework.yml"
     target.write_text(req.framework_yaml, encoding="utf-8")

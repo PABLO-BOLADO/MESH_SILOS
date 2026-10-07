@@ -54,6 +54,9 @@ E005_FORBIDDEN = "SILOS_E005"  # Role insufficient.
 E006_INVALID_YAML = "SILOS_E006"  # Knowledge Framework YAML invalid.
 E007_PROJECT_NOT_FOUND = "SILOS_E007"  # No project in cwd.
 E008_ALREADY_RUNNING = "SILOS_E008"  # A weave is already in progress.
+# NOTE: E009 is taken by the request-size middleware in ``app.py``
+# ("request body exceeds cap"), so the next free slot is E010.
+E010_RATE_LIMITED = "SILOS_E010"  # Rate limit exceeded (HTTP 429).
 
 E101_CONNECTOR_TIMEOUT = "SILOS_E101"  # Connector timed out.
 E102_PROFILE_FAILED = "SILOS_E102"  # Profiler raised.
@@ -79,6 +82,8 @@ def http_status_for(code: str) -> int:
         return 404
     if code in (E008_ALREADY_RUNNING,):
         return 409
+    if code in (E010_RATE_LIMITED,):
+        return 429
     if code in (E101_CONNECTOR_TIMEOUT, E202_AUDIT_TAMPERED, E203_AIRGAP_VIOLATION, E201_PAYROLL_DETECTED):
         return 422
     return 400

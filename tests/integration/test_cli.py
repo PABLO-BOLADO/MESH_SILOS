@@ -37,7 +37,11 @@ class TestCLI(unittest.TestCase):
     def test_version(self):
         cp = self._run("--version")
         self.assertEqual(cp.returncode, 0)
-        self.assertIn("0.1", cp.stdout)
+        # v0.6.3: this asserted a hardcoded "0.1", so it failed on every
+        # release from 0.1.1 onward and taught everyone to ignore it.
+        # Assert the version the package actually reports instead.
+        from silos import __version__
+        self.assertIn(__version__, cp.stdout)
 
     def test_check_air_gap(self):
         cp = self._run("check-air-gap")
