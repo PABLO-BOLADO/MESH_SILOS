@@ -122,7 +122,7 @@ def client(sandbox) -> TestClient:
 
 
 def _login(c: TestClient, user: str, pw: str, *, expect: int = 200) -> str:
-    r = c.post("/auth/token", json={"username": user, "password": pw})
+    r = c.post("/api/auth/token", json={"username": user, "password": pw})
     assert r.status_code == expect, f"login for {user}: {r.status_code} {r.text}"
     return r.json().get("access_token", "")
 
@@ -187,13 +187,13 @@ class TestDisabledAccountIsLockedOut:
         """Byte-for-byte the paths from the audit transcript."""
         _disable(sandbox["store"], VICTIM[0])
         paths = [
-            "/overview",
-            "/silos",
-            "/audit",
-            "/pairs",
-            "/compliance",
-            "/artifacts",
-            "/jobs",
+            "/api/overview",
+            "/api/silos",
+            "/api/audit",
+            "/api/pairs",
+            "/api/compliance",
+            "/api/artifacts",
+            "/api/jobs",
             "/air-gap",
         ]
         for path in paths:
@@ -208,9 +208,9 @@ class TestDisabledAccountIsLockedOut:
         """The control must be re-enabled too, or the test proves nothing."""
         store = sandbox["store"]
         _disable(store, VICTIM[0])
-        assert client.get("/overview", headers=_bearer(live_victim)).status_code == 401
+        assert client.get("/api/overview", headers=_bearer(live_victim)).status_code == 401
         _undisable(store, VICTIM[0])
-        assert client.get("/overview", headers=_bearer(live_victim)).status_code == 200
+        assert client.get("/api/overview", headers=_bearer(live_victim)).status_code == 200
 
     def test_deleted_account_is_locked_out(self, client, sandbox, live_victim):
         """A row deleted outright must invalidate its tokens as well."""
@@ -219,7 +219,7 @@ class TestDisabledAccountIsLockedOut:
             with store._lock, store._conn() as c:
                 c.execute("DELETE FROM users WHERE username = ?", (VICTIM[0],))
             auth_mod.invalidate_status_cache(str(store.path.resolve()), VICTIM[0])
-            r = client.get("/overview", headers=_bearer(live_victim))
+            r = client.get("/api/overview", headers=_bearer(live_victim))
             assert r.status_code == 401
         finally:
             store.create_user(VICTIM[0], VICTIM[1], VICTIM_ROLE)
@@ -259,32 +259,32 @@ class TestDisableUserEndpoint:
             token = _login(client, "rev_sacrificial", "rev-sacrificial-pw-1")
             # Warm the status cache: this is the request whose cached
             # "enabled" entry must be dropped by the disable.
-            assert client.get("/overview", headers=_bearer(token)).status_code == 200
+            assert client.get("/api/overview", headers=_bearer(token)).status_code == 200
 
             admin = _login(client, *STEWARD)
-            r = client.delete("/auth/users/rev_sacrificial", headers=_bearer(admin))
+            r = client.delete("/api/auth/users/rev_sacrificial", headers=_bearer(admin))
             assert r.status_code == 200, r.text
             assert r.json()["disabled"] is True
             # Same second, no TTL wait:
-            assert client.get("/overview", headers=_bearer(token)).status_code == 401
-            assert client.get("/silos", headers=_bearer(token)).status_code == 401
+            assert client.get("/api/overview", headers=_bearer(token)).status_code == 401
+            assert client.get("/api/silos", headers=_bearer(token)).status_code == 401
         finally:
             _undisable(store, "rev_sacrificial")
 
     def test_non_steward_roles_cannot_disable(self, client):
         for user, pw, _role in NON_STEWARDS:
             token = _login(client, user, pw)
-            r = client.delete("/auth/users/rev_sacrificial", headers=_bearer(token))
+            r = client.delete("/api/auth/users/rev_sacrificial", headers=_bearer(token))
             assert r.status_code == 403, f"{_role} disabled an account: {r.text}"
 
     def test_non_steward_roles_cannot_create_users(self, client):
         """Belt and braces: the whole admin surface is steward-only."""
         for user, pw, role in NON_STEWARDS:
             token = _login(client, user, pw)
-            r = client.get("/auth/users", headers=_bearer(token))
+            r = client.get("/api/auth/users", headers=_bearer(token))
             assert r.status_code == 403, f"{role} listed users: {r.text}"
             r = client.post(
-                "/auth/users",
+                "/api/auth/users",
                 json={"username": f"rev_esc_{role}", "password": "rev-escalated-1", "role": "steward"},
                 headers=_bearer(token),
             )
@@ -292,12 +292,12 @@ class TestDisableUserEndpoint:
 
     def test_unknown_user_is_404(self, client):
         admin = _login(client, *STEWARD)
-        r = client.delete("/auth/users/nobody-here", headers=_bearer(admin))
+        r = client.delete("/api/auth/users/nobody-here", headers=_bearer(admin))
         assert r.status_code == 404, r.text
 
     def test_steward_cannot_disable_itself(self, client):
         admin = _login(client, *STEWARD)
-        r = client.delete(f"/auth/users/{STEWARD[0]}", headers=_bearer(admin))
+        r = client.delete(f"/api/auth/users/{STEWARD[0]}", headers=_bearer(admin))
         assert r.status_code == 400, r.text
 
     def test_disable_is_audited(self, client, sandbox):
@@ -306,9 +306,9 @@ class TestDisableUserEndpoint:
         _undisable(sandbox["store"], "rev_sacrificial")
         try:
             assert client.delete(
-                "/auth/users/rev_sacrificial", headers=_bearer(admin)
+                "/api/auth/users/rev_sacrificial", headers=_bearer(admin)
             ).status_code == 200
-            r = client.get("/audit?kind=user.disable", headers=_bearer(admin))
+            r = client.get("/api/audit?kind=user.disable", headers=_bearer(admin))
             kinds = [e["kind"] for e in r.json()["items"]]
             assert "user.disable" in kinds
             entry = next(e for e in r.json()["items"] if e["kind"] == "user.disable")
@@ -326,20 +326,20 @@ class TestDisableUserEndpoint:
 class TestLogout:
     def test_logout_kills_that_token_immediately(self, client):
         token = _login(client, *VICTIM)
-        assert client.get("/overview", headers=_bearer(token)).status_code == 200
-        r = client.post("/auth/logout", headers=_bearer(token))
+        assert client.get("/api/overview", headers=_bearer(token)).status_code == 200
+        r = client.post("/api/auth/logout", headers=_bearer(token))
         assert r.status_code == 200, r.text
-        assert client.get("/overview", headers=_bearer(token)).status_code == 401
+        assert client.get("/api/overview", headers=_bearer(token)).status_code == 401
 
     def test_logout_leaves_the_users_other_sessions_alone(self, client):
         first = _login(client, *VICTIM)
         second = _login(client, *VICTIM)
-        assert client.post("/auth/logout", headers=_bearer(first)).status_code == 200
-        assert client.get("/overview", headers=_bearer(first)).status_code == 401
-        assert client.get("/overview", headers=_bearer(second)).status_code == 200
+        assert client.post("/api/auth/logout", headers=_bearer(first)).status_code == 200
+        assert client.get("/api/overview", headers=_bearer(first)).status_code == 401
+        assert client.get("/api/overview", headers=_bearer(second)).status_code == 200
 
     def test_logout_requires_a_token(self, client):
-        assert client.post("/auth/logout").status_code == 401
+        assert client.post("/api/auth/logout").status_code == 401
 
     def test_denylist_entries_expire(self):
         """The denylist is pruned so it cannot grow without bound."""
@@ -420,14 +420,14 @@ class TestStatusCacheContract:
         try:
             raw.execute("UPDATE users SET disabled = 1 WHERE username = ?", (VICTIM[0],))
             raw.commit()
-            stale = client.get("/overview", headers=_bearer(live_victim)).status_code
+            stale = client.get("/api/overview", headers=_bearer(live_victim)).status_code
         finally:
             raw.close()
             _undisable(store, VICTIM[0])
 
         auth_mod.invalidate_status_cache(str(store.path.resolve()), VICTIM[0])
         _disable(store, VICTIM[0])
-        immediate = client.get("/overview", headers=_bearer(live_victim)).status_code
+        immediate = client.get("/api/overview", headers=_bearer(live_victim)).status_code
 
         assert immediate == 401
         assert stale in (200, 401), stale

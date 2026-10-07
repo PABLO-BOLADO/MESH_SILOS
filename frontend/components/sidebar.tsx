@@ -26,6 +26,7 @@ import { ArrowUpRight, Menu, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Separator } from "@/components/ui/separator";
 import { DataSourcePill } from "@/components/data-source-notice";
+import { SignOutButton } from "@/components/sign-out-button";
 import {
   LAYERS,
   SECONDARY_NAV,
@@ -429,6 +430,10 @@ function RailBody({
 
       <div className="mt-auto space-y-2 border-t px-3 py-3">
         <DataSourcePill className="w-full" />
+        {/* Rendered here because RailBody is shared by the desktop rail and the
+            < md drawer, so one button covers every breakpoint where the rail is
+            reachable at all. */}
+        <SignOutButton />
         <dl className="grid grid-cols-2 gap-x-2 gap-y-1 text-[11px]">
           <dt className="text-muted-foreground">Air-gap</dt>
           <dd className="text-right font-medium text-[var(--match)]">enforced</dd>

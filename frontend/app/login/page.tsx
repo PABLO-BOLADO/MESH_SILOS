@@ -1,0 +1,265 @@
+"use client";
+
+/**
+ * Sign in.
+ *
+ * The one route the session guard lets through without a token, and the only
+ * page that renders without the rail or the topbar — it is not part of either
+ * layer, it is the gate in front of both.
+ *
+ * `window.location.search` is read in an effect rather than through
+ * `useSearchParams()` on purpose: with `output: "export"`, a `useSearchParams`
+ * read forces the route to opt out of static rendering and requires a
+ * `<Suspense>` boundary. Parsing the query directly keeps `/login` a plain
+ * prerendered HTML file that hydrates into an interactive form.
+ */
+
+import * as React from "react";
+import { useRouter } from "next/navigation";
+import { Eye, EyeOff, Loader2, LogIn, ShieldCheck } from "lucide-react";
+
+import { AlertBanner } from "@/components/ui/alert-banner";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { login } from "@/lib/api";
+import { AuthError, safeNextPath, writeToken } from "@/lib/auth";
+import { cn } from "@/lib/utils";
+
+/** `AuthRequest` in `backend/app.py` enforces `username.min_length = 3`. */
+const MIN_USERNAME = 3;
+
+/** Why the operator landed here, keyed by the `reason` the guard or the sign-out
+ *  button attached. An empty map entry means: nothing to say. */
+const NOTICES: Record<string, string> = {
+  expired: "Your session ended. Sign in again to load real data.",
+  "revoke-failed":
+    "Signed out on this device, but the backend could not be reached to revoke the token. It stays valid until it expires.",
+};
+
+export default function LoginPage() {
+  const router = useRouter();
+
+  const [username, setUsername] = React.useState("");
+  const [password, setPassword] = React.useState("");
+  const [showPassword, setShowPassword] = React.useState(false);
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+
+  const usernameRef = React.useRef<HTMLInputElement>(null);
+  const passwordRef = React.useRef<HTMLInputElement>(null);
+
+  // Why we are here, read once from the document's location. `next` is NOT
+  // state: it is only needed at submit time, so it is read in the handler.
+  const [notice, setNotice] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    // Reading the document's location once on mount is a genuine sync with an
+    // external system, which is what an effect is for — the lint rule reads it
+    // as derived state. Scoped to this one line.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setNotice(NOTICES[params.get("reason") ?? ""] ?? null);
+  }, []);
+
+  const onSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (busy) return;
+
+    const user = username.trim();
+    if (user.length < MIN_USERNAME) {
+      setError(`Username must be at least ${MIN_USERNAME} characters.`);
+      usernameRef.current?.focus();
+      return;
+    }
+    if (!password) {
+      setError("Enter your password.");
+      passwordRef.current?.focus();
+      return;
+    }
+
+    setBusy(true);
+    setError(null);
+    try {
+      const session = await login(user, password);
+      if (!writeToken(session.access_token)) {
+        // Storage refused the write (disabled by policy, private mode). Say so
+        // instead of navigating: the guard would otherwise bounce straight back.
+        throw new AuthError(
+          "This browser refused to store the session. Sign-in needs local storage to be enabled.",
+          0,
+        );
+      }
+      // Read at submit time rather than holding it in state: it cannot change
+      // while the form is open, and `safeNextPath` refuses an off-origin or
+      // `/login` value, so a crafted link cannot cause a redirect loop.
+      const next =
+        safeNextPath(new URLSearchParams(window.location.search).get("next")) ?? "/";
+      router.replace(next);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      setBusy(false);
+      // On any failure the password is what has to change: a 401 rejected it,
+      // and a storage or network failure means the next attempt is a retry of
+      // the same credentials.
+      passwordRef.current?.focus();
+    }
+  };
+
+  return (
+    <div className="flex min-h-screen items-center justify-center px-4 py-10">
+      {/* This page owns its own <main>: the guard does not render the app
+          chrome here, so the landmark has to come from somewhere. */}
+      <main id="main" tabIndex={-1} className="w-full max-w-sm focus:outline-none">
+        <div className="rounded-lg border border-hairline bg-surface-2 p-6 shadow-panel">
+          <div className="flex items-center gap-2.5">
+            <span
+              aria-hidden
+              className="flex h-8 w-8 items-center justify-center rounded-md bg-primary text-sm font-bold text-primary-foreground"
+            >
+              S
+            </span>
+            <div className="flex min-w-0 flex-col">
+              <span className="t-label">SILOS</span>
+              <span className="t-mono truncate text-muted-foreground">
+                local-first mapping
+              </span>
+            </div>
+          </div>
+
+          <h1 className="t-display mt-6">Sign in</h1>
+          <p className="t-meta mt-1.5 text-muted-foreground">
+            SILOS reads a local backend. Every figure on this dashboard comes
+            from your project, so it needs an account.
+          </p>
+
+          {/* Persistent live region: the banner appears INTO this element, which
+              is what makes it announced rather than silently swapped in. */}
+          <div className="mt-4 space-y-3" aria-live="assertive" aria-atomic="true">
+            {notice && (
+              <AlertBanner tone="info" title={notice} role="status" />
+            )}
+            {error && (
+              <AlertBanner
+                tone="danger"
+                role="alert"
+                title="Could not sign in"
+                icon={LogIn}
+              >
+                {/* Referenced by both fields via aria-describedby, so the reason
+                    the submit failed travels with the inputs, not just the banner. */}
+                <span id="silos-login-error">{error}</span>
+              </AlertBanner>
+            )}
+          </div>
+
+          <form onSubmit={onSubmit} noValidate className="mt-5 space-y-4">
+            <div className="space-y-1.5">
+              <label
+                htmlFor="silos-username"
+                className="t-label block text-muted-foreground"
+              >
+                Username
+              </label>
+              <Input
+                id="silos-username"
+                name="username"
+                ref={usernameRef}
+                // Focus lands here on arrival: there is nothing to read before
+                // this, and it is the first field of the only form on the page.
+                autoFocus
+                autoComplete="username"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                required
+                disabled={busy}
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                aria-invalid={error ? true : undefined}
+                aria-describedby={error ? "silos-login-error" : undefined}
+                className="h-10"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="silos-password"
+                className="t-label block text-muted-foreground"
+              >
+                Password
+              </label>
+              <div className="relative">
+                <Input
+                  id="silos-password"
+                  name="password"
+                  ref={passwordRef}
+                  type={showPassword ? "text" : "password"}
+                  autoComplete="current-password"
+                  required
+                  disabled={busy}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  aria-invalid={error ? true : undefined}
+                  aria-describedby={error ? "silos-login-error" : undefined}
+                  className="h-10 pr-10"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-pressed={showPassword}
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  className={cn(
+                    "absolute right-1 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center",
+                    "rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground",
+                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  )}
+                >
+                  {showPassword ? (
+                    <EyeOff className="h-4 w-4" aria-hidden />
+                  ) : (
+                    <Eye className="h-4 w-4" aria-hidden />
+                  )}
+                </button>
+              </div>
+            </div>
+
+            <Button type="submit" disabled={busy} className="h-10 w-full">
+              {busy ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                  Signing in…
+                </>
+              ) : (
+                <>
+                  <LogIn aria-hidden />
+                  Sign in
+                </>
+              )}
+            </Button>
+          </form>
+
+          <p className="t-meta mt-4 flex items-start gap-1.5 text-muted-foreground">
+            <ShieldCheck aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            <span>
+              The session token lives in this browser for one hour and can be
+              revoked at any time from the Sign out button.
+            </span>
+          </p>
+        </div>
+
+        {/* The two layers, named, so the sign-in screen reads as part of the
+            product rather than as a generic auth wall. */}
+        <ul className="mt-5 flex items-center justify-center gap-4 text-muted-foreground">
+          <li className="t-label flex items-center gap-1.5">
+            <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-layer-ops" />
+            Operations
+          </li>
+          <li className="t-label flex items-center gap-1.5">
+            <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-layer-gov" />
+            Governance
+          </li>
+        </ul>
+      </main>
+    </div>
+  );
+}

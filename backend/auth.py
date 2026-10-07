@@ -582,49 +582,49 @@ _POLICIES: tuple[EndpointPolicy, ...] = (
     EndpointPolicy("GET /metrics", "GET", "/metrics", _PUBLIC, "Prometheus metrics."),
     EndpointPolicy("GET /version", "GET", "/version", _PUBLIC, "Version + air-gap state."),
     # -- auth -------------------------------------------------------------
-    EndpointPolicy("POST /auth/token", "POST", "/auth/token", _PUBLIC, "Exchange user+password for a token."),
-    EndpointPolicy("POST /auth/logout", "POST", "/auth/logout", _AUTHENTICATED, "Revoke this token's jti."),
-    EndpointPolicy("GET /auth/users", "GET", "/auth/users", ("steward",), "List accounts."),
-    EndpointPolicy("POST /auth/users", "POST", "/auth/users", ("steward",), "Create an account."),
+    EndpointPolicy("POST /auth/token", "POST", "/api/auth/token", _PUBLIC, "Exchange user+password for a token."),
+    EndpointPolicy("POST /auth/logout", "POST", "/api/auth/logout", _AUTHENTICATED, "Revoke this token's jti."),
+    EndpointPolicy("GET /auth/users", "GET", "/api/auth/users", ("steward",), "List accounts."),
+    EndpointPolicy("POST /auth/users", "POST", "/api/auth/users", ("steward",), "Create an account."),
     EndpointPolicy(
         "DELETE /auth/users/{username}",
         "DELETE",
-        "/auth/users/{username}",
+        "/api/auth/users/{username}",
         ("steward",),
         "Disable an account and revoke its live tokens.",
     ),
     # -- reads (any authenticated role) ----------------------------------
-    EndpointPolicy("GET /overview", "GET", "/overview", _AUTHENTICATED, "Dashboard counters."),
-    EndpointPolicy("GET /silos", "GET", "/silos", _AUTHENTICATED, "List registered silos."),
-    EndpointPolicy("GET /pairs", "GET", "/pairs", _AUTHENTICATED, "Paged candidate pairs."),
-    EndpointPolicy("GET /audit", "GET", "/audit", _AUTHENTICATED, "Paged audit log."),
-    EndpointPolicy("GET /jobs", "GET", "/jobs", _AUTHENTICATED, "List weave jobs."),
-    EndpointPolicy("GET /jobs/{job_id}", "GET", "/jobs/{job_id}", _AUTHENTICATED, "One weave job."),
-    EndpointPolicy("GET /compliance", "GET", "/compliance", _AUTHENTICATED, "Compliance posture."),
+    EndpointPolicy("GET /overview", "GET", "/api/overview", _AUTHENTICATED, "Dashboard counters."),
+    EndpointPolicy("GET /silos", "GET", "/api/silos", _AUTHENTICATED, "List registered silos."),
+    EndpointPolicy("GET /pairs", "GET", "/api/pairs", _AUTHENTICATED, "Paged candidate pairs."),
+    EndpointPolicy("GET /audit", "GET", "/api/audit", _AUTHENTICATED, "Paged audit log."),
+    EndpointPolicy("GET /jobs", "GET", "/api/jobs", _AUTHENTICATED, "List weave jobs."),
+    EndpointPolicy("GET /jobs/{job_id}", "GET", "/api/jobs/{job_id}", _AUTHENTICATED, "One weave job."),
+    EndpointPolicy("GET /compliance", "GET", "/api/compliance", _AUTHENTICATED, "Compliance posture."),
     EndpointPolicy(
-        "GET /compliance/{doc_name}", "GET", "/compliance/{doc_name}", _AUTHENTICATED, "Download DPIA/DPA."
+        "GET /compliance/{doc_name}", "GET", "/api/compliance/{doc_name}", _AUTHENTICATED, "Download DPIA/DPA."
     ),
-    EndpointPolicy("GET /artifacts", "GET", "/artifacts", _AUTHENTICATED, "List weave artefacts."),
+    EndpointPolicy("GET /artifacts", "GET", "/api/artifacts", _AUTHENTICATED, "List weave artefacts."),
     EndpointPolicy(
-        "GET /artifacts/{name}", "GET", "/artifacts/{name}", _AUTHENTICATED, "Download one artefact."
+        "GET /artifacts/{name}", "GET", "/api/artifacts/{name}", _AUTHENTICATED, "Download one artefact."
     ),
     EndpointPolicy("GET /air-gap", "GET", "/air-gap", _AUTHENTICATED, "Air-gap verification probe."),
     # -- writes (role-gated) ---------------------------------------------
-    EndpointPolicy("POST /silos", "POST", "/silos", ("steward", "engineer"), "Register a silo."),
+    EndpointPolicy("POST /silos", "POST", "/api/silos", ("steward", "engineer"), "Register a silo."),
     EndpointPolicy(
-        "DELETE /silos/{name}", "DELETE", "/silos/{name}", ("steward", "engineer"), "Unregister a silo."
+        "DELETE /silos/{name}", "DELETE", "/api/silos/{name}", ("steward", "engineer"), "Unregister a silo."
     ),
-    EndpointPolicy("POST /jobs/weave", "POST", "/jobs/weave", ("steward", "engineer"), "Launch a weave."),
+    EndpointPolicy("POST /jobs/weave", "POST", "/api/jobs/weave", ("steward", "engineer"), "Launch a weave."),
     EndpointPolicy(
         "POST /review",
         "POST",
-        "/review",
+        "/api/review",
         ("steward", "reviewer"),
         "Record an accept/reject decision. Engineers are excluded on purpose: "
         "they build the candidate pairs, a reviewer grades them.",
     ),
     EndpointPolicy(
-        "POST /intake/save", "POST", "/intake/save", ("steward", "engineer"), "Persist the framework draft."
+        "POST /intake/save", "POST", "/api/intake/save", ("steward", "engineer"), "Persist the framework draft."
     ),
 )
 

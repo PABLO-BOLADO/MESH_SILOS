@@ -31,39 +31,46 @@ def probe(key: str, token: str, sandbox: dict) -> tuple[str, str, dict]:
     if key == "POST /auth/token":
         # Public row. A wrong password is a 401 *from the credential
         # check itself*; the test that uses this knows that.
-        return "POST", "/auth/token", {"json": {"username": "mx_probe", "password": "wrong-password"}}
+        return "POST", "/api/auth/token", {"json": {"username": "mx_probe", "password": "wrong-password"}}
     if key == "GET /auth/users":
-        return "GET", "/auth/users", {}
+        return "GET", "/api/auth/users", {}
     if key == "POST /auth/users":
         name = f"mx_probe_{os.urandom(4).hex()}"
-        return "POST", "/auth/users", {"json": {"username": name, "password": "mx-probe-pw-1",
+        return "POST", "/api/auth/users", {"json": {"username": name, "password": "mx-probe-pw-1",
                                                 "role": "auditor"}}
     if key == "DELETE /auth/users/{username}":
         # Must hit the real path, or the DELETE-specific gate is never
         # exercised and an engineer's "allowed" answer would be read as
         # a denial. The steward cell disables the sacrificial account,
         # which is why the name comes from the sandbox, not a literal.
-        return "DELETE", f"/auth/users/{sandbox['sacrificial']}", {}
+        return "DELETE", f"/api/auth/users/{sandbox['sacrificial']}", {}
     if key == "POST /silos":
-        return "POST", "/silos", {"json": {"name": "crm", "uri": csv_uri}}
+        return "POST", "/api/silos", {"json": {"name": "crm", "uri": csv_uri}}
     if key == "DELETE /silos/{name}":
-        return "DELETE", "/silos/crm", {}
+        return "DELETE", "/api/silos/crm", {}
     if key == "POST /jobs/weave":
-        return "POST", "/jobs/weave", {}
+        return "POST", "/api/jobs/weave", {}
     if key == "POST /review":
-        return "POST", "/review", {"json": {"pair_key": "crm.email<->erp.mail", "decision": "accept"}}
+        return "POST", "/api/review", {"json": {"pair_key": "crm.email<->erp.mail", "decision": "accept"}}
     if key == "POST /intake/save":
-        return "POST", "/intake/save", {"json": {"framework_yaml": "empresa:\n  nombre: Test\n"}}
+        return "POST", "/api/intake/save", {"json": {"framework_yaml": "empresa:\n  nombre: Test\n"}}
     if key == "POST /auth/logout":
-        return "POST", "/auth/logout", {}
+        return "POST", "/api/auth/logout", {}
     if key == "GET /jobs/{job_id}":
-        return "GET", "/jobs/job-does-not-exist", {}
+        return "GET", "/api/jobs/job-does-not-exist", {}
     if key == "GET /compliance/{doc_name}":
-        return "GET", "/compliance/DPIA.md", {}
+        return "GET", "/api/compliance/DPIA.md", {}
     if key == "GET /artifacts/{name}":
-        return "GET", "/artifacts/no-such-artefact.csv", {}
+        return "GET", "/api/artifacts/no-such-artefact.csv", {}
     if key.startswith("GET /"):
-        return "GET", key.split(" ", 1)[1], {}
+        # The key is the human-readable label ("GET /overview"); the
+        # path the request must actually hit is the matrix row's
+        # ``path`` field, which carries the /api prefix (v0.6.5).
+        # Deriving the path from the key sent every plain GET to the
+        # root, where the route no longer exists.
+        import backend.auth as _auth
+        policy = _auth.ROLE_MATRIX[key]
+        return "GET", policy.path, {}
     raise AssertionError(f"no probe defined for matrix row {key!r}")
 
 

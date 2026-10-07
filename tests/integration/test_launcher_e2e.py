@@ -142,14 +142,14 @@ class TestLauncherEndToEnd(unittest.TestCase):
         # The bootstrap_admin() at module import already seeded the
         # admin user with the SILOS_BOOTSTRAP_PASSWORD we set above.
         status, payload = _http_post(
-            f"{self.base}/auth/token",
+            f"{self.base}/api/auth/token",
             {"username": "admin", "password": "admin-passphrase-1"},
         )
         self.assertEqual(status, 200, msg=payload)
         token = payload["access_token"]
 
         req = urllib.request.Request(
-            f"{self.base}/overview",
+            f"{self.base}/api/overview",
             headers={"Authorization": f"Bearer {token}"},
         )
         with urllib.request.urlopen(req, timeout=5) as resp:
@@ -159,7 +159,7 @@ class TestLauncherEndToEnd(unittest.TestCase):
             self.assertIn("compliance", data)
 
     def test_unauthorized_request_returns_401(self):
-        status, _ = _http_get(f"{self.base}/overview")
+        status, _ = _http_get(f"{self.base}/api/overview")
         self.assertEqual(status, 401)
 
     def test_static_index_returns_html(self):

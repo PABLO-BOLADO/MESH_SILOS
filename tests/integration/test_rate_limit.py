@@ -108,7 +108,7 @@ class RateLimitTestBase(unittest.TestCase):
 
     def _login(self, password: str, **headers):
         return self.client.post(
-            "/auth/token",
+            "/api/auth/token",
             json={"username": _USER, "password": password},
             headers=headers or None,
         )
@@ -271,23 +271,23 @@ class TestWriteEndpointLimits(RateLimitTestBase):
         After: the shipped default of 20/min per (ip | user | route)
         blocks the tail.
         """
-        codes = [self.client.post("/silos", json=self.silo_body, headers=self.auth).status_code for _ in range(30)]
+        codes = [self.client.post("/api/silos", json=self.silo_body, headers=self.auth).status_code for _ in range(30)]
         self.assertEqual(codes, [201] * 20 + [429] * 10)
 
     def test_review_submission_is_rate_limited(self):
         codes = [
-            self.client.post("/review", json=self.review_body, headers=self.auth).status_code for _ in range(30)
+            self.client.post("/api/review", json=self.review_body, headers=self.auth).status_code for _ in range(30)
         ]
         self.assertEqual(codes, [201] * 20 + [429] * 10)
 
     def test_intake_save_is_rate_limited(self):
         codes = [
-            self.client.post("/intake/save", json=self.intake_body, headers=self.auth).status_code for _ in range(30)
+            self.client.post("/api/intake/save", json=self.intake_body, headers=self.auth).status_code for _ in range(30)
         ]
         self.assertEqual(codes, [200] * 20 + [429] * 10)
 
     def test_delete_and_weave_are_rate_limited(self):
-        for path, method in (("/silos/crm", "DELETE"), ("/jobs/weave", "POST")):
+        for path, method in (("/api/silos/crm", "DELETE"), ("/api/jobs/weave", "POST")):
             with self.subTest(path=path):
                 live._write_limiter.reset()
                 codes = [
@@ -300,10 +300,10 @@ class TestWriteEndpointLimits(RateLimitTestBase):
         """A silo import must not starve a reviewer on the same host."""
         os.environ["SILOS_WRITE_RATELIMIT_MAX"] = "3"
         for _ in range(10):
-            self.client.post("/silos", json=self.silo_body, headers=self.auth)
-        self.assertEqual(self.client.post("/silos", json=self.silo_body, headers=self.auth).status_code, 429)
+            self.client.post("/api/silos", json=self.silo_body, headers=self.auth)
+        self.assertEqual(self.client.post("/api/silos", json=self.silo_body, headers=self.auth).status_code, 429)
         self.assertEqual(
-            self.client.post("/review", json=self.review_body, headers=self.auth).status_code,
+            self.client.post("/api/review", json=self.review_body, headers=self.auth).status_code,
             201,
             msg="a different route must keep its own budget",
         )
@@ -312,7 +312,7 @@ class TestWriteEndpointLimits(RateLimitTestBase):
         """``/silos/{name}`` must be one bucket, not one per name."""
         os.environ["SILOS_WRITE_RATELIMIT_MAX"] = "3"
         codes = [
-            self.client.request("DELETE", f"/silos/silo-{i}", headers=self.auth).status_code for i in range(10)
+            self.client.request("DELETE", f"/api/silos/silo-{i}", headers=self.auth).status_code for i in range(10)
         ]
         self.assertEqual(codes.count(429), 7)
 
@@ -323,21 +323,21 @@ class TestWriteEndpointLimits(RateLimitTestBase):
         reverse proxy with the real user spend their budget.
         """
         os.environ["SILOS_WRITE_RATELIMIT_MAX"] = "3"
-        anon = [self.client.post("/review", json=self.review_body).status_code for _ in range(10)]
+        anon = [self.client.post("/api/review", json=self.review_body).status_code for _ in range(10)]
         self.assertEqual(anon[:3], [401, 401, 401])
         self.assertEqual(anon.count(429), 7)
-        legit = [self.client.post("/review", json=self.review_body, headers=self.auth).status_code for _ in range(3)]
+        legit = [self.client.post("/api/review", json=self.review_body, headers=self.auth).status_code for _ in range(3)]
         self.assertEqual(legit, [201, 201, 201], msg="anon flood spent the honest user's budget")
 
     def test_reads_are_never_rate_limited(self):
         os.environ["SILOS_WRITE_RATELIMIT_MAX"] = "2"
-        codes = [self.client.get("/silos", headers=self.auth).status_code for _ in range(40)]
+        codes = [self.client.get("/api/silos", headers=self.auth).status_code for _ in range(40)]
         self.assertEqual(set(codes), {200}, msg="rate limiting must not touch read traffic")
 
     def test_429_envelope_and_retry_after_header(self):
         os.environ["SILOS_WRITE_RATELIMIT_MAX"] = "1"
-        self.client.post("/review", json=self.review_body, headers=self.auth)
-        r = self.client.post("/review", json=self.review_body, headers=self.auth)
+        self.client.post("/api/review", json=self.review_body, headers=self.auth)
+        r = self.client.post("/api/review", json=self.review_body, headers=self.auth)
         self.assertEqual(r.status_code, 429)
         self.assertEqual(r.json()["code"], "SILOS_E010")
         self.assertIn("retry_after", r.json()["details"])
@@ -349,14 +349,14 @@ class TestWriteEndpointLimits(RateLimitTestBase):
 
     def test_master_switch_disables_write_limits(self):
         os.environ["SILOS_RATE_LIMIT_DISABLE"] = "1"
-        codes = [self.client.post("/review", json=self.review_body, headers=self.auth).status_code for _ in range(50)]
+        codes = [self.client.post("/api/review", json=self.review_body, headers=self.auth).status_code for _ in range(50)]
         self.assertEqual(set(codes), {201})
 
     def test_auth_only_switch_does_not_disable_write_limits(self):
         os.environ["SILOS_AUTH_RATELIMIT_DISABLE"] = "1"
         self.assertEqual([self._login("WRONG").status_code for _ in range(10)], [401] * 10)
         os.environ["SILOS_WRITE_RATELIMIT_MAX"] = "2"
-        codes = [self.client.post("/review", json=self.review_body, headers=self.auth).status_code for _ in range(5)]
+        codes = [self.client.post("/api/review", json=self.review_body, headers=self.auth).status_code for _ in range(5)]
         self.assertEqual(codes, [201, 201, 429, 429, 429])
 
     def test_auth_token_is_not_double_counted_by_the_write_limiter(self):
@@ -375,7 +375,7 @@ def _scope_request(*, peer: str, headers: dict[str, str]):
     scope = {
         "type": "http",
         "method": "GET",
-        "path": "/auth/token",
+        "path": "/api/auth/token",
         "headers": raw,
         "client": (peer, 51234),
         "query_string": b"",

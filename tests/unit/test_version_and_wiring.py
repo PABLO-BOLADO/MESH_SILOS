@@ -38,18 +38,42 @@ class TestVersionIsSingleSourced(unittest.TestCase):
 
 class TestNoPhantomApiPrefix(unittest.TestCase):
 
-    def test_backend_serves_at_the_root(self):
+    #: The monitoring contract. These stay at the root on purpose:
+    #: Prometheus and a load balancer must not have to know a prefix.
+    INFRASTRUCTURE = ("/healthz", "/healthz/deep", "/metrics",
+                      "/version", "/air-gap")
+
+    #: Every HTML page the built frontend serves.
+    PAGES = ("/", "/silos", "/map", "/results", "/review",
+             "/compliance", "/audit", "/artifacts", "/observability")
+
+    def test_business_routes_live_under_api(self):
         src = (REPO / "backend" / "app.py").read_text(encoding="utf-8")
-        self.assertNotIn(
-            'prefix="/api"', src,
-            "the backend now mounts /api; the frontend default must change",
-        )
-        self.assertRegex(
-            src, r'@app\.get\("/overview"',
-            "backend no longer exposes /overview at the root",
+        declared = set(re.findall(r'@app\.\w+\(\s*"([^"]+)"', src))
+        for route in declared:
+            self.assertTrue(
+                route.startswith("/api/") or route in self.INFRASTRUCTURE,
+                f"{route} is neither under /api nor part of the "
+                f"infrastructure contract",
+            )
+
+    def test_no_business_route_can_shadow_a_page(self):
+        """The regression that cost four product pages.
+
+        ``GET /silos`` was both a JSON endpoint and an HTML page. The
+        API route registered before the static mount, so Starlette
+        matched it first and the page returned 401 — the page did not
+        exist. Any page path must not also be a business route.
+        """
+        src = (REPO / "backend" / "app.py").read_text(encoding="utf-8")
+        declared = set(re.findall(r'@app\.\w+\(\s*"([^"]+)"', src))
+        overlap = set(self.PAGES) & declared
+        self.assertEqual(
+            overlap, set(),
+            f"these pages are shadowed by API routes: {sorted(overlap)}",
         )
 
-    def test_frontend_does_not_default_to_a_bogus_prefix(self):
+    def test_frontend_points_at_the_api_prefix(self):
         src = (REPO / "frontend" / "lib" / "api.ts").read_text(
             encoding="utf-8")
         m = re.search(
@@ -57,10 +81,9 @@ class TestNoPhantomApiPrefix(unittest.TestCase):
         self.assertIsNotNone(
             m, "could not find the BACKEND_BASE default in api.ts")
         self.assertEqual(
-            m.group(1), "",
-            "the frontend defaults to a prefix the backend does not "
-            "serve, so every request 404s and the UI silently shows "
-            "demo fixtures",
+            m.group(1), "/api",
+            "the frontend must call the API under /api, where the routes "
+            "now live",
         )
 
 

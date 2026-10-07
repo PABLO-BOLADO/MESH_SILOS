@@ -12,19 +12,31 @@
  * provider performs its OWN probe against the same base URL and publishes the
  * result as app-wide state:
  *
- *   connected — the backend answered with a payload matching the overview contract
- *   demo      — the backend is unreachable; everything on screen is a fixture
- *   error     — the backend answered but is unhealthy (non-2xx / bad payload)
- *   loading   — probe in flight
+ *   connected       — the backend answered with a payload matching the overview contract
+ *   demo            — the backend is unreachable; everything on screen is a fixture
+ *   unauthenticated — the backend answered 401: not signed in (or the token died)
+ *   error           — the backend answered but is unhealthy (non-2xx / bad payload)
+ *   loading         — probe in flight
  *
  * The probe validates the *shape* of the payload, not just the status code,
  * because a static export served from the same origin can answer `/api/*`
  * with HTML.
+ *
+ * `unauthenticated` exists because "backend unhealthy" is the wrong thing to
+ * tell an operator who simply has not signed in yet: it sends them to debug a
+ * server that is working perfectly. The two states look identical on the wire
+ * until you read the status code.
  */
 
 import * as React from "react";
+import { authHeaders, endSession, readToken } from "@/lib/auth";
 
-export type DataSourceStatus = "loading" | "connected" | "demo" | "error";
+export type DataSourceStatus =
+  | "loading"
+  | "connected"
+  | "demo"
+  | "unauthenticated"
+  | "error";
 
 export interface DataSourceSnapshot {
   status: DataSourceStatus;
@@ -71,7 +83,8 @@ const DataSourceContext = React.createContext<DataSourceContextValue>({
 
 type ProbeResult = Pick<DataSourceSnapshot, "status" | "detail" | "latencyMs">;
 
-async function probe(baseUrl: string): Promise<ProbeResult> {
+/** Exported so the 401 classification can be exercised without a DOM. */
+export async function probe(baseUrl: string): Promise<ProbeResult> {
   const started = typeof performance !== "undefined" ? performance.now() : 0;
   const elapsed = () =>
     typeof performance !== "undefined"
@@ -85,8 +98,22 @@ async function probe(baseUrl: string): Promise<ProbeResult> {
     const r = await fetch(`${baseUrl}/overview`, {
       cache: "no-store",
       signal: controller.signal,
+      // Sent for the same reason every real call sends it: without a token the
+      // backend answers 401 and the probe could never report `connected`.
+      headers: authHeaders(),
     });
     const latencyMs = elapsed();
+
+    // 401 is an answer about the session, not about the backend's health.
+    // A token that the backend has already rejected must not be left behind.
+    if (r.status === 401) {
+      if (readToken()) endSession("expired");
+      return {
+        status: "unauthenticated",
+        detail: `${baseUrl}/overview answered HTTP 401 — not signed in`,
+        latencyMs,
+      };
+    }
 
     if (!r.ok) {
       return {
@@ -179,7 +206,10 @@ export function DataSourceProvider({ children }: { children: React.ReactNode }) 
   const value = React.useMemo<DataSourceContextValue>(
     () => ({
       ...snapshot,
-      unverified: snapshot.status === "demo" || snapshot.status === "error",
+      unverified:
+      snapshot.status === "demo" ||
+      snapshot.status === "unauthenticated" ||
+      snapshot.status === "error",
       checking,
       recheck: () => {
         setChecking(true);

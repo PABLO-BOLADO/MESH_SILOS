@@ -136,7 +136,7 @@ def client(sandbox) -> TestClient:
 
 
 def _login(c: TestClient, user: str, pw: str) -> str:
-    r = c.post("/auth/token", json={"username": user, "password": pw})
+    r = c.post("/api/auth/token", json={"username": user, "password": pw})
     assert r.status_code == 200, f"login failed for {user}: {r.status_code} {r.text}"
     return r.json()["access_token"]
 
@@ -155,8 +155,20 @@ class TestRoleMatrixTable:
         assert auth_mod.ROLE_MATRIX_VERSION >= 1
 
     def test_every_row_has_a_unique_key_matching_method_and_path(self):
+        """Keys stay human-readable; paths carry the /api prefix.
+
+        v0.6.5 moved the business API under /api. The matrix key is a
+        label an operator reads in a report ("POST /auth/token"), so it
+        stays unprefixed; the path is what the request actually hits,
+        so it carries the prefix. The two must still agree modulo
+        that prefix, or the matrix would document a route that does
+        not exist.
+        """
         for policy in auth_mod.ROLE_MATRIX.values():
-            assert policy.key == f"{policy.method} {policy.path}", policy
+            served = policy.path
+            if served.startswith("/api"):
+                served = served[len("/api"):]
+            assert policy.key == f"{policy.method} {served}", policy
             assert set(policy.roles) <= set(auth_mod.VALID_ROLES), policy
 
     def test_engineer_cannot_review_its_own_pairs(self):
@@ -279,7 +291,7 @@ class TestRoleMatrixAgainstLiveApp:
         """The exact assertion from the audit, as its own test."""
         token = _tok(client, "engineer")
         r = client.post(
-            "/review",
+            "/api/review",
             json={"pair_key": "crm.email<->erp.mail", "decision": "accept"},
             headers={"Authorization": f"Bearer {token}"},
         )
@@ -289,7 +301,7 @@ class TestRoleMatrixAgainstLiveApp:
         for role in ("reviewer", "steward"):
             token = _tok(client, role)
             r = client.post(
-                "/review",
+                "/api/review",
                 json={"pair_key": "crm.email<->erp.mail", "decision": "accept"},
                 headers={"Authorization": f"Bearer {token}"},
             )

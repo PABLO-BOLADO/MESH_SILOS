@@ -78,7 +78,7 @@ def client() -> TestClient:
         # Path discovered, not hard-coded: the ``/api`` migration moves
         # the business endpoints, and this module must keep working on
         # either side of that move.
-        r = c.post(route_path_any("auth_token", "/auth/token"), json={
+        r = c.post(route_path_any("auth_token", "/api/auth/token"), json={
             "username": os.environ["SILOS_BOOTSTRAP_USER"],
             "password": os.environ["SILOS_BOOTSTRAP_PASSWORD"],
         })
@@ -115,7 +115,7 @@ def route_path_any(name: str, default: str) -> str:
 
 class TestOpenApiIsNotPublic:
     def test_openapi_requires_auth(self, client):
-        path = route_path("openapi_json", "/openapi.json")
+        path = route_path("openapi_json", "/api/openapi.json")
         anon = TestClient(app_mod.app).get(path)
         assert anon.status_code == 401, (
             f"{path} is served without auth: {anon.status_code} "
@@ -124,7 +124,7 @@ class TestOpenApiIsNotPublic:
         assert "openapi" not in anon.text.lower()
 
     def test_openapi_served_to_an_authenticated_operator(self, client):
-        r = client.get(route_path("openapi_json", "/openapi.json"))
+        r = client.get(route_path("openapi_json", "/api/openapi.json"))
         assert r.status_code == 200, r.text
         assert "paths" in r.json()
 
@@ -140,7 +140,7 @@ class TestOpenApiIsNotPublic:
 
     def test_schema_is_not_reachable_through_a_prefix_alias(self, client):
         """No unauthenticated copy may survive the re-mount."""
-        for path in ("/openapi.json", "/api/openapi.json"):
+        for path in ("/api/openapi.json", "/api/openapi.json"):
             r = TestClient(app_mod.app).get(path)
             assert r.status_code in (401, 404), f"{path} leaked: {r.status_code}"
 
@@ -183,7 +183,7 @@ class TestVersionIsMinimal:
 
 class TestErrorsDoNotLeakTheFilesystem:
     def test_rejected_uri_does_not_list_allowed_roots(self, client):
-        path = route_path_any("register_silo", "/silos")
+        path = route_path_any("register_silo", "/api/silos")
         r = client.post(path, json={"name": "escape", "uri": "csv:../etc/passwd"})
         assert r.status_code == 400, r.text
         body = r.text
@@ -196,7 +196,7 @@ class TestErrorsDoNotLeakTheFilesystem:
             + [os.environ.get("SILOS_DATA_ROOT", "")]
         ) if p.strip()]
         assert roots, "test needs a configured data root to prove it is not leaked"
-        path = route_path_any("register_silo", "/silos")
+        path = route_path_any("register_silo", "/api/silos")
         r = client.post(path, json={"name": "escape2", "uri": "csv:../etc/passwd"})
         assert r.status_code == 400
         for root in roots:

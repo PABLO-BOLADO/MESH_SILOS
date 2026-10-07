@@ -72,7 +72,7 @@ class TestBackend(unittest.TestCase):
         store.create_user("carol", "carol-passphrase-1", "steward")
 
     def _token(self, user: str, pw: str, role: str) -> str:
-        r = self.client.post("/auth/token", json={"username": user, "password": pw})
+        r = self.client.post("/api/auth/token", json={"username": user, "password": pw})
         self.assertEqual(r.status_code, 200, msg=f"auth failed for {user}: {r.text}")
         return r.json()["access_token"]
 
@@ -87,7 +87,7 @@ class TestBackend(unittest.TestCase):
         self.assertIn("version", r.json())
 
     def test_auth_token_success(self):
-        r = self.client.post("/auth/token",
+        r = self.client.post("/api/auth/token",
                              json={"username": "alice", "password": "alice-passphrase-1"})
         self.assertEqual(r.status_code, 200)
         j = r.json()
@@ -97,12 +97,12 @@ class TestBackend(unittest.TestCase):
         self.assertTrue(j["access_token"])
 
     def test_auth_token_wrong_password(self):
-        r = self.client.post("/auth/token",
+        r = self.client.post("/api/auth/token",
                              json={"username": "alice", "password": "wrong-password"})
         self.assertEqual(r.status_code, 401)
 
     def test_auth_token_unknown_user(self):
-        r = self.client.post("/auth/token",
+        r = self.client.post("/api/auth/token",
                              json={"username": "ghost", "password": "whatever-passphrase"})
         self.assertEqual(r.status_code, 401)
 
@@ -113,7 +113,7 @@ class TestBackend(unittest.TestCase):
         self.assertEqual(getattr(ctx.exception, "code", None), E005_FORBIDDEN)
 
     def test_endpoints_require_auth(self):
-        for path in ("/overview", "/silos", "/pairs", "/audit", "/jobs", "/compliance", "/artifacts", "/air-gap"):
+        for path in ("/api/overview", "/api/silos", "/api/pairs", "/api/audit", "/api/jobs", "/api/compliance", "/api/artifacts", "/air-gap"):
             r = self.client.get(path)
             self.assertEqual(r.status_code, 401, msg=f"{path} should require auth")
 
@@ -126,7 +126,7 @@ class TestBackend(unittest.TestCase):
 
     def test_overview_with_token(self):
         token = self._token("carol", "carol-passphrase-1", "steward")
-        r = self.client.get("/overview", headers={"Authorization": f"Bearer {token}"})
+        r = self.client.get("/api/overview", headers={"Authorization": f"Bearer {token}"})
         self.assertEqual(r.status_code, 200)
         j = r.json()
         self.assertEqual(j["name"], "default")
@@ -138,12 +138,12 @@ class TestBackend(unittest.TestCase):
         # to ``file+csv:`` by the validator; sqlite needs the sqlite scheme.
         uri = f"sqlite:{self.fx_dir / 'customers_es.sqlite'}"
         r = self.client.post(
-            "/silos",
+            "/api/silos",
             json={"name": "customers_es_test", "uri": uri},
             headers={"Authorization": f"Bearer {token}"},
         )
         self.assertEqual(r.status_code, 201, msg=r.text)
-        r2 = self.client.get("/silos", headers={"Authorization": f"Bearer {token}"})
+        r2 = self.client.get("/api/silos", headers={"Authorization": f"Bearer {token}"})
         self.assertEqual(r2.status_code, 200)
         names = [s["name"] for s in r2.json()]
         self.assertIn("customers_es_test", names)
@@ -151,7 +151,7 @@ class TestBackend(unittest.TestCase):
     def test_register_path_traversal_blocked(self):
         token = self._token("alice", "alice-passphrase-1", "engineer")
         r = self.client.post(
-            "/silos",
+            "/api/silos",
             json={"name": "evil", "uri": "csv:../../etc/passwd"},
             headers={"Authorization": f"Bearer {token}"},
         )
@@ -161,7 +161,7 @@ class TestBackend(unittest.TestCase):
     def test_register_unknown_scheme_blocked(self):
         token = self._token("alice", "alice-passphrase-1", "engineer")
         r = self.client.post(
-            "/silos",
+            "/api/silos",
             json={"name": "evil", "uri": "telnet://internal-host:23"},
             headers={"Authorization": f"Bearer {token}"},
         )
@@ -171,7 +171,7 @@ class TestBackend(unittest.TestCase):
     def test_register_invalid_uri(self):
         token = self._token("alice", "alice-passphrase-1", "engineer")
         r = self.client.post(
-            "/silos",
+            "/api/silos",
             json={"name": "x", "uri": "nope-no-scheme"},
             headers={"Authorization": f"Bearer {token}"},
         )
@@ -182,7 +182,7 @@ class TestBackend(unittest.TestCase):
         token = self._token("bob", "bob-passphrase-1", "reviewer")
         uri = f"sqlite:{self.fx_dir / 'customers_es.sqlite'}"
         r = self.client.post(
-            "/silos",
+            "/api/silos",
             json={"name": "x", "uri": uri},
             headers={"Authorization": f"Bearer {token}"},
         )
@@ -191,7 +191,7 @@ class TestBackend(unittest.TestCase):
     def test_jobs_weave_without_silos(self):
         token = self._token("carol", "carol-passphrase-1", "steward")
         r = self.client.post(
-            "/jobs/weave",
+            "/api/jobs/weave",
             headers={"Authorization": f"Bearer {token}"},
         )
         # Either 404 (no silos) or 409 (busy) — depending on state.
@@ -201,7 +201,7 @@ class TestBackend(unittest.TestCase):
         # Engineer cannot create users
         token = self._token("alice", "alice-passphrase-1", "engineer")
         r = self.client.post(
-            "/auth/users",
+            "/api/auth/users",
             json={"username": "dave", "password": "dave-passphrase-1", "role": "auditor"},
             headers={"Authorization": f"Bearer {token}"},
         )
@@ -209,7 +209,7 @@ class TestBackend(unittest.TestCase):
         # Steward can
         token = self._token("carol", "carol-passphrase-1", "steward")
         r = self.client.post(
-            "/auth/users",
+            "/api/auth/users",
             json={"username": "dave2", "password": "dave-passphrase-2", "role": "auditor"},
             headers={"Authorization": f"Bearer {token}"},
         )
@@ -272,7 +272,7 @@ class TestNewEndpoints(unittest.TestCase):
             store.create_user("carol", "carol-passphrase-1", "steward")
 
     def _token(self, user: str, pw: str) -> str:
-        r = self.client.post("/auth/token", json={"username": user, "password": pw})
+        r = self.client.post("/api/auth/token", json={"username": user, "password": pw})
         self.assertEqual(r.status_code, 200, msg=f"auth failed for {user}: {r.text}")
         return r.json()["access_token"]
 
@@ -280,7 +280,7 @@ class TestNewEndpoints(unittest.TestCase):
         token = self._token("carol", "carol-passphrase-1")
         for evil in ("../etc/passwd", "..\\windows\\system32", "subdir/file.csv", "abs.csv"):
             r = self.client.get(
-                f"/artifacts/{evil}",
+                f"/api/artifacts/{evil}",
                 headers={"Authorization": f"Bearer {token}"},
             )
             self.assertIn(r.status_code, (400, 404), msg=f"{evil} returned {r.status_code}")
@@ -288,7 +288,7 @@ class TestNewEndpoints(unittest.TestCase):
     def test_artifact_download_missing_returns_404(self):
         token = self._token("carol", "carol-passphrase-1")
         r = self.client.get(
-            "/artifacts/no_such_artefact.csv",
+            "/api/artifacts/no_such_artefact.csv",
             headers={"Authorization": f"Bearer {token}"},
         )
         self.assertEqual(r.status_code, 404)
@@ -296,7 +296,7 @@ class TestNewEndpoints(unittest.TestCase):
     def test_review_endpoint_audit_logged(self):
         token = self._token("bob", "bob-passphrase-1")
         r = self.client.post(
-            "/review",
+            "/api/review",
             json={"pair_key": "left.col<->right.col", "decision": "accept",
                   "rationale": "validated by reviewer"},
             headers={"Authorization": f"Bearer {token}"},
@@ -306,7 +306,7 @@ class TestNewEndpoints(unittest.TestCase):
         self.assertEqual(r.json()["reviewer"], "bob")
         # Verify the audit log captured it.
         r2 = self.client.get(
-            "/audit",
+            "/api/audit",
             headers={"Authorization": f"Bearer {token}"},
         )
         kinds = [e["kind"] for e in r2.json().get("items", r2.json())]
@@ -315,7 +315,7 @@ class TestNewEndpoints(unittest.TestCase):
     def test_review_invalid_decision_rejected(self):
         token = self._token("bob", "bob-passphrase-1")
         r = self.client.post(
-            "/review",
+            "/api/review",
             json={"pair_key": "x", "decision": "totally-not-allowed"},
             headers={"Authorization": f"Bearer {token}"},
         )
@@ -328,7 +328,7 @@ class TestNewEndpoints(unittest.TestCase):
             "procesos_negocio: []\nentidades_criticas: {}\n"
         )
         r = self.client.post(
-            "/intake/save",
+            "/api/intake/save",
             json={"framework_yaml": yaml},
             headers={"Authorization": f"Bearer {token}"},
         )
@@ -356,7 +356,7 @@ class TestNewEndpoints(unittest.TestCase):
         try:
             for f in ("DPIA.md", "DPA.md"):
                 r = self.client.get(
-                    f"/compliance/{f}",
+                    f"/api/compliance/{f}",
                     headers={"Authorization": f"Bearer {token}"},
                 )
                 self.assertEqual(r.status_code, 200, msg=f"{f}: {r.status_code} {r.text}")
@@ -372,7 +372,7 @@ class TestNewEndpoints(unittest.TestCase):
         token = self._token("alice", "alice-passphrase-1")
         evil = "empresa:\n  !!python/object/apply:os.system ['echo pwned']\n"
         r = self.client.post(
-            "/intake/save",
+            "/api/intake/save",
             json={"framework_yaml": evil},
             headers={"Authorization": f"Bearer {token}"},
         )
@@ -385,7 +385,7 @@ class TestNewEndpoints(unittest.TestCase):
             f"{'  ' * i}level_{i}:" for i in range(30)
         ) + "\n  value: x"
         r = self.client.post(
-            "/intake/save",
+            "/api/intake/save",
             json={"framework_yaml": evil},
             headers={"Authorization": f"Bearer {token}"},
         )
@@ -394,7 +394,7 @@ class TestNewEndpoints(unittest.TestCase):
     def test_review_rejects_invalid_pair_key(self):
         token = self._token("bob", "bob-passphrase-1")
         r = self.client.post(
-            "/review",
+            "/api/review",
             json={"pair_key": "no_arrow_here", "decision": "accept"},
             headers={"Authorization": f"Bearer {token}"},
         )
@@ -403,7 +403,7 @@ class TestNewEndpoints(unittest.TestCase):
     def test_review_rejects_control_chars_in_pair_key(self):
         token = self._token("bob", "bob-passphrase-1")
         r = self.client.post(
-            "/review",
+            "/api/review",
             json={"pair_key": "left\x00col<->right.col", "decision": "accept"},
             headers={"Authorization": f"Bearer {token}"},
         )
@@ -421,12 +421,12 @@ class TestNewEndpoints(unittest.TestCase):
         _os.environ["SILOS_REQUEST_MAX_BYTES"] = "1024"
         try:
             token = self.client.post(
-                "/auth/token",
+                "/api/auth/token",
                 json={"username": "alice", "password": "alice-passphrase-1"},
             ).json()["access_token"]
             payload = "x" * 2048
             r = self.client.post(
-                "/intake/save",
+                "/api/intake/save",
                 json={"framework_yaml": payload},
                 headers={"Authorization": f"Bearer {token}"},
             )

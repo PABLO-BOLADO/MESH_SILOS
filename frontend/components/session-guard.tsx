@@ -1,0 +1,121 @@
+"use client";
+
+/**
+ * Client-side session guard, and the owner of the authenticated app chrome.
+ *
+ * WHY CLIENT-SIDE AND NOT `middleware.ts`: SILOS is built with
+ * `output: "export"` and the resulting `out/` directory is mounted by Starlette
+ * (`silos/launcher.py::_mount_static`). There is no Next.js server process in
+ * production, so middleware would never run — it would be dead code that only
+ * worked under `next dev`. A real gate therefore has to live in the client.
+ * The honest consequence, stated plainly: this protects the *UI*, not the
+ * data. The enforcement point is and remains `get_principal` in
+ * `backend/app.py`, which rejects every request without a valid token. All this
+ * guard does is stop SILOS from showing a signed-out operator a dashboard full
+ * of fixtures, and stop it rendering one frame before it navigates away.
+ *
+ * Two things it deliberately does not do:
+ *  - it does not fetch anything to validate the token (the first real request
+ *    does that, and a 401 ends the session — see `lib/api.ts`);
+ *  - it does not try to be clever about the `next` parameter, beyond refusing
+ *    to follow a value that would send the operator back to /login.
+ */
+
+import * as React from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { Loader2 } from "lucide-react";
+import { decideRoute, isPublicPath, loginUrl, readToken } from "@/lib/auth";
+import { Sidebar } from "@/components/sidebar";
+
+export function SessionGuard({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname() ?? "/";
+  const router = useRouter();
+
+  const [token, setToken] = React.useState<string | null>(null);
+  // Starts false so the FIRST render cannot mount a data page. A guard that
+  // rendered children and then redirected would flash demo fixtures at a
+  // signed-out operator — the exact failure this whole feature exists to stop.
+  const [checked, setChecked] = React.useState(false);
+
+  // Read once on mount, then follow `storage` so signing out in one tab ends
+  // the session in the others instead of leaving them polling a dead token.
+  React.useEffect(() => {
+    const sync = () => {
+      setToken(readToken());
+      setChecked(true);
+    };
+    sync();
+    window.addEventListener("storage", sync);
+    return () => window.removeEventListener("storage", sync);
+  }, []);
+
+  const publicRoute = isPublicPath(pathname);
+
+  React.useEffect(() => {
+    if (!checked || publicRoute) return;
+    if (decideRoute(token, pathname) !== "redirect-to-login") return;
+    router.replace(loginUrl({ next: pathname }));
+  }, [checked, token, pathname, publicRoute, router]);
+
+  /**
+   * Focus handoff. After leaving /login the operator has just authenticated, and
+   * a client-side navigation leaves focus on a `<button>` that no longer exists —
+   * so a screen reader would be dropped at the top of the document. `<main>`
+   * carries `tabIndex={-1}` for exactly this.
+   */
+  const wasPublic = React.useRef<boolean | null>(null);
+  React.useEffect(() => {
+    const previous = wasPublic.current;
+    wasPublic.current = publicRoute;
+    if (previous === true && !publicRoute) {
+      document.getElementById("main")?.focus();
+    }
+  }, [publicRoute]);
+
+  // A public route never depends on the token check, so it renders straight
+  // away — otherwise the login screen would flash a "checking" splash for one
+  // frame before the form appeared.
+  if (publicRoute) return <>{children}</>;
+  if (!checked) return <SessionSplash label="Checking your session…" />;
+  if (!token) return <SessionSplash label="Redirecting to sign in…" />;
+
+  return (
+    <>
+      <a href="#main" className="skip-link">
+        Skip to main content
+      </a>
+
+      {/* Column on mobile so the sub-md nav bar sits above <main>;
+          row from md so the rail sits beside it. */}
+      <div className="flex min-h-screen flex-col md:flex-row">
+        <Sidebar />
+        <main
+          id="main"
+          tabIndex={-1}
+          className="flex min-w-0 flex-1 flex-col focus:outline-none"
+        >
+          {children}
+        </main>
+      </div>
+    </>
+  );
+}
+
+/**
+ * Shown while the token check runs and while the redirect is in flight. It is a
+ * `status` region, not a decorative spinner, so the wait is announced once.
+ */
+function SessionSplash({ label }: { label: string }) {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="flex min-h-screen items-center justify-center px-4"
+    >
+      <span className="t-meta flex items-center gap-2 text-muted-foreground">
+        <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+        {label}
+      </span>
+    </div>
+  );
+}

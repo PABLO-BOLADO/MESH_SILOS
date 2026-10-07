@@ -3,8 +3,8 @@ import { Inter, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 import { ThemeProvider } from "@/components/theme-provider";
 import { Toaster } from "@/components/ui/sonner";
-import { Sidebar } from "@/components/sidebar";
 import { DataSourceProvider } from "@/components/data-source-provider";
+import { SessionGuard } from "@/components/session-guard";
 import { MotionConfig } from "framer-motion";
 
 /**
@@ -45,21 +45,10 @@ export default function RootLayout({
           <DataSourceProvider>
             {/* Reduced-motion users opt out of every animation site-wide. */}
             <MotionConfig reducedMotion="user">
-              <a href="#main" className="skip-link">
-                Skip to main content
-              </a>
-
-              {/* Column on mobile so the sub-md nav bar sits above <main>;
-                  row from md so the rail sits beside it. */}
-              <div className="flex min-h-screen flex-col md:flex-row">
-                <Sidebar />
-                <main
-                  id="main"
-                  className="flex min-w-0 flex-1 flex-col focus:outline-none"
-                >
-                  {children}
-                </main>
-              </div>
+              {/* Renders the rail + main for signed-in routes only, and lets
+                  /login through bare. See components/session-guard.tsx for why
+                  the check has to be client-side. */}
+              <SessionGuard>{children}</SessionGuard>
 
               <Toaster richColors position="bottom-right" />
             </MotionConfig>

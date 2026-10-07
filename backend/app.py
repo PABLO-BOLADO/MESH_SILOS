@@ -130,9 +130,9 @@ bootstrap_admin(_user_store)
 # Security headers middleware.
 # ---------------------------------------------------------------------------
 
-_DEFAULT_CSP = (
+_DEFAULT_CSP_TEMPLATE = (
     "default-src 'self'; "
-    "script-src 'self'; "
+    "script-src 'self'{script_hashes}; "
     "style-src 'self' 'unsafe-inline'; "
     "img-src 'self' data: blob:; "
     "connect-src 'self'; "
@@ -140,6 +140,46 @@ _DEFAULT_CSP = (
     "frame-ancestors 'none'; "
     "base-uri 'self'; "
     "form-action 'self'"
+)
+
+
+def _load_csp_script_hashes() -> list[str]:
+    """Inline-script hashes for the built frontend, if they were generated.
+
+    v0.6.5 — a Next.js ``output: export`` build inlines its hydration
+    bootstrap, and ``script-src 'self'`` blocked it. The application
+    never hydrated and every route rendered blank; ``npm run build``
+    still passed, so only running the server revealed it.
+
+    A per-request nonce cannot fix this: the HTML is produced at build
+    time and served as a static file, so there is no request in which
+    to inject one. ``sha256-...`` source expressions match an inline
+    script by its exact contents, which does survive static hosting.
+
+    ``tools/csp_hashes.py`` regenerates the list after ``npm run build``.
+    When the file is absent the policy degrades to the stricter
+    ``script-src 'self'`` rather than silently adding ``unsafe-inline``:
+    a broken UI is visible, an XSS hole is not.
+    """
+    path = Path(__file__).with_name("csp_hashes.json")
+    if not path.exists():
+        return []
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return []
+    hashes = data.get("unique_hashes") or []
+    # Only accept well-formed sha256 expressions; never echo anything
+    # else into a security header.
+    return [h for h in hashes
+            if isinstance(h, str) and re.fullmatch(
+                r"'sha256-[A-Za-z0-9+/]{43}={0,2}'", h)]
+
+
+_CSP_SCRIPT_HASHES = _load_csp_script_hashes()
+_DEFAULT_CSP = _DEFAULT_CSP_TEMPLATE.format(
+    script_hashes=(" " + " ".join(_CSP_SCRIPT_HASHES))
+    if _CSP_SCRIPT_HASHES else ""
 )
 
 
@@ -556,7 +596,7 @@ class WriteRateLimitMiddleware:
     failures.
     """
 
-    EXEMPT_PATHS = frozenset({"/auth/token"})
+    EXEMPT_PATHS = frozenset({"/api/auth/token"})
 
     def __init__(self, app) -> None:
         self.app = app
@@ -645,18 +685,18 @@ app = FastAPI(
 _TAGS_BY_PATH: list[tuple[str, str]] = [
     ("/healthz", "health"),
     ("/metrics", "health"),
-    ("/auth/", "auth"),
+    ("/api/auth/", "auth"),
     ("/version", "health"),
-    ("/overview", "health"),
-    ("/silos", "silos"),
-    ("/pairs", "pairs"),
-    ("/audit", "audit"),
-    ("/jobs/", "jobs"),
-    ("/jobs/weave", "jobs"),
-    ("/compliance", "compliance"),
-    ("/artifacts", "artifacts"),
-    ("/review", "review"),
-    ("/intake/", "intake"),
+    ("/api/overview", "health"),
+    ("/api/silos", "silos"),
+    ("/api/pairs", "pairs"),
+    ("/api/audit", "audit"),
+    ("/api/jobs/", "jobs"),
+    ("/api/jobs/weave", "jobs"),
+    ("/api/compliance", "compliance"),
+    ("/api/artifacts", "artifacts"),
+    ("/api/review", "review"),
+    ("/api/intake/", "intake"),
     ("/air-gap", "air-gap"),
 ]
 
@@ -1103,7 +1143,7 @@ def version() -> dict[str, Any]:
     }
 
 
-@app.post("/auth/token", response_model=AuthResponse)
+@app.post("/api/auth/token", response_model=AuthResponse)
 def auth_token(req: AuthRequest, request: Request) -> AuthResponse:
     ip = _client_ip(request)
     # Budget 1 — total volume. Every attempt costs an Argon2 verification,
@@ -1135,20 +1175,20 @@ def auth_token(req: AuthRequest, request: Request) -> AuthResponse:
     return AuthResponse(access_token=token, role=role, sub=req.username)
 
 
-@app.get("/auth/users")
+@app.get("/api/auth/users")
 def list_users(_: Principal = Depends(get_principal)) -> list[dict]:
     require_role(_, "GET /auth/users")
     return _user_store.list_users()
 
 
-@app.post("/auth/users", status_code=201)
+@app.post("/api/auth/users", status_code=201)
 def create_user(req: UserCreateRequest, _: Principal = Depends(get_principal)) -> dict:
     require_role(_, "POST /auth/users")
     _user_store.create_user(req.username, req.password, req.role)
     return {"username": req.username, "role": req.role}
 
 
-@app.delete("/auth/users/{username}")
+@app.delete("/api/auth/users/{username}")
 def disable_user(username: str, principal: Principal = Depends(get_principal)) -> dict[str, Any]:
     """Disable an account. Steward-only.
 
@@ -1172,7 +1212,7 @@ def disable_user(username: str, principal: Principal = Depends(get_principal)) -
     return {"username": username, "disabled": True, "by": principal.sub}
 
 
-@app.post("/auth/logout")
+@app.post("/api/auth/logout")
 def logout(principal: Principal = Depends(get_principal)) -> dict[str, Any]:
     """Revoke the token used to call this endpoint.
 
@@ -1186,7 +1226,7 @@ def logout(principal: Principal = Depends(get_principal)) -> dict[str, Any]:
     return {"ok": True, "sub": principal.sub}
 
 
-@app.get("/overview")
+@app.get("/api/overview")
 def overview(_: Principal = Depends(get_principal)) -> dict[str, Any]:
     p = _state.project
     counts = p.promotion_counts()
@@ -1204,12 +1244,12 @@ def overview(_: Principal = Depends(get_principal)) -> dict[str, Any]:
     }
 
 
-@app.get("/silos")
+@app.get("/api/silos")
 def list_silos(_: Principal = Depends(get_principal)) -> list[dict[str, Any]]:
     return _state.project.silos
 
 
-@app.post("/silos", status_code=201)
+@app.post("/api/silos", status_code=201)
 def register_silo(req: SiloRegisterRequest, _: Principal = Depends(get_principal)) -> dict[str, Any]:
     require_role(_, "POST /silos")
     scheme, remainder = _validate_uri(req.uri)
@@ -1228,7 +1268,7 @@ def register_silo(req: SiloRegisterRequest, _: Principal = Depends(get_principal
     return {"name": req.name, "uri": final_uri, "assets": assets}
 
 
-@app.delete("/silos/{name}", status_code=204)
+@app.delete("/api/silos/{name}", status_code=204)
 def remove_silo(name: str, _: Principal = Depends(get_principal)) -> None:
     require_role(_, "DELETE /silos/{name}")
     proj = _state.project
@@ -1236,7 +1276,7 @@ def remove_silo(name: str, _: Principal = Depends(get_principal)) -> None:
     proj.append_audit("silo.remove", {"name": name})
 
 
-@app.get("/pairs")
+@app.get("/api/pairs")
 def pairs(
     promotion: str | None = None,
     offset: int = 0,
@@ -1276,7 +1316,7 @@ def pairs(
     return {"items": page, "total": total, "offset": offset, "limit": limit}
 
 
-@app.get("/audit")
+@app.get("/api/audit")
 def audit(
     offset: int = 0, limit: int = 100, kind: str | None = None, _: Principal = Depends(get_principal)
 ) -> dict[str, Any]:
@@ -1294,12 +1334,12 @@ def audit(
     return {"items": page, "total": total, "offset": offset, "limit": limit}
 
 
-@app.get("/jobs")
+@app.get("/api/jobs")
 def jobs(_: Principal = Depends(get_principal)) -> list[dict[str, Any]]:
     return [j.__dict__ for j in _state.project.jobs]
 
 
-@app.get("/jobs/{job_id}")
+@app.get("/api/jobs/{job_id}")
 def get_job(job_id: str, _: Principal = Depends(get_principal)) -> dict[str, Any]:
     for j in _state.project.jobs:
         if j.id == job_id:
@@ -1307,7 +1347,7 @@ def get_job(job_id: str, _: Principal = Depends(get_principal)) -> dict[str, Any
     raise SilosError("SILOS_E007", f"Job {job_id} not found", http_status=404)
 
 
-@app.post("/jobs/weave", status_code=202)
+@app.post("/api/jobs/weave", status_code=202)
 def start_weave(_: Principal = Depends(get_principal)) -> dict[str, Any]:
     require_role(_, "POST /jobs/weave")
     _state.project.require_silos()
@@ -1315,12 +1355,12 @@ def start_weave(_: Principal = Depends(get_principal)) -> dict[str, Any]:
     return job.__dict__
 
 
-@app.get("/compliance")
+@app.get("/api/compliance")
 def compliance(_: Principal = Depends(get_principal)) -> dict[str, Any]:
     return _compliance_payload(_state.project)
 
 
-@app.get("/artifacts")
+@app.get("/api/artifacts")
 def artifacts(_: Principal = Depends(get_principal)) -> list[dict[str, Any]]:
     p = _state.project
     if not p.weave_json_path:
@@ -1354,7 +1394,7 @@ def _safe_artifact_path(name: str) -> Path:
     return target
 
 
-@app.get("/artifacts/{name}")
+@app.get("/api/artifacts/{name}")
 def download_artifact(name: str, _: Principal = Depends(get_principal)) -> FileResponse:
     target = _safe_artifact_path(name)
     media = (
@@ -1369,7 +1409,7 @@ def download_artifact(name: str, _: Principal = Depends(get_principal)) -> FileR
     return FileResponse(target, filename=name, media_type=media)
 
 
-@app.get("/compliance/{doc_name}")
+@app.get("/api/compliance/{doc_name}")
 def download_compliance_doc(doc_name: str, _: Principal = Depends(get_principal)) -> FileResponse:
     if doc_name.upper() not in {"DPIA.MD", "DPA.MD"}:
         raise SilosError("SILOS_E001", f"Unknown compliance doc: {doc_name!r}", http_status=400)
@@ -1396,7 +1436,7 @@ class ReviewRequest(BaseModel):
         return v
 
 
-@app.post("/review", status_code=201)
+@app.post("/api/review", status_code=201)
 def submit_review(req: ReviewRequest, principal: Principal = Depends(get_principal)) -> dict[str, Any]:
     """Persist a reviewer decision. Writes to the audit log with the
     reviewer's identity (so the chain of custody records who, not
@@ -1474,7 +1514,7 @@ def _reject_if_oversize(request: Request) -> None:
         raise HTTPException(status_code=413, detail=f"body exceeds {cap} bytes")
 
 
-@app.post("/intake/save", status_code=200)
+@app.post("/api/intake/save", status_code=200)
 def save_intake(
     req: IntakeSaveRequest,
     principal: Principal = Depends(get_principal),
@@ -1532,11 +1572,21 @@ def air_gap(_: Principal = Depends(get_principal)) -> dict[str, Any]:
 # kwargs on purpose: ``silos/launcher.py`` already rewrites
 # ``application.router.routes``, and dropping the routes here cannot be
 # silently undone by a later edit to the FastAPI(...) call.
-_UNAUTH_SCHEMA_ROUTES = frozenset({"/openapi.json", "/docs", "/docs/oauth2-redirect", "/redoc"})
+_UNAUTH_SCHEMA_ROUTES = frozenset({
+    # FastAPI registers the auto-generated schema at the root; the
+    # authenticated replacement lives under /api. v0.6.5 moved the
+    # business API under /api, and this filter has to follow, or the
+    # root copy leaks the full route surface with no token again.
+    "/openapi.json",
+    "/api/openapi.json",
+    "/docs",
+    "/docs/oauth2-redirect",
+    "/redoc",
+})
 app.router.routes[:] = [r for r in app.router.routes if getattr(r, "path", "") not in _UNAUTH_SCHEMA_ROUTES]
 
 
-@app.get("/openapi.json", include_in_schema=False)
+@app.get("/api/openapi.json", include_in_schema=False)
 def openapi_json(_: Principal = Depends(get_principal)) -> dict[str, Any]:
     """The OpenAPI document, behind the same auth as every other route.
 

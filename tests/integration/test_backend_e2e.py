@@ -159,7 +159,7 @@ def client(world) -> TestClient:
         # The API is authenticated in production, so the test suite must
         # authenticate too. Logging in here proves the whole auth path
         # (argon2 verify -> token issue -> bearer auth) works.
-        r = c.post("/auth/token", json={
+        r = c.post("/api/auth/token", json={
             "username": os.environ["SILOS_BOOTSTRAP_USER"],
             "password": os.environ["SILOS_BOOTSTRAP_PASSWORD"],
         })
@@ -171,10 +171,10 @@ def client(world) -> TestClient:
 
 
 def _register_silos(c: TestClient, world: dict) -> None:
-    r = c.post("/silos", json={"name": "bank_a",
+    r = c.post("/api/silos", json={"name": "bank_a",
                                "uri": f"sqlite:{world['sqlite']}"})
     assert r.status_code in (200, 201), r.text
-    r = c.post("/silos", json={"name": "crm",
+    r = c.post("/api/silos", json={"name": "crm",
                                "uri": f"csv:{world['csv']}"})
     assert r.status_code in (200, 201), r.text
 
@@ -195,21 +195,21 @@ class TestSecurityFirst:
         assert "strict-transport-security" in r.headers
 
     def test_path_traversal_is_blocked(self, client: TestClient, world):
-        r = client.post("/silos", json={
+        r = client.post("/api/silos", json={
             "name": "evil",
             "uri": f"csv:{world['root'] / '..' / '..' / 'etc' / 'passwd'}",
         })
         assert r.status_code in (400, 403, 422), r.text
 
     def test_unknown_scheme_is_rejected(self, client: TestClient, world):
-        r = client.post("/silos", json={
+        r = client.post("/api/silos", json={
             "name": "evil", "uri": f"ftp://{world['csv']}"})
         assert r.status_code in (400, 403, 422), r.text
 
     def test_oversized_body_is_rejected(self, client: TestClient):
         # 6 MiB of junk exceeds the 5 MiB default limit.
         payload = {"name": "x" * (6 * 1024 * 1024), "uri": "csv:x.csv"}
-        r = client.post("/silos", json=payload)
+        r = client.post("/api/silos", json=payload)
         assert r.status_code in (413, 422, 400), r.status_code
 
 
@@ -236,13 +236,13 @@ class TestWeavePipeline:
     def test_register_then_weave_then_pairs(self, client: TestClient, world):
         _register_silos(client, world)
 
-        r = client.get("/silos")
+        r = client.get("/api/silos")
         assert r.status_code == 200
         names = {s["name"] for s in r.json()}
         assert {"bank_a", "crm"} <= names, names
 
         # Kick off a weave and wait for it to finish.
-        r = client.post("/jobs/weave")
+        r = client.post("/api/jobs/weave")
         assert r.status_code in (200, 202), r.text
         job_id = r.json()["id"]
 
@@ -250,7 +250,7 @@ class TestWeavePipeline:
         deadline = time.time() + 120
         state = None
         while time.time() < deadline:
-            j = client.get(f"/jobs/{job_id}")
+            j = client.get(f"/api/jobs/{job_id}")
             if j.status_code == 200:
                 state = j.json().get("status")
                 if state in {"succeeded", "failed", "error", "done"}:
@@ -260,7 +260,7 @@ class TestWeavePipeline:
             f"weave did not succeed, last status={state}")
 
         # Now the pairs endpoint must return REAL pairs — not fixtures.
-        r = client.get("/pairs?limit=200")
+        r = client.get("/api/pairs?limit=200")
         assert r.status_code == 200
         body = r.json()
         assert "items" in body and "total" in body, body.keys()
@@ -275,7 +275,7 @@ class TestWeavePipeline:
 
     def test_dni_columns_are_promoted_to_match(self, client: TestClient, world):
         """The join we know is real must actually be promoted."""
-        r = client.get("/pairs?limit=500&promotion=MATCH")
+        r = client.get("/api/pairs?limit=500&promotion=MATCH")
         assert r.status_code == 200
         matches = r.json()["items"]
         assert matches, "no MATCH pairs promoted for a known-good join"
@@ -298,7 +298,7 @@ class TestNoFixtureLeakage:
 
     def test_pairs_come_from_the_graph_not_fixtures(self, client: TestClient,
                                                     world):
-        r = client.get("/pairs?limit=500")
+        r = client.get("/api/pairs?limit=500")
         items = r.json()["items"]
         silos = set()
         for it in items:

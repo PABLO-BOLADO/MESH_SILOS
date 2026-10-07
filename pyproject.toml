@@ -120,6 +120,7 @@ ignore = ["B008", "B904", "B905", "B007"]
 # mechanism working as designed, so silencing the rule here is correct;
 # moving them up would silently defeat the guard.
 "silos/cli.py" = ["E402"]
+"backend/auth.py" = ["E501"]
 # Launchers resolve the FastAPI app lazily (see silos/launcher.py) so a
 # module reload cannot desynchronise the mounted routes.
 "silos/launcher.py" = ["E402"]
@@ -127,6 +128,21 @@ ignore = ["B008", "B904", "B905", "B007"]
 # missing driver degrades to "this scheme is unavailable" instead of
 # breaking the connector package for the formats that do work.
 "silos/connectors/sqlalchemy_connector.py" = ["E402"]
+
+# E501 below: these files carry content whose line length is load-bearing
+# and cannot be reflowed without changing what it renders or executes.
+#   backend/auth.py            - the role matrix table in the module
+#                                docstring; it must stay a table to be
+#                                readable, and a test asserts it matches
+#                                render_role_matrix_doc() byte for byte.
+#   silos/compliance/          - Markdown control tables written to the
+#     generators.py               compliance report; wrapping a cell
+#                                would misalign the rendered table.
+#   silos/profilers/cache.py   - a single SQL statement; splitting the
+#                                string would obscure the query.
+"silos/compliance/generators.py" = ["E501"]
+"silos/profilers/cache.py" = ["E501"]
+"silos/viz/map_html.py" = ["E501"]
 
 [tool.setuptools]
 packages = [

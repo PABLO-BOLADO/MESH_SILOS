@@ -10,6 +10,7 @@ import type {
 } from "./types";
 export type { SiloAsset, SiloSummary };
 import { DEMO_OVERVIEW, DEMO_PAIRS, DEMO_AUDIT, DEMO_SILOS, DEMO_JOBS } from "./fixtures";
+import { authHeaders, endSession, readToken, AuthError } from "./auth";
 
 /**
  * Base URL for API calls.
@@ -35,9 +36,116 @@ import { DEMO_OVERVIEW, DEMO_PAIRS, DEMO_AUDIT, DEMO_SILOS, DEMO_JOBS } from "./
 const BACKEND_BASE =
   (typeof process !== "undefined" && process.env.NEXT_PUBLIC_SILOS_API_URL) || "/api";
 
+/**
+ * A 401 while holding a token means the backend has rejected that token:
+ * expired, revoked by a logout elsewhere, or the account was disabled. Leaving
+ * it in `localStorage` would strand the operator on a session that can never
+ * succeed, so it is cleared and they are returned to the login screen.
+ *
+ * The `readToken()` re-check matters: after `endSession` the token is gone, and
+ * a redirect must never fire for a request that simply had no credentials.
+ */
+function noteUnauthorized(): void {
+  if (!readToken()) return;
+  endSession("expired");
+}
+
+/**
+ * Pull a human-readable message out of a SILOS error body. Three shapes exist:
+ * `{"code","message","details"}` from `SilosError`, `{"detail": {...}}` from
+ * FastAPI's `HTTPException`, and `{"detail": [...]}` from Pydantic validation.
+ */
+function extractMessage(payload: unknown): string | null {
+  if (!payload || typeof payload !== "object") return null;
+  const body = payload as Record<string, unknown>;
+  if (typeof body.message === "string") return body.message;
+
+  const detail = body.detail;
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) {
+    const first = detail.find(
+      (item) => item && typeof item === "object" && typeof (item as { msg?: unknown }).msg === "string",
+    );
+    return first ? String((first as { msg: string }).msg) : null;
+  }
+  if (detail && typeof detail === "object") {
+    const nested = (detail as Record<string, unknown>).message;
+    if (typeof nested === "string") return nested;
+  }
+  return null;
+}
+
+/**
+ * Exchange credentials for a bearer token.
+ *
+ * Resolved against `BACKEND_BASE` rather than a hard-coded `/api/auth/token`
+ * so the auth endpoint can never drift away from the base URL every other call
+ * in this file uses (`NEXT_PUBLIC_SILOS_API_URL` moves both together).
+ *
+ * Rejects — never falls back to a fixture. A login screen that "succeeded"
+ * against invented data would be the worst possible outcome here.
+ */
+export async function login(
+  username: string,
+  password: string,
+): Promise<{ access_token: string; expires_in: number }> {
+  let r: Response;
+  try {
+    r = await fetch(`${BACKEND_BASE}/auth/token`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username, password }),
+    });
+  } catch {
+    throw new AuthError(
+      "Could not reach the SILOS backend. Check that it is running and reachable.",
+      0,
+    );
+  }
+
+  if (!r.ok) {
+    const payload = await r.json().catch(() => null);
+    const detail = extractMessage(payload);
+    if (r.status === 401) {
+      // Deliberately not the backend's wording: the same message is used for an
+      // unknown user and a wrong password, and that must stay indistinguishable.
+      throw new AuthError("Incorrect username or password.", 401);
+    }
+    throw new AuthError(
+      detail ?? `The backend answered HTTP ${r.status}.`,
+      r.status,
+    );
+  }
+
+  const body = (await r.json()) as { access_token?: unknown; expires_in?: unknown };
+  if (typeof body.access_token !== "string" || !body.access_token) {
+    throw new AuthError("The backend returned no access token.", r.status);
+  }
+  return {
+    access_token: body.access_token,
+    expires_in: typeof body.expires_in === "number" ? body.expires_in : 3600,
+  };
+}
+
+/**
+ * Revoke the current token server-side. Throws on failure; callers MUST still
+ * end the local session regardless — see `components/sign-out-button.tsx`.
+ */
+export async function logout(): Promise<void> {
+  const r = await fetch(`${BACKEND_BASE}/auth/logout`, {
+    method: "POST",
+    headers: authHeaders(),
+  });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+}
+
 async function tryFetch<T>(path: string, fallback: T): Promise<T> {
   try {
-    const r = await fetch(`${BACKEND_BASE}${path}`, { cache: "no-store" });
+    const r = await fetch(`${BACKEND_BASE}${path}`, {
+      cache: "no-store",
+      headers: authHeaders(),
+    });
+    if (r.status === 401) noteUnauthorized();
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     return (await r.json()) as T;
   } catch {
@@ -88,7 +196,11 @@ export async function getCompliance(): Promise<ComplianceReadiness> {
 
 export async function startWeave(): Promise<JobSummary> {
   try {
-    const r = await fetch(`${BACKEND_BASE}/jobs/weave`, { method: "POST" });
+    const r = await fetch(`${BACKEND_BASE}/jobs/weave`, {
+      method: "POST",
+      headers: authHeaders(),
+    });
+    if (r.status === 401) noteUnauthorized();
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     return (await r.json()) as JobSummary;
   } catch {
@@ -103,9 +215,10 @@ export async function startWeave(): Promise<JobSummary> {
 export async function registerSilo(name: string, uri: string): Promise<unknown> {
   const r = await fetch(`${BACKEND_BASE}/silos`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...authHeaders() },
     body: JSON.stringify({ name, uri }),
   });
+  if (r.status === 401) noteUnauthorized();
   if (!r.ok) {
     const err = await r.json().catch(() => ({ message: `HTTP ${r.status}` }));
     throw new Error(err.message ?? `HTTP ${r.status}`);
@@ -116,7 +229,9 @@ export async function registerSilo(name: string, uri: string): Promise<unknown> 
 export async function deleteSilo(name: string): Promise<void> {
   const r = await fetch(`${BACKEND_BASE}/silos/${encodeURIComponent(name)}`, {
     method: "DELETE",
+    headers: authHeaders(),
   });
+  if (r.status === 401) noteUnauthorized();
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
 }
 
@@ -125,10 +240,10 @@ export async function getArtifacts(): Promise<Array<{ name: string; size: number
 }
 
 export async function downloadArtifact(name: string): Promise<void> {
-  const token = typeof window !== "undefined" ? window.localStorage.getItem("silos_token") : null;
-  const headers: Record<string, string> = {};
-  if (token) headers.Authorization = `Bearer ${token}`;
-  const r = await fetch(`${BACKEND_BASE}/artifacts/${encodeURIComponent(name)}`, { headers });
+  const r = await fetch(`${BACKEND_BASE}/artifacts/${encodeURIComponent(name)}`, {
+    headers: authHeaders(),
+  });
+  if (r.status === 401) noteUnauthorized();
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
   const blob = await r.blob();
   const url = URL.createObjectURL(blob);
@@ -140,11 +255,11 @@ export async function downloadArtifact(name: string): Promise<void> {
 }
 
 export async function downloadComplianceDoc(kind: "dpia" | "dpa"): Promise<void> {
-  const token = typeof window !== "undefined" ? window.localStorage.getItem("silos_token") : null;
-  const headers: Record<string, string> = {};
-  if (token) headers.Authorization = `Bearer ${token}`;
   const filename = kind === "dpia" ? "DPIA.md" : "DPA.md";
-  const r = await fetch(`${BACKEND_BASE}/compliance/${filename}`, { headers });
+  const r = await fetch(`${BACKEND_BASE}/compliance/${filename}`, {
+    headers: authHeaders(),
+  });
+  if (r.status === 401) noteUnauthorized();
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
   const blob = await r.blob();
   const url = URL.createObjectURL(blob);
@@ -157,13 +272,12 @@ export async function downloadComplianceDoc(kind: "dpia" | "dpa"): Promise<void>
 
 export async function submitReview(pairKey: string, decision: "accept" | "reject" | "unsure",
                                     rationale = ""): Promise<void> {
-  const token = typeof window !== "undefined" ? window.localStorage.getItem("silos_token") : null;
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
-  if (token) headers.Authorization = `Bearer ${token}`;
   const r = await fetch(`${BACKEND_BASE}/review`, {
-    method: "POST", headers,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...authHeaders() },
     body: JSON.stringify({ pair_key: pairKey, decision, rationale }),
   });
+  if (r.status === 401) noteUnauthorized();
   if (!r.ok) {
     const err = await r.json().catch(() => ({ message: `HTTP ${r.status}` }));
     throw new Error(err.message ?? `HTTP ${r.status}`);
@@ -171,13 +285,12 @@ export async function submitReview(pairKey: string, decision: "accept" | "reject
 }
 
 export async function saveIntake(frameworkYaml: string): Promise<void> {
-  const token = typeof window !== "undefined" ? window.localStorage.getItem("silos_token") : null;
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
-  if (token) headers.Authorization = `Bearer ${token}`;
   const r = await fetch(`${BACKEND_BASE}/intake/save`, {
-    method: "POST", headers,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...authHeaders() },
     body: JSON.stringify({ framework_yaml: frameworkYaml }),
   });
+  if (r.status === 401) noteUnauthorized();
   if (!r.ok) {
     const err = await r.json().catch(() => ({ message: `HTTP ${r.status}` }));
     throw new Error(err.message ?? `HTTP ${r.status}`);

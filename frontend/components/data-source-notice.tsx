@@ -11,8 +11,15 @@
  */
 
 import * as React from "react";
+import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
-import { AlertTriangle, PlugZap, RefreshCw, ServerCrash } from "lucide-react";
+import {
+  AlertTriangle,
+  KeyRound,
+  PlugZap,
+  RefreshCw,
+  ServerCrash,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useDataSource, type DataSourceStatus } from "@/components/data-source-provider";
@@ -35,6 +42,11 @@ const TONE: Record<
     wrap: "bg-[var(--attention)]/12 text-foreground border-[var(--attention)]/40",
     icon: AlertTriangle,
     label: "Demo data",
+  },
+  unauthenticated: {
+    wrap: "bg-surface-1 text-foreground border-hairline",
+    icon: KeyRound,
+    label: "Not signed in",
   },
   error: {
     wrap: "bg-destructive/12 text-foreground border-destructive/45",
@@ -88,22 +100,39 @@ export function DataSourceBanner({ className }: { className?: string }) {
         </p>
       )}
 
+      {/* Not a failure state: nobody has signed in yet. Say exactly that, and
+          offer the way out, instead of implying the backend is broken. */}
+      {status === "unauthenticated" && (
+        <p className="t-meta w-full min-w-0 flex-1 sm:w-auto sm:basis-0">
+          <strong className="font-semibold">You are not signed in.</strong> The
+          backend is up and answering, it just will not serve data without a
+          session. Everything below is a built-in fixture until you sign in.
+        </p>
+      )}
+
       {detail && (
         <span className="t-mono w-full min-w-0 truncate opacity-70 sm:w-auto sm:flex-1 sm:basis-0" title={detail}>
           {detail}
         </span>
       )}
 
-      <Button
-        variant="ghost"
-        size="sm"
-        onClick={recheck}
-        disabled={checking}
-        className="ml-auto h-7 shrink-0 px-2"
-      >
-        <RefreshCw className={cn("h-3.5 w-3.5", checking && "animate-spin")} />
-        {checking ? "Checking" : "Re-check"}
-      </Button>
+      {/* Re-checking cannot fix a missing session, so the action changes. */}
+      {status === "unauthenticated" ? (
+        <Button asChild size="sm" className="ml-auto h-7 shrink-0 px-2">
+          <Link href="/login/">Sign in</Link>
+        </Button>
+      ) : (
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={recheck}
+          disabled={checking}
+          className="ml-auto h-7 shrink-0 px-2"
+        >
+          <RefreshCw className={cn("h-3.5 w-3.5", checking && "animate-spin")} />
+          {checking ? "Checking" : "Re-check"}
+        </Button>
+      )}
     </div>
   );
 }
@@ -122,6 +151,7 @@ export function DataSourcePill({ className }: { className?: string }) {
       dot: "bg-[var(--match)]",
     },
     demo: { text: "demo data", dot: "bg-[var(--attention)]" },
+    unauthenticated: { text: "not signed in", dot: "bg-muted-foreground" },
     error: { text: "backend error", dot: "bg-destructive" },
   };
   const m = meta[status];
@@ -172,20 +202,45 @@ export function DataSourceCallout({ className }: { className?: string }) {
           transition={{ duration: 0.2 }}
           className={cn(
             "flex items-start gap-3 rounded-lg border-l-[3px] bg-surface-1 py-2.5 pl-3 pr-3",
-            status === "error" ? "border-destructive" : "border-[var(--attention)]",
+            status === "error"
+              ? "border-destructive"
+              : status === "unauthenticated"
+                ? "border-muted-foreground"
+                : "border-[var(--attention)]",
             className,
           )}
         >
           <AlertTriangle
             className={cn(
               "mt-0.5 h-4 w-4 shrink-0",
-              status === "error" ? "text-destructive" : "text-[var(--attention-ink)]",
+              status === "error"
+                ? "text-destructive"
+                : status === "unauthenticated"
+                  ? "text-muted-foreground"
+                  : "text-[var(--attention-ink)]",
             )}
             aria-hidden
           />
           <p className="t-meta text-muted-foreground min-w-0">
-            <strong className="font-semibold text-foreground">Fixture data.</strong>{" "}
-            No backend answered, so this table is a built-in sample.
+            {status === "unauthenticated" ? (
+              <>
+                <strong className="font-semibold text-foreground">
+                  Not signed in.
+                </strong>{" "}
+                This table is a built-in sample until you{" "}
+                <Link href="/login/" className="underline underline-offset-4">
+                  sign in
+                </Link>
+                .
+              </>
+            ) : (
+              <>
+                <strong className="font-semibold text-foreground">
+                  Fixture data.
+                </strong>{" "}
+                No backend answered, so this table is a built-in sample.
+              </>
+            )}
             {detail ? ` (${detail})` : ""}
           </p>
         </motion.div>

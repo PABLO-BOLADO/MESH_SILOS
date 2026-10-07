@@ -188,7 +188,8 @@ def main(argv: list[str] | None = None) -> int:
     algo = bench(args.fixture, args.output, use_reasoner=False)
     print(f"  -> {algo['promotion_distribution']}")
     print(
-        f"  -> MATCH P={algo['match_precision']} R={algo['match_recall']} F1={algo['match_f1']}  ({algo['elapsed_seconds']} s)"
+        f"  -> MATCH P={algo['match_precision']} R={algo['match_recall']} "
+        f"F1={algo['match_f1']}  ({algo['elapsed_seconds']} s)"
     )
 
     results = {"algorithmic": algo}
@@ -201,7 +202,9 @@ def main(argv: list[str] | None = None) -> int:
         results["with_reasoner"] = llm
         if "match_f1" in llm:
             print(
-                f"  -> MATCH P={llm['match_precision']} R={llm['match_recall']} F1={llm['match_f1']}  ({llm['elapsed_seconds']} s)"
+                f"  -> MATCH P={llm['match_precision']} "
+                f"R={llm['match_recall']} F1={llm['match_f1']}  "
+                f"({llm['elapsed_seconds']} s)"
             )
         else:
             print(f"  -> reasoner error: {llm.get('error')}")
