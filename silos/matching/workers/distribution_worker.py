@@ -35,8 +35,20 @@ def _normalised_entropy(samples: Iterable[str]) -> float:
 
 
 def _jensen_shannon(p: Counter[str], q: Counter[str]) -> float:
-    """Symmetric divergence in [0, 1] — 0 means same distribution."""
-    vocab = set(p) | set(q)
+    """Symmetric divergence in [0, 1] — 0 means same distribution.
+
+    v0.8.24: ``vocab`` is a ``set`` of strings, and CPython randomises
+    ``str.__hash__`` per process, so it iterated in a different order in
+    every run. Float addition is not associative, so the same terms summed
+    in a different sequence gave a different last bit — measured at ~3 ULP
+    on the synthetic bank, which is enough to make ``artefacts.sha256``
+    differ between two runs of identical input.
+
+    ``sorted`` fixes it at the source rather than rounding the output:
+    the terms are the same ones, just added in a defined order, so the
+    result is bit-identical rather than merely close.
+    """
+    vocab = sorted(set(p) | set(q))
     sp = sum(p.values())
     sq = sum(q.values())
     if sp == 0 or sq == 0:

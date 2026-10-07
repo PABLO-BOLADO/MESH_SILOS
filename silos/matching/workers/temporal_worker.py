@@ -43,9 +43,14 @@ def _month_bucket(s: object) -> str | None:
 
 
 def _jensen_shannon(p: Counter[str], q: Counter[str]) -> float:
+    # v0.8.24: see the note on the sibling in distribution_worker.py.
+    # ``vocab`` is a set of strings, and CPython randomises
+    # ``str.__hash__`` per process, so the summation order varied run to
+    # run and float addition is not associative. Sorted fixes it at the
+    # source, so the result is bit-identical rather than merely close.
     if not p or not q:
         return 1.0
-    vocab = set(p) | set(q)
+    vocab = sorted(set(p) | set(q))
     sp, sq = sum(p.values()), sum(q.values())
     if sp == 0 or sq == 0:
         return 1.0
