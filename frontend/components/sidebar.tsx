@@ -356,6 +356,7 @@ function RailBody({
                 <Link
                   href={item.href}
                   onClick={onNavigate}
+                  prefetch={false}
                   aria-current={isActive ? "page" : undefined}
                   className={cn(
                     "group relative flex items-start gap-2.5 rounded-md py-2 pl-3 pr-2 transition-colors",
@@ -409,6 +410,7 @@ function RailBody({
                 <Link
                   href={item.href}
                   onClick={onNavigate}
+                  prefetch={false}
                   aria-current={isActive ? "page" : undefined}
                   className={cn(
                     "flex items-center gap-2 rounded-md px-2 py-1.5 text-xs transition-colors",

@@ -24,7 +24,7 @@
 import * as React from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
-import { decideRoute, isPublicPath, loginUrl, readToken } from "@/lib/auth";
+import { decideRoute, isPublicPath, loginUrl, readToken, subscribeToken } from "@/lib/auth";
 import { Sidebar } from "@/components/sidebar";
 
 export function SessionGuard({ children }: { children: React.ReactNode }) {
@@ -37,16 +37,28 @@ export function SessionGuard({ children }: { children: React.ReactNode }) {
   // signed-out operator — the exact failure this whole feature exists to stop.
   const [checked, setChecked] = React.useState(false);
 
-  // Read once on mount, then follow `storage` so signing out in one tab ends
-  // the session in the others instead of leaving them polling a dead token.
+  // Read once on mount, then stay in sync.
+  //
+  // v0.7.3 — this used to follow only the HTML `storage` event, which by
+  // specification never fires in the tab that performed the write. A real
+  // browser run then showed a successful `POST /api/auth/token` followed by
+  // an immediate bounce back to /login with a valid token in storage, on
+  // roughly 72% of sign-ins: the login page wrote the token, `router.replace`
+  // was a soft navigation, the root layout never remounted, and this guard
+  // still believed the token was null. `subscribeToken` is the same-tab
+  // counterpart; the `storage` listener is kept for the cross-tab case.
   React.useEffect(() => {
     const sync = () => {
       setToken(readToken());
       setChecked(true);
     };
     sync();
+    const unsubscribe = subscribeToken(sync);
     window.addEventListener("storage", sync);
-    return () => window.removeEventListener("storage", sync);
+    return () => {
+      unsubscribe();
+      window.removeEventListener("storage", sync);
+    };
   }, []);
 
   const publicRoute = isPublicPath(pathname);

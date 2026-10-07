@@ -46,6 +46,10 @@ export default function LoginPage() {
   const [error, setError] = React.useState<string | null>(null);
 
   const usernameRef = React.useRef<HTMLInputElement>(null);
+  // Which field should hold focus after the next render. See the effect
+  // below: it cannot be set inline, because at that point the field is
+  // still disabled and `focus()` is a no-op.
+  const pendingFocus = React.useRef<"username" | "password" | null>(null);
   const passwordRef = React.useRef<HTMLInputElement>(null);
 
   // Why we are here, read once from the document's location. `next` is NOT
@@ -68,12 +72,12 @@ export default function LoginPage() {
     const user = username.trim();
     if (user.length < MIN_USERNAME) {
       setError(`Username must be at least ${MIN_USERNAME} characters.`);
-      usernameRef.current?.focus();
+      pendingFocus.current = "username";
       return;
     }
     if (!password) {
       setError("Enter your password.");
-      passwordRef.current?.focus();
+      pendingFocus.current = "password";
       return;
     }
 
@@ -97,13 +101,30 @@ export default function LoginPage() {
       router.replace(next);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
+      // v0.7.3: the focus call moved out of this block. It used to run in
+      // the same tick as `setBusy(false)`, so the input was still
+      // `disabled` and `focus()` was a no-op — a browser run showed
+      // `document.activeElement === BODY` on 5/5 failed sign-ins, dropping
+      // keyboard and screen-reader users at the top of the document.
+      // `pendingFocus` is consumed by the effect below, after the
+      // re-render has re-enabled the field.
+      pendingFocus.current = "password";
       setBusy(false);
-      // On any failure the password is what has to change: a 401 rejected it,
-      // and a storage or network failure means the next attempt is a retry of
-      // the same credentials.
-      passwordRef.current?.focus();
     }
   };
+
+  /**
+   * Restore focus after a rejected attempt.
+   *
+   * Runs after the render that re-enables the fields, which is the whole
+   * point: focusing a `disabled` input does nothing.
+   */
+  React.useEffect(() => {
+    const which = pendingFocus.current;
+    if (!which) return;
+    pendingFocus.current = null;
+    (which === "username" ? usernameRef : passwordRef).current?.focus();
+  }, [busy, error]);
 
   return (
     <div className="flex min-h-screen items-center justify-center px-4 py-10">

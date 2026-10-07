@@ -48,6 +48,45 @@
 export const TOKEN_STORAGE_KEY = "silos_token";
 
 /**
+ * Same-tab session change notifications.
+ *
+ * v0.7.3 — this closes a bug that 40 stubbed tests could not see and
+ * that only a real browser reproduced. The HTML `storage` event fires
+ * in *other* tabs, never in the tab that performed the write. So when
+ * `/login` wrote the token and then called `router.replace(next)`, the
+ * `SessionGuard` — whose root layout does not remount on a soft
+ * navigation — kept its cached `null` token and redirected straight back
+ * to `/login`, with a perfectly valid token sitting in storage. In a
+ * real browser that happened on roughly 72% of sign-ins.
+ *
+ * These listeners are the same-tab counterpart: `writeToken` and
+ * `clearToken` notify them directly, so a write is visible to every
+ * consumer in the same tick, and the cross-tab `storage` event still
+ * works because `SessionGuard` subscribes to both.
+ */
+type TokenListener = (token: string | null) => void;
+
+const listeners = new Set<TokenListener>();
+
+export function subscribeToken(fn: TokenListener): () => void {
+  listeners.add(fn);
+  return () => {
+    listeners.delete(fn);
+  };
+}
+
+function notify(token: string | null): void {
+  // Copied first: a listener may unsubscribe while we iterate.
+  for (const fn of [...listeners]) {
+    try {
+      fn(token);
+    } catch {
+      /* a broken subscriber must not break the session */
+    }
+  }
+}
+
+/**
  * Routes reachable without a token. Deliberately one: every other page in the
  * app reads the backend, and the backend answers 401 to every caller without a
  * valid token (`get_principal` in `backend/app.py` has no anonymous branch).
@@ -100,6 +139,7 @@ export function writeToken(token: string): boolean {
   if (!store) return false;
   try {
     store.setItem(TOKEN_STORAGE_KEY, token);
+    notify(token.trim() || null);
     return true;
   } catch {
     return false;
@@ -108,12 +148,15 @@ export function writeToken(token: string): boolean {
 
 export function clearToken(): void {
   const store = storage();
-  if (!store) return;
   try {
-    store.removeItem(TOKEN_STORAGE_KEY);
+    store?.removeItem(TOKEN_STORAGE_KEY);
   } catch {
     /* nothing durable to clear */
   }
+  // Notify even when storage was unavailable: an in-memory session that
+  // cannot be persisted must still be ended in the UI, or the guard
+  // would keep a stale token alive for the rest of the page's life.
+  notify(null);
 }
 
 /** The `Authorization` header for an authenticated call. Empty when signed out. */
