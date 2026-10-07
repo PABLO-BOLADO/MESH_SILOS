@@ -93,12 +93,70 @@ def validate(d: Path) -> int:
     return 0
 
 
+def _force_rmtree(path: Path) -> None:
+    """Remove a tree, surviving Windows' refusal to delete some directories.
+
+    v0.8.15: ``shutil.rmtree(DEST)`` raised ``PermissionError: [WinError 5]
+    Acceso denegado`` on this checkout -- the exact command the README tells
+    an operator to run. Two things combine: the tree sits under OneDrive,
+    whose sync client holds transient handles, and Windows will not unlink a
+    directory that anything has open. The failure was total: the staged UI
+    stayed at its previous content and the wheel shipped whatever was
+    already there, silently, after printing a traceback.
+
+    So: try the clean path first, then clear the read-only bit, then delete
+    file by file with the offending directory tolerated, and finally verify
+    the tree is really gone rather than assuming ``rmtree`` succeeded.
+    """
+    import os
+    import stat
+    import time
+
+    try:
+        shutil.rmtree(path)
+        return
+    except (PermissionError, OSError):
+        pass
+
+    def _on_error(func, failed_path, _exc):
+        try:
+            os.chmod(failed_path, stat.S_IWRITE)
+            func(failed_path)
+        except OSError:
+            pass
+
+    # errors= is Python 3.12+; on_error= is the 3.11 spelling.
+    try:
+        shutil.rmtree(path, onexc=_on_error)
+        return
+    except TypeError:
+        pass
+    except (PermissionError, OSError):
+        pass
+
+    shutil.rmtree(path, ignore_errors=True, onerror=_on_error)
+
+    # OneDrive can release a handle a moment after the delete is attempted.
+    for _ in range(5):
+        if not path.exists():
+            return
+        time.sleep(0.2)
+        shutil.rmtree(path, ignore_errors=True, onerror=_on_error)
+
+    if path.exists():
+        raise RuntimeError(
+            f"could not replace {path}: the directory is still present after "
+            "several attempts. Close anything holding files under it (an "
+            "editor, a running server, the OneDrive client) and re-run."
+        )
+
+
 def stage() -> int:
     rc = validate(SRC)
     if rc:
         return rc
     if DEST.exists():
-        shutil.rmtree(DEST)
+        _force_rmtree(DEST)
     DEST.parent.mkdir(parents=True, exist_ok=True)
     shutil.copytree(SRC, DEST)
     # Keep the staged copy out of git: it is generated output that would
