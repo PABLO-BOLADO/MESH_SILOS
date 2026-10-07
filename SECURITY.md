@@ -15,6 +15,7 @@ or programmatically:
 
 ```python
 from silos.security.air_gap import probe
+
 report = probe()
 assert report.ok
 ```

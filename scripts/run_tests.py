@@ -21,7 +21,6 @@ import sys
 import unittest
 from pathlib import Path
 
-
 # Tests run with network access permitted for the test process itself
 # (pyarrow / sqlite drivers may touch sockets internally). The CLI's
 # air-gap guard is re-applied in the dedicated test for it.
