@@ -73,7 +73,7 @@ VERIFIED_CONTROLS: dict[str, str] = {
         "handle is therefore a read-only connection that refuses every "
         "statement before SQLite parses it, and SQL-backed silos raise "
         "`ReadOnlyViolationError` from a `before_cursor_execute` hook "
-        "(`silos/connectors/sqlalchemy_connector.py:127`); SQLite-backed "
+        "(`silos/connectors/sqlalchemy_connector.py:194`); SQLite-backed "
         "engines additionally open `mode=ro`. That hook's PRAGMA "
         "allow-list matches introspection names only, and **a PRAGMA that "
         "assigns a value is refused whatever its name** — a name-only list "

@@ -16,8 +16,9 @@ on import. Callers that don't need it pay no cost.
 Read-only is enforced twice, because either mechanism alone has a gap.
 
 * **The driver.** ``postgresql_readonly=True`` for PostgreSQL, and
-  ``mode=ro`` forced onto SQLite URLs, so SQLite refuses the write
-  itself rather than a Python hook.
+  ``mode=ro`` forced onto every SQLite URL — unconditionally, so a
+  ``mode`` in the DSN is overridden rather than honoured — and SQLite
+  refuses the write itself rather than a Python hook.
 * **The statement hook.** :func:`_refuse_write` fires inside
   ``before_cursor_execute`` for every path that reaches the engine,
   including the introspection SQLAlchemy emits on connect.
@@ -80,8 +81,29 @@ _READ_ONLY_OPTIONS: dict = {
 }
 
 
+#: What a SQLite URL is opened with, whatever the DSN asked for. Both
+#: keys are needed: SQLite honours ``mode`` on a ``file:`` URI only
+#: when ``uri=true`` is also present, and without either one the whole
+#: control is silently a no-op (measured — see
+#: :func:`_force_readonly_sqlite`).
+_SQLITE_READ_ONLY_QUERY: dict[str, str] = {"mode": "ro", "uri": "true"}
+
+
+def _query_scalar(query: dict, key: str) -> str | None:
+    """One query value as a string, or ``None`` if the key is absent.
+
+    A URL may carry the same key twice (``?mode=ro&mode=rwc``);
+    :meth:`~sqlalchemy.engine.URL.update_query_dict` replaces every
+    occurrence, but the warning below has to see what was there.
+    """
+    value = query.get(key)
+    if isinstance(value, (tuple, list)):
+        value = value[0] if value else None
+    return None if value is None else str(value)
+
+
 def _force_readonly_sqlite(uri: str) -> str:
-    """Open a SQLite URL ``mode=ro`` at the driver level.
+    """Open a SQLite URL ``mode=ro`` at the driver level. No opt-out.
 
     ``sqlite:///path`` is read-write as far as SQLite is concerned, so
     the engine-level hook was the only thing refusing a write there;
@@ -93,23 +115,68 @@ def _force_readonly_sqlite(uri: str) -> str:
     ``uri=true`` is present, so ``sqlite:///path?mode=ro`` silently
     warns and stays writable (measured). Hence the URL API rather than
     string surgery — the leading slash of ``sqlite:///`` is easy to
-    mangle. Left alone: a URL that already carries a ``mode`` (the
-    operator's choice wins) and in-memory databases, which have no
-    file to protect.
+    mangle.
+
+    **A ``mode`` supplied by the caller is overridden, not honoured.**
+    It used to be skipped, on the reasoning that an explicit mode is
+    the operator's choice. Measured on this connector: with
+    ``?mode=rwc`` the engine stayed genuinely read-write and a write
+    issued on the raw DBAPI handle — which never reaches the
+    ``before_cursor_execute`` hook — succeeded and persisted. The hook
+    still caught the write afterwards, but that leaves "the driver
+    refuses it" a *default* rather than a fact, and one classifier
+    widened away from a write into a customer's database through a
+    documented URI parameter. A compliance control that an operator can
+    switch off with a query string is not a control, so the connector
+    overrides it, logs what it overrode, and stays read-only.
+
+    In-memory databases are opened read-only too, as
+    ``file::memory:?mode=ro``. They were exempt on the reasoning that
+    they have no file to protect, but measured they are just as
+    writable and just as pointless here: nothing can put data in a
+    database SILOS is not allowed to write. The read surface is
+    unchanged (``assets()`` and a plain ``SELECT`` both still work).
+    The cost, stated plainly: the pool falls back from
+    ``SingletonThreadPool`` to ``QueuePool``, so every connection is a
+    distinct — and necessarily empty — in-memory database.
     """
     try:
         url = make_url(uri)
     except Exception:  # pragma: no cover - let create_engine report it
         return uri
-    if url.get_backend_name() != "sqlite" or "mode" in url.query:
+    if url.get_backend_name() != "sqlite":
         return uri
+
     database = url.database or ""
-    if not database or ":memory:" in database:
-        return uri
-    if not database.startswith("file:"):
-        url = url.set(database=f"file:{database}")
-    return url.update_query_dict({"mode": "ro", "uri": "true"}).render_as_string(
-        hide_password=False
+    if not database:
+        # ``sqlite://`` / ``sqlite:///``: SQLAlchemy's in-memory
+        # default, which carries no database part to hold the mode.
+        database = ":memory:"
+    if ":memory:" in database:
+        target = "file::memory:"
+    elif database.startswith("file:"):
+        target = database
+    else:
+        target = f"file:{database}"
+
+    overridden = {}
+    for key, wanted in _SQLITE_READ_ONLY_QUERY.items():
+        given = _query_scalar(url.query, key)
+        if given is not None and given.strip().lower() != wanted:
+            overridden[key] = given
+    if overridden:
+        logger.warning(
+            "silos sqlalchemy: overriding SQLite URI parameter(s) %s with "
+            "mode=ro&uri=true. This connector is read-only by contract and "
+            "will not open a writable handle whatever the DSN asks for; "
+            "the statement guard below remains the second layer.",
+            ", ".join(f"{key}={value!r}" for key, value in sorted(overridden.items())),
+        )
+
+    return (
+        url.set(database=target)
+        .update_query_dict(_SQLITE_READ_ONLY_QUERY)
+        .render_as_string(hide_password=False)
     )
 
 
@@ -169,9 +236,12 @@ class SQLAlchemyConnector:
         # bypasses this class.
         #
         # SQLite engines are additionally opened ``mode=ro``, because
-        # for them the hook is the *only* layer: ``sqlite:///path`` is
-        # a read-write database as far as SQLite is concerned, and a
-        # text classifier is a heuristic while the driver is a fact.
+        # ``sqlite:///path`` is a read-write database as far as SQLite
+        # is concerned and a text classifier is a heuristic while the
+        # driver is a fact. Forced unconditionally: a ``mode`` in the
+        # DSN is overridden, not honoured — see
+        # :func:`_force_readonly_sqlite`, which is the whole of the
+        # second layer for SQLite.
         self._engine: Engine = create_engine(
             _force_readonly_sqlite(uri),
             future=True,
