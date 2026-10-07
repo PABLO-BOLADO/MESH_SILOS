@@ -10,6 +10,7 @@ try:
 except ImportError as exc:  # pragma: no cover
     raise SystemExit("pyarrow is required for the Parquet connector. Install with `uv pip install pyarrow`.") from exc
 
+from ._scheme import strip_scheme as _strip_scheme
 from .base import Connector, SiloAsset
 from .registry import register
 
@@ -59,13 +60,10 @@ class ParquetConnector:
 
 
 def _strip(uri: str) -> str:
-    if "://" in uri:
-        return uri.split("://", 1)[1]
-    if uri.startswith("file+parquet:"):
-        return uri[len("file+parquet:") :]
-    if uri.startswith("parquet:"):
-        return uri[len("parquet:") :]
-    return uri
+    # v0.7.9: delegates to the shared alias table so
+    # ``tsv:``/``jsonl:``/``ndjson:``/``pq:`` stop leaking
+    # into the filesystem path. See ``_scheme.py``.
+    return _strip_scheme(uri, format="parquet")
 
 
 def _factory(uri: str, name: str) -> Connector:

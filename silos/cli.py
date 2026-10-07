@@ -52,6 +52,7 @@ if os.environ.get("Silos_ALLOW_NETWORK") != "1":
 # E402 is disabled for this file in pyproject.toml for that reason.
 from . import __version__
 from .connectors import open_silo  # noqa: F401 - triggers registration
+from .fabric.routes_to_sql import DIALECTS as _FACTORY_DIALECTS  # noqa: F401
 from .matching import weave
 from .outputs import write_candidates_json, write_crosswalk_csv, write_crosswalk_parquet
 from .outputs.real_artefacts import (
@@ -132,9 +133,60 @@ def build_parser() -> argparse.ArgumentParser:
     wv.add_argument("--out", type=Path, default=Path("out/weave.json"), help="Where to write the evidence graph JSON.")
     _add_llm_flags(wv)
 
-    ex = sub.add_parser("export", help="Render the evidence graph as artefacts.")
+    ex = sub.add_parser(
+        "export",
+        help="Render the evidence graph as artefacts.",
+        epilog=(
+            "route exporters (--emit, repeatable):\n"
+            "  sql       federated_<dialect>.sql — one view per identifier concept\n"
+            "  dbt       dbt project: sources, staging, {{ ref() }} route models,\n"
+            "            and the crosswalk restated as dbt tests\n"
+            "  cypher    neo4j.cypher — a node per column and a [:SAME_ENTITY]\n"
+            "            edge per promoted pair\n"
+            "  all       every exporter above\n"
+            "\n"
+            "  --emit sql:postgresql, --emit sql:sqlite, --emit sql:duckdb pick\n"
+            "  the dialect (default postgresql). --materialized asks for\n"
+            "  CREATE MATERIALIZED VIEW; on sqlite, which has none, the\n"
+            "  exporter materialises as CREATE TABLE AS and says so in the file.\n"
+            "\n"
+            "  --source-map points the generated SQL at the physical tables:\n"
+            "  a JSON object {\"silo\": [\"schema\", \"table\"], ...} .\n"
+            "\n"
+            "examples:\n"
+            "  silos export --emit dbt --emit sql:postgresql --emit cypher\n"
+            "  silos export --emit all --source-map map.json\n"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     ex.add_argument("--from", dest="src", type=Path, default=Path("out/weave.json"))
     ex.add_argument("--out-dir", type=Path, default=Path("out"))
+    ex.add_argument(
+        "--emit",
+        dest="emit",
+        action="append",
+        default=None,
+        metavar="NAME[:DIALECT]",
+        help="Also run a route exporter: sql, dbt, cypher, or all. Repeatable.",
+    )
+    ex.add_argument(
+        "--dialect",
+        default="postgresql",
+        choices=sorted(_FACTORY_DIALECTS),
+        help="SQL dialect for --emit sql (default: postgresql).",
+    )
+    ex.add_argument(
+        "--materialized",
+        action="store_true",
+        help="Materialise the route views instead of leaving them as views.",
+    )
+    ex.add_argument(
+        "--source-map",
+        dest="source_map",
+        type=Path,
+        default=None,
+        help="JSON file mapping each silo to its physical [schema, table].",
+    )
 
     mp = sub.add_parser("map", help="Render the offline map.html.")
     mp.add_argument("--from", dest="src", type=Path, default=Path("out/weave.json"))
@@ -397,6 +449,62 @@ def _readiness_for_pairs(pairs: list) -> dict:
     return data
 
 
+def _load_source_map(path: Path | None) -> dict[str, list[str]] | None:
+    """Read the JSON source map, or return None when unused.
+
+    Shape: ``{"customers_es": ["public", "customers_es"], ...}``. A bare
+    string is accepted too and treated as a single unqualified name.
+    """
+    if path is None:
+        return None
+    if not path.exists():
+        raise FileNotFoundError(f"source map not found: {path}")
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict):
+        raise ValueError(
+            f"source map must be a JSON object of silo -> [schema, table]; got {type(raw).__name__}"
+        )
+    out: dict[str, list[str]] = {}
+    for silo, parts in raw.items():
+        if isinstance(parts, str):
+            parts = [parts]
+        if not isinstance(parts, list) or not all(isinstance(p, str) for p in parts):
+            raise ValueError(
+                f"source map entry {silo!r} must be a string or a list of strings"
+            )
+        out[silo] = list(parts)
+    return out
+
+
+def _resolve_emitters(specs: list[str] | None, dialect: str) -> list[tuple[str, str]]:
+    """Parse ``--emit`` values into ``(exporter, dialect)`` pairs.
+
+    ``sql:sqlite`` carries its own dialect and overrides ``--dialect``;
+    a bare ``sql`` uses ``--dialect``. ``all`` expands to every exporter
+    in the registry, which is why it is resolved here rather than being
+    a hardcoded list in three places.
+    """
+    from .fabric.route_export import ROUTE_EXPORTERS
+
+    if not specs:
+        return []
+    chosen: list[tuple[str, str]] = []
+    for raw in specs:
+        name, _, opt = raw.partition(":")
+        name = name.strip().lower()
+        if name == "all":
+            for exporter in ROUTE_EXPORTERS:
+                chosen.append((exporter, dialect))
+            continue
+        if name not in ROUTE_EXPORTERS:
+            raise ValueError(
+                f"unknown --emit target {raw!r}; "
+                f"known: {sorted(ROUTE_EXPORTERS)} or 'all'"
+            )
+        chosen.append((name, opt.strip().lower() or dialect))
+    return chosen
+
+
 def cmd_export(args: argparse.Namespace) -> int:
     """Render the evidence graph into the full artefact set.
 
@@ -406,6 +514,11 @@ def cmd_export(args: argparse.Namespace) -> int:
     made the README's table a lie and left an operator with no golden
     records and no compliance bundle. Both paths now render the same
     set from the same source.
+
+    `--emit` adds the route exporters (SQL / dbt / Cypher). They are
+    opt-in: the eight base artefacts keep their exact previous
+    behaviour, and `export` never fails because a warehouse dialect is
+    missing.
     """
     if not args.src.exists():
         print(f"Missing source {args.src}; run `silos weave` first.", file=sys.stderr)
@@ -433,6 +546,58 @@ def cmd_export(args: argparse.Namespace) -> int:
 
     print(f"[export] wrote {len(pairs)} pair(s) "
           f"({len(promoted)} promoted) under {out_dir}.")
+
+    # Route exporters (master prompt §9). Opt-in, and a failure here is
+    # reported rather than raised: the eight base artefacts are already
+    # on disk and a bad --source-map must not lose them.
+    try:
+        targets = _resolve_emitters(getattr(args, "emit", None), getattr(args, "dialect", "postgresql"))
+    except ValueError as e:
+        print(f"[export] {e}", file=sys.stderr)
+        return 2
+    if targets:
+        from .fabric.route_export import run_route_exporters
+        from .fabric.route_model import build_route_model
+
+        sources = _load_source_map(getattr(args, "source_map", None))
+        # The full pair list, not the promoted subset: the route model
+        # does its own filtering, and the summary has to be able to say
+        # how many pairs it excluded. Handing it `promoted` would report
+        # "0 non-promoted pairs excluded", which reads as "the crosswalk
+        # had no rejects" and is not what happened.
+        model = build_route_model(pairs)
+        summary = model.summary()
+        print(
+            f"[export] routes: {summary['concepts']} concept(s) "
+            f"({summary['strong_concepts']} strong, "
+            f"{summary['candidate_concepts']} candidate) over "
+            f"{summary['columns']} silo column(s); "
+            f"{summary['promoted_pairs']} promoted pair(s); "
+            f"{summary['held_back_candidate_pairs']} candidate pair(s) held back; "
+            f"{summary['skipped_pairs']} non-promoted pair(s) excluded."
+        )
+        by_name: list[str] = []
+        for name, dialect in targets:
+            try:
+                written = run_route_exporters(
+                    pairs,
+                    out_dir,
+                    [name],
+                    dialect=dialect,
+                    sources=sources,
+                    materialized=getattr(args, "materialized", False),
+                )
+            except Exception as e:
+                print(f"[export] {name} exporter failed: {type(e).__name__}: {e}",
+                      file=sys.stderr)
+                return 1
+            if name not in by_name:
+                by_name.append(name)
+            for p in written:
+                print(f"[export]   {name}: {p.relative_to(out_dir)}")
+        if len(by_name) > 1:
+            print(f"[export] route exporters: {', '.join(by_name)} "
+                  f"(see each artefact's header for provenance).")
     return 0
 
 

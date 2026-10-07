@@ -92,14 +92,35 @@ train = [
     "sentencepiece>=0.2",
     "safetensors>=0.4",
 ]
+# PDF intake (silos/extractors/pdf.py). `pypdf` is pure Python - no
+# compiler, no system binary, a wheel on every platform we support -
+# so unlike `llm` this extra installs cleanly on a clean air-gapped
+# machine. It is still an extra rather than a hard dependency: a user
+# who only ingests CSV/Parquet has no reason to pay for it, and the
+# extractor degrades to a clear "pip install 'silos[pdf]'" message.
+pdf = [
+    "pypdf>=5.0",
+]
+# Local OCR (silos/extractors/ocr.py). Deliberately NOT part of `all`:
+# both Python packages below install everywhere, but OCR additionally
+# requires the Tesseract *binary* installed on the machine, so shipping
+# this in `all` would advertise an OCR capability that a plain
+# `pip install silos[all]` cannot deliver. See the `all` note below.
+ocr = [
+    "pytesseract>=0.3.10",
+    "Pillow>=10.0",
+]
 # Test + lint tooling. `httpx` is here, not in the runtime deps: it is only
 # needed by starlette's TestClient (fastapi.testclient), which the test-suite
 # uses and the shipped package never does.
+# `pypdf` is here too so CI exercises the real PDF path instead of only
+# the missing-backend branch; tests skip it when it is absent.
 dev = [
     "pytest>=8.0",
     "coverage>=7.0",
     "httpx>=0.27",
     "ruff>=0.4",
+    "pypdf>=5.0",
 ]
 # Everything the *shipped product* needs to work end to end on any platform:
 # the full connector matrix (incl. cloud warehouses) plus the GGUF/tokenizer
@@ -114,8 +135,12 @@ dev = [
 #   * `llama-cpp-python` - publishes no wheels, so pip compiles it from
 #     source and dies without CMake + a C/C++ toolchain (verified on a clean
 #     Windows venv: "CMake Error: CMAKE_CXX_COMPILER not set").
+#   * `ocr` - the two Python packages install fine, but OCR needs the
+#     Tesseract binary on the machine too. Including it in `all` would
+#     claim an OCR capability `pip install silos[all]` cannot deliver.
 # Use `silos[all,llm]` for local LLM inference once a toolchain is present,
-# and `silos[all,dev]` for the test tooling.
+# `silos[pdf]` for PDF intake, and `silos[all,dev]` for the test tooling.
+# `all` DOES include `pypdf` (pure Python, wheels everywhere).
 all = [
     "snowflake-connector-python>=3.0",
     "google-cloud-bigquery>=3.0",
@@ -124,6 +149,7 @@ all = [
     "gguf>=0.6",
     "safetensors>=0.4",
     "sentencepiece>=0.2",
+    "pypdf>=5.0",
 ]
 
 [project.scripts]

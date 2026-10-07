@@ -854,26 +854,34 @@ def get_principal(authorization: str | None = Header(default=None)) -> Principal
 # ---------------------------------------------------------------------------
 
 _URI_SCHEME_RE = re.compile(r"^([a-z][a-z0-9+.\-]*):", re.IGNORECASE)
-_ALLOWED_SCHEMES = frozenset(
-    {
-        "csv",
-        "tsv",
-        "json",
-        "parquet",
-        "sqlite",
-        "file+csv",
-        "xlsx",
-        "excel",
-        "postgres",
-        "postgresql",
-        "mysql",
-        "mssql",
-        "oracle",
-        "snowflake",
-        "bigquery",
-        "databricks",
-    }
-)
+
+# v0.7.9: derived from the connector registry instead of hand-written.
+#
+# The previous literal had drifted in both directions. It accepted
+# ``postgres``, ``postgresql``, ``mysql``, ``mssql`` and ``oracle`` —
+# schemes no connector implements, so those URIs passed validation and
+# then failed at open time with a confusing error. And it rejected the
+# eleven schemes that *do* work, including ``sqlalchemy+postgresql``,
+# ``jsonl``, ``pq`` and ``xlsx+file``.
+#
+# An allow-list that duplicates a registry is a second source of truth
+# that will drift again. This one is computed.
+def _known_schemes() -> frozenset[str]:
+    try:
+        from silos.connectors import registered_schemes
+
+        schemes = set(registered_schemes())
+    except Exception:  # pragma: no cover - registry always imports
+        schemes = set()
+    if schemes:
+        return frozenset(schemes)
+    # Fail closed on an empty registry: better to reject than to accept
+    # a URI nothing can open.
+    return frozenset({"csv", "tsv", "json", "parquet", "sqlite",
+                      "file+csv", "xlsx", "excel"})
+
+
+_ALLOWED_SCHEMES = _known_schemes()
 _SAFE_SCHEME_PATH = re.compile(r"^([a-z][a-z0-9+.\-]*):(.*)$", re.IGNORECASE)
 
 

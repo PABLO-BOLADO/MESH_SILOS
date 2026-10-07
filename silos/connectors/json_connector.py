@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from typing import Any, Iterator
 
+from ._scheme import strip_scheme as _strip_scheme
 from .base import Connector, SiloAsset
 from .registry import register
 
@@ -96,13 +97,10 @@ class JSONConnector:
 
 
 def _strip(uri: str) -> str:
-    if "://" in uri:
-        return uri.split("://", 1)[1]
-    if uri.startswith("file+json:"):
-        return uri[len("file+json:") :]
-    if uri.startswith("json:"):
-        return uri[len("json:") :]
-    return uri
+    # v0.7.9: delegates to the shared alias table so
+    # ``tsv:``/``jsonl:``/``ndjson:``/``pq:`` stop leaking
+    # into the filesystem path. See ``_scheme.py``.
+    return _strip_scheme(uri, format="json")
 
 
 def _factory(uri: str, name: str) -> Connector:
