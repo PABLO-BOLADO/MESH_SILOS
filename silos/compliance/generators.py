@@ -82,7 +82,7 @@ VERIFIED_CONTROLS: dict[str, str] = {
         "(CSV / JSON / Parquet) have no write path to guard at all. "
         "`ReadOnlyError` (`silos/connectors/base.py:9`) is the *declared* "
         "contract every connector must honour "
-        "(`silos/connectors/base.py:50`) — no connector in the tree "
+        "(`silos/connectors/base.py:64`) — no connector in the tree "
         "currently raises it, because each one is closed by a stronger "
         "mechanism instead. CLI commands open silos read-only and write "
         "only under `--out-dir`."
@@ -133,7 +133,7 @@ VERIFIED_CONTROLS: dict[str, str] = {
         "`SPECIAL_PATTERNS` (`silos/core.py:116`) → `PII.SPECIAL` "
         "(`silos/profilers/pii.py:36`) → promotion `REDUCED` "
         "(`silos/core.py:297`). The exporters only ever receive the promoted "
-        "subset (`silos/cli.py:608`), so `REDUCED` pairs never reach an "
+        "subset (`silos/cli.py:630`), so `REDUCED` pairs never reach an "
         "artefact. They are blocked, *not* pseudonymised."
     ),
     "promotion_rules": (
@@ -926,7 +926,7 @@ def write_eu_ai_act_annex_iv(
                     {
                         "risk": "Art. 9 leakage into artefacts",
                         "mitigation": "SPECIAL evidence forces promotion REDUCED; the exporters "
-                                      "only receive the promoted subset (silos/cli.py:608).",
+                                      "only receive the promoted subset (silos/cli.py:630).",
                     },
                 ],
             },

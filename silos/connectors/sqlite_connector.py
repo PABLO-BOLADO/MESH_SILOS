@@ -143,10 +143,46 @@ class SQLiteConnector:
             # Schema check — at most one cheap PRAGMA query up front.
             cols = [r[1] for r in self._conn.execute(f'PRAGMA table_info("{asset}")')]
             validate_columns(asset, cols, [column])
-            cur = self._conn.execute(f'SELECT "{column}" FROM "{asset}"')
+            cur = self._conn.execute(
+                f'SELECT "{column}" FROM "{asset}"' + self._natural_order(asset)
+            )
             values = cur.fetchall()
         for (val,) in values:
             yield val
+
+    def _natural_order(self, asset: str) -> str:
+        """``ORDER BY rowid`` when the table has one, else nothing.
+
+        v0.8.23: ``iter_rows()`` does ``SELECT *``, which is a table scan
+        and therefore rowid order. ``values()`` projected a single
+        column, and SQLite answers that from a covering index when one
+        exists -- so on a table with a PRIMARY KEY the same row came back
+        in two different orders depending on which method was called.
+
+        Measured on four rows inserted zeta, alpha, mu, beta:
+
+            iter_rows()  -> zeta, alpha, mu, beta   (table scan)
+            values()     -> alpha, beta, mu, zeta   (index order)
+
+        A caller zipping the two got silently misaligned data, which is
+        worse than either order on its own. Neither order is more
+        correct, but they have to agree, and ``iter_rows`` is the
+        reference because it is what every other read path does.
+
+        ``WITHOUT ROWID`` tables have no rowid; there the table *is* the
+        primary-key index, so a full scan and an index scan already agree
+        and the clause would be a syntax error.
+        """
+        try:
+            row = self._conn.execute(
+                "SELECT sql FROM sqlite_master WHERE type='table' AND name=?", (asset,)
+            ).fetchone()
+        except sqlite3.DatabaseError:  # pragma: no cover - defensive
+            return ""
+        ddl = (row[0] or "") if row else ""
+        if "WITHOUT ROWID" in ddl.upper():
+            return ""
+        return " ORDER BY rowid"
 
     def close(self) -> None:
         with self._lock:
