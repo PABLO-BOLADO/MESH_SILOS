@@ -195,10 +195,40 @@ _SYSTEM_PROMPT = (
 
 
 def _format_samples(samples: tuple, n: int = 5) -> str:
+    """Render sample values for the prompt, safely.
+
+    v0.7.6 — this truncated every value to 32 characters *before* the
+    inference-log redactor ever saw the prompt. Truncation can slice a
+    personal identifier into something the redactor's patterns no
+    longer match: ``bruno.henriques@synthetic-bank.example`` became
+    ``bruno.henriques@synthetic-bank.e``, a still recognisable mailbox
+    that reached the signed trail in clear while the three emails
+    beside it were masked. Truncating a secret is not anonymising it,
+    and widening the redactor to catch fragments would be whack-a-mole.
+
+    The truncation is kept, because the prompt should stay small — but
+    it now happens *after* the value has been masked. A masked
+    placeholder is short and meaningless, so slicing it costs nothing
+    and cannot leak anything.
+    """
     if not samples:
         return "(sin muestras)"
-    redacted = [str(s)[:32] for s in samples[:n]]
-    return ", ".join(redacted)
+    out = []
+    for raw in samples[:n]:
+        s = str(raw)
+        # Mask first, truncate second. Never the other way round.
+        try:
+            from .inference_log import redact
+
+            s, _hits = redact(s)
+        except Exception:
+            # Redaction must never break inference; fall back to a
+            # shape that cannot be a real identifier either way.
+            s = f"<sample:{len(s)} chars>"
+        if len(s) > 32:
+            s = s[:32]
+        out.append(s)
+    return ", ".join(out)
 
 
 def build_reasoning_prompt(left: dict, right: dict) -> list[dict]:
