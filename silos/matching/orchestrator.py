@@ -104,6 +104,24 @@ def weave(
             i = futures[fut]
             metas[i] = fut.result()
 
+    # ---- 3a. Bloom sketches for identifier columns ----------------------
+    # v0.7.4: StructuralWorker documents that the orchestrator pre-computes
+    # these; it did not, so FK_STRUCTURAL could never fire on a real run
+    # despite being declared strong evidence. Only identifier-like columns
+    # with real cardinality get one — a 1 MB sketch per column would be
+    # absurd on a wide silo.
+    sketch_targets = [
+        m
+        for m in metas
+        if m.signature.ctype in _BLOOM_CTYPES
+        and m.signature.n_uniq_estimate >= _BLOOM_MIN_DISTINCT
+    ]
+    if sketch_targets:
+        if on_progress:
+            on_progress(f"sketching {len(sketch_targets)} identifier columns")
+        for m in sketch_targets:
+            _attach_bloom_sketch(m)
+
     # ---- 3b. payroll / GDPR Art. 9 self-pairs --------------------------
     for m in metas:
         if m.signature.pii == PII.PAYROLL:
@@ -238,6 +256,59 @@ def _profile_meta(
             pass
 
     return ColumnMeta(asset=asset, column=column, header=column, signature=sig_live)
+
+
+#: Column types for which a Bloom sketch is worth computing.
+#:
+#: v0.7.4. ``StructuralWorker`` reads its sketches from
+#: ``ColumnMeta.extras["bloom"]`` and documents that the orchestrator
+#: pre-computes them — which it never did. So ``FK_STRUCTURAL`` could
+#: not fire on a real run, and since it sits in ``STRONG_EVIDENCE`` a
+#: declared strong signal was silently unreachable.
+#:
+#: Computing a 1 MB sketch for every column would cost 1 MB per column
+#: on a wide silo, so it is limited to the types that can plausibly be
+#: a foreign key: real identifiers with high cardinality. A phone
+#: number repeated twice per customer is not an FK.
+_BLOOM_CTYPES: frozenset = frozenset({
+    CType.EMAIL, CType.PHONE_E164, CType.NIF_ES, CType.NIF_PT,
+    CType.CIF_ES, CType.IBAN, CType.BIC, CType.EIN, CType.ID_STRONG,
+})
+
+#: Below this many distinct values a column is a lookup, not a key.
+_BLOOM_MIN_DISTINCT = 5
+
+
+def _attach_bloom_sketch(meta: ColumnMeta) -> None:
+    """Populate ``meta.extras["bloom"]`` from the values already sampled.
+
+    v0.7.4. The first version of this re-read the whole column through
+    the connector, which cost 4x the weave time on the 3M-row fixture
+    (6.0 s to 24.2 s) — it undid exactly the sampling the profiler
+    exists to avoid. The signature already carries up to
+    ``max_rows_per_column`` sampled values, and that is all a Bloom
+    sketch needs: the point is to compare two columns' value sets
+    cheaply, and a sample answers that question as well as a full scan
+    for the purpose of naming an FK candidate.
+
+    Best-effort: any failure leaves the meta untouched and the worker
+    emits nothing, which is the pre-existing behaviour.
+    """
+    sig = meta.signature
+    if sig.ctype not in _BLOOM_CTYPES:
+        return
+    if sig.n_uniq_estimate < _BLOOM_MIN_DISTINCT:
+        return
+    try:
+        from .workers.structural_worker import _bloom_for
+
+        values = [v for v in sig.sample_redacted
+                  if isinstance(v, str) and v.strip()]
+        if not values:
+            return
+        meta.extras["bloom"] = _bloom_for(values)
+    except Exception:
+        return
 
 
 def _ref(m: ColumnMeta) -> ColumnRef:
