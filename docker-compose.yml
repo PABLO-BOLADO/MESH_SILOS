@@ -1,6 +1,7 @@
-version: "3.9"
+# The top-level `version:` key was removed: Compose v2 ignores it and
+# warns on every invocation.
 
-# SILOS local stack — Postgres + orchestrator + Next.js UI.
+# SILOS local development stack - Postgres + orchestrator + Next.js dev UI.
 #
 # Usage:
 #   docker compose up --build
@@ -9,6 +10,18 @@ version: "3.9"
 # container has air-gap enforced (no outbound network). The Postgres
 # and frontend containers are on the same network but only the
 # frontend opens port 3000 to the host.
+#
+# Two ways the UI is served, deliberately:
+#   * **production shape** - `scripts/build_ui.py` stages the Next.js
+#     export into `silos/frontend/out` as package data, and the launcher
+#     mounts it at `/`. No Node in the running image.
+#   * **this file** - the `frontend` service runs Next.js in dev mode on
+#     :3000 with hot reload. Useful while editing, and it is why
+#     `frontend/Dockerfile` exists.
+#
+# The Postgres service is provisioned for connector demos but nothing
+# registers a silo against it by default. `depends_on` is therefore not
+# gating the orchestrator on purpose - see the note on the service below.
 
 services:
   postgres:
@@ -19,6 +32,9 @@ services:
       POSTGRES_PASSWORD: silos_demo
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    # Not started by `docker compose up`: nothing registers a silo
+    # against it by default. Opt in with `docker compose --profile demo`.
+    profiles: ["demo"]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U silos"]
       interval: 5s
@@ -27,16 +43,18 @@ services:
 
   orchestrator:
     build: .
-    image: silos:0.1.0
+    image: silos:0.8.8
     environment:
       SILOS_ALLOW_NETWORK: "0"
       SILOS_OUT_DIR: /app/out
-      SILOS_API_SECRET: "${SILOS_API_SECRET:-dev-secret}"
+      # Empty means "generate a random 32-byte secret for this process".
+      # Safe, but every restart invalidates live tokens - set a real one
+      # for anything that has to survive a bounce. See backend/auth.py.
+      SILOS_API_SECRET: "${SILOS_API_SECRET:-}"
     volumes:
       - ./out:/app/out
-    depends_on:
-      postgres:
-        condition: service_healthy
+    ports:
+      - "8000:8000"
     command: ["uvicorn", "backend.app:app", "--host", "0.0.0.0", "--port", "8000"]
 
   frontend:

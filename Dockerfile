@@ -8,9 +8,21 @@
 # at the Python interpreter level. The operator can flip
 # ``SILOS_ALLOW_NETWORK=1`` for *test* deployments only.
 #
-# Build:    docker build -t silos:0.1.0 .
-# Run:      docker run --rm -p 8000:8000 -v $PWD/out:/app/out silos:0.1.0
-# Verify:   docker run --rm -v $PWD/out:/app/out silos:0.1.0 python -m silos verify --out-dir /app/out
+# Build:    docker build -t silos:0.8.8 .
+# Run:      docker run --rm -p 8000:8000 -v $PWD/out:/app/out silos:0.8.8
+# Verify:   docker run --rm -v $PWD/out:/app/out silos:0.8.8 python -m silos verify --out-dir /app/out
+#
+# Two things worth knowing before you build this:
+#
+#   * ``SILOS_API_SECRET=""`` below is NOT a hardcoded secret. An empty
+#     value makes ``backend/auth.py`` generate a random 32-byte secret
+#     for the lifetime of the process. That is safe but it means every
+#     restart invalidates live tokens; set a real one for anything that
+#     has to survive a bounce.
+#   * The web UI is **not** built here. Node is not in this image by
+#     design. Run ``python scripts/build_ui.py`` on the host before
+#     ``docker build`` so the staged export lands in ``silos/frontend/out``
+#     and ships as package data; the launcher then mounts it at ``/``.
 
 FROM python:3.11-slim AS builder
 
@@ -73,5 +85,5 @@ EXPOSE 8000
 
 # Default: serve the FastAPI REST surface.
 # Operators who want to run the CLI instead override CMD:
-#   docker run --rm silos:0.1.0 python -m silos verify --out-dir /app/out
+#   docker run --rm silos:0.8.8 python -m silos verify --out-dir /app/out
 CMD ["uvicorn", "backend.app:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]
