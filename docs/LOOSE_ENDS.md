@@ -15,11 +15,11 @@
 
 Everything here was verified in the working tree:
 
-* **Matching** — eight workers with real evidence
-  (`IdentifierWorker`, `ValueOverlapWorker`, `DistributionWorker`,
-  `TemporalWorker`, `LateralWorker`, `StructuralWorker`,
-  `EmbeddingWorker`, `SemanticWorker`), the promotion rules, and
-  negative evidence that vetoes.
+* **Matching** — nine workers with real evidence
+  (`IdentifierWorker`, `ValueOverlapWorker`, `FrameworkWorker`,
+  `DistributionWorker`, `TemporalWorker`, `LateralWorker`,
+  `StructuralWorker`, `EmbeddingWorker`, `SemanticWorker`), the promotion
+  rules, and negative evidence that vetoes.
 * **Connectors** — csv/tsv, json, sqlite, parquet, xlsx, and SQL
   (Postgres/MySQL/MSSQL/Oracle via SQLAlchemy) plus Snowflake,
   BigQuery and Databricks. All self-registering; none unavailable.
@@ -35,24 +35,37 @@ Everything here was verified in the working tree:
 
 ## Not done
 
-### Route exporters (§9) — `silos/fabric/` is a stub
+### Route exporters — resolved in v0.8.1
 
-`routes_to_dbt.py`, `routes_to_sql.py`, `routes_to_cypher.py`,
-`routes_to_powerbi.py`, `routes_to_tableau.py`,
-`routes_to_looker.py` are all absent; the package holds a 99-byte
-`__init__.py`. Likewise the OpenMetadata, Great Expectations and
-Soda exporters.
+An earlier version of this file claimed the `routes_to_*.py` modules were
+absent. They are not. `silos/fabric/` carries nine exporter functions
+across eight modules — SQL, dbt, Cypher, Power BI, Tableau, Looker,
+OpenMetadata, and Great Expectations + SodaCL — driven by a shared
+crosswalk, plus `registry.py`, `_crosswalk.py`, `identifiers.py`,
+`route_model.py` and `route_export.py`. `__init__.py` is 1460 bytes.
 
-### Document extractors — `silos/extractors/` is a stub
+What is still true is the weaker claim: every exporter is structurally
+validated. The tests parse the emitted artefacts back, but no Power BI
+Desktop, Tableau, Looker, Soda or OpenMetadata instance exists in this
+air-gapped environment, so nothing here asserts those tools open the
+output. v0.8.3 and v0.8.4 were needed precisely because structural
+validation had been passing on output two tools would have rejected.
 
-`pdf.py`, `docx.py`, `ocr.py` do not exist.
+### Document extractors — resolved in v0.8.1
 
-### `FrameworkWorker` (§8)
+`pdf.py`, `docx.py` and `ocr.py` all exist. PDF uses `pypdf`, DOCX is
+stdlib `zipfile` + XML, and the OCR module is a text-layer detector that
+reports what a document actually carries rather than guessing. All
+extracted text passes through `redact()` at the boundary.
 
-The Knowledge Framework YAML is ingested and its artefacts are
-written, but no worker consumes the framework to emit
-`FRAMEWORK_GUIDED` evidence. The evidence type itself was removed in
-v0.7.5 rather than left declared and unreachable.
+### `FrameworkWorker` — resolved in v0.8.0
+
+`silos/matching/workers/framework_worker.py` defines `FrameworkWorker`,
+it is wired into `DEFAULT_WORKERS`, it reads `data/intake/framework.yml`
+and emits `FRAMEWORK_GUIDED`. The evidence type was removed in v0.7.5
+precisely because nothing emitted it, and v0.8.0 brought the code back
+rather than leaving the declaration unreachable. It emits nothing when
+the framework file is absent, so an unconfigured project is unchanged.
 
 ### Determinism: resolved in v0.7.6
 
@@ -88,10 +101,29 @@ inventing a second trail format. Per entry: input hash, prompt,
 output, the real GGUF path and its SHA-256, verdict, confidence,
 elapsed, run id, and the impact on the decision.
 
-Personal data is redacted before it reaches the trail: emails, NIF/
-NIE, IBAN, SIP and Spanish phones become stable truncated-digest
-pseudonyms, so an auditor can still count distinct identifiers without
-reading any. The verbatim bytes are preserved as a hash.
+Personal data is redacted before it reaches the trail. `redact()` masks
+emails, NIF/NIE, IBAN, SIP and Spanish mobile and landline numbers to a
+stable truncated-SHA-256 pseudonym (`<redacted:nif:1c9f-9632-8944>`), so
+an auditor can still count distinct identifiers without reading any. The
+pseudonym is deterministic, so the same identifier masks identically
+across entries.
+
+What that claim previously overstated, and the code does not do:
+
+* **The pattern set is narrow.** A bare `dni 12345678` is *not* matched —
+  the NIF rules require a letter suffix (`12345678Z`) or a separator
+  (`.`, `-`, space). Card numbers are matched but were not claimed here.
+  A value that matches nothing is stored verbatim; `redact()` returns
+  `(text, kinds_touched)`, and an empty `kinds_touched` is recorded
+  precisely so an auditor can tell "nothing looked like PII" from
+  "the scanner never ran".
+* **No verbatim hash is returned to the caller.** `redact()` gives back
+  the redacted string and the kinds that fired, nothing else. The only
+  hash of the original text is `<withheld:residual-pii><sha256>`, and
+  it exists solely in `_scrub_residual()`, a last-resort pass that
+  fires only when prompt or output still match a PII pattern after
+  `redact()` has run. It is not a general-purpose "preserve the
+  original" mechanism, and it never fires on the normal path.
 
 The model label was also lying: `self.model` reported a hardcoded
 alias (`OpenEuroLLM-1B-Instruct`) for what is a 1.7 B model. It now

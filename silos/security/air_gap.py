@@ -28,9 +28,14 @@ Escape hatch (auditable, not invisible)
 ``SILOS_ALLOW_NETWORK=1`` disables the guard for tests/dev. It is
 deliberately *reported* by :func:`status`, :func:`probe` and
 ``GET /air-gap``, so an install running with the hatch open says so.
+It is the **only** way to switch this guard off — there is no second,
+differently-spelled variable, and it cannot uninstall an
+already-installed guard (:func:`install_air_gap_guard`'s ``force`` only
+ever installs *more*).
 ``SILOS_ALLOW_DNS_NAMES`` (comma-separated, exact names or ``.suffix``
 wildcards) re-opens specific names for air-gapped deployments that
-resolve internal hosts-file entries; it is reported too.
+resolve internal hosts-file entries; it is reported too. It re-opens
+names only — it never re-opens a connection.
 
 Self-report honesty
 -------------------
@@ -42,6 +47,34 @@ been replaced with a deliberately leaky one. :func:`probe` now calls the
 *live* callables and classifies each vector by **who** stopped it: only
 an :class:`AirGapViolation` raised by this module counts as "the control
 worked". Any other outcome is reported as an escapee.
+
+What this guard does NOT cover
+------------------------------
+This module is the *single* canonical installer: entry points call
+:func:`install_air_gap_guard`, and a process that installs a private
+weaker guard of its own is a compliance defect, not a hardened install
+(that is exactly what ``silos/cli.py`` used to do).
+
+Three limits are stated here rather than left for an auditor to find:
+
+1. :data:`UNGUARDED_ENTRY_POINTS` — ``socket.gethostbyname``,
+   ``gethostbyname_ex``, ``gethostbyaddr`` and ``getnameinfo`` are
+   **not** patched. They can still resolve a name, so a caller using
+   them directly is outside this control. Every report names them.
+2. ``socket.socket.connect_ex`` is patched but is *not* one of the
+   three vectors :func:`probe` exercises, because it signals refusal by
+   returning an errno rather than raising. It is therefore verified
+   structurally (:func:`guard_installed`), not behaviourally: a
+   ``connect_ex``-only regression would not turn :func:`probe` red.
+3. CPython resolves a hostname inside ``connect()`` through its own
+   C-level resolver, not through the patched ``socket.getaddrinfo``.
+   That is not a leak here, because :func:`_hardened_connect` refuses
+   every non-loopback address — hostname or literal — *before* any
+   resolver runs. The control is closed by refusing, not by observing.
+
+A report of ``blocked=True`` therefore means: the four patched entry
+points held against a live attempt. It does not mean "no other egress
+path exists", and this module must never be cited as saying so.
 """
 
 from __future__ import annotations
@@ -57,6 +90,8 @@ __all__ = [
     "AirGapViolation",
     "AirGapReport",
     "VectorResult",
+    "GUARD_MARKER",
+    "UNGUARDED_ENTRY_POINTS",
     "install_air_gap_guard",
     "guard_installed",
     "air_gap_enforced",
@@ -72,6 +107,20 @@ GUARD_MARKER = "_silos_air_gap_guard"
 #: Loopback names that resolve without a query leaving the machine.
 _LOCAL_NAMES = frozenset(
     {"localhost", "localhost.localdomain", "ip6-localhost", "ip6-loopback", ""}
+)
+
+#: Socket entry points that resolve names or look one up, and that this
+#: module does **not** patch. They are named here, in :func:`status` and in
+#: :func:`probe` rather than left implicit: a "verified" air-gap has to be
+#: readable as "the patched entry points held", never as "nothing else can
+#: reach the network". See the module docstring for why each is out of
+#: scope. Extending this module to patch them is a deliberate change to
+#: the reported ``patched`` map, not a silent addition.
+UNGUARDED_ENTRY_POINTS: tuple[str, ...] = (
+    "socket.gethostbyname",
+    "socket.gethostbyname_ex",
+    "socket.gethostbyaddr",
+    "socket.getnameinfo",
 )
 
 #: Counter of refusals per vector. Not a security boundary — it exists so
@@ -253,9 +302,16 @@ def install_air_gap_guard(force: bool = False) -> bool:
 
     Idempotent, and a no-op (returning ``False``) when
     ``SILOS_ALLOW_NETWORK=1`` is set — the documented escape hatch for
-    tests and dev. Called at import time by ``backend.app`` before any
-    connector is imported, so third-party modules cannot open a socket
-    first.
+    tests and dev.
+
+    This is the **only** installer. Every entry point calls it — the CLI
+    at the top of ``silos/cli.py``, before it imports any connector, and
+    ``backend.app`` before any connector — so that no third-party module
+    can open a socket first. A process that patches a socket callable
+    itself instead does not get a hardened install: it gets an install
+    whose guard markers are absent, which :func:`guard_installed` and
+    :func:`probe` both report as a failure. That was the v0.7.8 P0
+    finding on the console-script path.
     """
     if escape_hatch() and not force:
         return False
@@ -284,6 +340,17 @@ def air_gap_enforced() -> bool:
     return guard_installed() and escape_hatch() is None
 
 
+def _not_covered_note() -> str:
+    """The sentence every report carries about what this guard misses."""
+    return (
+        "Not covered by this guard (not patched, reported so the claim is "
+        "not read as wider than it is): "
+        + ", ".join(UNGUARDED_ENTRY_POINTS)
+        + ". socket.socket.connect_ex is patched but is not exercised by "
+        "probe() -- verified structurally, not behaviourally."
+    )
+
+
 def status() -> dict[str, Any]:
     """Machine-readable posture for operators and ``GET /air-gap``."""
     return {
@@ -301,7 +368,9 @@ def status() -> dict[str, Any]:
         "note": (
             "Escape hatch open: this process is NOT air-gapped."
             if escape_hatch()
-            else "All three egress vectors (create_connection, socket.connect, getaddrinfo) are guarded."
+            else "All four guarded egress entry points (create_connection, "
+            "socket.connect, connect_ex, getaddrinfo) are patched. "
+            + _not_covered_note()
         ),
     }
 
@@ -421,8 +490,12 @@ def probe(timeout: float = 0.5) -> AirGapReport:
     the ones the process will actually use, which is what makes the
     report evidence rather than decoration.
 
-    ``blocked`` is True only when all three vectors were stopped by this
-    module's guard. Any escapee makes it False.
+    ``blocked`` is True only when all three probed vectors were stopped
+    by this module's guard. Any escapee makes it False. Three of the four
+    patched entry points are probed; ``connect_ex`` cannot be classified
+    by exception and is checked structurally instead, so both branches of
+    this report carry :func:`_not_covered_note` to keep the verdict from
+    being read as wider than it is.
     """
     vectors = (
         _classify("create_connection", lambda: _attempt_create_connection(timeout)),
@@ -434,13 +507,16 @@ def probe(timeout: float = 0.5) -> AirGapReport:
 
     if not escapees:
         detail = (
-            f"air-gap enforced: {len(vectors)}/{len(vectors)} egress vectors refused by the guard"
-            " (create_connection, socket.connect, getaddrinfo)"
+            f"air-gap enforced: {len(vectors)}/{len(vectors)} probed egress vectors refused by "
+            "the guard (create_connection, socket.connect, getaddrinfo). "
+            + _not_covered_note()
         )
     else:
         detail = (
             "air-gap NOT enforced: "
             + ", ".join(f"{v} — {next(x.detail for x in vectors if x.name == v)}" for v in escapees)
+            + ". "
+            + _not_covered_note()
         )
         if hatch:
             detail += f" (escape hatch {hatch} is set)"

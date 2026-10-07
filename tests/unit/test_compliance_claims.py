@@ -274,6 +274,55 @@ class TestBundleDoesNotLie(unittest.TestCase):
             self.assertNotIn(phrase, ens)
 
 
+class TestCitationAnchors(unittest.TestCase):
+    """Every ``file:line`` in the claim register must still resolve.
+
+    A DPO reads ``air_gap.py:486`` and believes the sentence describes
+    what is on line 486. Anchors rot the moment any file shifts -- during
+    v0.8.x they rotted twice: removing the duplicate air-gap guard in
+    ``silos/cli.py`` moved eight citations, and reworking the ingest
+    endpoint moved another. A stale citation is worse than none, because
+    it reads as verified.
+    """
+
+    _PAT = re.compile(r"`([\w./\\-]+\.(?:py|json|toml|md|ya?ml))(?::(\d+))?`")
+    _ROOT = Path(__file__).resolve().parents[2]
+
+    def test_every_cited_file_exists(self):
+        for registry in (VERIFIED_CONTROLS, NOT_IMPLEMENTED):
+            for key, text in registry.items():
+                for match in self._PAT.finditer(text):
+                    target = self._ROOT / match.group(1)
+                    self.assertTrue(
+                        target.exists(),
+                        msg=f"{key} cites {match.group(1)}, which does not exist",
+                    )
+
+    def test_every_cited_line_is_real_and_non_blank(self):
+        checked = 0
+        for registry in (VERIFIED_CONTROLS, NOT_IMPLEMENTED):
+            for key, text in registry.items():
+                for match in self._PAT.finditer(text):
+                    rel, raw_line = match.group(1), match.group(2)
+                    if not raw_line:
+                        continue
+                    checked += 1
+                    target = self._ROOT / rel
+                    if not target.exists():
+                        continue  # reported by the sibling test
+                    lines = target.read_text(encoding="utf-8").splitlines()
+                    n = int(raw_line)
+                    self.assertLessEqual(
+                        n, len(lines),
+                        msg=f"{key} cites {rel}:{n}, but the file has only {len(lines)} lines",
+                    )
+                    self.assertTrue(
+                        lines[n - 1].strip(),
+                        msg=f"{key} cites {rel}:{n}, which is a blank line",
+                    )
+        self.assertGreater(checked, 20, "the register stopped citing anything")
+
+
 class TestKnowledgeFrameworkClaim(unittest.TestCase):
     """The DPIA used to say *nothing reads* ``framework.yml``. That was false.
 

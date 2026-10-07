@@ -142,7 +142,7 @@ python -m silos.launcher
 
 ## How a match is decided
 
-Eight workers score every candidate column pair. Each emits evidence,
+Nine workers score every candidate column pair. Each emits evidence,
 and `CandidatePair.promotion` combines them:
 
 ```
@@ -157,12 +157,17 @@ NO               not the same thing
 |---|---|---|
 | `IdentifierWorker` | IDENTIFIER (strong) | both columns profile as the same strong type |
 | `ValueOverlapWorker` | VALUE_OVERLAP (strong), VALUE_DISJOINT (negative) | whether the columns **share actual values** |
+| `FrameworkWorker` | FRAMEWORK_GUIDED (strong) | the operator's declared entity vocabulary, from `data/intake/framework.yml` |
 | `StructuralWorker` | FK_STRUCTURAL (strong) | Bloom-sketch set overlap |
 | `DistributionWorker` | DISTRIBUTION | first-letter and length-bucket shape |
 | `TemporalWorker` | TEMPORAL | date-range agreement |
 | `EmbeddingWorker` | EMBEDDING | embedding proximity |
 | `LateralWorker` | PATTERN | shared column shape — gated, and often silent |
 | `SemanticWorker` | SEMANTIC | the optional local LLM, only under `--with-llm` |
+
+`FrameworkWorker` is context, not a verdict: it emits nothing when there
+is no Knowledge Framework at `data/intake/framework.yml`, so a project
+that never ran intake behaves exactly as it did before v0.8.0.
 
 **VALUE_OVERLAP is the one that matters.** Two columns reach `MATCH`
 on it only when values actually overlap. A perfect shape match with
@@ -239,7 +244,7 @@ silos/
   connectors/    read-only adapters: csv, json, sqlite, parquet, xlsx, sql, cloud
   fixtures/      synthetic fixture builders, shipped in the package
   profilers/     column profiling and the signature cache
-  matching/      the eight workers and the orchestrator
+  matching/      the nine workers and the orchestrator
   outputs/       crosswalk, golden records, exports
   compliance/    control generators, signed audit log, readiness scoring
   slm/           local GGUF reasoner and the training pipeline
@@ -261,7 +266,7 @@ different questions:
 
 ```bash
 pip install -e .[dev]
-pytest                      # 510 tests
+pytest tests               # 858 tests collected (count it yourself: pytest tests --collect-only -q)
 ruff check .
 cd frontend && npm install && npm run build
 ```
@@ -325,11 +330,15 @@ verified against the code, is in
   only covers the first.
 * **No encryption at rest, and no secure deletion.** The compliance
   documents say so rather than claiming otherwise.
-* **The route exporters do not exist.** `silos/fabric/` and
-  `silos/extractors/` are stubs: no dbt / Cypher / Power BI output, no
-  PDF / DOCX / OCR ingestion.
-* **No `FrameworkWorker`.** The Knowledge Framework YAML is ingested
-  but nothing consumes it.
+* **The exporters are structurally validated, not tool-validated.**
+  `silos/fabric/` holds nine route exporters (SQL, dbt, Cypher, Power BI,
+  Tableau, Looker, OpenMetadata, Great Expectations, SodaCL) driven by a
+  shared crosswalk, and `silos/extractors/` holds PDF, DOCX and OCR. They
+  emit real artefacts and the test suite parses those artefacts back, but
+  no Power BI Desktop, Tableau, Looker, Soda or OpenMetadata instance
+  exists in this air-gapped environment, so nothing here claims those
+  tools open the output. DOCX extraction is stdlib-only; OCR reports
+  whether a document carries a text layer rather than guessing.
 * The cloud connectors are covered against mocked cursors; their
   drivers are not exercised here.
 * The master prompt mandates Mistral-7B and DeepSeek-R1 as SLM-1 and

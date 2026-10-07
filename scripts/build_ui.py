@@ -1,0 +1,182 @@
+#!/usr/bin/env python3
+"""Build the Next.js UI and stage it so the wheel actually carries it.
+
+Why this script exists
+----------------------
+``frontend/out/`` is a *build artefact*: ``frontend/.gitignore`` and the
+repo ``.gitignore`` both exclude it, and ``MANIFEST.in`` runs
+``prune frontend``. So on a fresh ``pip install silos`` the launcher finds
+no UI, prints "API only", and the product has no interface at all — even
+though the export is ~2.7 MB of plain HTML/CSS/JS that needs no Node.js
+at runtime (every route is prerendered; ``next build`` reports them all as
+``○ (Static)``).
+
+The fix is to move that artefact *into the package* at build time::
+
+    frontend/out/  --copy-->  silos/frontend/out/  --package-data-->  the wheel
+
+``silos/launcher.py::_resolve_static_dir()`` already searches
+``<silos>/frontend/out`` (it is the second entry in its candidate list),
+so once the files are staged there, an installed wheel serves the UI with
+no change to the launcher and no Node.js on the machine.
+
+Usage::
+
+    python scripts/build_ui.py              # npm run build, then stage
+    python scripts/build_ui.py --stage-only # stage an existing frontend/out
+    python scripts/build_ui.py --check      # release gate: is it staged?
+    python scripts/build_ui.py --allow-install   # also run `npm ci` if needed
+
+Run it **before** ``python -m build``; otherwise the wheel ships without a
+UI and the launcher degrades to API-only.
+"""
+
+from __future__ import annotations
+
+import argparse
+import filecmp
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+FRONTEND = REPO / "frontend"
+SRC = FRONTEND / "out"
+DEST = REPO / "silos" / "frontend" / "out"
+ENTRYPOINT = "index.html"
+
+#: Files that must exist for the staged copy to be a usable UI. A partial
+#: export (a failed build that still wrote index.html) is worse than none,
+#: because the launcher would mount it and serve a broken page.
+REQUIRED = (
+    "index.html",
+    "login/index.html",
+    "map/index.html",
+    "_next/static",
+)
+
+
+def _fail(msg: str) -> int:
+    print(f"ERROR: {msg}", file=sys.stderr)
+    return 1
+
+
+def _npm(*args: str) -> int:
+    npm = shutil.which("npm")
+    if npm is None:
+        print(
+            "ERROR: npm not found on PATH. Node.js 22+ is required to build the UI.",
+            file=sys.stderr,
+        )
+        return 127
+    print(f"\n$ npm {' '.join(args)}  (in {FRONTEND})", flush=True)
+    return subprocess.call([npm, *args], cwd=str(FRONTEND))
+
+
+def _describe(d: Path) -> str:
+    files = [p for p in d.rglob("*") if p.is_file()]
+    total = sum(p.stat().st_size for p in files)
+    return f"{len(files)} files, {total / 1024:.1f} KB"
+
+
+def validate(d: Path) -> int:
+    """Refuse to ship an export that cannot serve the UI."""
+    if not d.is_dir():
+        return _fail(f"{d} does not exist. Run `npm run build` in frontend/.")
+    missing = [r for r in REQUIRED if not (d / r).exists()]
+    if missing:
+        return _fail(
+            f"{d} is incomplete - missing: {', '.join(missing)}. "
+            "The export did not finish; re-run `npm run build` in frontend/."
+        )
+    return 0
+
+
+def stage() -> int:
+    rc = validate(SRC)
+    if rc:
+        return rc
+    if DEST.exists():
+        shutil.rmtree(DEST)
+    DEST.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(SRC, DEST)
+    # Keep the staged copy out of git: it is generated output that would
+    # otherwise show up as ~112 untracked files on every `git status`.
+    # The repo .gitignore's `frontend/out/` rule is anchored to the root and
+    # does not cover this path, so the exclusion is declared next to it.
+    (DEST.parent / ".gitignore").write_text(
+        "# Staged by scripts/build_ui.py from frontend/out/ for the wheel.\n"
+        "# Generated output: never commit it.\n"
+        "out/\n",
+        encoding="utf-8",
+    )
+    print(f"[build-ui] staged {_describe(SRC)} -> {DEST.relative_to(REPO)}")
+    return 0
+
+
+def check() -> int:
+    """Release gate: is a complete, current export staged?"""
+    if not DEST.is_dir():
+        return _fail(
+            f"{DEST.relative_to(REPO)} is missing - the wheel would ship with "
+            "no UI. Run `python scripts/build_ui.py` before `python -m build`."
+        )
+    rc = validate(DEST)
+    if rc:
+        return rc
+    if SRC.is_dir():
+        cmp = filecmp.dircmp(str(SRC), str(DEST))
+        drift = [n for n in cmp.left_only + cmp.diff_files]
+        if drift:
+            return _fail(
+                f"staged UI is stale ({len(drift)} file(s) differ from "
+                f"frontend/out, e.g. {drift[:3]}). Re-run "
+                "`python scripts/build_ui.py`."
+            )
+    print(f"[build-ui] OK - staged UI is present and current ({_describe(DEST)})")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument(
+        "--stage-only",
+        action="store_true",
+        help="skip npm; stage an already-built frontend/out",
+    )
+    ap.add_argument(
+        "--check",
+        action="store_true",
+        help="verify the staged export is present and current; do not build",
+    )
+    ap.add_argument(
+        "--allow-install",
+        action="store_true",
+        help="run `npm ci` if frontend/node_modules is missing (needs network)",
+    )
+    args = ap.parse_args(argv)
+
+    if args.check:
+        return check()
+
+    if not args.stage_only:
+        node_modules = FRONTEND / "node_modules"
+        if not node_modules.is_dir():
+            if not args.allow_install:
+                return _fail(
+                    "frontend/node_modules is missing. Run "
+                    "`cd frontend && npm ci --no-audit --no-fund` first, or "
+                    "pass --allow-install to do it here."
+                )
+            if _npm("ci", "--no-audit", "--no-fund") != 0:
+                return 1
+        rc = _npm("run", "build")
+        if rc != 0:
+            return rc
+
+    return stage()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

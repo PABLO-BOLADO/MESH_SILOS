@@ -11,10 +11,17 @@ those entries are reconstructed from their commit subjects, which are the only
 surviving record of what changed. Where a patch had no release note, its entry
 is as short as the evidence allows — it is not padded.
 
-**Link note.** 0.6.1–0.6.5 and 0.7.1 are listed below but have no corresponding
+**Link note.** 0.6.1-0.6.5 and 0.7.1 are listed below but have no corresponding
 `v0.x.y` tag. Those patches were cut under time pressure and the tag was
 skipped; the release notes were skipped with it. It means the git history, not
 this file, is the only record of what those five patches did.
+
+0.8.0 through 0.8.4 are likewise untagged, and each entry carries a **No tag.**
+line rather than a link. They are reconstructed from the commit subjects and
+bodies of `beddb56`, `8cc35f0`, `4ffba09`, `159c2e8` and `e3f1ef9`. Note also
+that `pyproject.toml` still reads `version = "0.7.7"` while the tree is well
+past it: the version metadata has not been bumped for the 0.8.x line, so the
+installed package understates what it contains.
 
 ---
 
@@ -32,6 +39,143 @@ this file, is the only record of what those five patches did.
   verified list of outstanding technical debt.
 * Rewrote the README to describe what the tool actually does, with measured
   numbers instead of aspirations.
+
+### 0.8.5 — the Looker exporter emits LookML, not YAML
+
+**Not yet committed or tagged.** In the working tree at the time of writing;
+recorded here because the behaviour already differs from what shipped in
+0.8.1.
+
+`routes_to_looker.py` wrote `yaml.safe_dump` output into `.lkml` files. Looker
+does not read YAML — `.lkml` is a brace-delimited DSL with its own lexer, so
+the files were valid YAML that no Looker instance would have parsed. The
+exporter now emits LookML (`silos.project.lkml`, per-view
+`<silo>_<asset>.view.lkml`, per-explore `.explore.lkml`, and
+`silos.connection.lkml`). The registry entry in `silos/fabric/registry.py`
+describes the LookML shape.
+
+No Looker instance exists in this air-gapped environment, so this is verified
+structurally — by parsing the emitted files back — and not by opening them in
+the tool.
+
+---
+
+## [0.8.4] - 2026-10-07
+
+### Fixed
+
+* **TMDL measures were declared in the wrong place.** `write_powerbi_tmdl`
+  declared every measure at model scope, next to the table blocks, but TMDL
+  nests measures inside their owning table. A model that Power BI would have
+  parsed carried six orphaned measures. `measures_block()` is now parameterised
+  by owner, so the block a measure is written into cannot drift from the table
+  its DAX references; the six sit at indent 2 inside table `SilosCrosswalk`,
+  and `model.tmdl` is declarations only. `model.bim` is byte-identical before
+  and after (sha256 match), so the TMSL half could not have regressed.
+
+  The regression is proven, not asserted: run against the pre-fix output from
+  the same real data, the block-tree parser reports all six measures parented
+  to `model`. **Not verified in Power BI Desktop — none is available here**, so
+  the tests are named "is a direct child of a table", never "opens in Power BI".
+
+**No tag.** `pyproject.toml` still reads `0.7.7`.
+
+---
+
+## [0.8.3] - 2026-10-07
+
+### Fixed
+
+* **OpenMetadata emitted documents the schema would have rejected.**
+  `joins[].joinTable` was emitted as a list where the Table entity schema
+  declares a string, and the `IngestionPipeline` nested everything under a
+  single `config` key with a singular sink. The real shape is top-level
+  `sourceConfig` / `sinks[]` / `workflow`. Entity `name` is now the simple
+  name with a fully-qualified FQN beside it.
+* **SodaCL: a newline in a column name minted an assertion of the attacker's
+  choosing.** `yaml.safe_dump` escaped a hostile column name correctly, but the
+  *parsed* value still held a newline, which Soda reads as a second check line
+  (`col\n  must be greater than 0`). No YAML quoting can fix that.
+  `_comment_text` now flattens the line breaks Soda's parser would have split
+  on, mirroring the earlier `routes_to_sql` fix.
+
+Both test modules assert on the parsed structure, not on text. Neither claims
+Soda or OpenMetadata accepts the output: neither tool is installed here and the
+air-gap forbids fetching one.
+
+**No tag.**
+
+---
+
+## [0.8.2] - 2026-10-07
+
+### Added
+
+* **`POST /api/intake/document` accepts a local PDF/DOCX/image** and persists
+  only the redacted text. `GET /api/intake/capabilities` tells the operator
+  which formats this machine can actually decode, instead of the client
+  guessing. Three properties the endpoint is built to hold:
+  * Raw bytes are deleted on every path, including the error paths; the only
+    artefact that survives is redacted.
+  * The client filename cannot choose a path. Storage names are
+    `slugify(stem)-<sha256 prefix><suffix>`, so traversal stays unreachable even
+    if the validator were removed.
+  * Degradation is reported: a missing backend answers 501 with the install
+    hint, a corrupt document 422 — never a fake empty success.
+
+### Changed
+
+* The `auth.py` module docstring is regenerated from `ROLE_MATRIX`, and
+  `_role_probes.authorizes` now treats 415 as "the gate opened" for the same
+  reason it already treated 404 that way.
+
+**No tag.**
+
+---
+
+## [0.8.1] - 2026-10-07
+
+### Added
+
+* **`silos/fabric/` — nine route exporters** (SQL, dbt, Cypher, Power BI,
+  Tableau, Looker, OpenMetadata, Great Expectations, SodaCL) driven by a shared
+  crosswalk, behind a lazy registry so one broken exporter cannot take the
+  others down.
+* **`silos/extractors/` — PDF (pypdf), DOCX (stdlib zipfile + XML) and an honest
+  OCR detector.** All extracted text passes through `redact()` at the boundary.
+
+### Fixed
+
+* **The SQLAlchemy connector's read-only promise is now enforced**, via
+  `before_cursor_execute` rather than by convention. `sqlalchemy+<dialect>:`
+  URIs resolve.
+
+### Changed
+
+* `silos/connectors/_scheme.py` holds one shared alias table for
+  tsv/jsonl/ndjson/pq, so the four scheme aliases stop drifting.
+  `backend/app.py` derives `_ALLOWED_SCHEMES` from `registered_schemes()`.
+
+**No tag.**
+
+---
+
+## [0.8.0] - 2026-10-07
+
+### Added
+
+* **`FrameworkWorker`.** `data/intake/framework.yml` was written by the intake
+  and read by nothing, so the operator's captured business vocabulary changed
+  no decision. `silos/matching/workers/framework_worker.py` now parses the
+  framework and emits `FRAMEWORK_GUIDED` — strong evidence. v0.7.5 had removed
+  that evidence type precisely because it was declared and unreachable; this
+  brings back the code rather than leaving the declaration behind.
+
+  The worker is in `DEFAULT_WORKERS` and is context, not a verdict: it emits
+  nothing when the framework file is absent, so a project that never ran intake
+  behaves exactly as before. A malformed framework produces no evidence.
+
+**No tag.**
 
 ---
 

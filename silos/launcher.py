@@ -10,9 +10,11 @@ installer produced by ``tools/build_installer.sh``. It:
   4. Stops cleanly on Ctrl+C (SIGINT).
 
 The build script copies the Next.js ``out/`` directory next to the
-binary so PyInstaller's ``--add-data`` picks it up. In dev mode
-the launcher falls back to ``http://localhost:3000`` and tells the
-user to run ``npm run dev`` themselves.
+binary so PyInstaller's ``--add-data`` picks it up. For the wheel the
+same export is staged into ``silos/frontend/out`` by
+``scripts/build_ui.py`` and shipped as package data. When neither is
+present the launcher still starts, but says plainly that there is no UI
+and names the command that produces one.
 
 Why this exists
 ---------------
@@ -73,7 +75,10 @@ def _resolve_static_dir() -> Path | None:
          ``PyInstaller`` overrides and for tests that want a
          deterministic directory.
       2. ``<repo>/frontend/out`` (dev mode).
-      3. ``<binary>/frontend/out`` (PyInstaller bundle).
+      3. ``<package>/frontend/out`` — i.e. ``silos/frontend/out``. This
+         is the location the wheel installs the export to as package
+         data, so it is what an installed ``pip`` copy resolves against.
+      4. ``<binary>/frontend/out`` (PyInstaller bundle).
 
     Returns the first path that exists and contains ``index.html``,
     or ``None``.
@@ -206,6 +211,47 @@ def _mount_static(static_dir: Path) -> None:
     application.mount("/", StaticFiles(directory=str(static_dir), html=True), name="frontend")
 
 
+#: Printed verbatim when no UI can be mounted. Mirrors the shape of
+#: ``silos/extractors/pdf.py::PDF_INSTALL_HINT``: say exactly what is
+#: missing, then give the command that fixes it.
+#:
+#: This matters because the failure is silent from the outside: the
+#: server starts, the port is live, ``/healthz`` answers 200, and the only
+#: symptom is an empty page in the browser. "API only" told the operator
+#: nothing about *why*, and the old hint (``cd frontend && npm run
+#: dev``) is wrong for the case that actually bites — an installed wheel
+#: has no ``frontend/`` directory at all.
+_MISSING_UI = """\
+[silos] WARNING: no web UI found - starting API only on :{port}.
+        SILOS serves its interface from a prebuilt Next.js static export
+        mounted at /. That directory is missing, so there is nothing to
+        mount and the browser will show no interface.
+
+        To fix it, pick the line that matches how you installed SILOS:
+
+          source checkout      cd frontend
+                               npm ci --no-audit --no-fund
+                               npm run build
+                               python scripts/build_ui.py   # stage it for packaging
+
+          pip-installed wheel  this wheel was built without the UI staging
+                               step. Reinstall from a checkout that has run
+                               `python scripts/build_ui.py`, or see that
+                               script for what it does.
+
+        The REST API is unaffected and fully usable:
+        http://127.0.0.1:{port}/docs"""
+
+#: Same problem, but the operator explicitly asked for a directory and we
+#: found none. Silently searching elsewhere would hide the real cause.
+_BAD_FRONTEND_OUT = """\
+[silos] WARNING: SILOS_FRONTEND_OUT={env} is not a usable UI directory
+        (no {env}/index.html). Starting API only on :{port}.
+        Unset SILOS_FRONTEND_OUT to fall back to the bundled UI, or point
+        it at a directory produced by `npm run build` in frontend/.
+        The REST API is unaffected: http://127.0.0.1:{port}/docs"""
+
+
 def _open_browser_when_ready(url: str) -> None:
     def _worker():
         for _ in range(50):  # wait up to 5 s for the server to come up
@@ -232,12 +278,16 @@ def main() -> int:
         url = f"http://127.0.0.1:{_PORT}/"
         print(f"[silos] UI mounted from {static_dir}")
     else:
-        url = "http://127.0.0.1:3000"
-        print(
-            f"[silos] No built frontend found. API only on :{_PORT}.\n"
-            f"      To see the UI, run `cd frontend && npm run dev` in another shell\n"
-            f"      and open {url}"
-        )
+        # No UI. Open /docs on OUR port rather than :3000: the old code
+        # pointed the browser at a dev server that was never started, so
+        # the operator landed on a connection error instead of the API
+        # reference that is actually running.
+        url = f"http://127.0.0.1:{_PORT}/docs"
+        env = os.environ.get("SILOS_FRONTEND_OUT")
+        if env:
+            print(_BAD_FRONTEND_OUT.format(env=env, port=_PORT))
+        else:
+            print(_MISSING_UI.format(port=_PORT))
     print(f"[silos] Backend listening on {url}")
     print("[silos] Auth:  POST /auth/token  (set $SILOS_BOOTSTRAP_USER + $SILOS_BOOTSTRAP_PASSWORD first)")
     print("[silos] Press Ctrl+C to stop.")

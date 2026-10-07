@@ -1,6 +1,6 @@
 [project]
 name = "silos"
-version = "0.7.7"
+version = "0.8.8"
 description = "Local-first, offline-only virtual mapping of reporting silos into crosswalks, golden records, code tables, and BI/SQL/dbt artefacts."
 readme = "README.md"
 license = { text = "EUPL-1.2" }
@@ -265,3 +265,10 @@ packages = [
 "backend" = ["csp_hashes.json"]
 # Removed: "silos" = ["viz/templates/*.html"] - silos/viz/templates/ does not
 # exist on disk; silos/viz/map_html.py builds its markup inline.
+# The Next.js static export, staged into the package by
+# `python scripts/build_ui.py`. frontend/out/ is gitignored and pruned from
+# the sdist, so without this the wheel ships no UI and silos/launcher.py
+# degrades to API-only on a fresh `pip install silos`. ~2.7 MB of plain
+# HTML/CSS/JS; every route is prerendered, so nothing here needs Node.js.
+# Recursive `**` glob needs setuptools>=68, which build-system already requires.
+"silos" = ["frontend/out/**"]

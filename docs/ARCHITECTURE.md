@@ -115,9 +115,11 @@ per-record SHA-256 chain, which is what `tools/_verify_audit_chain.py` checks.
 
 ---
 
-## 4. The eight workers
+## 4. The nine workers
 
-`DEFAULT_WORKERS` is an explicit tuple (`silos/matching/orchestrator.py:37-46`).
+`DEFAULT_WORKERS` is an explicit tuple (`silos/matching/workers/pipeline.py:55-65`),
+re-exported from `silos/matching/workers/__init__.py` and imported one way only by
+`silos/matching/orchestrator.py`.
 A worker is a stateless object with two methods
 (`silos/matching/workers/base.py:32-49`): `candidates(metas)` decides which
 column pairs are even worth scoring, and `evidence(left, right)` emits 0..N
@@ -133,6 +135,7 @@ column pairs are even worth scoring, and `evidence(left, right)` emits 0..N
 | 6 | `EmbeddingWorker` | `EMBEDDING` | medium | yes, but it is a hash (§8.3) |
 | 7 | `SemanticWorker` | `SEMANTIC` | medium (LLM) | only when the reasoner is enabled |
 | 8 | `ValueOverlapWorker` | `VALUE_OVERLAP` / `VALUE_DISJOINT` | strong / **negative** | yes |
+| 9 | `FrameworkWorker` | `FRAMEWORK_GUIDED` | strong | only when `data/intake/framework.yml` exists |
 
 ### Why `VALUE_OVERLAP` is the one that matters
 
@@ -357,14 +360,17 @@ values downstream; the samples are only used in the UI". Both halves are
 false — the orchestrator's workers read `sample_redacted` directly (see the
 `IdentifierWorker` citation above), and `weave.json` is not the UI.
 
-### 8.7 Two worker registries disagree
+### 8.7 Two worker registries disagree — resolved in v0.7.3
 
-`DEFAULT_WORKERS` is defined twice. `silos/matching/orchestrator.py:37-46` lists
-the 8 workers that actually run. `silos/matching/workers/__init__.py:15`
-defines a different, stale tuple of 2 (`IdentifierWorker`, `ValueOverlapWorker`)
-and exports it in `__all__`. Import the wrong one and you silently run a
-two-worker pipeline that produces different matches with no error. It should be
-re-exported from the orchestrator, not redefined.
+`DEFAULT_WORKERS` used to be defined twice: once in
+`silos/matching/orchestrator.py` with eight workers, once in
+`silos/matching/workers/__init__.py` with a stale tuple of 2, exported in
+`__all__`. Importing the wrong one silently ran a two-worker pipeline
+that produced different matches with no error.
+
+There is now one definition, in `silos/matching/workers/pipeline.py`, and
+both names resolve to it. `workers/__init__.py:13` re-exports rather than
+redefines. `workers` never imports from `matching`, so no cycle can form.
 
 ### 8.8 The orchestrator keeps only the first `Evidence` per worker
 

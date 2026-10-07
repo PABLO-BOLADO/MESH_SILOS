@@ -68,9 +68,9 @@ VERIFIED_CONTROLS: dict[str, str] = {
         "silos read-only and write only under `--out-dir`."
     ),
     "air_gap": (
-        "`silos/security/air_gap.py:251` patches `socket.create_connection`, "
+        "`silos/security/air_gap.py:300` patches `socket.create_connection`, "
         "`socket.socket.connect`, `connect_ex` and `getaddrinfo` (loopback and "
-        "`AF_UNIX` excepted). `probe()` (`silos/security/air_gap.py:417`) "
+        "`AF_UNIX` excepted). `probe()` (`silos/security/air_gap.py:486`) "
         "exercises the **live** callables and only an `AirGapViolation` counts "
         "as blocked, so the answer can be `no`. The `$SILOS_ALLOW_NETWORK=1` "
         "escape hatch is reported by the probe rather than hidden."
@@ -84,8 +84,8 @@ VERIFIED_CONTROLS: dict[str, str] = {
         "printed in the record."
     ),
     "artefact_manifest": (
-        "`silos/cli.py:547` writes `artefacts.sha256` over the artefact list "
-        "declared at `silos/cli.py:520`. The compliance bundle itself is *not* "
+        "`silos/cli.py:783` writes `artefacts.sha256` over the artefact list "
+        "declared at `silos/cli.py:538`. The compliance bundle itself is *not* "
         "in that list, so these documents are not covered by it."
     ),
     "signature_cache": (
@@ -104,7 +104,7 @@ VERIFIED_CONTROLS: dict[str, str] = {
         "`SPECIAL_PATTERNS` (`silos/core.py:116`) → `PII.SPECIAL` "
         "(`silos/profilers/pii.py:33`) → promotion `REDUCED` "
         "(`silos/core.py:292`). The exporters only ever receive the promoted "
-        "subset (`silos/cli.py:484`), so `REDUCED` pairs never reach an "
+        "subset (`silos/cli.py:430`), so `REDUCED` pairs never reach an "
         "artefact. They are blocked, *not* pseudonymised."
     ),
     "promotion_rules": (
@@ -266,7 +266,7 @@ def _air_gap_facts() -> dict[str, Any]:
             "blocked": None,
             "escapees": [],
             "guard_installed": None,
-            "evidence": "silos/security/air_gap.py:417 (probe)",
+            "evidence": "silos/security/air_gap.py:486 (probe)",
         }
     if report.blocked:
         status, detail = "verified", report.detail
@@ -279,7 +279,7 @@ def _air_gap_facts() -> dict[str, Any]:
         "blocked": report.blocked,
         "escapees": list(report.escapees),
         "guard_installed": bool(installed and report.guard_installed),
-        "evidence": "silos/security/air_gap.py:417 (probe) — live callables, "
+        "evidence": "silos/security/air_gap.py:486 (probe) — live callables, "
                     "only an AirGapViolation counts as blocked",
     }
 
@@ -578,7 +578,7 @@ its own when one algorithmic medium corroborates it
   re-profiled;
 * Ed25519-signed, hash-chained audit log written per promoted pair;
 * `artefacts.sha256` manifest over the artefact list declared in
-  `silos/cli.py:520` — the compliance bundle is **not** in that list;
+  `silos/cli.py:538` — the compliance bundle is **not** in that list;
 * role-based access control in the HTTP backend (not in the CLI);
 * the analyst's Knowledge Framework draft is consumed by
   `FrameworkWorker` as `FRAMEWORK_GUIDED` strong evidence — but only when
@@ -706,7 +706,7 @@ Implemented — evidence in `DPIA.md` §6:
   at generation time (result above);
 * Ed25519-signed, hash-chained audit log, one entry per promoted pair;
 * SHA-256 chain-of-custody manifest over the artefacts listed in
-  `silos/cli.py:520`.
+  `silos/cli.py:538`.
 
 **Required by Art. 32 / Art. 28 but NOT implemented** — the Processor
 makes no representation on these, and the Controller must cover them
@@ -762,7 +762,7 @@ def write_eu_ai_act_annex_iv(
 
     cybersecurity = [
         "Read-only SQLite (mode=ro) — silos/connectors/sqlite_connector.py:41",
-        f"Air-gap guard, probed live at generation time — silos/security/air_gap.py:417 "
+        f"Air-gap guard, probed live at generation time — silos/security/air_gap.py:486 "
         f"→ {air_gap['status']}: {air_gap['detail']}",
         f"Ed25519 audit-log signing — silos/compliance/signed_audit_log.py:100 "
         f"→ {audit['status']}: {audit['detail']}",
@@ -892,7 +892,7 @@ def write_eu_ai_act_annex_iv(
                     {
                         "risk": "Art. 9 leakage into artefacts",
                         "mitigation": "SPECIAL evidence forces promotion REDUCED; the exporters "
-                                      "only receive the promoted subset (silos/cli.py:484).",
+                                      "only receive the promoted subset (silos/cli.py:430).",
                     },
                 ],
             },
@@ -918,10 +918,10 @@ def write_eu_ai_act_annex_iv(
                     "reasoner outcomes are labelled but no job-level failure "
                     "metric exists.",
                     "Air-gap probe on demand (GET /air-gap, "
-                    "silos check-air-gap, silos/security/air_gap.py:417) — not "
+                    "silos check-air-gap, silos/security/air_gap.py:486) — not "
                     "on every request, as this file previously claimed.",
                     "Chain-of-custody SHA-256 manifest per `silos verify` run "
-                    "(silos/cli.py:547), not per release.",
+                    "(silos/cli.py:783), not per release.",
                 ],
             },
         ],
@@ -996,7 +996,7 @@ def write_ens_readiness(
         0.20,
         air_status,
         air_gap["detail"],
-        "silos/security/air_gap.py:417 (probe, live callables)",
+        "silos/security/air_gap.py:486 (probe, live callables)",
     ))
 
     audit = _signed_audit_facts(out_dir)

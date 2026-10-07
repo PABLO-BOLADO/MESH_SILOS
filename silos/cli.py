@@ -23,33 +23,36 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import socket
 import sys
 from pathlib import Path
 
+# ---------------------------------------------------------------------------
+# Air-gap guard — installed BEFORE anything below is imported.
+#
+# These imports must stay BELOW the call: importing a connector pulls in
+# third-party modules (pyarrow, sqlite3 wrappers) that must not get a
+# chance to open a socket before the guard is in place. Ruff's E402 is
+# disabled for this file in pyproject.toml for that reason.
+#
+# v0.7.8 (P0 compliance fix): this used to be a *second*, private guard
+# defined right here — ``_hardened_create_connection``, patching only
+# ``socket.create_connection`` and raising a bare ``OSError``. Because it
+# installed first, ``silos.security.air_gap.install_air_gap_guard`` was
+# never reached on the console-script path, so that path shipped with
+# ``guard_installed()`` False, ``getaddrinfo`` unguarded (a real DNS
+# query left the machine) and ``probe()`` reporting 0/3 blocked. The
+# DPIA asserts that all four entry points are patched on every path, so
+# a second, weaker, differently-spelled (``Silos_ALLOW_NETWORK``) guard
+# here is a compliance defect, not a belt-and-braces measure. One
+# canonical guard, installed by name, is the only version of that claim
+# that is true — and ``install_air_gap_guard()`` patches the socket class
+# methods as well as the module functions, so the ``ssl``-subclasses-
+# ``socket.socket`` concern the old comment raised no longer applies.
+# ---------------------------------------------------------------------------
+from .security.air_gap import install_air_gap_guard as _install_air_gap_guard
 
-# Connectivity guard — silos is local-first and must not phone home.
-def _hardened_create_connection(*args, **kwargs):
-    raise OSError(
-        "silos is local-first: outbound sockets are blocked. "
-        "If you really need network access, unset Silos_ALLOW_NETWORK=1 "
-        "in your own tooling, NOT here."
-    )
+_install_air_gap_guard()
 
-
-# We monkey-patch ``socket.create_connection`` (the function Python's
-# higher-level libraries go through) rather than the ``socket``
-# class itself, because third-party modules — most notably ``ssl`` —
-# subclass ``socket.socket`` at import time and a callable stub breaks
-# them.
-if os.environ.get("Silos_ALLOW_NETWORK") != "1":
-    socket.create_connection = _hardened_create_connection  # type: ignore[assignment]
-
-
-# These must stay BELOW the air-gap patch above: importing a connector
-# pulls in third-party modules (pyarrow, sqlite3 wrappers) that must not
-# get a chance to open a socket before the guard is in place. Ruff's
-# E402 is disabled for this file in pyproject.toml for that reason.
 from . import __version__
 from .connectors import open_silo  # noqa: F401 - triggers registration
 from .fabric.routes_to_sql import DIALECTS as _FACTORY_DIALECTS  # noqa: F401
