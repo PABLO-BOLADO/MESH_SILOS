@@ -221,10 +221,24 @@ float rounding in `silos/core.py` remains as a second line of defence.
 
 ### Verification still owed
 
-* **`docker build` has never been executed** — there is no Docker on this
-  host, and there is no POSIX shell either, so nothing in
-  `Dockerfile`/`frontend/Dockerfile` has been run. What *has* been
-  measured, because both were cheap and both were hiding something:
+* **`docker build` has never been executed**, and now for a specific,
+  checkable reason rather than "no Docker". Docker Desktop 4.94.0 *is*
+  installed (winget, on explicit approval) and the CLI works
+  (`docker --version` -> 29.8.2), but the engine will not start on this
+  boot:
+  - `docker info` cannot reach the daemon;
+  - `Docker Desktop.exe.log` launches `com.docker.backend.exe`, which
+    exits 14 seconds later with **exit 0** — a clean shutdown, not a
+    crash, so nothing in the log names a fault;
+  - `Get-WindowsOptionalFeature VirtualMachinePlatform` reports
+    **EnablePending**: staged, not active, and it does not activate until
+    Windows restarts. WSL2 itself is Enabled, with no distributions.
+
+  So one Windows restart, or `wsl --install`, is what stands between this
+  repository and a verified container build. Until then there is also no
+  POSIX shell, so nothing in `Dockerfile`/`frontend/Dockerfile` has been
+  run at all. What *has* been measured, because both were cheap and both
+  were hiding something:
   - The build context was **5.4 GB** with no `.dockerignore` — a ~1 GB
     GGUF model, 250 MB of generated fixtures under `out/`, 100 MB of
     `node_modules` and four virtualenvs. The daemon receives all of that
