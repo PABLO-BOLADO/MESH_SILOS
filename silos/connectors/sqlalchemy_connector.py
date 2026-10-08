@@ -1,9 +1,16 @@
 """SQLAlchemy-based connector — read-only, multi-table, multi-dialect.
 
 Works with Postgres, MySQL, SQL Server, Oracle, SQLite (via URI).
-The DSN is supplied as a SQLAlchemy URL (``postgresql+psycopg://...``,
-``mysql+pymysql://...`` etc.); for air-gapped environments we also
-accept a ``mssql+pyodbc://...?driver=...`` form.
+The DSN is supplied as a SQLAlchemy URL and is prefixed with
+``sqlalchemy+``: ``sqlalchemy+postgresql+psycopg://...``,
+``sqlalchemy+mysql+pymysql://...``, and so on.
+
+**The ``sqlalchemy+`` prefix is not optional.** ``postgresql+psycopg://``
+and ``mysql+pymysql://`` on their own raise ``ValueError: No connector
+registered``, as does ``mssql+pyodbc://?driver=...``. That was not
+obvious: this docstring used to advertise exactly those spellings, and a
+reader following it got a ValueError instead of a connection. The
+registered schemes are ``sqlalchemy`` and ``sqlalchemy+<dialect>``.
 
 Streaming is supported via ``iter_rows(chunk_size=...)`` and the
 ``values`` generator paginates server-side with ``LIMIT/OFFSET`` or
@@ -224,7 +231,7 @@ def _refuse_write(conn, cursor, statement: str, parameters, context, executemany
 #
 # Keyed by *dialect*, not by registered scheme, because the registered
 # ``sqlalchemy:`` scheme takes the dialect from the DSN remainder
-# (``sqlalchemy:redshift://...``); the table is looked up by that dialect,
+# (``sqlalchemy:postgresql://...``); the table is looked up by that dialect,
 # so a scheme can never widen or narrow what the driver reads.
 #
 # **What each entry is, and how far it was established.** The *forwarding*

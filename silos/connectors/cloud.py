@@ -30,8 +30,17 @@ DSN format examples::
     snowflake://user@account/db/schema?warehouse=COMPUTE_WH&role=ANALYST&private_key_path=/keys/p8.key
     bigquery://project-id/dataset?credentials_path=/secrets/sa.json
     databricks://dapi123…@workspace.cloud.databricks.com/sql/1.0/warehouses/abc123
-    redshift://user:pwd@host:5439/db       # <- see note above: use
-                                           #    sqlalchemy+postgresql:// instead
+
+There is deliberately **no** ``redshift://`` example here. Redshift
+speaks the Postgres wire protocol and is reached through the SQLAlchemy
+connector, so the form that works is::
+
+    sqlalchemy+postgresql://user:pwd@host:5439/db
+
+An earlier revision of this file listed ``redshift://`` in the copyable
+examples above and it raised ``ValueError: No connector registered for
+scheme='redshift'``. The other three schemes listed are registered; that
+one never was, and no connector was added for it.
 
 ``snowflake://user@account/db`` — a database and no schema — is legal
 and is what most operators type; the driver's own default schema then
