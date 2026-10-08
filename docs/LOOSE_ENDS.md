@@ -229,8 +229,38 @@ float rounding in `silos/core.py` remains as a second line of defence.
   (what is in the wheel and where), **not** that the dependency stack
   installs or that the app runs on a fresh machine.
 
-  Still unverified: installing on Python 3.13, and actually running the
-  installed copy rather than resolving it.
+  Still unverified: **nothing here has been run against a real warehouse or a
+  real BI tool.** Everything below is about packaging, interpreters and
+  wiring. `snowflake.connector.connect()` was never called against a
+  server; no Power BI Desktop, Tableau, Looker, OpenMetadata, Soda or
+  Great Expectations instance exists on this machine.
+
+**Resolved in v0.8.35 — the installed product actually runs.** The wheel
+is installed into an environment that shares nothing with the repo
+(`.venv`, the scratch venvs, `PYTHONPATH` all absent), the source tree
+is confirmed unreachable from it, and then the *console script* is
+driven through the whole flow:
+
+    silos --version            -> silos 0.8.29
+    silos fixtures             -> 6 silos built
+    silos inspect <uri>        -> exit 0
+    silos check-air-gap        -> refused the network call
+    silos init / silo add      -> project created, 1 asset
+    silos weave                -> exit 0
+    silos export --emit all    -> sql, dbt, cypher written
+    silos verify               -> OK - 23 MATCH pair(s), 10 artefact(s) + sha256
+
+and the web UI is present in the installed package — 112 files, an 11 KB
+`index.html`, and `silos.launcher._resolve_static_dir()` resolving to it.
+That last point is the one that matters: without the staging step a
+`pip install` produces an API-only product, and that is not something a
+listing in the wheel can tell you.
+
+The probe needed three corrections before its result meant anything —
+it ran from the repo root (so Python imported the *checkout*, not the
+wheel), it looked for the UI one directory above `site-packages`, and it
+used a flag `inspect` does not have. Each of those would have produced
+a confident, wrong answer.
 * **The dependency closure resolves against PyPI.** Resolved in
   v0.8.27, from the built wheel with `--dry-run --ignore-installed`:
   **25 packages** for a bare install, **78** for `silos[all]`, **86** for
@@ -243,6 +273,29 @@ float rounding in `silos/core.py` remains as a second line of defence.
   first version of this check made exactly that mistake and read as a
   serious packaging bug until it was re-run properly. A dependency check
   that measures the machine instead of the metadata is worse than none.
+* **Python 3.13 is green** (v0.8.33). `uv python install 3.13` →
+  3.13.14; `pytest tests -q` → 1242 passed, 3 skipped, 2 xfailed,
+  exit 0, reproduced on a second run. Every runtime dependency resolved
+  a native cp313 wheel. The suite has now run on 3.11, 3.12, 3.13 and
+  3.14. The classifier list had omitted 3.14 — the version it has run on
+  longest — and now does not.
+* **The cloud connectors are exercised against their real drivers**
+  (v0.8.34): snowflake-connector-python, google-cloud-bigquery,
+  databricks-sql-connector and psycopg installed in a scratch venv. The
+  DSN-to-kwargs mapping for all three is a pure function of a parsed
+  URL, which is what makes it checkable without a warehouse, and 22
+  tests do. This found a crash the mocked cursors could not:
+  `snowflake://user@account/db` — database, no schema, which is what most
+  operators type — raised `IndexError` before `connect()` was reached.
+
+  Two things remain unverified and cannot be otherwise here: **no
+  warehouse was ever connected to**, so no `snowflake.connector.connect()`,
+  `bigquery.Client` or `databricks.sql.connect` was called against a
+  server; and the drivers' *reads* are untested, only their wiring.
+
+  Installing `snowflake-connector-python` beside pyarrow 25.0.1 emits the
+  driver's own warning (`pyarrow<24` required). Not a silos bug and not
+  fatal, but an operator installing `all` on Python 3.14 will see it.
 * **`LICENSE` carried the full EUPL-1.2 text.** Resolved in v0.8.26. It
   was a 552-byte notice linking to joinup.ec.europa.eu, and EUPL-1.2
   Article 5 obliges the Licensee to include a copy of the Licence with
