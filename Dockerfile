@@ -8,9 +8,15 @@
 # at the Python interpreter level. The operator can flip
 # ``SILOS_ALLOW_NETWORK=1`` for *test* deployments only.
 #
-# Build:    docker build -t silos:0.8.26 .
-# Run:      docker run --rm -p 8000:8000 -v $PWD/out:/app/out silos:0.8.26
-# Verify:   docker run --rm -v $PWD/out:/app/out silos:0.8.26 python -m silos verify --out-dir /app/out
+# Build:    docker build -t silos:local .
+# Run:      docker run --rm -p 8000:8000 -v $PWD/out:/app/out silos:local
+# Verify:   docker run --rm -v $PWD/out:/app/out silos:local python -m silos verify --out-dir /app/out
+#
+# The tag is deliberately not versioned. These examples said `0.8.26` while
+# the project was at 0.8.38, and would have said so again at the next
+# release: a copyable command that names a version nobody updates is worse
+# than one that names none. Tag with the version from ``pyproject.toml``
+# if you want a versioned image for a registry.
 #
 # Two things worth knowing before you build this:
 #
@@ -59,6 +65,21 @@ COPY docs/ ./docs/
 # its own dirs. Mount your real data with -v instead (see the header).
 COPY .coveragerc ./
 COPY LICENSE README.md ./
+
+# The web UI is a build artefact that git never carries: `frontend/out/` is
+# gitignored, so `COPY silos/ ./silos/` above brings whatever the host has
+# staged and nothing at all otherwise. That failure mode is silent in the
+# worst way -- the image builds, installs, starts, and serves an API with no
+# interface, which is exactly what `tests/unit/test_ui_packaging.py` was
+# written to catch and what made `pip install silos` "print API only" in
+# the first place.
+#
+# So the build fails here instead. This calls the gate that already exists
+# rather than adding a shell predicate: a `test -f ... || exit 1` line is
+# one nobody can execute outside a container, whereas
+# `scripts/build_ui.py --check` runs on any host with Python, is the same
+# check the release process uses, and returns non-zero with a diagnosis.
+RUN python scripts/build_ui.py --check
 
 # The dev extra exists for the build-time gate only: `.[all]` does NOT
 # include pytest, so `python scripts/run_tests.py` would fall back to the
@@ -109,5 +130,5 @@ EXPOSE 8000
 
 # Default: serve the FastAPI REST surface.
 # Operators who want to run the CLI instead override CMD:
-#   docker run --rm silos:0.8.26 python -m silos verify --out-dir /app/out
+#   docker run --rm silos:local python -m silos verify --out-dir /app/out
 CMD ["uvicorn", "backend.app:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]

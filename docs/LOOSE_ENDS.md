@@ -221,6 +221,31 @@ float rounding in `silos/core.py` remains as a second line of defence.
 
 ### Verification still owed
 
+* **`docker build` has never been executed** — there is no Docker on this
+  host, and there is no POSIX shell either, so nothing in
+  `Dockerfile`/`frontend/Dockerfile` has been run. What *has* been
+  measured, because both were cheap and both were hiding something:
+  - The build context was **5.4 GB** with no `.dockerignore` — a ~1 GB
+    GGUF model, 250 MB of generated fixtures under `out/`, 100 MB of
+    `node_modules` and four virtualenvs. The daemon receives all of that
+    on every build whether or not it ends up in the image. Now 24.3 MB,
+    a 99.6% reduction, and no path either Dockerfile copies is ignored
+    (`out/_measure_docker_context.py` asserts that, since a `.dockerignore`
+    that eats a source tree breaks the build in a way that looks like a
+    Dockerfile bug).
+  - The build previously shipped an **API-only image without complaining**
+    when the host had not run `scripts/build_ui.py`, because
+    `frontend/out/` is gitignored and `COPY silos/ ./silos/` therefore
+    brought nothing. The silent-failure case `test_ui_packaging.py` was
+    written for. `Dockerfile` now runs `python scripts/build_ui.py
+    --check` between the COPY and the install; proven red without the
+    staged export and green with it (`out/_prove_docker_ui_guard.py`),
+    export restored and file count re-checked afterwards.
+
+  Still unmeasured: that the image builds at all, that `uvicorn
+  backend.app:app` starts in it (it should — `backend/` ships in the
+  wheel as a top-level package, verified, 8 entries), and that the
+  air-gap claim holds inside a container rather than on this host.
 * **One intermittent failure, cause not established.** During the four
   interpreter sweep on 2026-10-08, `tests/integration/test_rate_limit.py::
   TestWriteEndpointLimits::test_intake_save_is_rate_limited` failed once

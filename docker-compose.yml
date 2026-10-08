@@ -43,7 +43,9 @@ services:
 
   orchestrator:
     build: .
-    image: silos:0.8.26
+    # Not versioned on purpose: this said 0.8.26 while the project was at
+    # 0.8.38, and would have gone stale at every release after it.
+    image: silos:local
     environment:
       SILOS_ALLOW_NETWORK: "0"
       SILOS_OUT_DIR: /app/out
