@@ -83,8 +83,29 @@ entry points against five on Windows; `docs/AUDIT.md` opened with "where
 SILOS stands today" over v0.1 numbers and is now frozen with a banner
 saying so.
 
-1339 tests collected. Wheel 1.36 MiB, 226 entries, 115 UI files, 0 leaks;
-installs clean and runs seven commands exit 0.
+**The distribution is now `silos-mesh`.** `silos` is taken on PyPI by an
+unrelated Selenium wrapper ("Easy Automation using Selenium", GPLv3), so
+publishing under it would ship someone else's package. Verified free
+rather than assumed — PyPI's JSON API returns 404 for
+`/pypi/silos-mesh/json`. **The import name and the console script stay
+`silos`**: a distribution named `silos-mesh` whose import is `silos` is
+the ordinary shape of this, and renaming the command would break every
+documented invocation for nothing.
+
+`tools/_verify_publication.py` is new, and exists because the metadata
+above sat unexamined for many releases: `CITATION.cff` pointed at
+`example.invalid` and `SECURITY.md` asked reporters to mail
+`security@silos.example.invalid`, both visible from the landing page and
+both contradicting this project's own premise. It inspects named fields
+rather than grepping for placeholders, because `silos/cli.py` and
+`tests/unit/test_air_gap.py` use the reserved `.invalid` TLD on purpose
+as the air-gap probe's target — a grep would flag correct code, and a
+check that cries wolf is one that gets deleted. It is not in the CI gate:
+it fails until the security contact is real, and a permanently-red CI is
+worse than an unchecked one.
+
+1339 tests collected. Wheel `silos_mesh-0.8.38`, 1.36 MiB, 223 entries,
+112 UI files, 0 leaks; installs clean and runs seven commands exit 0.
 
 ### 0.8.37
 
