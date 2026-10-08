@@ -69,26 +69,34 @@ function fmtSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+function toArtifact(r: { name: string; size: number }): Artifact {
+  const d = describe(r.name);
+  return {
+    name: r.name, size: r.size,
+    description: d.description, kind: d.kind,
+    sprint: sprintFor(r.name), signed: d.signed,
+  };
+}
+
 export default function ArtifactsPage() {
   const pathname = usePathname();
   const [items, setItems] = React.useState<Artifact[] | null>(null);
   const [downloading, setDownloading] = React.useState<string | null>(null);
 
   const reload = React.useCallback(async () => {
-    const raw = await getArtifacts();
-    setItems(
-      raw.map((r) => {
-        const d = describe(r.name);
-        return {
-          name: r.name, size: r.size,
-          description: d.description, kind: d.kind,
-          sprint: sprintFor(r.name), signed: d.signed,
-        };
-      }),
-    );
+    setItems((await getArtifacts()).map(toArtifact));
   }, []);
 
-  React.useEffect(() => { reload(); }, [reload]);
+  // Mount fetch only. `reload` stays the Refresh-button handler; calling it from
+  // the effect body would have written state synchronously, before the request
+  // ever settled. Here the state write happens in the promise callback instead.
+  React.useEffect(() => {
+    let cancelled = false;
+    getArtifacts().then((raw) => {
+      if (!cancelled) setItems(raw.map(toArtifact));
+    });
+    return () => { cancelled = true; };
+  }, []);
 
   const onDownload = React.useCallback(async (name: string) => {
     setDownloading(name);

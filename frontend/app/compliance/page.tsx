@@ -1,16 +1,15 @@
 import { Topbar } from "@/components/topbar";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { getCompliance, getOverview } from "@/lib/api";
-import { CheckCircle2, FileText, ShieldAlert, ShieldCheck } from "lucide-react";
+import { CheckCircle2, ShieldAlert } from "lucide-react";
 import { ComplianceDownloadButton } from "@/components/compliance-download-button";
 
 export default async function CompliancePage() {
-  const [compliance, overview] = await Promise.all([getCompliance(), getOverview()]);
+  const [compliance] = await Promise.all([getCompliance(), getOverview()]);
   const overall = (compliance.rgpd_score + compliance.lopdgdd_score + compliance.eu_ai_act_score + compliance.ens_media_score) / 4;
 
   return (
@@ -128,7 +127,7 @@ export default async function CompliancePage() {
             <Card>
               <CardHeader>
                 <CardTitle className="text-base">EU AI Act · Annex IV technical file</CardTitle>
-                <CardDescription>Auto-generated from the orchestrator's decision log. Updated after every run.</CardDescription>
+                <CardDescription>Auto-generated from the orchestrator&apos;s decision log. Updated after every run.</CardDescription>
               </CardHeader>
               <CardContent>
                 <Table>

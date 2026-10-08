@@ -15,9 +15,12 @@ export default function AuditPage() {
   const [search, setSearch] = React.useState("");
   const [loading, setLoading] = React.useState(true);
 
+  // `loading` starts as true and this effect only ever runs on mount, so
+  // re-setting it here could only ever rewrite the value it already holds.
+  // The fetch result is the only thing that needs to write state, and it does
+  // so from the promise callback, not synchronously in the effect body.
   React.useEffect(() => {
     let cancelled = false;
-    setLoading(true);
     getAuditLog().then((a) => { if (!cancelled) { setEntries(a); setLoading(false); } });
     return () => { cancelled = true; };
   }, []);

@@ -5,15 +5,29 @@ import { motion } from "framer-motion";
 import { cn } from "@/lib/utils";
 
 /**
+ * Props forwarded to `motion.div`.
+ *
+ * Framer redefines four of React's DOM handlers with its own signatures:
+ * the pan handlers (`onDrag`, `onDragStart`, `onDragEnd`) take
+ * `(event: MouseEvent | TouchEvent | PointerEvent, info: PanInfo)`, and
+ * `onAnimationStart` takes an `AnimationDefinition` instead of a DOM
+ * `AnimationEvent`. Both collide with React's `HTMLAttributes`.
+ *
+ * The skeleton is an `aria-hidden` decorative bar with no drag surface and
+ * no animation state of its own — it has always dropped these four keys, so
+ * they are now excluded at the type boundary instead of being cast away.
+ */
+type SkeletonProps = Omit<
+  React.HTMLAttributes<HTMLDivElement>,
+  "onDrag" | "onDragStart" | "onDragEnd" | "onAnimationStart"
+>;
+
+/**
  * Shimmer skeleton — a soft gradient bar that pulses while real
  * data is loading. Drop these in the same layout as the eventual
  * content so the page doesn't jump when it arrives.
  */
-export function Skeleton({ className, ...rest }: React.HTMLAttributes<HTMLDivElement>) {
-  // Framer's motion.div has its own onDrag/onAnimationStart typing
-  // that collides with React's DOM event types. Strip the conflicting
-  // keys and forward the rest.
-  const { onDrag, onDragStart, onDragEnd, onAnimationStart, ...safe } = rest as any;
+export function Skeleton({ className, ...rest }: SkeletonProps) {
   return (
     <motion.div
       aria-hidden="true"
@@ -21,7 +35,7 @@ export function Skeleton({ className, ...rest }: React.HTMLAttributes<HTMLDivEle
         "relative overflow-hidden rounded-md bg-muted",
         className,
       )}
-      {...safe}
+      {...rest}
     >
       <motion.span
         aria-hidden
