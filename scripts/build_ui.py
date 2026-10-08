@@ -170,6 +170,50 @@ def stage() -> int:
         encoding="utf-8",
     )
     print(f"[build-ui] staged {_describe(SRC)} -> {DEST.relative_to(REPO)}")
+    rc = sync_csp_hashes()
+    if rc:
+        return rc
+    return 0
+
+
+def sync_csp_hashes() -> int:
+    """Regenerate ``backend/csp_hashes.json`` from the staged UI.
+
+    The CSP allows Next.js's inline bootstrap by exact sha256
+    (``backend/app.py::_DEFAULT_CSP``), so the hashes have to describe the
+    bytes that actually ship. Nothing kept them in step: running
+    ``tools/_verify_csp.py`` against the current build reported all ten
+    routes blocked, because the committed hashes described an older
+    export.
+
+    It cannot go in the CI gate, and the reason is the useful part. Next
+   .js writes a fresh build-id directory on every build -- measured here,
+    ``_7Gu2h-GEmBtkZBDGRf48`` then ``ItbBL9UqQDMqQtCxD6R8J`` for two
+    builds of the same commit with nothing changed. The inline bootstrap
+    embeds those paths, so the hashes change every build. A committed
+    hash file therefore cannot match a fresh build, and checking it in CI
+    turns every run red; that was tried and reverted.
+
+    So the hash file is derived at packaging time, from the copy being
+    staged, and the only invariant claimed is the one that actually
+    holds: the policy ships with the UI it describes. Regenerating it
+    dirties a tracked file, which is the honest cost -- the alternative is
+    a file that is wrong every time someone rebuilds.
+    """
+    hashes = REPO / "backend" / "csp_hashes.json"
+    before = hashes.read_text(encoding="utf-8") if hashes.is_file() else ""
+    rc = subprocess.call(
+        [sys.executable, str(REPO / "tools" / "csp_hashes.py"),
+         "--out-dir", str(DEST), "--write", str(hashes)],
+        cwd=str(REPO),
+    )
+    if rc != 0:
+        print("[build-ui] ERROR: could not regenerate backend/csp_hashes.json",
+              file=sys.stderr)
+        return 1
+    after = hashes.read_text(encoding="utf-8")
+    print(f"[build-ui] CSP hashes {'unchanged' if before == after else 'regenerated'} "
+          f"from the staged UI -> {hashes.relative_to(REPO)}")
     return 0
 
 

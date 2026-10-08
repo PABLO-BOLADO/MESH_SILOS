@@ -32,8 +32,9 @@ Subcommands::
     unit         pytest tests/unit
     integration  pytest tests/integration
     frontend     npm run lint + tsc --noEmit + npm run build
-                 + tools/_verify_csp.py (the inline-script hashes the
-                 policy allows must match the build just produced)
+                 (the CSP hash sync lives in scripts/build_ui.py: the
+                 build is not byte-reproducible, so committed hashes
+                 cannot be checked against a fresh build)
     all          lint + unit + integration
 
 Flags::
@@ -189,21 +190,21 @@ def step_frontend() -> int:
     if rc != 0:
         return rc
 
-    rc = npm("run", "build")
-    if rc != 0:
-        return rc
-
-    # v0.8.38: the CSP allows the Next.js inline bootstrap by exact
-    # sha256, and those hashes live in backend/csp_hashes.json. Nothing
-    # checked them, so any frontend change could ship a build whose every
-    # inline script the policy blocks -- a blank page, or a policy quietly
-    # relaxed to "fix" it. Regenerating the hashes here and failing when
-    # they drift means the person who changes the frontend is the person
-    # who updates the policy.
+    # v0.8.38, reverted: an earlier version of this ran
+    # tools/_verify_csp.py here. It went red on the very next run, and the
+    # reason is worth keeping. Next.js writes a fresh build-id directory
+    # per build (`_7Gu2h-GEmBtkZBDGRf48`, then `ItbBL9UqQDMqQtCxD6R8J`),
+    # the inline bootstrap embeds those paths, and so the sha256 values
+    # the CSP allows change on every build of the same commit -- measured,
+    # two consecutive builds with nothing changed. A *committed* hash file
+    # therefore cannot match a fresh build, and checking it here would
+    # turn every CI run red.
     #
-    # Found by running this step for the first time: 14 of 16 hashes were
-    # stale against the current build and all ten routes failed.
-    return run([sys.executable, str(ROOT / "tools" / "_verify_csp.py")])
+    # A permanently-red gate is a worse defect than the staleness it was
+    # added to catch. The invariant that does hold is that the hashes must
+    # match the UI inside the shipped wheel, so the regeneration lives in
+    # scripts/build_ui.py, next to the copy that stages it.
+    return npm("run", "build")
 
 
 STEPS = {
