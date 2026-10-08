@@ -132,6 +132,8 @@ def guarded():
         "getaddrinfo": socket.getaddrinfo,
         "connect": socket.socket.connect,
         "connect_ex": socket.socket.connect_ex,
+        "sendto": socket.socket.sendto,
+        "sendmsg": getattr(socket.socket, "sendmsg", None),
     }
     saved_allow = os.environ.get("SILOS_ALLOW_NETWORK")
     os.environ.pop("SILOS_ALLOW_NETWORK", None)
@@ -144,6 +146,9 @@ def guarded():
         socket.getaddrinfo = saved["getaddrinfo"]
         socket.socket.connect = saved["connect"]
         socket.socket.connect_ex = saved["connect_ex"]
+        socket.socket.sendto = saved["sendto"]
+        if saved["sendmsg"] is not None:
+            socket.socket.sendmsg = saved["sendmsg"]
         if saved_allow is None:
             os.environ.pop("SILOS_ALLOW_NETWORK", None)
         else:
@@ -164,7 +169,8 @@ class TestCliPathInstallsTheCanonicalGuard:
             "getaddrinfo": True,
             "socket.connect": True,
             "socket.connect_ex": True,
-        }, f"not all four entry points are patched on the CLI path: {r['patched']}"
+            "socket.sendto": True,
+        }, f"not every entry point is patched on the CLI path: {r['patched']}"
 
     def test_cli_path_patches_all_four_entry_points_not_one(self):
         """The old duplicate guarded one callable out of four."""
@@ -276,11 +282,17 @@ class TestProbeCanFail:
         socket.create_connection = leaky
         socket.getaddrinfo = leaky
         socket.socket.connect = leaky
+        socket.socket.sendto = leaky
 
         report = probe()
         assert guard_installed() is False
         assert report.blocked is False
-        assert set(report.escapees) == {"create_connection", "socket.connect", "getaddrinfo"}
+        assert set(report.escapees) == {
+            "create_connection",
+            "socket.connect",
+            "getaddrinfo",
+            "socket.sendto",
+        }
         for vector in report.vectors:
             assert vector.blocked is False
             assert "did not intercept" in vector.detail, vector.detail

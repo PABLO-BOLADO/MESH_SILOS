@@ -52,6 +52,8 @@ def guarded():
         "getaddrinfo": socket.getaddrinfo,
         "connect": socket.socket.connect,
         "connect_ex": socket.socket.connect_ex,
+        "sendto": socket.socket.sendto,
+        "sendmsg": getattr(socket.socket, "sendmsg", None),
     }
     saved_allow_net = os.environ.get("SILOS_ALLOW_NETWORK")
     saved_dns = os.environ.get("SILOS_ALLOW_DNS_NAMES")
@@ -67,6 +69,9 @@ def guarded():
         socket.getaddrinfo = saved["getaddrinfo"]
         socket.socket.connect = saved["connect"]
         socket.socket.connect_ex = saved["connect_ex"]
+        socket.socket.sendto = saved["sendto"]
+        if saved["sendmsg"] is not None:
+            socket.socket.sendmsg = saved["sendmsg"]
         if saved_allow_net is None:
             os.environ.pop("SILOS_ALLOW_NETWORK", None)
         else:
@@ -145,6 +150,7 @@ class TestProbeCanFail:
             "create_connection",
             "socket.connect",
             "getaddrinfo",
+            "socket.sendto",
         }
 
     def test_probe_installs_no_stub_of_its_own(self, guarded):
@@ -182,16 +188,25 @@ class TestProbeCanFail:
         def leaky_getaddrinfo(host, *a, **kw):
             raise OSError("leaky stub: simulated bypass (not the guard)")
 
+        def leaky_sendto(self, *a, **kw):
+            raise OSError("leaky stub: simulated bypass (not the guard)")
+
         socket.create_connection = leaky_create_connection
         socket.getaddrinfo = leaky_getaddrinfo
         socket.socket.connect = leaky_connect
+        socket.socket.sendto = leaky_sendto
 
         report = probe()
 
         assert guard_installed() is False, "marker should be gone once patched over"
         assert report.blocked is False, "probe must not certify a broken guard"
         assert report.ok is False
-        assert set(report.escapees) == {"create_connection", "socket.connect", "getaddrinfo"}
+        assert set(report.escapees) == {
+            "create_connection",
+            "socket.connect",
+            "getaddrinfo",
+            "socket.sendto",
+        }
         assert "NOT enforced" in report.detail
         for vector in report.vectors:
             assert vector.blocked is False
@@ -264,6 +279,7 @@ class TestStatusIsReported:
             "getaddrinfo": True,
             "socket.connect": True,
             "socket.connect_ex": True,
+            "socket.sendto": True,
         }
 
     def test_status_reports_each_refusal(self, guarded):
@@ -276,7 +292,7 @@ class TestStatusIsReported:
         payload = probe().to_dict()
         assert payload["ok"] is True
         assert payload["escapees"] == []
-        assert len(payload["vectors"]) == 3
+        assert len(payload["vectors"]) == 4
         assert set(payload) == {
             "ok",
             "detail",

@@ -63,6 +63,7 @@ import os
 import re
 import secrets
 import sys
+import tempfile
 import time
 from collections import defaultdict, deque
 from pathlib import Path
@@ -102,6 +103,7 @@ if os.environ.get("SILOS_ALLOW_NETWORK") != "1":
 
 # Late imports so the air-gap guard is installed first.
 from silos import __version__
+from silos.compliance.signed_audit_log import SignedAuditLog
 from silos.connectors import open_silo
 
 from .auth import (
@@ -130,6 +132,164 @@ _user_store = UserStore()
 # called without an account check (see backend/auth.py).
 set_active_store(_user_store)
 bootstrap_admin(_user_store)
+
+
+# ---------------------------------------------------------------------------
+# The API's decision trail (v0.8.38, audit finding F8).
+#
+# Every API decision used to land in ``ProjectState.audit_entries`` and
+# nowhere else: an in-memory list with no file behind it. Measured before
+# this change, one ``POST /review`` decision left ``0`` entries after a
+# restart and wrote nothing to disk — a reviewer's judgement about a match
+# the tool made, recorded in nobody's custody, while
+# ``GET /api/compliance`` published ``audit_log_signed: true`` off
+# ``bool(audit_entries)``. The UI claimed a signed log the API had never
+# written.
+#
+# The CLI already signs (``silos/compliance/signed_audit_log.py``) and the
+# DPIA claims one Ed25519-signed hash-chained audit log as an implemented
+# control. A second, weaker store for API decisions would mean the weaker
+# custody covers the *more* consequential decision — a human overriding an
+# automated one — and that the artefacts would have to describe two logs.
+# So the API appends to the same chain: same ``SignedAuditLog``, same key,
+# same anchor, same on-disk format, one custody story.
+#
+# Fail-closed. If the signed append raises we raise, because a 201 whose
+# decision is in no one's custody is the defect, not the fix.
+# ---------------------------------------------------------------------------
+
+#: HTTP 503 for "the durable record could not be written". It sits here
+#: rather than in ``backend/errors.py`` because that catalogue is outside
+#: this change and has no member for storage unavailability; fold it in
+#: the next time the catalogue is edited.
+E503_AUDIT_UNWRITABLE = "SILOS_E503"
+
+#: Cap on the in-memory mirror that ``GET /api/audit`` pages over. The
+#: signed log is the record; this is a read cache, so it is bounded. The
+#: bound is published in every ``/api/audit`` response together with the
+#: number of entries it has evicted, so eviction can never be silent.
+AUDIT_MIRROR_CAP = 2000
+
+#: Serialises the chain head. ``SignedAuditLog.append`` is a
+#: read-modify-write of its own ``_prev_hash`` around an unsynchronised
+#: file append, and the CLI is single-threaded while this API is not — its
+#: sync endpoints run in a threadpool. Two concurrent callers would read
+#: the same head, both sign against it, and both write: two entries
+#: sharing one ``prev``, which ``verify()`` reports as a broken chain. A
+#: custody log whose own concurrency manufactures a tamper alarm is worse
+#: than no log, so the critical section spans the head read *and* the
+#: write. It lives here rather than inside ``SignedAuditLog`` because that
+#: module's line numbers are cited as anchors in the compliance
+#: generators, which this change does not own.
+_AUDIT_CHAIN_LOCK = Lock()
+
+_audit_mirror_lock = Lock()
+_audit_mirror_evicted = 0
+_api_signed_log: SignedAuditLog | None = None
+_api_signed_log_path: Path | None = None
+
+
+def _api_audit_log_path() -> Path:
+    """Where the API signs its decisions. ``.silos/`` is git-ignored."""
+    return Path(os.environ.get("SILOS_API_AUDIT_LOG") or "./.silos/api-audit.jsonl")
+
+
+def _signed_api_log() -> SignedAuditLog:
+    """The signed log for API decisions, rebuilt if the path changes.
+
+    Keyed on the resolved path so a caller that repoints
+    ``$SILOS_API_AUDIT_LOG`` (the test suite does) gets its own chain
+    rather than appending into whichever log the first caller opened.
+    """
+    global _api_signed_log, _api_signed_log_path
+    path = _api_audit_log_path()
+    if _api_signed_log is not None and _api_signed_log_path == path:
+        return _api_signed_log
+    with _audit_mirror_lock:
+        if _api_signed_log is None or _api_signed_log_path != path:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            _api_signed_log = SignedAuditLog(path)
+            _api_signed_log_path = path
+    return _api_signed_log
+
+
+def _verify_api_signed_log() -> tuple[bool, int, bool]:
+    """``(verified, entries, anchored)`` for the API's own chain.
+
+    Measures rather than assumes: a log that does not exist yet, or that
+    does not verify, reports ``verified=False``. Callers that publish the
+    result must keep that distinction.
+    """
+    log = _signed_api_log()
+    anchored = log.is_anchored()
+    path = _api_audit_log_path()
+    if not path.exists():
+        return False, 0, anchored
+    try:
+        ok, n = log.verify()
+    except OSError:
+        return False, 0, anchored
+    return ok, n, anchored
+
+
+def record_audit(kind: str, payload: dict[str, Any]) -> dict[str, Any]:
+    """Record one API decision in the signed chain; return a receipt.
+
+    The receipt is what lets a caller tell a durable decision from a
+    guess: the chain hash the entry landed on, where the chain lives, and
+    whether it is anchored. Raises :class:`SilosError` (503) when the
+    signed write fails — the in-memory mirror is then deliberately *not*
+    updated either, so nothing reports a decision that was not recorded.
+    """
+    global _audit_mirror_evicted
+    try:
+        with _AUDIT_CHAIN_LOCK:
+            chain_hash = _signed_api_log().append(kind, payload)
+    except Exception as exc:  # noqa: BLE001 - any failure means unrecorded
+        raise SilosError(
+            E503_AUDIT_UNWRITABLE,
+            f"Decision not recorded: the signed audit log at "
+            f"{_api_audit_log_path()} could not be written "
+            f"({type(exc).__name__}: {exc}). Nothing was applied.",
+            http_status=503,
+        ) from exc
+
+    _state.project.append_audit(kind, payload)
+    evicted = 0
+    with _audit_mirror_lock:
+        entries = _state.project.audit_entries
+        if len(entries) > AUDIT_MIRROR_CAP:
+            evicted = len(entries) - AUDIT_MIRROR_CAP
+            del entries[:evicted]
+            _audit_mirror_evicted += evicted
+    return {
+        "chain_hash": chain_hash,
+        "durable": True,
+        "path": str(_api_audit_log_path()),
+        "anchored": _signed_api_log().is_anchored(),
+        "mirror_cap": AUDIT_MIRROR_CAP,
+        "evicted_from_mirror": evicted,
+    }
+
+
+def audit_trail_status() -> dict[str, Any]:
+    """What a reader of the compliance artefacts needs to know.
+
+    Published by ``/api/audit`` and ``/api/compliance``: the API trail is
+    signed and chained on disk, whether that chain is anchored, and
+    whether the bounded read mirror has dropped anything. A reader who
+    believes their review decisions are in a signed log is owed the path
+    of that log; a reader who thinks nothing is lost is owed the eviction
+    count.
+    """
+    path = _api_audit_log_path()
+    return {
+        "durable": path.exists(),
+        "path": str(path),
+        "anchored": _signed_api_log().is_anchored(),
+        "mirror_cap": AUDIT_MIRROR_CAP,
+        "evicted_from_mirror": _audit_mirror_evicted,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -1722,7 +1882,7 @@ def disable_user(username: str, principal: Principal = Depends(get_principal)) -
     if not _user_store.get_user(username):
         raise SilosError("SILOS_E007", f"User {username!r} not found", http_status=404)
     _user_store.disable_user(username)
-    _state.project.append_audit("user.disable", {"username": username, "by": principal.sub})
+    record_audit("user.disable", {"username": username, "by": principal.sub})
     return {"username": username, "disabled": True, "by": principal.sub}
 
 
@@ -1792,7 +1952,7 @@ def register_silo(req: SiloRegisterRequest, _: Principal = Depends(get_principal
             except Exception:  # noqa: BLE001 - close must not mask the result
                 pass
     _state.project.register_silo(final_uri, req.name, assets)
-    _state.project.append_audit("silo.register", {"name": req.name, "uri": final_uri, "scheme": scheme})
+    record_audit("silo.register", {"name": req.name, "uri": final_uri, "scheme": scheme})
     return {"name": req.name, "uri": final_uri, "assets": assets}
 
 
@@ -1801,7 +1961,7 @@ def remove_silo(name: str, _: Principal = Depends(get_principal)) -> None:
     require_role(_, "DELETE /silos/{name}")
     proj = _state.project
     proj.silos = [s for s in proj.silos if s["name"] != name]
-    proj.append_audit("silo.remove", {"name": name})
+    record_audit("silo.remove", {"name": name})
 
 
 @app.get("/api/pairs")
@@ -1851,6 +2011,16 @@ def audit(
     """Return a page of audit entries.
 
     Filters: ``kind`` (substring match), ``offset`` / ``limit``.
+
+    ``items`` is a bounded in-memory read cache, so the response also
+    carries what a compliance reader needs to interpret it: the path of
+    the signed chain that is the actual record, whether that chain is
+    anchored, the mirror's cap, and how many entries the cap has
+    evicted. Nothing here is dropped without a count being published.
+
+    Full chain verification is deliberately *not* done per page — it reads
+    the whole file and this endpoint pages. ``GET /api/compliance`` is
+    where the custody claim is published, and it verifies.
     """
     limit = max(1, min(int(limit), 1000))
     offset = max(0, int(offset))
@@ -1859,7 +2029,14 @@ def audit(
         entries = [e for e in entries if kind in str(e.get("kind", ""))]
     total = len(entries)
     page = entries[offset : offset + limit]
-    return {"items": page, "total": total, "offset": offset, "limit": limit}
+    return {
+        "items": page,
+        "total": total,
+        "offset": offset,
+        "limit": limit,
+        "scope": "in-memory read cache over the signed chain",
+        **audit_trail_status(),
+    }
 
 
 @app.get("/api/jobs")
@@ -1966,18 +2143,32 @@ class ReviewRequest(BaseModel):
 
 @app.post("/api/review", status_code=201)
 def submit_review(req: ReviewRequest, principal: Principal = Depends(get_principal)) -> dict[str, Any]:
-    """Persist a reviewer decision. Writes to the audit log with the
-    reviewer's identity (so the chain of custody records who, not
-    just that something happened).
+    """Persist a reviewer decision in the signed audit chain.
+
+    Writes to the audit log with the reviewer's identity (so the chain
+    of custody records who, not just that something happened), and the
+    chain is the same Ed25519-signed, hash-chained log the CLI writes and
+    the DPIA claims — the entry survives a restart because it is on disk,
+    not because the process stayed up. ``audit`` in the response is the
+    custody receipt: chain hash, path, and whether the chain is anchored
+    against a pinned key. If the chain cannot be written the request
+    answers 503 and nothing is recorded: a 201 for a decision in no one's
+    custody is the defect this replaced.
 
     Role-gate: steward + reviewer only (``engineer`` excluded — see
     ``backend.auth.ROLE_MATRIX["POST /review"]``). An engineer builds
     the candidate pairs, so letting engineers accept or reject them
     would defeat the separation of duties this audit trail exists to
     evidence.
+
+    Revocation is enforced upstream by ``get_principal``:
+    ``verify_token`` re-reads the user row on every request, so a
+    revoked token or a disabled account answers 401 and this handler
+    never runs — measured, not assumed, and pinned by
+    ``tests/integration/test_api_decision_custody.py``.
     """
     require_role(principal, "POST /review")
-    _state.project.append_audit(
+    receipt = record_audit(
         "review.decision",
         {
             "pair_key": req.pair_key,
@@ -1986,7 +2177,12 @@ def submit_review(req: ReviewRequest, principal: Principal = Depends(get_princip
             "reviewer": principal.sub,
         },
     )
-    return {"ok": True, "reviewer": principal.sub, "decision": req.decision}
+    return {
+        "ok": True,
+        "reviewer": principal.sub,
+        "decision": req.decision,
+        "audit": receipt,
+    }
 
 
 class IntakeSaveRequest(BaseModel):
@@ -2042,6 +2238,95 @@ def _reject_if_oversize(request: Request) -> None:
         raise HTTPException(status_code=413, detail=f"body exceeds {cap} bytes")
 
 
+def _refuse_symlink_target(target: Path, boundary: Path) -> None:
+    """Refuse a destination that leaves ``boundary``, however it does.
+
+    :meth:`Path.resolve` follows *every* component, so this one call
+    covers both escapes the audit found: a symlinked final component
+    (``$INTAKE_DIR/framework.yml`` pointing out of the tree) and a
+    symlinked *parent directory* inside the tree. Both resolve to a path
+    outside ``boundary`` and are refused here.
+
+    ``boundary`` is the resolved ``$SILOS_INTAKE_DIR`` rather than
+    ``$SILOS_DATA_ROOT``: by default the intake directory *is*
+    ``<data root>/intake``, so this is the same directory, and when an
+    operator points ``$SILOS_INTAKE_DIR`` somewhere else it is the
+    smaller and stricter of the two. That matters because a symlink aimed
+    at the silo data the orchestrator holds is *inside* the data root
+    while being outside the intake directory — a data-root-only check
+    would wave that through, and this endpoint promises the draft never
+    reaches it.
+
+    The check and the write are then made unable to disagree by
+    :func:`_write_no_follow`, which never opens the destination name for
+    writing at all.
+    """
+    resolved = target.resolve()
+    if not _is_within(resolved, [boundary]):
+        raise SilosError(
+            "SILOS_E001",
+            f"Refusing to write outside {boundary}: {target} resolves to {resolved}",
+            http_status=400,
+        )
+    if os.path.islink(target):
+        raise SilosError(
+            "SILOS_E001",
+            f"Refusing to follow a symlink at the destination: {target}",
+            http_status=400,
+        )
+
+
+def _write_no_follow(target: Path, payload: str) -> None:
+    """Write ``payload`` to ``target`` without ever opening the name.
+
+    The audit's finding was that ``Path.write_text`` both resolved the
+    path and then followed a symlink at the final component, so the file
+    the check saw and the file the bytes landed in could be two different
+    files. Rather than close that gap with a flag, the destination name is
+    never opened for writing at all:
+
+    1. The bytes go to a sibling temporary file created with
+       ``O_CREAT | O_EXCL`` — one syscall that fails if the name already
+       exists, so the descriptor provably refers to a brand-new regular
+       file this process created, in the directory the check approved. It
+       cannot be a symlink and it cannot be a file somebody else owns.
+    2. ``os.replace`` moves that file onto the destination name. On POSIX
+       this is ``rename(2)`` and on Windows it is ``MoveFileExW``; both
+       rewrite the *directory entry* and neither dereferences a symlink
+       at the final component. Measured on this machine: replacing a name
+       that was a symlink left the symlink's destination byte-for-byte
+       unchanged and turned the name into a regular file.
+
+    ``O_NOFOLLOW`` is deliberately not used and could not carry the fix
+    alone: it does not exist on Windows (measured —
+    ``hasattr(os, "O_NOFOLLOW")`` is ``False``), so a check-and-open built
+    on it would protect POSIX and nothing else. This pair is atomic on
+    both platforms.
+
+    The residual race is the parent *directory* being swapped between the
+    resolution in :func:`_refuse_symlink_target` and the open below. It
+    needs write access to the intake directory itself, which is operator
+    configuration rather than anything this endpoint hands to a caller.
+
+    Consequence worth stating rather than discovering: the destination is
+    *replaced*, not truncated in place, so on POSIX the draft ends up with
+    the temporary file's ``0600`` (previously whatever mode the file had,
+    usually ``0644``) and on Windows it re-inherits the intake directory's
+    ACL. Nothing but this endpoint writes that file.
+    """
+    fd, tmp_name = tempfile.mkstemp(dir=str(target.parent), prefix=".framework-", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(payload)
+        os.replace(tmp_name, target)
+    except OSError:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
 @app.post("/api/intake/save", status_code=200)
 def save_intake(
     req: IntakeSaveRequest,
@@ -2055,11 +2340,17 @@ def save_intake(
     never reaches the silo data the orchestrator already holds.
     The audit log captures the file size + content sha256 so the
     draft is reproducible.
+
+    The destination is refused when it resolves outside that directory,
+    including through a symlink at the file *or* at a parent directory
+    inside it, and the write itself never opens the destination name —
+    see :func:`_refuse_symlink_target` and :func:`_write_no_follow`.
     """
     require_role(principal, "POST /intake/save")
     _INTAKE_DIR.mkdir(parents=True, exist_ok=True)
     target = _INTAKE_DIR / "framework.yml"
-    target.write_text(req.framework_yaml, encoding="utf-8")
+    _refuse_symlink_target(target, _INTAKE_DIR.resolve())
+    _write_no_follow(target, req.framework_yaml)
 
     digest = hashlib.sha256(req.framework_yaml.encode("utf-8")).hexdigest()
     _state.project.append_audit(
@@ -2320,9 +2611,17 @@ def _compliance_payload(project) -> dict[str, Any]:
     0.1.1: numbers are now derived from the on-disk artefacts + the
     signed audit log instead of hard-coded. Heuristic (still under
     refinement in 0.2) but no longer lying.
+
+    v0.8.38 (F8): ``audit_log_signed`` used to be
+    ``has_signed = has_audit``, i.e. "a Python list is not empty" — the
+    API published a signature claim about a log it never signed, and the
+    decisions behind it were lost on restart. It is now measured from
+    the chain the API actually appends to: ``verify()`` over that file,
+    with the entry count and the anchor state beside it so a reader can
+    tell "internally consistent" from "anchored custody".
     """
-    has_audit = bool(project.audit_entries)
-    has_signed = has_audit  # could read the signed-audit log if present
+    signed_ok, signed_entries, signed_anchored = _verify_api_signed_log()
+    has_signed = signed_ok
     has_dpia = Path("./out/compliance/DPIA.md").exists()
     has_dpa = Path("./out/compliance/DPA.md").exists()
     has_annex = Path("./out/compliance/annex_iv.md").exists()
@@ -2339,7 +2638,142 @@ def _compliance_payload(project) -> dict[str, Any]:
         "payroll_refused": True,
         "gdpr_art9_reduced": True,
         "audit_log_signed": has_signed,
+        "audit_log_signed_entries": signed_entries,
+        "audit_log_anchored": signed_anchored,
+        "audit_trail": audit_trail_status(),
         "air_gap_enforced": air_gap_guard.air_gap_enforced(),
         "sbom_present": has_sbom,
         "chain_of_custody_present": has_chain,
     }
+
+
+# ---------------------------------------------------------------------------
+# Error surface.
+#
+# Registered from a function, at the bottom of the module, on purpose:
+# ``docs/`` and ``silos/compliance/generators.py`` cite this file as
+# ``backend/app.py:<line>``, so new code goes where it cannot move an
+# anchor another document already depends on.
+# ---------------------------------------------------------------------------
+
+
+def _redact_detail(value: Any) -> Any:
+    """Strip absolute paths out of an error payload, recursively.
+
+    ``HTTPException.detail`` is a free-form value — a bare string, or the
+    ``{"code", "message"}`` dict :func:`get_principal` raises — and
+    several call sites interpolate an exception message into it. That is
+    how an absolute scratch path under the operator's home directory
+    reached a 422: the extractor messages embed ``{path}`` and this
+    handler is the one channel those messages escape through. Keys are
+    left alone; only values are redacted, so an error keeps its shape.
+    """
+    if isinstance(value, str):
+        return _redact_paths(value)
+    if isinstance(value, dict):
+        return {k: _redact_detail(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_redact_detail(v) for v in value]
+    return value
+
+
+def _route_requires_auth(request: Request) -> bool:
+    """Whether the matched route is behind :func:`get_principal`.
+
+    Read off the resolved route rather than assumed, because one route
+    in this app is deliberately public: ``POST /api/auth/token`` must
+    answer its own validation error to a caller who has no token yet,
+    or logging in would be impossible. An unresolvable route counts as
+    protected — the failure mode we are fixing here is *leaking*, and
+    nothing proves an unknown route is public.
+    """
+    route = request.scope.get("route")
+    dependant = getattr(route, "dependant", None)
+    if dependant is None:
+        return True
+    return any(
+        getattr(dep.call, "__name__", None) == "get_principal"
+        for dep in dependant.dependencies
+    )
+
+
+def _auth_failure_response(exc: HTTPException) -> JSONResponse:
+    """The auth gate's own answer, byte for byte.
+
+    Reusing ``get_principal``'s ``detail`` is the point: a caller who
+    fails authorisation must not be able to tell *why* the request was
+    turned away — that difference is the oracle.
+    """
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"detail": exc.detail},
+        headers=exc.headers,
+    )
+
+
+def _register_error_handlers() -> None:
+    """Authenticate before validating, and never echo the server's layout.
+
+    Two defects, one handler each.
+
+    1. **A 422 was an endpoint-discovery oracle.** FastAPI parses and
+       decodes the body *before* it runs dependencies, so a malformed
+       body answered ``422`` to an unauthenticated caller while a
+       well-formed one answered ``401`` from :func:`get_principal`.
+       The difference tells a stranger that the route exists and that it
+       takes JSON. Every validation error is therefore re-checked
+       against :func:`get_principal` first and, when that fails,
+       answered with the auth failure itself — same status, same body.
+       A dependency cannot do this: by the time a dependency runs, the
+       body has already been decoded.
+    2. **A validation error carried the request payload back.**
+       Pydantic's default payload echoes the offending ``input`` — for
+       ``POST /api/intake/document`` that is an entire base64 document,
+       written into whatever logs the response — and ``ctx`` carries the
+       raw validator message. Both are dropped. ``loc`` and the
+       redacted ``msg`` stay, because a legitimate caller needs to know
+       *which field* was wrong, not what the server holds.
+    """
+    from fastapi.exceptions import RequestValidationError
+    from starlette.exceptions import HTTPException as StarletteHTTPException
+
+    @app.exception_handler(RequestValidationError)
+    async def _validation_error_handler(
+        request: Request, exc: RequestValidationError
+    ) -> JSONResponse:
+        try:
+            if _route_requires_auth(request):
+                get_principal(request.headers.get("authorization"))
+        except HTTPException as auth_exc:
+            return _auth_failure_response(auth_exc)
+        return JSONResponse(
+            status_code=422,
+            content={
+                "detail": [
+                    {
+                        "type": str(err.get("type", "value_error")),
+                        "loc": [str(part) for part in err.get("loc", ())],
+                        "msg": _redact_paths(str(err.get("msg", ""))),
+                    }
+                    for err in exc.errors()
+                ]
+            },
+        )
+
+    @app.exception_handler(StarletteHTTPException)
+    async def _http_exception_handler(
+        request: Request, exc: StarletteHTTPException
+    ) -> JSONResponse:
+        """Close the ``HTTPException`` detail channel.
+
+        Covers every ``raise HTTPException(...)`` in this file,
+        including the intake path, which is not edited here.
+        """
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={"detail": _redact_detail(exc.detail)},
+            headers=exc.headers,
+        )
+
+
+_register_error_handlers()

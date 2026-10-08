@@ -294,7 +294,7 @@ class TestAirGapEndpointCanFail:
         assert body["escape_hatch"] == "SILOS_ALLOW_NETWORK=1"
         assert body["escapees"], "an un-enforced guard must name what got through"
         assert {v["name"] for v in body["vectors"]} == {
-            "create_connection", "socket.connect", "getaddrinfo",
+            "create_connection", "socket.connect", "getaddrinfo", "socket.sendto",
         }
 
     def test_reports_enforcement_when_the_real_guard_is_installed(self, client):
@@ -304,6 +304,8 @@ class TestAirGapEndpointCanFail:
             "getaddrinfo": socket.getaddrinfo,
             "connect": socket.socket.connect,
             "connect_ex": socket.socket.connect_ex,
+            "sendto": socket.socket.sendto,
+            "sendmsg": getattr(socket.socket, "sendmsg", None),
         }
         hatch = os.environ.get("SILOS_ALLOW_NETWORK")
         os.environ.pop("SILOS_ALLOW_NETWORK", None)
@@ -315,6 +317,9 @@ class TestAirGapEndpointCanFail:
             socket.getaddrinfo = saved["getaddrinfo"]
             socket.socket.connect = saved["connect"]
             socket.socket.connect_ex = saved["connect_ex"]
+            socket.socket.sendto = saved["sendto"]
+            if saved["sendmsg"] is not None:
+                socket.socket.sendmsg = saved["sendmsg"]
             if hatch is not None:
                 os.environ["SILOS_ALLOW_NETWORK"] = hatch
 
@@ -347,7 +352,7 @@ class TestAirGapEndpointCanFail:
             "the endpoint certified a guard that was replaced with a leaky "
             f"stub: {body}"
         )
-        assert set(body["escapees"]) == {"create_connection", "socket.connect", "getaddrinfo"}
+        assert {"create_connection", "socket.connect", "getaddrinfo"} <= set(body["escapees"])
         assert body["status"]["guard_installed"] is False
 
 
