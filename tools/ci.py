@@ -32,6 +32,8 @@ Subcommands::
     unit         pytest tests/unit
     integration  pytest tests/integration
     frontend     npm run lint + tsc --noEmit + npm run build
+                 + tools/_verify_csp.py (the inline-script hashes the
+                 policy allows must match the build just produced)
     all          lint + unit + integration
 
 Flags::
@@ -187,7 +189,21 @@ def step_frontend() -> int:
     if rc != 0:
         return rc
 
-    return npm("run", "build")
+    rc = npm("run", "build")
+    if rc != 0:
+        return rc
+
+    # v0.8.38: the CSP allows the Next.js inline bootstrap by exact
+    # sha256, and those hashes live in backend/csp_hashes.json. Nothing
+    # checked them, so any frontend change could ship a build whose every
+    # inline script the policy blocks -- a blank page, or a policy quietly
+    # relaxed to "fix" it. Regenerating the hashes here and failing when
+    # they drift means the person who changes the frontend is the person
+    # who updates the policy.
+    #
+    # Found by running this step for the first time: 14 of 16 hashes were
+    # stale against the current build and all ten routes failed.
+    return run([sys.executable, str(ROOT / "tools" / "_verify_csp.py")])
 
 
 STEPS = {
