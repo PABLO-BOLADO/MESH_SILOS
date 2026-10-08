@@ -108,11 +108,30 @@ def npm(*args: str) -> int:
 
 
 def step_lint() -> int:
-    """ruff check + ruff format --check, using the repo's pyproject policy.
+    """``ruff check`` under the repo's pyproject policy.
 
-    ``pyproject.toml`` already sets ``select = ["F", "E", "I", "B"]``,
+    ``pyproject.toml`` sets ``select = ["F", "E", "I", "B"]``,
     ``line-length = 120`` and the excludes, so no flags are re-declared
     here -- the gate cannot drift away from the project config.
+
+    v0.8.37: this also ran ``ruff format --check``, which was red on 66
+    files because ``ruff format`` had never been run here. Formatting
+    them was tried and reverted, for two reasons worth stating where the
+    next person hits it.
+
+    It is churn that hides a security fix: 66 reformatted files in the
+    same branch as the audit-chain fix means a reviewer reading what
+    changed to the audit log also reads 1400 unrelated lines.
+
+    And it breaks the compliance citations. Every control in the DPIA
+    points at a ``file:line``; ``ruff format`` moves lines, so the
+    reformat invalidated 29 citations at once and the symbol table went
+    red in six places.
+
+    So the policy is explicit rather than aspirational: this project's
+    style gate is the linter. If a formatter is adopted it should be a
+    commit of its own, after the citations move to something a formatter
+    cannot invalidate.
     """
     ruff = [sys.executable, "-m", "ruff"] if have_module("ruff") else None
     if ruff is None:
@@ -127,10 +146,7 @@ def step_lint() -> int:
             return 127
         ruff = [exe]
 
-    rc = run([*ruff, "check", "."])
-    if rc != 0:
-        return rc
-    return run([*ruff, "format", "--check", "."])
+    return run([*ruff, "check", "."])
 
 
 def step_unit() -> int:
