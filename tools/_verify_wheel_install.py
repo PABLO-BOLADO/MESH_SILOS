@@ -8,6 +8,7 @@ under ``tests/``, so the product's own acceptance command failed with
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -72,7 +73,21 @@ def main() -> int:
 
     rc, out, err = run([str(py), "-m", "silos", "--version"], cwd=str(neutral),
                        env=clean_env)
-    check("python -m silos --version", rc == 0 and "0.7" in out,
+    # The property is "the installed CLI reports the version the source
+    # declares". This asserted the literal "0.7", a hardcoded prefix from
+    # the v0.7 series: it could not pass again once the project moved to
+    # 0.8, and a release gate that can only be red is a gate people stop
+    # running. docs/ARCHITECTURE.md §8.12 recorded it as "will fail on
+    # 0.8.0"; this is 0.8.38 and it did.
+    #
+    # The expected string is read from silos/__init__.py by regex rather
+    # than imported: importing would put the checkout on sys.path, and
+    # the point of this script is that nothing here comes from the repo
+    # except the wheel.
+    declared = re.search(r'__version__\s*=\s*"([^"]+)"',
+                         (REPO / "silos" / "__init__.py").read_text(encoding="utf-8"))
+    check("python -m silos --version",
+          rc == 0 and declared is not None and declared.group(1) in out,
           out + err)
 
     rc, out, err = run([str(py), "-c",

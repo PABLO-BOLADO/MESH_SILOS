@@ -442,33 +442,43 @@ proves the SQL is well-formed and that hostile table names are skipped; it does
 not installed and not exercised. Treat cloud support as *implemented, not
 verified*.
 
-### 8.12 A stale release gate
+### 8.12 A stale release gate — closed
 
-`tools/_verify_wheel_install.py:75` asserts the string `"0.7"` appears in the
-wheel's `--version` output. That is a hardcoded version prefix: it passes today
-and will fail on 0.8.0. Same class of bug as the old `test_version_matches_cli_output`.
+`tools/_verify_wheel_install.py` asserted the string `"0.7"` appeared in the
+wheel's `--version` output. That is a hardcoded version prefix: it passed on
+0.7 and could not pass again. Same class of bug as the old
+`test_version_matches_cli_output`.
 
-### 8.13 `cmd_init` overwrites `README.md`
+It did fail, on 0.8.38, the first time anybody ran the script. The check now
+reads the expected version out of `silos/__init__.py` by regex — not by
+importing it, since importing would put the checkout on `sys.path` and the
+whole point of that script is that nothing comes from the repo except the
+wheel. Re-verified: `THE INSTALLED PACKAGE WORKS`, all ten checks green.
 
-`silos/cli.py:141-149` writes `README.md` unconditionally into `Path.cwd()`,
-and `tests/integration/test_cli.py:27,51-54` runs `silos init` with the
-repository as the working directory. **Every full test run replaces the
-repository README with a three-line stub.** It has done so at least three times
-during this project's own development.
+### 8.13 `cmd_init` overwrites `README.md` — closed in v0.7.3
 
-The fix is already demonstrated elsewhere in the tree: `tools/_verify_readme.py:48-49`
-runs `silos init` correctly, inside `tempfile.mkdtemp()`. Copy that. The test
-needs a temporary `cwd`, and `cmd_init` should refuse to overwrite an existing
-README.
+`silos/cli.py` used to write `README.md` unconditionally into `Path.cwd()`, and
+`tests/integration/test_cli.py` ran `silos init` with the repository as the
+working directory, so a plain `pytest` silently replaced a 10 KB README with a
+two-line stub — repeatedly.
 
-### 8.14 Test-isolation flake in the F7 exposure suite
+Fixed: a pre-existing README is kept and reported, and the test no longer runs
+`init` against the checkout. Re-verified by hashing `README.md` before and
+after `pytest tests/integration/test_cli.py`: unchanged.
 
-`tests/integration/test_f7_exposure.py::TestOpenApiIsNotPublic` fails in a full
-run (3 failures, `StaticFiles directory ... does not exist`) but passes 6/6 when
-run on its own. Something earlier in the run removes a temporary static-files
-directory the app still has mounted. Not a product defect, but a full-suite run
-is currently red for a reason unrelated to the change under test — fix the
-fixture before trusting a clean `pytest` exit code.
+This is recorded because it explains part of the documentation drift found in
+this release — the README had been replaced by a stub more than once, and
+restored from git each time.
+
+### 8.14 Test-isolation flake in the F7 exposure suite — does not reproduce
+
+`tests/integration/test_f7_exposure.py::TestOpenApiIsNotPublic` used to fail in
+a full run (3 failures, `StaticFiles directory ... does not exist`) and pass on
+its own.
+
+It passes now, both alone and in full-suite runs on all four interpreters, so
+whatever removed the temporary static-files directory no longer does. Kept as a
+note rather than deleted: if it returns, this is where it was seen first.
 
 ---
 
