@@ -73,16 +73,33 @@ compliance report that could not fail.
 ## Install
 
 ```bash
-pip install silos[all]
+pip install "silos[all] @ git+https://github.com/PABLO-BOLADO/SILOS"
 ```
 
+**The `[all]` extra is not on PyPI yet, and `pip install silos` will
+give you something else.** The name `silos` on PyPI is taken by an
+unrelated package — "Easy Automation using Selenium", GPLv3, a
+different author. Installing it and then running `silos` gives you a
+Selenium wrapper, not this tool. The line above installs from the
+repository until a name is reserved; it will be replaced with a plain
+`pip install silos[all]` at that point, and this paragraph goes with it.
+
 Python 3.11+. No database server, no Docker, no cloud account.
+
+From a clone, which is what most people should do anyway because it
+gives you the tests and the docs:
+
+```bash
+git clone https://github.com/PABLO-BOLADO/SILOS
+cd SILOS
+pip install -e ".[dev]"
+```
 
 The semantic reasoner is **opt-in**. Without it SILOS runs fully, using
 only algorithmic evidence:
 
 ```bash
-pip install silos[llm]     # local GGUF inference, in-process
+pip install "silos[llm] @ git+https://github.com/PABLO-BOLADO/SILOS"
 ```
 
 `llm` needs CMake and a C/C++ toolchain — `llama-cpp-python` publishes

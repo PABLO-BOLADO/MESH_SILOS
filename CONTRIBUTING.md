@@ -39,7 +39,8 @@ The extras are deliberately split (`pyproject.toml:53-127`):
 | `.[all]` | everything installable on any platform | used by `make venv` |
 
 `[all]` **deliberately excludes two things**, because including either makes
-`pip install silos[all]` fail on a clean machine (`pyproject.toml:109-118`):
+`pip install "silos[all] @ git+https://github.com/PABLO-BOLADO/SILOS"` fail on
+a clean machine (`pyproject.toml:109-118`):
 
 - `train` — GPU-only authoring path.
 - `llama-cpp-python` — publishes no wheels, so pip compiles from source and
@@ -297,8 +298,8 @@ derived from something the pipeline actually did, and it must fail closed.
 ### 7.4 Two more you will run into
 
 - **`llama-cpp-python` does not have a Windows wheel.** It needs CMake and a C
-  toolchain, so `pip install silos[all]` deliberately excludes it and the
-  `.[llm]` extra exists for people who have built it. Do not "fix" this by
+  toolchain, so `[all]` deliberately excludes it and the `.[llm]` extra
+  exists for people who have built it. Do not "fix" this by
   making `[all]` include it; that breaks install on Windows for everyone.
 - **The cloud connectors are tested against fake cursors, not real drivers.**
   Snowflake, BigQuery and Databricks are exercised with recording fakes
