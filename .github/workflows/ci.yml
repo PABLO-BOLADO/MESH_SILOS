@@ -68,7 +68,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.11", "3.12", "3.13"]
+        # 3.14 added in v0.8.35: pyproject declared the classifier but the
+        # matrix never exercised it, so the one interpreter the suite has
+        # run on longest was the only one CI did not test.
+        python-version: ["3.11", "3.12", "3.13", "3.14"]
     steps:
       - uses: actions/checkout@v4
 
@@ -153,7 +156,14 @@ jobs:
       - name: npm ci
         run: npm ci --no-audit --no-fund
 
+      # `tools/ci.py` lives at the repo root and resolves its own
+      # paths from `__file__`, so this step must run from the root. The
+      # job default is `frontend` (needed by `npm ci` above), and
+      # v0.8.35 shipped `python tools/ci.py frontend` under that
+      # default, which python resolved to frontend/tools/ci.py -- a
+      # missing file, exit 2, on the first push.
       - name: lint + typecheck + build
+        working-directory: .
         run: python tools/ci.py frontend
 
       - name: Upload static export

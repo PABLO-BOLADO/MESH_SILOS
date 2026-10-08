@@ -1,7 +1,9 @@
 # silos - Open items
 
-> What is **not** done, as of v0.8.8. Every item below was checked
+> What is **not** done, as of v0.8.35. Every item below was checked
 > against the code; nothing here is carried forward from a plan.
+> Sections titled "resolved in vX" are kept so the resolution and its
+> evidence stay on the record; they are not open items.
 >
 > This file previously claimed "everything in Sprints 1–6 is
 > implemented", listing dbt / Cypher / Power BI / Tableau / Looker
@@ -132,16 +134,24 @@ with `diagnostics()["model_path"]`.
 
 ### Encrypt-at-rest and secure deletion (§2.12)
 
-Not implemented. The generated compliance documents previously
-*asserted* both; that is being corrected so the bundle stops
-claiming safeguards it cannot evidence.
+Still not implemented, and no longer claimed. The generated compliance
+documents previously *asserted* both; the correction landed in
+`silos/compliance/generators.py` (`NOT_IMPLEMENTED`), which now states
+plainly that nothing in SILOS encrypts silo payloads, caches or emitted
+artefacts, and that erasure means deleting the artefact directory — no
+shredding, no key destruction. Until it ships, encryption at rest comes
+from the Controller's volume or full-disk encryption, outside SILOS.
 
-### Cloud connectors verified against fakes
+### Cloud connectors verified against fakes — superseded by v0.8.34
 
-Snowflake, BigQuery and Databricks are covered with mocked cursors
-only; their drivers are not installed here. The SQLAlchemy connector
-*is* exercised against a real SQLite engine, including the read-only
-contract.
+This section is stale and is kept only to be corrected: it said the
+three cloud drivers were "covered with mocked cursors only" and "not
+installed here". As of v0.8.34 they are installed and their
+DSN-to-kwargs mapping is exercised by 22 tests against the real
+drivers. What remains untested is the part that needs a server — no
+`connect()` has ever been issued against a warehouse, and the drivers'
+*reads* are untested. See "The cloud connectors are exercised against
+their real drivers" below.
 
 ### Performance
 
@@ -214,7 +224,11 @@ float rounding in `silos/core.py` remains as a second line of defence.
 * No screen reader was available on this host; ARIA was verified
   structurally, never by listening to it.
 * The GitHub Actions workflow has never executed — it needs a Linux
-  runner.
+  runner. It was also wrong on paper: as of v0.8.35 the `frontend` job ran
+  `python tools/ci.py frontend` under `working-directory: frontend`, so
+  Python looked for `frontend/tools/ci.py` and exited 2 before doing any
+  work. Fixed in v0.8.35 by pinning that one step back to the repo root;
+  verified locally, the workflow itself is still unexecuted.
 * **The built wheel has been inspected** — 223 entries, 1.31 MiB, all
   112 staged UI files present, zero leaks by a segment-anchored scan
   (no `.venv`, `node_modules`, `__pycache__`, `models/`, `data/`,
@@ -278,7 +292,16 @@ a confident, wrong answer.
   exit 0, reproduced on a second run. Every runtime dependency resolved
   a native cp313 wheel. The suite has now run on 3.11, 3.12, 3.13 and
   3.14. The classifier list had omitted 3.14 — the version it has run on
-  longest — and now does not.
+  longest — and now does not. The CI matrix carried the same blind spot
+  and now runs 3.11, 3.12, 3.13 and 3.14 (v0.8.35).
+* **Dependency floors admitted untested ranges** (v0.8.35).
+  `pyarrow>=14.0` spanned 11 majors and `cryptography>=41.0` nine, with
+  nothing between the floor and the resolved version ever exercised. The
+  floors are now the versions this repo runs: pyarrow 25.0.1,
+  cryptography 50.0.1, fastapi 0.141.1, starlette 1.6.0. No upper caps
+  were added — the intent is to refuse untested *old* versions, not to
+  freeze a resolver on one. The unit suite was run against exactly that
+  set on 3.14.6.
 * **The cloud connectors are exercised against their real drivers**
   (v0.8.34): snowflake-connector-python, google-cloud-bigquery,
   databricks-sql-connector and psycopg installed in a scratch venv. The

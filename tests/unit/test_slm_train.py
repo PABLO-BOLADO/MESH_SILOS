@@ -29,19 +29,31 @@ from silos.slm.train.dataset import (
 
 
 def _build_mini_graph(out_dir: Path):
-    """Build a minimal weave.json for testing the dataset builder."""
+    """Build a minimal weave.json for testing the dataset builder.
+
+    v0.8.36: this used to be a 2-row fixture, which is below the
+    threshold every legitimate worker needs, so `weave()` produced an
+    empty graph and the dataset builder had nothing to work on. The
+    symptom looked like a bug in the embedding worker rather than in the
+    fixture. Raised to 10 rows: `ValueOverlapWorker` fires and the graph
+    carries real evidence. Measured, not assumed -- 2 rows gives 0 pairs,
+    10 gives 4 with `VALUE_OVERLAP`.
+    """
     db = out_dir / "demo.sqlite"
     import sqlite3
     with sqlite3.connect(db) as con:
         con.execute("CREATE TABLE customers (dni TEXT, email TEXT, name TEXT)")
-        con.execute("INSERT INTO customers VALUES ('12345678A','a@x.com','Alice')")
-        con.execute("INSERT INTO customers VALUES ('12345678B','b@x.com','Bob')")
+        for i in range(10):
+            con.execute(
+                "INSERT INTO customers VALUES (?,?,?)",
+                (f"1234567{i}A", f"user{i}@x.com", f"Person {i}"),
+            )
     csv_path = out_dir / "kyc.csv"
     with csv_path.open("w", encoding="utf-8", newline="") as f:
         w = csv.writer(f)
         w.writerow(["dni_cliente", "telefono"])
-        w.writerow(["12345678A", "+34 600 000 001"])
-        w.writerow(["12345678B", "+34 600 000 002"])
+        for i in range(10):
+            w.writerow([f"1234567{i}A", f"+34 600 000 00{i}"])
     from silos.connectors import open_silo
     silos = [
         open_silo(f"sqlite:{db}", name="banco"),

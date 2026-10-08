@@ -73,7 +73,7 @@ VERIFIED_CONTROLS: dict[str, str] = {
         "handle is therefore a read-only connection that refuses every "
         "statement before SQLite parses it, and SQL-backed silos raise "
         "`ReadOnlyViolationError` from a `before_cursor_execute` hook "
-        "(`silos/connectors/sqlalchemy_connector.py:194`); SQLite-backed "
+        "(`silos/connectors/sqlalchemy_connector.py:201`); SQLite-backed "
         "engines additionally open `mode=ro`. That hook's PRAGMA "
         "allow-list matches introspection names only, and **a PRAGMA that "
         "assigns a value is refused whatever its name** — a name-only list "
@@ -104,8 +104,8 @@ VERIFIED_CONTROLS: dict[str, str] = {
         "printed in the record."
     ),
     "artefact_manifest": (
-        "`silos/cli.py:955` writes `artefacts.sha256` over the artefact list "
-        "declared at `silos/cli.py:928`. The compliance bundle itself is *not* "
+        "`silos/cli.py:962` writes `artefacts.sha256` over the artefact list "
+        "declared at `silos/cli.py:935`. The compliance bundle itself is *not* "
         "in that list, so these documents are not covered by it."
     ),
     "signature_cache": (
@@ -133,7 +133,7 @@ VERIFIED_CONTROLS: dict[str, str] = {
         "`SPECIAL_PATTERNS` (`silos/core.py:116`) → `PII.SPECIAL` "
         "(`silos/profilers/pii.py:36`) → promotion `REDUCED` "
         "(`silos/core.py:297`). The exporters only ever receive the promoted "
-        "subset (`silos/cli.py:691`), so `REDUCED` pairs never reach an "
+        "subset (`silos/cli.py:698`), so `REDUCED` pairs never reach an "
         "artefact. They are blocked, *not* pseudonymised."
     ),
     "promotion_rules": (
@@ -636,7 +636,7 @@ its own when one algorithmic medium corroborates it
   re-profiled;
 * Ed25519-signed, hash-chained audit log written per promoted pair;
 * `artefacts.sha256` manifest over the artefact list declared in
-  `silos/cli.py:928` — the compliance bundle is **not** in that list;
+  `silos/cli.py:935` — the compliance bundle is **not** in that list;
 * role-based access control in the HTTP backend (not in the CLI);
 * the analyst's Knowledge Framework draft is consumed by
   `FrameworkWorker` as `FRAMEWORK_GUIDED` strong evidence — but only when
@@ -769,7 +769,7 @@ Implemented — evidence in `DPIA.md` §6:
   at generation time (result above);
 * Ed25519-signed, hash-chained audit log, one entry per promoted pair;
 * SHA-256 chain-of-custody manifest over the artefacts listed in
-  `silos/cli.py:928`.
+  `silos/cli.py:935`.
 
 **Required by Art. 32 / Art. 28 but NOT implemented** — the Processor
 makes no representation on these, and the Controller must cover them
@@ -955,7 +955,7 @@ def write_eu_ai_act_annex_iv(
                     {
                         "risk": "Art. 9 leakage into artefacts",
                         "mitigation": "SPECIAL evidence forces promotion REDUCED; the exporters "
-                                      "only receive the promoted subset (silos/cli.py:691).",
+                                      "only receive the promoted subset (silos/cli.py:698).",
                     },
                 ],
             },
@@ -984,7 +984,7 @@ def write_eu_ai_act_annex_iv(
                     "silos check-air-gap, silos/security/air_gap.py:486) — not "
                     "on every request, as this file previously claimed.",
                     "Chain-of-custody SHA-256 manifest per `silos verify` run "
-                    "(silos/cli.py:955), not per release.",
+                    "(silos/cli.py:962), not per release.",
                 ],
             },
         ],

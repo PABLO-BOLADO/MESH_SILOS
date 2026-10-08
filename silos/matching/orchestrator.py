@@ -6,7 +6,7 @@ Sprint 2 upgrades:
   columns whose content fingerprint hasn't changed.
 * It registers all five Sprint-2 workers: IdentifierWorker,
   DistributionWorker, TemporalWorker, LateralWorker,
-  StructuralWorker, EmbeddingWorker.
+  StructuralWorker, SemanticWorker.
 * It exposes ``OrchestratorConfig.workers`` so callers can swap them.
 * It supports an opt-in bloom-filter pre-pass for StructuralWorker.
 * The :class:`SemanticWorker` is wired in but **inert** unless the

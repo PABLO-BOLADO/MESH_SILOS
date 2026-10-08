@@ -159,7 +159,7 @@ python -m silos.launcher
 
 ## How a match is decided
 
-Nine workers score every candidate column pair. Each emits evidence,
+Eight workers score every candidate column pair. Each emits evidence,
 and `CandidatePair.promotion` combines them:
 
 ```
@@ -178,7 +178,7 @@ NO               not the same thing
 | `StructuralWorker` | FK_STRUCTURAL (strong) | Bloom-sketch set overlap |
 | `DistributionWorker` | DISTRIBUTION | first-letter and length-bucket shape |
 | `TemporalWorker` | TEMPORAL | date-range agreement |
-| `EmbeddingWorker` | EMBEDDING | embedding proximity |
+| `EmbeddingWorker` | EMBEDDING | **inert — emits nothing; no embedding model ships with SILOS** |
 | `LateralWorker` | PATTERN | shared column shape — gated, and often silent |
 | `SemanticWorker` | SEMANTIC | the optional local LLM, only under `--with-llm` |
 
@@ -261,7 +261,7 @@ silos/
   connectors/    read-only adapters: csv, json, sqlite, parquet, xlsx, sql, cloud
   fixtures/      synthetic fixture builders, shipped in the package
   profilers/     column profiling and the signature cache
-  matching/      the nine workers and the orchestrator
+  matching/      the eight workers and the orchestrator
   outputs/       crosswalk, golden records, exports
   compliance/    control generators, signed audit log, readiness scoring
   slm/           local GGUF reasoner and the training pipeline
@@ -283,7 +283,7 @@ different questions:
 
 ```bash
 pip install -e .[dev]
-pytest tests               # 1273 tests collected (count it yourself: pytest tests --collect-only -q)
+pytest tests               # 1292 tests collected (count it yourself: pytest tests --collect-only -q)
 ruff check .
 cd frontend && npm install && npm run build
 ```

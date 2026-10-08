@@ -39,8 +39,26 @@ class TestSinglePipelineDefinition(unittest.TestCase):
                          "FrameworkWorker",
                          "DistributionWorker", "TemporalWorker",
                          "LateralWorker", "StructuralWorker",
-                         "EmbeddingWorker", "SemanticWorker"):
+                         "SemanticWorker"):
             self.assertIn(required, names)
+        # v0.8.36: EmbeddingWorker is deliberately NOT in the default set.
+        # It hashes strings with sha256 -- no embedding model ships, and
+        # none can be installed without leaving the air gap -- and on a real
+        # weave it returned cosine exactly 1.000 for 22 of 24 pairs, all of
+        # which held identical value sets. That is ValueOverlapWorker's job
+        # computed worse, at 84% of the run time. Removing it: 0.574 s ->
+        # 0.203 s, zero verdict changes.
+        #
+        # If you wire a real model into `_embed_backend()`, put it back and
+        # delete this assertion.
+        self.assertNotIn(
+            "EmbeddingWorker",
+            names,
+            msg=(
+                "EmbeddingWorker is inert without a real model; listing it "
+                "makes the worker table claim a signal that is not produced"
+            ),
+        )
         self.assertEqual(
             len(names), len(set(names)),
             f"a worker is listed twice: {names}",

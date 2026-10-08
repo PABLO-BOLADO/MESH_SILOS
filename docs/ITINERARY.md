@@ -18,7 +18,7 @@
 ## Sprint 2
 
 * `DistributionWorker`, `TemporalWorker`, `LateralWorker`,
-  `StructuralWorker`, `EmbeddingWorker` (BGE-M3).
+  `StructuralWorker`, `SemanticWorker` (opt-in local GGUF).
 * Connectors for PostgreSQL, BigQuery, Snowflake, Databricks.
 * PDF / DOCX / OCR extractors.
 * Audit log Ed25519 signer.

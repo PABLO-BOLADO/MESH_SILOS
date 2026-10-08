@@ -77,14 +77,33 @@ class TestTemporal(unittest.TestCase):
 
 class TestEmbedding(unittest.TestCase):
 
-    def test_emits_when_strings_overlap(self):
+    def test_emits_nothing_even_on_an_exact_value_match(self):
+        """Inert by default, v0.8.36.
+
+        This asserted the opposite for years, and it was the clearest
+        evidence that the worker was not doing what its name said: a
+        sha256 fold returns cosine exactly 1.000 for two columns holding
+        the *same strings*, which is `ValueOverlapWorker`'s job done
+        badly. Measured on a real weave, 22 of 24 emitting pairs had
+        literally identical sampled value sets.
+
+        So the honest test is the one below: the worker emits nothing,
+        even when the inputs would have made it emit something.
+        """
         w = EmbeddingWorker()
         a = _meta("a", "t", "x", CType.FREE_TEXT,
                   samples=("hello world", "good morning", "great day"))
         b = _meta("b", "t", "y", CType.FREE_TEXT,
                   samples=("hello world", "good morning", "great day"))
         evs = list(w.evidence(a, b))
-        self.assertTrue(any(e.evidence_type.value == "EMBEDDING" for e in evs))
+        self.assertFalse(
+            any(e.evidence_type.value == "EMBEDDING" for e in evs),
+            msg=(
+                "EmbeddingWorker is inert unless a real model is wired into "
+                "_embed_backend(). If you just gave it one, delete this test "
+                "and add one that asserts the model is used."
+            ),
+        )
 
     def test_no_evidence_when_empty(self):
         w = EmbeddingWorker()

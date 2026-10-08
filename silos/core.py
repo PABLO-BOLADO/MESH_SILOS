@@ -159,7 +159,7 @@ class EvidenceType(str, Enum):
 
     IDENTIFIER = "IDENTIFIER"
     DISTRIBUTION = "DISTRIBUTION"
-    EMBEDDING = "EMBEDDING"
+    EMBEDDING = "EMBEDDING"  # inert: no worker emits this; see embedding_worker.py
     TEMPORAL = "TEMPORAL"
     FK_STRUCTURAL = "FK_STRUCTURAL"
     FRAMEWORK_GUIDED = "FRAMEWORK_GUIDED"  # the Knowledge Framework pairs them

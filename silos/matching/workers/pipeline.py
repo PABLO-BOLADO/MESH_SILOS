@@ -21,7 +21,7 @@ from typing import Optional
 
 from .base import Worker
 from .distribution_worker import DistributionWorker
-from .embedding_worker import EmbeddingWorker
+from .embedding_worker import EmbeddingWorker  # noqa: F401 - kept importable, see below
 from .framework_worker import FrameworkWorker
 from .identifier_worker import IdentifierWorker
 from .lateral_worker import LateralWorker
@@ -56,7 +56,17 @@ DEFAULT_WORKERS: tuple[type[Worker], ...] = (
     TemporalWorker,
     LateralWorker,
     StructuralWorker,
-    EmbeddingWorker,
+    # EmbeddingWorker is NOT here, deliberately. It hashes each string
+    # with sha256 -- no embedding model ships with SILOS and none can be
+    # installed without leaving the air gap -- so on a real weave it
+    # returned cosine exactly 1.000 for 22 of 24 pairs, all of which held
+    # *identical value sets*. That is ValueOverlapWorker's job computed
+    # worse, at 84% of the run time. Measured cost of removing it:
+    # 0.574 s -> 0.203 s median, and zero verdict changes.
+    #
+    # It stays importable and wired to a single seam (``_embed_backend``)
+    # so that adding a real model is one function, not a redesign. The
+    # test suite pins the inert behaviour so a relabel cannot sneak back in.
     SemanticWorker,
 )
 

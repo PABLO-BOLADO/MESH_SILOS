@@ -38,21 +38,31 @@ classifiers = [
 dependencies = [
     # --- core data plane (every one of these is imported with no
     # ImportError guard somewhere in silos/ or backend/) ---
-    "pyarrow>=14.0",       # silos/connectors/parquet_connector.py
-    "PyYAML>=6.0",         # silos/outputs/real_artefacts.py
-    "SQLAlchemy>=2.0",     # silos/connectors/sqlalchemy_connector.py
-    "argon2-cffi>=23.0",   # backend/auth.py
-    "cryptography>=41.0",  # silos/compliance/signed_audit_log.py (Ed25519 audit signatures)
-    "openpyxl>=3.1",       # silos/connectors/xlsx_connector.py
+    # A floor is a promise: "tested from here up". v0.8.8 opened each of
+    # these at the oldest release that could plausibly work, which
+    # admitted combinations nobody has ever run -- pyarrow>=14.0 spans 11
+    # majors, cryptography>=41.0 spans 9. Each floor below is now the
+    # version this repo actually exercises: see the comment on the line.
+    # No upper caps: the point is to refuse untested *old* versions, not
+    # to stop a resolver picking a newer one.
+    "pyarrow>=25.0.1",     # silos/connectors/parquet_connector.py (tested 25.0.1)
+    "PyYAML>=6.0",         # silos/outputs/real_artefacts.py (tested 6.0.3)
+    "SQLAlchemy>=2.0",     # silos/connectors/sqlalchemy_connector.py (tested 2.1.3)
+    "argon2-cffi>=23.0",   # backend/auth.py (tested 25.1.0)
+    "cryptography>=50.0.1",  # silos/compliance/signed_audit_log.py (Ed25519; tested 50.0.1)
+    "openpyxl>=3.1",       # silos/connectors/xlsx_connector.py (tested 3.1.5)
     # --- web/API plane ---
     # `python -m silos` with no arguments boots the FastAPI app via
     # silos/launcher.py, which imports uvicorn at module scope. That makes
     # the server stack part of the default entry point, not an add-on:
     # these four are hard requirements, not a `server` extra.
-    "fastapi>=0.110",      # backend/app.py
-    "starlette>=0.36",     # silos/launcher.py (imported directly, not via fastapi)
-    "pydantic>=2.6",       # backend/app.py
-    "uvicorn>=0.27",       # silos/launcher.py
+    "fastapi>=0.141.1",    # backend/app.py (tested 0.141.1)
+    # starlette moved to a 1.x series by the time this floor was set;
+    # fastapi 0.141.1 itself requires starlette>=0.46.0, so 0.36 was
+    # already unreachable through fastapi alone. Tested 1.6.0.
+    "starlette>=1.6.0",    # silos/launcher.py (imported directly, not via fastapi)
+    "pydantic>=2.6",       # backend/app.py (tested 2.13.5)
+    "uvicorn>=0.27",       # silos/launcher.py (tested 0.53.0)
 ]
 
 [project.optional-dependencies]
