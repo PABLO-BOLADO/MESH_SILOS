@@ -170,10 +170,15 @@ signal, which is why the filter is column-level rather than value-level.
 
 ## Reporting a vulnerability
 
-**The contact address below is still a placeholder.** Replace it with a
-real monitored mailbox before publishing; a security policy with no way
-to reach you is worse than one that admits it has none.
+Report to `PABLO-BOLADO@users.noreply.github.com` — the project's GitHub noreply address —
+with the affected version, a reproducible PoC, and the impact.
 
-Email `security@silos.example.invalid` (placeholder) with the
-affected version, a reproducible PoC, and the impact. We aim to
-acknowledge within 3 business days.
+**That address is a GitHub `users.noreply` alias, so it accepts mail
+that no human reads.** Nothing here is monitored, and no
+acknowledgement time is promised: a security policy that promises a
+three-day reply from a mailbox nobody opens is worse than one that
+admits there is nobody. If you would rather this reach a real
+maintainer, replace the address above before publishing and restore the
+response target with it. `python tools/_verify_publication.py` checks
+that the address is not a placeholder; it cannot check that someone
+reads it.
