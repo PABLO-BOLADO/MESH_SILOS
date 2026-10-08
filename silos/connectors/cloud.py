@@ -14,15 +14,23 @@ Auth
   back to user/password + externalbrowser for dev.
 * **BigQuery** — service account JSON file path passed in the URI;
   never inline the JSON.
-* **Databricks** — Databricks personal access token.
+* **Databricks** — Databricks personal access token. A DSN has one
+  place to put one, so the token may sit in the userinfo
+  (``databricks://<token>@host``) or after the colon
+  (``databricks://token:<token>@host``); see
+  :func:`_databricks_connect_kwargs`.
 * **Redshift** — same as Postgres (uses ``sqlalchemy+postgresql`` driver).
 
 DSN format examples::
 
     snowflake://user@account/db/schema?warehouse=COMPUTE_WH&role=ANALYST&private_key_path=/keys/p8.key
     bigquery://project-id/dataset?credentials_path=/secrets/sa.json
-    databricks://token@workspace.cloud.databricks.com/sql/1.0/warehouses/abc123
+    databricks://dapi123…@workspace.cloud.databricks.com/sql/1.0/warehouses/abc123
     redshift://user:pwd@host:5439/db
+
+``snowflake://user@account/db`` — a database and no schema — is legal
+and is what most operators type; the driver's own default schema then
+applies.
 """
 
 from __future__ import annotations
@@ -170,6 +178,64 @@ LOCAL_FILE_PARAMS: dict[str, tuple[str, ...]] = {
 
 
 # ---------------------------------------------------------------------------
+# DSN -> driver kwargs.
+#
+# Kept as pure functions of a parsed URL so the mapping can be checked
+# against the *real* drivers without a warehouse: ``connect()`` opens a
+# socket on the way in, so anything asserted after it is only observable
+# against a server, and anything asserted before it is observable here.
+# ---------------------------------------------------------------------------
+
+
+def _snowflake_connect_kwargs(parsed: urllib.parse.ParseResult) -> dict[str, Any]:
+    """The ``snowflake.connector.connect`` kwargs for a parsed DSN.
+
+    ``snowflake://user@account/db/schema`` names a database and a
+    schema; the path is *not* required to have two segments. This used
+    to index ``split("/")[1]`` unconditionally, so the ordinary DSN
+    ``snowflake://user@account/db`` — which the driver itself accepts,
+    and which most operators type — raised ``IndexError: list index out
+    of range`` at ``_open`` before ``connect()`` was ever reached. A
+    missing segment now yields ``None``, which is what the driver's own
+    default is: the session then uses the account's default schema.
+    """
+    q = urllib.parse.parse_qs(parsed.query or "")
+    segments = (parsed.path or "").lstrip("/").split("/")
+    return {
+        "user": parsed.username,
+        "account": parsed.hostname,
+        "database": (segments[0] if segments else None) or None,
+        "schema": (segments[1] if len(segments) > 1 else None) or None,
+        "warehouse": q.get("warehouse", [None])[0],
+        "role": q.get("role", [None])[0],
+        "private_key_file": q.get("private_key_path", [None])[0],
+        "password": parsed.password if not q.get("private_key_path") else None,
+    }
+
+
+def _databricks_connect_kwargs(parsed: urllib.parse.ParseResult) -> dict[str, Any]:
+    """The ``databricks.sql.connect`` kwargs for a parsed DSN.
+
+    The driver authenticates with one ``access_token`` and a DSN has
+    one place to put one, so the userinfo *is* the credential. This read
+    only ``parsed.password``, which for the documented
+    ``databricks://<token>@host/...`` form is ``None``: the real driver
+    was handed ``access_token=None`` and fell through to whatever
+    credential source the operator's machine happened to carry, so a
+    token pasted into the documented DSN silently did not authenticate.
+    The colon form is still accepted for a token that contains one.
+    """
+    host = parsed.hostname
+    if host is not None and not host.startswith("https://"):
+        host = "https://" + host
+    return {
+        "server_hostname": host,
+        "http_path": parsed.path,
+        "access_token": parsed.password or parsed.username,
+    }
+
+
+# ---------------------------------------------------------------------------
 # Snowflake.
 # ---------------------------------------------------------------------------
 
@@ -183,17 +249,7 @@ class SnowflakeConnector(CloudConnectorBase):
                 "snowflake-connector-python is required for the Snowflake connector. "
                 "Install with `uv pip install snowflake-connector-python`."
             ) from exc
-        q = urllib.parse.parse_qs(self._parsed.query or "")
-        return snowflake.connector.connect(
-            user=self._parsed.username,
-            account=self._parsed.hostname,
-            database=(self._parsed.path or "").lstrip("/").split("/")[0] or None,
-            schema=(self._parsed.path or "").lstrip("/").split("/")[1] or None,
-            warehouse=q.get("warehouse", [None])[0],
-            role=q.get("role", [None])[0],
-            private_key_file=q.get("private_key_path", [None])[0],
-            password=self._parsed.password if not q.get("private_key_path") else None,
-        )
+        return snowflake.connector.connect(**_snowflake_connect_kwargs(self._parsed))
 
     def _list_tables(self) -> list[str]:
         cur = self._conn.cursor()
@@ -281,7 +337,25 @@ class BigQueryConnector(CloudConnectorBase):
                 "alphanumeric/_"
             )
         job = self._conn.query(f"SELECT COUNT(*) FROM `{self._dataset}.{table}`")
-        return int(job.result().to_dataframe().iloc[0, 0])
+        # The answer is one row of one column, and ``result()`` is
+        # already a one-shot iterator over rows. This used to read it as
+        # ``result().to_dataframe().iloc[0, 0]``, which makes *every row
+        # count on this connector* require pandas **and** db-dtypes:
+        # ``RowIterator.to_dataframe`` calls
+        # ``_pandas_helpers.verify_pandas_imports`` and raises
+        # ``ValueError`` ("Please install the 'pandas' package to use
+        # this function." / "...'db-dtypes' package...") when either is
+        # missing. silos declares neither — not in ``dependencies``, not
+        # in the ``all`` extra — so on the install SILOS actually
+        # documents, ``assets()`` raised on the first table of every
+        # BigQuery silo. Measured against google-cloud-bigquery 3.46.1
+        # installed with exactly SILOS's own extras.
+        for row in job.result():
+            return int(row[0])
+        # Unreachable for ``SELECT COUNT(*)``, which always returns a
+        # row; -1 is this module's "count unknown" convention rather
+        # than a wrong number.
+        return -1
 
     def _execute(self, sql: str) -> Iterator[tuple]:
         job = self._conn.query(sql)
@@ -304,14 +378,7 @@ class DatabricksConnector(CloudConnectorBase):
                 "databricks-sql-connector is required for the Databricks connector. "
                 "Install with `uv pip install databricks-sql-connector`."
             ) from exc
-        host = self._parsed.hostname
-        if not host.startswith("https://"):
-            host = "https://" + host
-        return dbsql.connect(
-            server_hostname=host,
-            http_path=self._parsed.path,
-            access_token=self._parsed.password,
-        )
+        return dbsql.connect(**_databricks_connect_kwargs(self._parsed))
 
     def _list_tables(self) -> list[str]:
         cur = self._conn.cursor()

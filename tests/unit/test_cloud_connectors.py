@@ -140,26 +140,23 @@ class DatabricksWithFake(DatabricksConnector):
 
 
 class FakeBigQueryJob:
+    """Yields one row, the way the real ``QueryJob.result()`` does.
+
+    It deliberately has **no** ``to_dataframe``: ``_count_of`` used to
+    read the count through ``result().to_dataframe().iloc[0, 0]``,
+    which on the real client requires pandas *and* db-dtypes —
+    neither of which silos depends on. See
+    ``test_count_does_not_go_through_pandas``.
+    """
+
     def __init__(self, value):
         self._value = value
 
     def result(self):
         return self
 
-    def to_dataframe(self):
-        value = self._value
-
-        class _Frame:
-            class _ILoc:
-                def __getitem__(self, key):
-                    return value
-
-            iloc = _ILoc()
-
-        return _Frame()
-
     def __iter__(self):
-        return iter(())
+        return iter([(self._value,)])
 
 
 class FakeBigQueryClient:

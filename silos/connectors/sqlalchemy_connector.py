@@ -227,14 +227,18 @@ def _refuse_write(conn, cursor, statement: str, parameters, context, executemany
 # (``sqlalchemy:redshift://...``); the table is looked up by that dialect,
 # so a scheme can never widen or narrow what the driver reads.
 #
-# **What each entry is, and how far it was established.** No DB driver is
-# installed here, so the read end of every one of these is BLOCKED in this
-# environment and is asserted nowhere in the tests. What is established is
-# the *forwarding* — that SQLAlchemy passes the name to the driver
-# unexamined — which is the mechanism, and the driver documentation, which is
-# the list. Where a name comes from the installed SQLAlchemy sources it is
-# cited in the test; where it comes from driver documentation only, that is
-# stated as such rather than dressed up as a measurement.
+# **What each entry is, and how far it was established.** The *forwarding*
+# is established from the installed SQLAlchemy sources — that it passes the
+# name to the driver unexamined — which is the mechanism. The *list* was
+# documentation, and is now partly measurement: with psycopg installed, the
+# libpq row was checked against libpq's own option table (see below), and the
+# mysql row against the ``ssl`` keys the installed ``mysqldb`` dialect lifts
+# out of the query. Two rows are still documentation only and are asserted
+# as such: ``mssql`` (the ODBC attribute list is not enumerable without an
+# installed ODBC driver, and pyodbc needs one) and ``oracle`` (cx_Oracle
+# does not build on Python 3.14, so its ``connect()`` signature could not
+# be read at all). Nothing here is a read against a running server, and no
+# test claims otherwise.
 # ---------------------------------------------------------------------------
 
 #: dialect -> query parameters the driver behind it reads as a local file.
@@ -243,12 +247,28 @@ def _refuse_write(conn, cursor, statement: str, parameters, context, executemany
 #: are a fixed non-path list (``uri``, ``timeout``, ``isolation_level``,
 #: ``detect_types``, ``check_same_thread``, ``cached_statements``).
 LOCAL_FILE_PARAMS: dict[str, tuple[str, ...]] = {
-    # libpq: client certificate, client key, CA bundle, CA directory, CRL.
-    # ``passfile`` names the .pgpass file and ``servicefile`` the service
-    # definition; both are libpq connection parameters (PG 12+ / libpq 9.x)
-    # and both are files.
+    # libpq. Measured against libpq itself rather than remembered: the
+    # option table was read with ``PQconndefaults()`` through psycopg
+    # (``psycopg.pq.Conninfo.get_defaults()``), which returned 50 real
+    # connect options on this host. Every name declared here is in that
+    # table with one deliberate exception:
+    #
+    #   * ``servicefile`` names the service definition and is a documented
+    #     libpq parameter, but libpq keeps it out of the option table
+    #     ``PQconndefaults`` prints. Kept anyway: a name the enumeration
+    #     cannot see is a name the boundary must not stop governing.
+    #
+    # Two changes came out of reading the table rather than the docs.
+    # ``sslcapath`` was declared here and is **not** a libpq option at
+    # all — it is the MySQL spelling ``ssl_capath``, which the mysql
+    # entry below already carries — so it is gone. And five options
+    # libpq really does read as files were missing: ``sslcrldir`` (CRL
+    # directory), ``sslkeylogfile`` (TLS key log), ``gsslib`` (GSSAPI
+    # library) and the two ``scram_*_key`` files. They are declared now.
+    # ``passfile`` names the .pgpass file.
     "postgresql": (
-        "sslcert", "sslkey", "sslrootcert", "sslcapath", "sslcrl",
+        "sslcert", "sslkey", "sslrootcert", "sslcrl", "sslcrldir",
+        "sslkeylogfile", "gsslib", "scram_client_key", "scram_server_key",
         "passfile", "servicefile",
     ),
     # mysqlclient / PyMySQL. The first four are the ``ssl_*`` keys
