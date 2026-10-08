@@ -291,6 +291,36 @@ float rounding in `silos/core.py` remains as a second line of defence.
   shared path between the rate-limit fixture and `cmd_init`'s intake
   directory; that has not been checked.
 
+* **A second intermittent failure, also unexplained.**
+  `tests/unit/test_outputs.py::TestParquetExport::test_round_trip` failed
+  once on 3.11 during the four-interpreter sweep with a `PermissionError`,
+  in a run where 3.12, 3.13 and 3.14 all passed. The assertions were not
+  what failed — the `finally` block's `out.unlink()` was.
+
+  Measured on the same commit and the same machine, after that:
+
+  | attempt | result |
+  |---|---|
+  | the test alone | passed |
+  | `tests/unit` alone | 931 passed |
+  | the full suite | 1326 passed |
+  | 8 further isolated runs | 8 passed, 0 failed |
+  | 2 further full-suite runs (the shape that failed) | 2 passed, 0 failed |
+
+  A plausible explanation was tested and **refuted**: the theory was that
+  `pq.read_table` memory-maps the file and the `finally` unlinks while
+  the returned `Table` is still referenced, which on Windows is a locked
+  file. Holding the reference and deleting, with the mapping on and off,
+  allowed the delete in both cases. So nothing was changed on that
+  basis — a fix for a cause the measurement just rejected is worse than
+  no fix, because the commit message then claims something untrue.
+
+  Recorded as observed once and not reproduced, with the count. Like the
+  3.14 rate-limit one above, it is unexplained; both are Windows-era file
+  handling, and that is the whole of what the evidence supports. If it
+  returns, run `out/_probe_parquet_flake_rate.py`, which is what
+  produced the table above.
+
 * No screen reader was available on this host; ARIA was verified
   structurally, never by listening to it.
 * The GitHub Actions workflow has never executed — it needs a Linux
