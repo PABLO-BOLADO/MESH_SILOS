@@ -221,6 +221,27 @@ float rounding in `silos/core.py` remains as a second line of defence.
 
 ### Verification still owed
 
+* **One intermittent failure, cause not established.** During the four
+  interpreter sweep on 2026-10-08, `tests/integration/test_rate_limit.py::
+  TestWriteEndpointLimits::test_intake_save_is_rate_limited` failed once
+  on 3.14 with an unhandled error on `POST /api/intake/save` — a 500 out
+  of the endpoint, not a rate-limit assertion. The same interpreter then
+  passed four consecutive full-suite runs (1322 passed each), one of
+  them deliberately run while `tools/_verify_outdir_pinning.py` was
+  executing `silos verify` in parallel, because concurrency with another
+  repo-touching process was the obvious suspect and it did not reproduce
+  under exactly that pressure.
+
+  It has been observed once and not explained. The traceback was
+  available — the 500 handler logs with `exc_info=exc` — but the sweep
+  runs with `--tb=line` and its captured log section was not preserved,
+  so the exception itself is gone. Recorded here rather than filed under
+  "flaky, ignore": if it returns, run that module alone and then the
+  whole integration directory, and capture the log. What would make it
+  a product defect rather than a test-isolation one is a shared path
+  between the rate-limit fixture and `cmd_init`'s intake directory;
+  that has not been checked.
+
 * No screen reader was available on this host; ARIA was verified
   structurally, never by listening to it.
 * The GitHub Actions workflow has never executed — it needs a Linux
