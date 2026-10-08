@@ -28,6 +28,38 @@ installed package understated what it contained.
 
 ## [Unreleased]
 
+### 0.8.37
+
+**No tag.** `tools/ci.py lint` also ran `ruff format --check`, red on 66
+files because `ruff format` had never been run here. Formatting them was
+tried and reverted: it buries a security fix in 1400 unrelated lines,
+and `ruff format` moves lines, which invalidated **29** `file:line`
+citations at once. The policy is now explicit in the code.
+
+Also in this release: the CI frontend job ran `python tools/ci.py
+frontend` from inside `frontend/` and died on `can't open file
+'frontend/tools/ci.py'`; the matrix now covers 3.14; `LOOSE_ENDS.md` was
+still stamped v0.8.8; and four documented DSNs (`postgresql+psycopg://`,
+`mysql+pymysql://`, `mssql+pyodbc://`, `redshift://`) were spelled in
+docstrings while not being registered schemes, so a reader copying one
+got `ValueError`. `tests/unit/test_documented_schemes_exist.py` now
+extracts every scheme from the connector docstrings and probes the
+registry.
+
+### 0.8.36
+
+**No tag.** `EmbeddingWorker` hashed each string with sha256 into 64
+floats and its rationale promised "BGE-M3 ships in 0.2", in a repo at
+0.8.35. On a real six-silo weave it produced **24 records, median cosine
+1.000000, 2 distinct values, 23 exactly 1.0** — and 22 of the 24 pairs
+held *identical sampled value sets*, which is `ValueOverlapWorker`'s job
+computed worse. It was also 1.35 s of a 2.18 s profile.
+
+Now inert and out of `DEFAULT_WORKERS`: `verify` 0.574 s → 0.203 s
+(2.83x), verdicts identical. `_embed_backend()` is left as the seam for
+a real model, and the suite pins the inert behaviour so a relabel cannot
+creep back in.
+
 ### 0.8.35
 
 **No tag.**
