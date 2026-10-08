@@ -35,12 +35,28 @@ const ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
 function describe(name: string): { description: string; kind: Artifact["kind"]; signed: boolean } {
   if (name === "id_crosswalk.csv") return { description: "Promoted crosswalk, ready for BI tools.", kind: "csv", signed: false };
   if (name === "id_crosswalk.parquet") return { description: "Same crosswalk, columnar format.", kind: "parquet", signed: false };
-  if (name === "candidates.json") return { description: "Full evidence graph (all promotions).", kind: "json", signed: false };
   if (name === "map.html") return { description: "Self-contained interactive evidence map.", kind: "html", signed: false };
   if (name === "weave.json") return { description: "Orchestrator intermediate output.", kind: "json", signed: false };
-  if (name === "artefacts.sha256") return { description: "Chain of custody for the artefacts above.", kind: "txt", signed: true };
-  if (name === "audit_log.jsonl") return { description: "Append-only audit log (one JSON object per line).", kind: "json", signed: true };
-  if (name === "audit_log.sig") return { description: "Ed25519 signature of the audit log.", kind: "txt", signed: true };
+  // `signed` means "this file's records carry an Ed25519 signature", and it
+  // is set from what `silos verify` actually writes -- measured against a
+  // real run, which produced: artefacts.sha256, audit.jsonl,
+  // compliance_readiness.html, executive_summary.html, fk_candidates.csv,
+  // golden_records.csv, id_crosswalk.csv, id_crosswalk.parquet, map.html,
+  // temporal_windows.csv, validation_rules.yaml, weave.json.
+  //
+  // Three entries this map used to carry named files nothing writes:
+  // `candidates.json` (the evidence graph is weave.json), `audit_log.jsonl`
+  // (the file is audit.jsonl) and `audit_log.sig`, which no code path
+  // creates at all. Dead branches, so they changed nothing on screen -- but
+  // they read as a contract, and a reader auditing this file would have
+  // believed the product emitted a detached signature it does not emit.
+  //
+  // `artefacts.sha256` said `signed: true` with the description "Chain of
+  // custody for the artefacts above". It is a SHA-256 checksum manifest,
+  // not a signature: anyone who can write the artefacts can recompute it.
+  // Calling that custody claimed a control the file does not provide.
+  if (name === "artefacts.sha256") return { description: "SHA-256 checksums of the artefacts above. A checksum manifest, not a signature: whoever can write an artefact can recompute it.", kind: "txt", signed: false };
+  if (name === "audit.jsonl") return { description: "Append-only audit log, one JSON object per line, each Ed25519-signed. Tamper-evident; tamper-proof only when $SILOS_AUDIT_PUBLIC_KEY_HEX pins the key.", kind: "json", signed: true };
   if (name.endsWith(".csv")) return { description: "Comma-separated table artefact.", kind: "csv", signed: false };
   if (name.endsWith(".parquet")) return { description: "Columnar binary artefact.", kind: "parquet", signed: false };
   if (name.endsWith(".json")) return { description: "JSON artefact.", kind: "json", signed: false };

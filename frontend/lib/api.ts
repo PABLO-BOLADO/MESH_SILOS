@@ -194,6 +194,34 @@ export async function getCompliance(): Promise<ComplianceReadiness> {
   return tryFetch<ComplianceReadiness>("/compliance", DEMO_OVERVIEW.compliance);
 }
 
+/**
+ * The air-gap state, or `null` when it could not be measured.
+ *
+ * Deliberately NOT `tryFetch`. That helper falls back to
+ * `DEMO_OVERVIEW.compliance`, whose `air_gap_enforced` is `true` — so
+ * reading the air-gap claim from it means a backend that is unreachable,
+ * unauthenticated or erroring renders as *enforced*. A fallback exists so
+ * a demo looks like a product; it must not be the source of a compliance
+ * signal.
+ *
+ * `null` is the honest third state and callers must render it. There is
+ * no "assume the control holds" branch here.
+ */
+export async function getAirGapState(): Promise<boolean | null> {
+  try {
+    const r = await fetch(`${BACKEND_BASE}/compliance`, { headers: authHeaders() });
+    if (r.status === 401) {
+      endSession();
+      return null;
+    }
+    if (!r.ok) return null;
+    const body = (await r.json()) as { air_gap_enforced?: unknown };
+    return typeof body.air_gap_enforced === "boolean" ? body.air_gap_enforced : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function startWeave(): Promise<JobSummary> {
   try {
     const r = await fetch(`${BACKEND_BASE}/jobs/weave`, {

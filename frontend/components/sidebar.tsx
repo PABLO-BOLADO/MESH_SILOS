@@ -26,6 +26,7 @@ import { ArrowUpRight, Menu, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Separator } from "@/components/ui/separator";
 import { DataSourcePill } from "@/components/data-source-notice";
+import { getAirGapState } from "@/lib/api";
 import { SignOutButton } from "@/components/sign-out-button";
 import {
   LAYERS,
@@ -283,6 +284,27 @@ function RailBody({
 }: RailBodyProps) {
   const active = LAYERS.find((l) => l.id === layer) ?? LAYERS[0];
   const accent = layerAccentClasses(active.id);
+
+  // The air-gap line in the footer used to be a hardcoded string. It is
+  // now the one value on this rail that is fetched rather than asserted,
+  // and it has three states rather than two: true, false, and "could not
+  // be measured". Polled on a timer because the rail outlives any single
+  // page's data and is visible on every route.
+  const [airGap, setAirGap] = React.useState<boolean | null>(null);
+  React.useEffect(() => {
+    let cancelled = false;
+    const check = () => {
+      getAirGapState().then((v) => {
+        if (!cancelled) setAirGap(v);
+      });
+    };
+    check();
+    const t = setInterval(check, 30_000);
+    return () => {
+      cancelled = true;
+      clearInterval(t);
+    };
+  }, []);
   const activeIndicatorId =
     layoutScope === "rail" ? "nav-active-rail" : "nav-active-drawer";
 
@@ -438,7 +460,28 @@ function RailBody({
         <SignOutButton />
         <dl className="grid grid-cols-2 gap-x-2 gap-y-1 text-[11px]">
           <dt className="text-muted-foreground">Air-gap</dt>
-          <dd className="text-right font-medium text-[var(--match)]">enforced</dd>
+          {/* Measured, never asserted. This used to render the literal
+              string "enforced" in the match-green, which is a compliance
+              claim no code was making: with SILOS_ALLOW_NETWORK=1 the
+              backend reports air_gap_enforced=false and probe().blocked is
+              false, and the rail still said enforced. The compliance page
+              next door binds to the same field correctly; this one did
+              not.
+
+              `null` is "not measured" -- backend down, unauthenticated, or
+              an error -- and it is rendered as such. There is deliberately
+              no branch that shows the good state when the answer is
+              unknown. */}
+          <dd
+            className={cn(
+              "text-right font-medium",
+              airGap === true && "text-[var(--match)]",
+              airGap === false && "text-destructive",
+              airGap === null && "text-muted-foreground",
+            )}
+          >
+            {airGap === true ? "enforced" : airGap === false ? "NOT enforced" : "unverified"}
+          </dd>
           <dt className="text-muted-foreground">Licence</dt>
           <dd className="t-mono text-right">EUPL-1.2</dd>
         </dl>

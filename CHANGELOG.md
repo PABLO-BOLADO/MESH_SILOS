@@ -104,7 +104,7 @@ check that cries wolf is one that gets deleted. It is not in the CI gate:
 it fails until the security contact is real, and a permanently-red CI is
 worse than an unchecked one.
 
-1339 tests collected. Wheel `silos_mesh-0.8.38`, 1.36 MiB, 223 entries,
+1343 tests collected. Wheel `silos_mesh-0.8.38`, 1.36 MiB, 223 entries,
 112 UI files, 0 leaks; installs clean and runs seven commands exit 0.
 
 ### 0.8.37
@@ -347,8 +347,15 @@ that same handle `ATTACH` opens a second database read-write, and
 CREATE/INSERT/COMMIT through it wrote a new file on disk — with a
 relative path, outside the silo directory. The handle is now a read-only
 connection that refuses statements before SQLite parses them.
-`set_authorizer` fires no callback for `ATTACH ':memory:'`, so it is
-defence-in-depth, never the load-bearing layer.
+`set_authorizer` is defence-in-depth, never the load-bearing layer --
+but not for the reason this file used to give. It claimed the callback
+fires no callback for `ATTACH ':memory:'`. Measured on SQLite 3.53.1 it
+does fire, once, for every spelling, and denying it raises "not
+authorized"; the earlier claim does not hold on a current SQLite, and may
+have held on an older one, which is the real reason not to rely on it.
+What actually closes the hole is that the statement classifier refuses
+ATTACH *before SQLite parses it*, so the authorizer's version-dependent
+behaviour never decides the outcome.
 
 **The PRAGMA allow-list was name-only.** `journal_mode=WAL` and
 `user_version=42` rewrote the customer silo's header, sha256 changed. Now
