@@ -116,13 +116,17 @@ compliance report that could not fail.
 pip install "silos[all] @ git+https://github.com/PABLO-BOLADO/SILOS"
 ```
 
-**The `[all]` extra is not on PyPI yet, and `pip install silos` will
-give you something else.** The name `silos` on PyPI is taken by an
-unrelated package — "Easy Automation using Selenium", GPLv3, a
-different author. Installing it and then running `silos` gives you a
-Selenium wrapper, not this tool. The line above installs from the
-repository until a name is reserved; it will be replaced with a plain
-`pip install silos[all]` at that point, and this paragraph goes with it.
+**The distribution name is `silos-mesh`, and it is not on PyPI yet.** The
+plain name `silos` belongs to an unrelated package — "Easy Automation
+using Selenium", GPLv3, a different author — so installing *that* and
+then running `silos` gives you a Selenium wrapper, not this tool. The
+name was chosen for this project because PyPI returned 404 for it
+(checked against the PyPI JSON API on 2026-10-08); `silos` is the import
+name and the console script, and neither changes.
+
+Until the package is uploaded, install from the repository as above.
+When it lands, this becomes `pip install "silos-mesh[all]"` and this
+paragraph goes with it.
 
 Python 3.11+. No database server, no Docker, no cloud account.
 

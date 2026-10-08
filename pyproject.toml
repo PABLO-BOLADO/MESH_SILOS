@@ -1,5 +1,11 @@
 [project]
-name = "silos"
+# Distribution name on PyPI. It is `silos-mesh` and not `silos` because
+# `silos` is taken on PyPI by an unrelated Selenium wrapper. The *import*
+# name and the console script stay `silos` -- renaming those would break
+# every documented invocation for no gain. Checked against PyPI's JSON
+# API on 2026-10-08: /pypi/silos-mesh/json returns 404, so the name is
+# free.
+name = "silos-mesh"
 version = "0.8.38"
 description = "Local-first, offline-only virtual mapping of reporting silos into crosswalks, golden records, code tables, and BI/SQL/dbt artefacts."
 readme = "README.md"
