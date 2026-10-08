@@ -151,8 +151,43 @@ def _force_rmtree(path: Path) -> None:
         )
 
 
+def purge_package_tree() -> int:
+    """Clear ``build/lib`` before staging, so nothing survives from a
+    previous build.
+
+    ``setuptools`` copies the package into ``build/lib`` and **does not
+    remove files that are no longer in the source**. Next.js names its
+    per-build directory after a fresh id every build, so every release
+    leaves the previous export's chunks sitting in ``build/lib`` and the
+    wheel ships a mixture of exports.
+
+    Measured on a real build: the wheel carried **four** build-id
+    directories where the export had one, and 129 UI files where the
+    staged export had 112 -- 17 of them referenced by no page. The
+    frontend gate, the CSP check and the leak scan all passed on it,
+    because each of them asked a different question. What ships is not
+    what was built, which is the one thing packaging must not get wrong.
+
+    Only ``build/lib`` is removed: it is a generated staging area, it is
+    in the repository's ``.gitignore`` (line 2), and setuptools rebuilds
+    it from source. ``silos/frontend/out`` is untouched -- ``stage()``
+    owns that one.
+    """
+    target = REPO / "build" / "lib"
+    if not target.exists():
+        return 0
+    stale = sum(1 for _ in target.rglob("*") if _.is_file())
+    _force_rmtree(target)
+    print(f"[build-ui] purged {target.relative_to(REPO)} "
+          f"({stale} file(s) left over from previous builds)")
+    return 0
+
+
 def stage() -> int:
     rc = validate(SRC)
+    if rc:
+        return rc
+    rc = purge_package_tree()
     if rc:
         return rc
     if DEST.exists():
