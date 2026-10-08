@@ -28,7 +28,7 @@ concurrency:
 jobs:
   # ---------------------------------------------------------------- lint ---
   lint:
-    name: ruff (lint + format)
+    name: ruff check (linter only, no formatter)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -57,7 +57,11 @@ jobs:
           # pinned so a new ruff release cannot turn a green branch red.
           python -m pip install pytest coverage "ruff==0.16.8"
 
-      - name: ruff check + ruff format --check
+      # The gate is the linter. `ruff format --check` is deliberately not
+      # run: formatting 66 files buried a security fix in 1400 unrelated
+      # lines and invalidated 29 of the DPIA's file:line citations.
+      # The reasoning is in step_lint() in tools/ci.py.
+      - name: ruff check
         run: python tools/ci.py lint
 
   # ---------------------------------------------------------------- unit ---
@@ -97,8 +101,10 @@ jobs:
     name: pytest integration (py3.12)
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # 86 tests, ~40 s locally; kept on a single interpreter because they
-    # bind real ports and start a real uvicorn server.
+    # 393 tests collected (measured with --collect-only, 2026-10-08; the
+    # "86 tests" this comment used to claim was stale). Kept on a single
+    # interpreter because they bind real ports and start a real uvicorn
+    # server.
     steps:
       - uses: actions/checkout@v4
 

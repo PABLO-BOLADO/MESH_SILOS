@@ -27,7 +27,8 @@ Design rules for this gate:
 
 Subcommands::
 
-    lint         ruff check + ruff format --check (repo policy: F,E,I,B)
+    lint         ruff check (repo policy: F,E,I,B). No formatter: see
+                 step_lint() for why ``ruff format`` is deliberately absent.
     unit         pytest tests/unit
     integration  pytest tests/integration
     frontend     npm run lint + tsc --noEmit + npm run build
