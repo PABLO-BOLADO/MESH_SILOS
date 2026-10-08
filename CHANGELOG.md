@@ -28,6 +28,64 @@ installed package understated what it contained.
 
 ## [Unreleased]
 
+### 0.8.38
+
+**No tag.** Two of the three audit findings this round were defects of
+*verification* — checks that could not go red — and one was the honesty
+of a published field.
+
+**The API published a custody claim it did not have.** The v0.8.36 trust
+anchor landed in the CLI report path and was never carried into the API.
+`_verify_api_signed_log()` called `verify()` with no argument, and
+`verify()` takes the anchor as a parameter rather than reading
+`$SILOS_AUDIT_PUBLIC_KEY_HEX` itself, so the configured key was never
+compared against anything — setting it flipped `audit_log_anchored` to
+true while the comparison that implies was not happening. `has_signed`
+was that verification, so re-signing the chain with a foreign key left
+`audit_log_signed: true`, and the UI draws that field as a green tick
+labelled "Audit log signed (Ed25519)". The DPIA had the same over-read:
+`audit_log_signed` was published from `chain_intact` while the `evidence`
+string beside it printed "NO anchor". Now gated on the anchor in all
+three places, with the weaker property kept under its own name.
+
+**The golden-set benchmark's docstring described a fix that is not in the
+code.** `derive_truth_from_evidence` promised ground truth read from a
+fixture manifest, the pipeline's evidence "never consulted", and an empty
+result without one. No manifest branch exists and no `golden.json` ships;
+the labels come from `VALUE_OVERLAP`/`VALUE_DISJOINT`. Measured by
+suppressing `ValueOverlapWorker`: the F1 does not sit at a flattering
+1.0 when the matcher breaks — it **disappears** (public_data 148
+labelled pairs to 147, synthetic_bank 46 to 23, lost ground truth 1:1
+with suppressed evidence). `docs/FAQ.md` predicted a stable 1.0; the
+docstring predicted a manifest; both were wrong, in opposite directions.
+
+**The multi-interpreter sweep could not fail.** `out/_verify_all_pythons.py`
+skipped any summary line containing "warning" — which is exactly pytest's
+own line — and derived its verdict from that text while discarding the
+return code. It reported `??` for all four interpreters and exited 0; a
+run with failures would have produced the same `??` and the same 0. The
+return code decides now, and `??` counts as a failure. Proof that the old
+logic was not a check: on a deliberately failing run it returns `??`,
+identical to its answer on a passing one.
+
+Also: the CI lint job was named "ruff (lint + format)" and its step "ruff
+check + ruff format --check", describing a formatter `tools/ci.py` has
+not run since 0.8.37; the integration job claimed 86 tests against 393
+collected. `docs/FINE_TUNE.md` instructed the reader to export
+`SILOS_LLM_URL` and shell out to a `llama-server` — the variable is read
+by nothing and the reasoner imports `llama_cpp` in-process.
+`docs/ARCHITECTURE.md` claimed 38 raw email-shaped strings in
+`weave.json` (measured: zero) and that `FK_STRUCTURAL` "can never fire"
+(it emits 21 records). Test counts across the runbook were 245/86 against
+928/389 measured; `pip install ".[reasoner]"` names an extra that does
+not exist (it is `.[llm]`); `SECURITY.md` counted four patched socket
+entry points against five on Windows; `docs/AUDIT.md` opened with "where
+SILOS stands today" over v0.1 numbers and is now frozen with a banner
+saying so.
+
+1336 tests collected. Wheel 1.36 MiB, 226 entries, 115 UI files, 0 leaks;
+installs clean and runs seven commands exit 0.
+
 ### 0.8.37
 
 **No tag.** `tools/ci.py lint` also ran `ruff format --check`, red on 66
