@@ -25,7 +25,7 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from cryptography.exceptions import InvalidSignature
@@ -82,6 +82,34 @@ class SignedAuditLog(AuditLog):
         # what the ENS integrity control reports. Rebuild the true
         # chain head here instead.
         self._prev_hash = self._chain_head()
+        # v0.8.38: same reasoning for the timestamp. `append` clamps the
+        # clock so consecutive entries are strictly increasing, and that
+        # clamp needs the last entry's stamp to start from -- otherwise
+        # reopening a log would let the ordering run backwards across the
+        # process boundary it is supposed to hold across.
+        self._last_ts = self._latest_ts()
+
+    def _latest_ts(self) -> "datetime | None":
+        """Timestamp of the last entry on disk, if the log has one."""
+        if not self._path.exists():
+            return None
+        try:
+            text = self._path.read_text(encoding="utf-8")
+        except OSError:
+            return None
+        last = None
+        for json_part, _sig_hex in _iter_entries(text):
+            try:
+                raw = json.loads(json_part).get("ts")
+            except ValueError:
+                continue
+            if not raw:
+                continue
+            try:
+                last = datetime.fromisoformat(raw)
+            except (TypeError, ValueError):
+                continue
+        return last
 
     def _chain_head(self) -> str:
         """Hash of the last entry, using the same recipe as ``verify``."""
@@ -98,8 +126,32 @@ class SignedAuditLog(AuditLog):
         return prev
 
     def append(self, kind: str, payload: dict) -> str:
-        """Append a signed entry; returns ``(sha256, signature_hex)``."""
-        ts = datetime.now(timezone.utc).isoformat()
+        """Append a signed entry; returns the chain hash it landed on."""
+
+        # v0.8.38: `datetime.now()` is a wall clock, and on Windows it
+        # ticks about every 2 ms -- measured, 20 000 consecutive calls
+        # produced 6 distinct values. Signing one entry takes far less
+        # than that, so two entries routinely carry the SAME `ts`. That
+        # made `test_the_two_runs_are_separable_in_time` fail on 3.11 and
+        # 3.12 and pass on 3.13 and 3.14 in the same sweep, and the
+        # boundary collision reproduced in 203 of 300 runs.
+        #
+        # It is fixed here rather than in the test because the property
+        # the test is standing in for is real: an auditor must be able to
+        # order the chain by time without trusting anything else. Equal
+        # stamps make that impossible, and the alternative -- asserting
+        # non-decreasing instead -- would have muted the symptom and left
+        # the audit trail weaker than the report claims it is.
+        #
+        # The clamp only engages when the clock fails to advance (or goes
+        # backwards, which NTP does), and it moves the stamp by the
+        # smallest representable step. Where the clock behaves, the value
+        # is exactly what it was before this change.
+        now = datetime.now(timezone.utc)
+        if self._last_ts is not None and now <= self._last_ts:
+            now = self._last_ts + timedelta(microseconds=1)
+        self._last_ts = now
+        ts = now.isoformat()
         record = {
             "ts": ts,
             "kind": kind,

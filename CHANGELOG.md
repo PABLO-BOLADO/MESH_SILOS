@@ -83,7 +83,7 @@ entry points against five on Windows; `docs/AUDIT.md` opened with "where
 SILOS stands today" over v0.1 numbers and is now frozen with a banner
 saying so.
 
-1336 tests collected. Wheel 1.36 MiB, 226 entries, 115 UI files, 0 leaks;
+1339 tests collected. Wheel 1.36 MiB, 226 entries, 115 UI files, 0 leaks;
 installs clean and runs seven commands exit 0.
 
 ### 0.8.37

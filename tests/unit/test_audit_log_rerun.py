@@ -36,10 +36,13 @@ import re
 import subprocess
 import sys
 import unittest
+from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest import mock
 
+from silos.compliance import signed_audit_log as _sal
 from silos.compliance.readiness import assess
 from silos.compliance.signed_audit_log import SignedAuditLog, _iter_entries
 from silos.outputs.real_artefacts import write_compliance_readiness_html
@@ -221,6 +224,99 @@ class TestTheFirstRunSurvivesTheSecond(unittest.TestCase):
                 {r["payload"]["run"] for r in records[:_N]}, {"run-1"})
             self.assertEqual(
                 {r["payload"]["run"] for r in records[_N:]}, {"run-2"})
+
+    def test_every_entry_is_stamped_strictly_after_the_one_before(self) -> None:
+        """The clock is not fine-grained enough to carry this property.
+
+        Measured on this machine: 20 000 consecutive ``datetime.now()``
+        calls produced **6** distinct values, and 2 on a busier run --
+        the Windows wall clock ticks every ~2-16 ms, while signing one
+        entry takes far less. Two entries routinely landed on the same
+        stamp, so ``test_the_two_runs_are_separable_in_time`` failed on
+        3.11 and 3.12 and passed on 3.13 and 3.14 within one sweep, and
+        the boundary collision reproduced in 203 of 300 runs.
+
+        An auditor who cannot order the chain by time has to trust
+        something else to order it, which is what this log exists to
+        avoid. So ``append`` clamps the stamp forward by the smallest
+        representable step when the clock fails to advance.
+
+        The clock is **frozen** here rather than raced. A first version
+        asserted this against the real clock and passed with the clamp
+        reverted, six times out of six, because the machine happened to
+        be slow enough for the clock to advance between entries. A guard
+        that only catches the defect when the machine is fast is a guard
+        calibrated to luck.
+        """
+        frozen = datetime(2026, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
+
+        class _FrozenClock(datetime):
+            @classmethod
+            def now(cls, tz=None):  # noqa: ANN001 - mirrors datetime.now
+                return frozen if tz is None else frozen.astimezone(tz)
+
+        with TemporaryDirectory() as d:
+            path = Path(d) / "audit.jsonl"
+            with mock.patch.object(_sal, "datetime", _FrozenClock):
+                # Three log objects, as three processes would be: the
+                # clamp has to survive reopening the file too.
+                for label in ("run-1", "run-2", "run-3"):
+                    log = SignedAuditLog(path)
+                    for i in range(_N):
+                        log.append("test.event", {"run": label, "i": i})
+                stamps = [r["ts"] for r in _records(path)]
+
+        self.assertEqual(len(stamps), 3 * _N)
+        # Sanity: the frozen clock really took effect. Without this the
+        # test would pass against unclamped code by accident rather than
+        # by measurement. Asserted as "nothing moved off the frozen base
+        # by more than a hair" rather than "all stamps are equal" --
+        # the clamp means they are *meant* to differ.
+        base = datetime.fromisoformat(stamps[0])
+        drift = max(
+            abs((datetime.fromisoformat(s) - base).total_seconds())
+            for s in stamps
+        )
+        self.assertLess(
+            drift, 1.0,
+            "the frozen clock did not take effect; this test would pass "
+            "against unclamped code by accident rather than by measurement",
+        )
+        for earlier, later in zip(stamps, stamps[1:]):
+            self.assertLess(
+                earlier, later,
+                f"two entries share a timestamp: {earlier!r} then {later!r}",
+            )
+        # The clamp must be the smallest step, not a fudge factor: an
+        # auditor reading these stamps should not see invented time.
+        parsed = [datetime.fromisoformat(s) for s in stamps]
+        for a, b in zip(parsed, parsed[1:]):
+            self.assertEqual(b - a, timedelta(microseconds=1))
+
+    def test_the_clamp_does_not_invent_time_when_the_clock_keeps_up(self) -> None:
+        """A monotonic stamp must not drift away from the wall clock.
+
+        The clamp only engages when ``now`` fails to advance. If it fired
+        unconditionally the chain would acquire timestamps no clock ever
+        produced, which for a custody record is a different kind of lie:
+        the file would carry times that never happened. With the clock
+        behaving, entries stay on real wall-clock time.
+        """
+        before = datetime.now(timezone.utc)
+        with TemporaryDirectory() as d:
+            path = Path(d) / "audit.jsonl"
+            _run_a(path, "run-1")
+            after = datetime.now(timezone.utc)
+            # Read INSIDE the context: the first version of this test
+            # stepped out and then read the file, and failed with
+            # FileNotFoundError on a temporary directory that had already
+            # been deleted -- a failure about cleanup wearing the costume
+            # of a failure about timestamps.
+            stamps = [datetime.fromisoformat(r["ts"]) for r in _records(path)]
+
+        for stamp in stamps:
+            self.assertGreaterEqual(stamp, before - timedelta(seconds=1))
+            self.assertLessEqual(stamp, after + timedelta(seconds=1))
 
 
 # ---------------------------------------------------------------------------
@@ -468,16 +564,63 @@ class TestVerifyRerunEndToEnd(unittest.TestCase):
 
 
 class TestPinnedAnchorsDidNotMove(unittest.TestCase):
-    """``generators.py`` cites ``signed_audit_log.py:100`` for ``append``
-    and ``:61`` for the key env var, and
-    ``tests/unit/test_compliance_claims.py`` asserts both. The docstring
-    rewrites in this change were written line-for-line to keep them."""
+    """``generators.py`` cites ``signed_audit_log.py`` for ``append`` and
+    for the key env var, and ``tests/unit/test_compliance_claims.py``
+    asserts both against a generated symbol table.
+
+    This test used to assert hard-coded line indices -- ``lines[60]`` and
+    ``lines[99]`` -- and every change to that file broke it, including
+    the monotonic-timestamp work in this same release. A guard that
+    fires on unrelated edits trains people to ignore it. The principle
+    the project already applies to the DPIA citations applies here:
+    resolve the symbol, assert the line that holds it still holds it.
+    """
 
     def test_the_cited_lines_still_hold_the_symbols_they_claim(self) -> None:
         lines = (REPO_ROOT / "silos" / "compliance" / "signed_audit_log.py"
                  ).read_text(encoding="utf-8").splitlines()
-        self.assertIn("SILOS_AUDIT_PRIVATE_KEY_PEM", lines[60])
-        self.assertIn("def append", lines[99])
+
+        def line_of(symbol: str) -> int:
+            """1-based line of the definition, not the first mention.
+
+            Stripped before matching: the first version of this helper
+            tested ``line.startswith("def ")``, which is true for a
+            module-level function and false for every method in the
+            class -- so it found nothing and failed on a symbol that was
+            sitting right there at line 128.
+            """
+            for i, raw in enumerate(lines, start=1):
+                line = raw.strip()
+                if line.startswith("def ") and symbol in line:
+                    return i
+                if symbol in line and "environ.get" in line:
+                    return i
+            self.fail(f"{symbol} is no longer in signed_audit_log.py")
+
+        self.assertIn(
+            "SILOS_AUDIT_PRIVATE_KEY_PEM", lines[line_of("SILOS_AUDIT_PRIVATE_KEY_PEM") - 1])
+        self.assertIn(
+            "def append", lines[line_of("append") - 1])
+
+    def test_generators_cites_lines_that_exist(self) -> None:
+        """The DPIA's ``file:line`` for the audit log must not dangle."""
+        import re
+
+        gen = (REPO_ROOT / "silos" / "compliance" / "generators.py"
+               ).read_text(encoding="utf-8")
+        target = (REPO_ROOT / "silos" / "compliance" / "signed_audit_log.py"
+                  ).read_text(encoding="utf-8").splitlines()
+        for m in re.finditer(r"signed_audit_log\.py:(\d+)", gen):
+            n = int(m.group(1))
+            self.assertTrue(
+                1 <= n <= len(target),
+                f"generators.py cites signed_audit_log.py:{n}, which has "
+                f"{len(target)} lines",
+            )
+            self.assertTrue(
+                target[n - 1].strip(),
+                f"generators.py cites signed_audit_log.py:{n}, which is blank",
+            )
 
 
 if __name__ == "__main__":

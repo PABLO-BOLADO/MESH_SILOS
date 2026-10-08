@@ -101,7 +101,7 @@ VERIFIED_CONTROLS: dict[str, str] = {
         "transmit. `$SILOS_ALLOW_NETWORK=1` is reported, never hidden."
     ),
     "signed_audit_log": (
-        "`silos/compliance/signed_audit_log.py:100` signs each entry with "
+        "`silos/compliance/signed_audit_log.py:128` signs each entry with "
         "Ed25519 and chains `sha256(json + \"\\n\" + signature)`. The signing "
         "key is generated per process unless `$SILOS_AUDIT_PRIVATE_KEY_PEM` is "
         "set (`silos/compliance/signed_audit_log.py:61`) — an ephemeral key "
@@ -833,7 +833,7 @@ def write_eu_ai_act_annex_iv(
         "Read-only SQLite (mode=ro) — silos/connectors/sqlite_connector.py:41",
         f"Air-gap guard, probed live at generation time — silos/security/air_gap.py:486 "
         f"→ {air_gap['status']}: {air_gap['detail']}",
-        f"Ed25519 audit-log signing — silos/compliance/signed_audit_log.py:100 "
+        f"Ed25519 audit-log signing — silos/compliance/signed_audit_log.py:128 "
         f"→ {audit['status']}: {audit['detail']}",
         f"AES-256-GCM at rest — NOT IMPLEMENTED, {PLANNED}. "
         f"Required by RGPD Art. 32(1)(a); artefacts are written in cleartext.",

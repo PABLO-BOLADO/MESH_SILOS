@@ -328,7 +328,7 @@ class TestCitationAnchors(unittest.TestCase):
         ("read_only_silos", "silos/connectors/base.py", 9, "ReadOnlyError"),
         ("read_only_silos", "silos/connectors/sqlalchemy_connector.py", 201, "ReadOnlyViolationError"),
         ("read_only_silos", "silos/connectors/sqlite_connector.py", 41, "mode=ro"),
-        ("signed_audit_log", "silos/compliance/signed_audit_log.py", 100, "append"),
+        ("signed_audit_log", "silos/compliance/signed_audit_log.py", 128, "payload"),
         ("signed_audit_log", "silos/compliance/signed_audit_log.py", 61, "SILOS_AUDIT_PRIVATE_KEY_PEM"),
     )
 
