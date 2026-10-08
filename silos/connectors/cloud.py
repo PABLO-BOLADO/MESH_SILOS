@@ -20,13 +20,18 @@ Auth
   (``databricks://token:<token>@host``); see
   :func:`_databricks_connect_kwargs`.
 * **Redshift** — same as Postgres (uses ``sqlalchemy+postgresql`` driver).
+  There is **no** ``redshift://`` scheme: the DSN is written
+  ``sqlalchemy+postgresql://user:pwd@host:5439/db``. An earlier version
+  of this docstring showed ``redshift://`` as an example and it raised
+  ``ValueError: No connector registered for scheme='redshift'``.
 
 DSN format examples::
 
     snowflake://user@account/db/schema?warehouse=COMPUTE_WH&role=ANALYST&private_key_path=/keys/p8.key
     bigquery://project-id/dataset?credentials_path=/secrets/sa.json
     databricks://dapi123…@workspace.cloud.databricks.com/sql/1.0/warehouses/abc123
-    redshift://user:pwd@host:5439/db
+    redshift://user:pwd@host:5439/db       # <- see note above: use
+                                           #    sqlalchemy+postgresql:// instead
 
 ``snowflake://user@account/db`` — a database and no schema — is legal
 and is what most operators type; the driver's own default schema then
