@@ -28,6 +28,92 @@ installed package understated what it contained.
 
 ## [Unreleased]
 
+### 0.8.35
+
+**No tag.**
+
+Every packaging check so far proved the wheel's *contents* import and
+that its dependencies resolve. Nobody had done what a stranger does.
+
+The wheel is now installed into an environment that shares nothing with
+the repository — no `.venv`, no scratch venv, no `PYTHONPATH`, and the
+source tree confirmed unreachable from it — and the **console script** is
+driven through the whole flow:
+
+    silos --version          -> silos 0.8.29
+    silos fixtures           -> 6 silos built
+    silos inspect <uri>      -> exit 0
+    silos check-air-gap      -> refused the network call
+    silos init / silo add    -> project created, 1 asset
+    silos weave              -> exit 0
+    silos export --emit all  -> sql, dbt, cypher written
+    silos verify             -> OK - 23 MATCH pair(s), 10 artefact(s) + sha256
+
+and the web UI is in the installed package: 112 files, an 11 KB
+`index.html`, and `silos.launcher._resolve_static_dir()` resolving to it.
+That is the claim that matters most here — without the staging step a
+`pip install` produces an API-only product, and a listing of the wheel
+does not tell you that.
+
+The probe needed three corrections before its result meant anything: it
+ran from the repo root, so Python imported the *checkout* rather than
+the wheel; it looked for the UI one directory above `site-packages`; and
+it passed a flag `inspect` does not have. Each would have produced a
+confident, wrong answer.
+
+### 0.8.34
+
+**No tag.**
+
+`snowflake-connector-python`, `google-cloud-bigquery`,
+`databricks-sql-connector` and `psycopg` installed for real. The
+DSN-to-kwargs mapping for all three clouds is now a pure function of a
+parsed URL, which is what makes it checkable without a warehouse, and 22
+tests exercise it against the genuine libraries.
+
+That found a crash the mocked cursors could not:
+`snowflake://user@account/db` — a database and no schema, which is what
+most operators type — raised `IndexError` at `_open`, before `connect()`
+was ever reached.
+
+Still unverified: no warehouse was connected to, so no
+`snowflake.connector.connect()`, `bigquery.Client` or
+`databricks.sql.connect` was called against a server.
+
+### 0.8.33
+
+**No tag.** `uv python install 3.13` → 3.13.14; `pytest tests -q` → 1242
+passed, 3 skipped, 2 xfailed, exit 0, reproduced on a second run. Every
+runtime dependency resolved a native cp313 wheel. The suite has now run
+on 3.11, 3.12, 3.13 and 3.14 — and the classifier list had omitted 3.14,
+the version it has run on longest.
+
+### 0.8.32
+
+**No tag.** Twenty-two parameters across four dialects take local file
+paths (`sslrootcert`, `sslkey`, `wallet_location`, `Certificate`, …) and
+the drivers read them. All four dialects forward `url.query` to
+`connect()` **without validating**, so a declared list is never
+demonstrably exhaustive — which is why the `sqlalchemy:` scheme fails
+closed against the union of all four.
+
+### 0.8.31
+
+**No tag.** `signed_audit_log.py` appends, so `verify` twice into one
+directory gave 28 → 56 entries and the compliance document reported
+`audit_entries=56` for a run that produced 28. Truncating would delete
+signed decisions, so the code was right and the reporting was not. Both
+numbers now ship with a scope and `promoted_this_run` beside them.
+
+### 0.8.30
+
+**No tag.** It told them to open `/docs` — removed by the F7 fix because
+a browser-hosted docs page fetches the schema without a bearer token —
+and to POST a token to `/auth/token`, which never existed with that
+spelling. Three tests now extract every path from the launcher's
+operator-facing strings and probe each one; the property is **not 404**,
+not an exact status.
+
 ### Documentation
 
 * Added `CONTRIBUTING.md` and `docs/ARCHITECTURE.md`, the latter including a
@@ -39,43 +125,7 @@ installed package understated what it contained.
 > bug was fixed in v0.7.3. Its sibling — `silos init` overwriting `silos.json`
 > and wiping every silo registration — was still open and is fixed in v0.8.9.
 
-### 0.8.9 - `silos init` no longer wipes a configured project
-
-**No tag.**
-
-`cmd_init` wrote `silos.json` unconditionally before the README guard that
-was added in v0.7.3. Running `silos init` inside an already-configured
-project therefore replaced the silo registry with `{"silos": []}`, silently
-destroying every registration — the identical defect the README guard
-exists to prevent, one line up and still unguarded.
-
-Both files are now left alone and reported when they already exist.
-
-### 0.8.26 — LICENSE carries the licence instead of a link to it
-
-**No tag.**
-
-EUPL-1.2 Article 5 obliges the Licensee to include a copy of the Licence
-with every copy of the Work distributed or communicated. This
-repository shipped 552 bytes naming EUPL-1.2 and pointing at
-joinup.ec.europa.eu — so the governing licence could not be read without
-leaving the machine, on a project whose premise is an air-gapped
-EU-hosted deployment. That is the licence's own condition, not a
-stylistic preference.
-
-The verbatim text of all 15 articles and the Appendix is now in
-`LICENSE`, cited to OJ L 128/59 (Commission Implementing Decision (EU)
-2017/863) so a reader can verify it is the real text rather than a
-paraphrase. The project's own notice and the "not certified without an
-external auditor" statement stay at the end, after the licence, which is
-where the licence requires them.
-
-Closed from `docs/LOOSE_ENDS.md`, where it had been an open item with
-the reasoning "reproducing licence text from memory is worse than
-pointing at the source". That reasoning was right; the gap was that
-nobody fetched the source.
-
-### 0.8.29 — the data-root boundary can no longer be talked out of its job
+### 0.8.29
 
 **No tag.**
 
@@ -102,7 +152,7 @@ Before, both cloud vectors were refused by a **missing driver**. After,
 by the **boundary** — and the tests name the layer, because "the request
 failed" and "the control held" are not the same claim.
 
-### 0.8.28 — `mode=ro` is unconditional, so "enforced by the driver" is a fact
+### 0.8.28
 
 **No tag.**
 
@@ -119,7 +169,31 @@ Also fixed: a caller-supplied `mode=...&uri=true` could not open the
 silo at all, and `:memory:` was exempt from the guard — a writable
 handle with a rationalisation.
 
-### 0.8.22 - a broken source said so in the driver's vocabulary
+### 0.8.26
+
+**No tag.**
+
+EUPL-1.2 Article 5 obliges the Licensee to include a copy of the Licence
+with every copy of the Work distributed or communicated. This
+repository shipped 552 bytes naming EUPL-1.2 and pointing at
+joinup.ec.europa.eu — so the governing licence could not be read without
+leaving the machine, on a project whose premise is an air-gapped
+EU-hosted deployment. That is the licence's own condition, not a
+stylistic preference.
+
+The verbatim text of all 15 articles and the Appendix is now in
+`LICENSE`, cited to OJ L 128/59 (Commission Implementing Decision (EU)
+2017/863) so a reader can verify it is the real text rather than a
+paraphrase. The project's own notice and the "not certified without an
+external auditor" statement stay at the end, after the licence, which is
+where the licence requires them.
+
+Closed from `docs/LOOSE_ENDS.md`, where it had been an open item with
+the reasoning "reproducing licence text from memory is worse than
+pointing at the source". That reasoning was right; the gap was that
+nobody fetched the source.
+
+### 0.8.22
 
 **No tag.**
 
@@ -131,7 +205,7 @@ exception as `__cause__`. It deliberately does not inherit from
 `ReadOnlyError` — a corrupt file is not a refused write, and conflating
 them tells an operator their silo is protected when it is broken.
 
-### 0.8.21 — the CLI printed numbers that were not the numbers it produced
+### 0.8.21
 
 **No tag.**
 
@@ -153,7 +227,7 @@ Two numbers were also wrong in the same way:
 
 Both are now derived rather than written down.
 
-### 0.8.20 — read-only is now true, and the data-root boundary is closed
+### 0.8.20
 
 **No tag.**
 
@@ -201,7 +275,7 @@ throughout; `not_null` stays `error` on a MATCH concept.
 
 1084 passed, 9 skipped, 2 xfailed. ruff clean.
 
-### 0.8.19 — the default SQL exporter documented five of six relations wrongly
+### 0.8.19
 
 **No tag.**
 
@@ -219,7 +293,7 @@ drift from the statements again. It survived this long because every
 other execution test passed a `--source-map`, which is exactly the path
 that hides it.
 
-### 0.8.18 — the profile cache had never worked, and weave is 42% faster
+### 0.8.18
 
 **No tag.**
 
@@ -237,7 +311,7 @@ arithmetic in C — `weave` 1285.8 → 440.2 ms, `silos verify` 2.018 →
 Also: `tests/unit/test_ui_packaging.py` used `Path.glob("**")`, which
 yields files only on Python 3.13+. It failed on 3.11 and 3.12.
 
-### 0.8.17 — the compliance report explains its own numbers
+### 0.8.17
 
 **No tag.**
 
@@ -265,7 +339,7 @@ no `audit.jsonl`, so 0.0% is honest rather than a rendering artefact.
 
 Scores did not move; the `scores` and `controls` dicts diff identically.
 
-### 0.8.16 — what the second release gate found, after the P0s
+### 0.8.16
 
 **No tag.**
 
@@ -291,7 +365,7 @@ that claimed to cover them. Five things were still wrong.
 * Promoting a docstring in `cli.py` shifted every citation below it, and
   the symbol table caught all three at once.
 
-### 0.8.15 — the UI build command the README gives you failed on Windows
+### 0.8.15
 
 **No tag.**
 
@@ -312,7 +386,7 @@ staged, `--check` current, and served from a fake site-packages tree —
 which is the first proof that mounting the UI does not re-expose the
 OpenAPI shells.
 
-### 0.8.14 — a security assertion was failing for the wrong reason
+### 0.8.14
 
 **No tag.**
 
@@ -340,21 +414,7 @@ order the suite runs in — pytest collects `tests/integration` before
 `tests/unit`, so a plain `pytest tests` never reproduced the ordering that
 exposed this.
 
-### 0.8.12 — a field called `sample_redacted` was not redacted
-
-**No tag.**
-
-`DistSignature.sample_redacted` holds verbatim customer values. That name
-is the trap that let 88 raw emails, phones, NIFs and IBANs reach
-`weave.json`: a reader trusts the name. The rationale that leaked them was
-fixed in 0.8.11, but the name still lied to the next reader — and in a
-project whose value is not overstating, a field advertising a protection
-it does not perform is the same defect one layer down.
-
-Renamed to `sample_values` across 27 files. `from_dict` still accepts the
-old key so an existing profile cache keeps loading.
-
-### 0.8.13 - the Art. 9 control is per column, and citations verify by symbol
+### 0.8.13
 
 **No tag.**
 
@@ -389,7 +449,21 @@ being skipped.
 Honest limits, stated in the test: line ranges anchor on the start line only,
 and a token can be present while the claim is still false.
 
-### 0.8.11 — two P0 data leaks closed
+### 0.8.12
+
+**No tag.**
+
+`DistSignature.sample_redacted` holds verbatim customer values. That name
+is the trap that let 88 raw emails, phones, NIFs and IBANs reach
+`weave.json`: a reader trusts the name. The rationale that leaked them was
+fixed in 0.8.11, but the name still lied to the next reader — and in a
+project whose value is not overstating, a field advertising a protection
+it does not perform is the same defect one layer down.
+
+Renamed to `sample_values` across 27 files. `from_dict` still accepts the
+old key so an existing profile cache keeps loading.
+
+### 0.8.11
 
 **No tag.** Found by an independent release gate that ran the real pipeline and
 scanned the emitted files, rather than reading the claims about them.
@@ -425,7 +499,7 @@ self-pair-only, so a *cross*-pair of two Art. 9 columns still promotes normally
 and those column names still reach artefacts. That needs a column-level
 control, not a promotion filter.
 
-### 0.8.10 — the read-only claim named an exception nothing raises
+### 0.8.10
 
 **No tag.**
 
@@ -445,7 +519,19 @@ one. A DPO reading "no connector raises `ReadOnlyError`" learns something they c
 verify; reading "the contract raises it" would have sent them looking for code
 that does not exist.
 
-### 0.8.8 - air-gap was leaking a real DNS query
+### 0.8.9
+
+**No tag.**
+
+`cmd_init` wrote `silos.json` unconditionally before the README guard that
+was added in v0.7.3. Running `silos init` inside an already-configured
+project therefore replaced the silo registry with `{"silos": []}`, silently
+destroying every registration — the identical defect the README guard
+exists to prevent, one line up and still unguarded.
+
+Both files are now left alone and reported when they already exist.
+
+### 0.8.8
 
 **No tag.**
 
@@ -485,7 +571,7 @@ Also in 0.8.8:
   anchors in `silos/cli.py` and reworking intake moved another. All 30 are
   re-verified against the file, and two tests now fail if one drifts again.
 
-### 0.8.7 - the DPIA stopped denying a control that shipped in 0.8.0
+### 0.8.7
 
 **No tag.**
 
@@ -502,7 +588,7 @@ exists, so a project that never ran intake classifies exactly as before.
 Context, not a decision. Five tests assert the claim against the code rather
 than the prose, so unwiring the worker now breaks a test.
 
-### 0.8.6 - the last unguarded optional import now degrades
+### 0.8.6
 
 **No tag.**
 
@@ -513,7 +599,7 @@ optional dependency in the package loaded lazily. The hint string is ASCII
 only: it reaches a Windows console through cp1252, which cannot encode a
 right-arrow and would raise instead of printing.
 
-### 0.8.5 - the Looker exporter emits LookML, not YAML
+### 0.8.5
 
 **No tag.**
 
