@@ -89,11 +89,16 @@ VERIFIED_CONTROLS: dict[str, str] = {
     ),
     "air_gap": (
         "`silos/security/air_gap.py:300` patches `socket.create_connection`, "
-        "`socket.socket.connect`, `connect_ex` and `getaddrinfo` (loopback and "
-        "`AF_UNIX` excepted). `probe()` (`silos/security/air_gap.py:486`) "
-        "exercises the **live** callables and only an `AirGapViolation` counts "
-        "as blocked, so the answer can be `no`. The `$SILOS_ALLOW_NETWORK=1` "
-        "escape hatch is reported by the probe rather than hidden."
+        "`socket.socket.connect`, `connect_ex`, `socket.sendto` and "
+        "`socket.sendmsg` (loopback and `AF_UNIX` excepted), plus "
+        "`getaddrinfo`. `probe()` (`silos/security/air_gap.py:486`) exercises "
+        "the **live** callables - `create_connection`, `socket.connect`, "
+        "`getaddrinfo`, UDP `socket.sendto` - and only an `AirGapViolation` "
+        "counts as blocked, so the honest answer can be `no`. `connect_ex` and "
+        "`sendmsg` are patched but not probed (structural only; `sendmsg` is "
+        "absent on Windows). `gethostbyname*`, `gethostbyaddr` and "
+        "`getnameinfo` remain unpatched: they can resolve but cannot "
+        "transmit. `$SILOS_ALLOW_NETWORK=1` is reported, never hidden."
     ),
     "signed_audit_log": (
         "`silos/compliance/signed_audit_log.py:100` signs each entry with "
@@ -146,8 +151,8 @@ VERIFIED_CONTROLS: dict[str, str] = {
     ),
     "backend_rbac": (
         "`VALID_ROLES = (steward, engineer, reviewer, auditor)` "
-        "(`backend/auth.py:87`) and the single-source role × endpoint matrix at "
-        "`backend/auth.py:621`, enforced by `require_role()` and regression-"
+        "(`backend/auth.py:91`) and the single-source role × endpoint matrix at "
+        "`backend/auth.py:625`, enforced by `require_role()` and regression-"
         "tested cell by cell. Applies to the **HTTP backend only** — the CLI "
         "has no authentication of any kind."
     ),
@@ -161,7 +166,7 @@ VERIFIED_CONTROLS: dict[str, str] = {
     "knowledge_framework": (
         "`FrameworkWorker` (`silos/matching/workers/framework_worker.py:42`) "
         "reads the analyst's draft written by `POST /api/intake/save` "
-        "(`backend/app.py:1540`), resolves the `entidades_criticas` / "
+        "(`backend/app.py:2349`), resolves the `entidades_criticas` / "
         "`identificadores_esperados` map "
         "(`silos/matching/workers/framework_worker.py:122`) and emits "
         "`FRAMEWORK_GUIDED` strong evidence "
@@ -200,7 +205,7 @@ NOT_IMPLEMENTED: dict[str, str] = {
     "rbac_on_cli": (
         "**RGPD Art. 32(1)(b) — required, not implemented for the CLI.** "
         "Role-based access control exists in the HTTP backend "
-        "(`backend/auth.py:87`, `:554`), but `silos weave`, "
+        "(`backend/auth.py:91`, `:554`), but `silos weave`, "
         "`silos verify` and `silos export` authenticate nobody and authorise "
         "nothing: anyone with filesystem access to a silo can run them."
     ),
@@ -1113,7 +1118,7 @@ def write_ens_readiness(
         "**Erasure on request**: not implemented — there is no `silos wipe` "
         "subcommand.",
         "**Access control on the CLI**: none. RBAC exists in the HTTP backend "
-        "(`backend/auth.py:87`), not in `silos weave` / `verify` / `export`.",
+        "(`backend/auth.py:91`), not in `silos weave` / `verify` / `export`.",
     ]
     body = f"""# ENS-media readiness — Spain
 
