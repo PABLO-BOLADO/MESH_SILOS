@@ -7,6 +7,15 @@ name: ci
 # adds nothing but provisioning (Python matrix, Node, caches) so a green
 # run here means a green run on a laptop and vice versa.
 #
+# That equivalence was checked rather than assumed. A venv built with
+# exactly this workflow's install list (`-e .` plus the five modules named
+# by hand) collects 1339 and reports 1315 passed, 22 skipped, 2 xfailed —
+# identical to a full run on the development host. Which tests skip
+# differs, as it must: the skips are environment-gated by design
+# (`importorskip`), and Windows-only branches such as "POSIX mode bits are
+# not enforced here" do not skip on a Linux runner. The count is the
+# contract, not the list.
+#
 # The gate fails on the first failing step. There is no `continue-on-error`
 # and no `|| true`.
 
@@ -91,6 +100,14 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -e .
           python -m pip install fastapi uvicorn httpx cryptography openpyxl
+          # pypdf is pure Python and ships everywhere. It is in [all] for
+          # one reason, stated in pyproject.toml: "so CI exercises the real
+          # PDF path instead of only the missing-backend branch". This
+          # workflow does not install [all], so without naming it here
+          # seven PDF tests skip and that stated intent is not achieved.
+          # Measured: 7 skips reading "pypdf not installed" when the
+          # install mirrors this job.
+          python -m pip install pypdf
           python -m pip install pytest coverage
 
       - name: pytest tests/unit
@@ -120,6 +137,9 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -e .
           python -m pip install fastapi uvicorn httpx cryptography openpyxl
+          # See the note in the unit job: pypdf is here so the PDF intake
+          # path runs rather than taking its missing-dependency branch.
+          python -m pip install pypdf
           python -m pip install pytest coverage
 
       - name: pytest tests/integration

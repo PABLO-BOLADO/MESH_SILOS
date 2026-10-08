@@ -1,10 +1,25 @@
 # silos Makefile
 #
-# Canonical release check: ``make verify`` runs:
-#   1. ``make fixtures``           — build the synthetic bank fixture
-#   2. ``make test``               — full stdlib test suite (with coverage)
-#   3. ``make demo``               — orchestrator end-to-end
-#   4. SHA-256 chain-of-custody over the artefacts.
+# Canonical release check: ``make verify`` runs three targets:
+#   1. ``make test``     - the full test suite (hands off to pytest when
+#                          present; see scripts/run_tests.py)
+#   2. ``make air-gap``  - the orchestrator refuses outbound sockets
+#   3. ``make demo``     - ``silos verify`` end to end, which pulls in
+#                          ``make fixtures`` first
+#
+# This list used to be four items and named a "SHA-256 chain-of-custody
+# over the artefacts" as the last one. There is no such step in `verify`
+# and there never was: the custody tooling is `tools/sign_release.py`, and
+# it belongs to `make sign`, which needs a GPG key. A header that
+# describes a check the target does not run is the same defect as a
+# document claiming a capability the code lacks, and the fix here was to
+# describe what the target does rather than to imply a step nobody
+# implemented.
+#
+# This check does not build or inspect the wheel. That is
+# `python tools/ci.py frontend` plus ``out/_build_and_inspect.py`` plus
+# ``tools/_verify_wheel_install.py``, and it is described as unrun in
+# docs/LOOSE_ENDS.md.
 #
 # Targets are deliberately portable. ``make`` (GNU Make) is the only
 # external dependency on POSIX; on Windows, ``make`` resolves to the
@@ -24,7 +39,7 @@ help:
 	@echo "silos Makefile"
 	@echo ""
 	@echo "Targets:"
-	@echo "  verify   - run the canonical release check (test + demo + sha256)"
+	@echo "  verify   - run the canonical release check (test + air-gap + demo)"
 	@echo "  test     - run the stdlib test suite (with coverage if available)"
 	@echo "  demo     - run 'silos verify' end-to-end into \$$OUT"
 	@echo "  fixtures - build / rebuild the synthetic bank fixture under \$$OUT/fixtures"
@@ -57,10 +72,21 @@ demo: fixtures
 test:
 	@$(PY) scripts/run_tests.py -v
 
+# Coverage measures the suite CI runs, not a subset of it.
+#
+# This used to be `coverage run ... -m unittest discover -s tests`. But
+# `unittest` collects TestCase classes only: a module-level `def test_*`
+# or anything under `@pytest.mark.parametrize` is invisible to it, which is
+# why scripts/run_tests.py exists and warns about it. So `make coverage`
+# reported a tidy percentage over roughly a third of the tests and
+# `--fail-under=85` could go green on a measurement of a subset -- the same
+# defect this project has found in its own verification harness three
+# times. `coverage run -m pytest` needs no pytest-cov, which is not a
+# declared dependency.
 .PHONY: coverage
 coverage:
 	@$(PY) -m pip install coverage
-	@$(PY) -m coverage run --source=silos,backend -m unittest discover -s tests -v
+	@$(PY) -m coverage run --source=silos,backend -m pytest tests -q
 	@$(PY) -m coverage report --fail-under=85
 
 .PHONY: frontend
