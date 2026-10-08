@@ -6,7 +6,7 @@ this repository before being written down. Where something is *not*
 verified, it is labelled **[unverified]** rather than asserted.
 
 - Version of the tree this was written against: `pyproject.toml` and
-  `silos.__version__` **agree** — both read `0.8.26` when re-measured. The
+  `silos.__version__` **agree** — both read `0.8.37` when re-measured. The
   number moves with every release bump; the *agreement* is the durable fact,
   and this document used to be wrong about it (it claimed `0.6.0` vs `0.1.0`).
   For the live value, run
@@ -64,7 +64,7 @@ shipped package never does, so it lives in the `dev` extra
 ### 1.3 Optional: the local LLM
 
 ```powershell
-python -m pip install llama-cpp-python   # or: pip install ".[reasoner]"
+python -m pip install llama-cpp-python   # or: pip install ".[llm]"
 ```
 
 `llama-cpp-python` has no wheel for every Python/OS pair and otherwise needs
@@ -78,7 +78,8 @@ If it is missing:
   resolve the target, so without it those tests error with
   `ModuleNotFoundError` instead of skipping.
 
-If it is present, every test runs (245 unit tests green on 3.11 here).
+If it is present, every test runs (928 unit tests green on 3.11.15 here, plus
+2 xfailed and 11 skipped for absent cloud drivers).
 
 ### 1.4 Node.js (frontend only)
 
@@ -226,13 +227,16 @@ Without a built frontend it degrades to API-only and says so:
 
 On first run, if `SILOS_BOOTSTRAP_USER` / `SILOS_BOOTSTRAP_PASSWORD` are
 unset and no user exists, SILOS generates a random password and **writes it
-to a `0600` file**. It is never printed to stdout/stderr. Real message on
-this machine:
+to a `0600` file on POSIX**. It is never printed to stdout/stderr. On
+Windows the mode bits are *not* enforced; what is in force is an
+owner-only NTFS ACL, verified by reading the DACL back as SDDL, and the
+log says so. Real message on this machine (measured, tail verbatim):
 
 ```
 [auth] bootstrap admin created: user='admin'; credentials written to
-<temp>/silos_probe/bootstrap-credentials.txt
-(mode 0600). Delete this file after first login.
+<dir>/bootstrap-credentials.txt (owner-only NTFS ACL, verified by reading the DACL back: [...],
+inheritance removed. POSIX mode bits are NOT enforced on Windows - this file still reports
+0666 and that number is not a protection). Delete this file after first login.
 ```
 
 File contents:
@@ -321,7 +325,7 @@ coloured red in a real terminal):
 ```
 
 Those counts are the bundled synthetic fixture, so they are the numbers to
-expect: **363 candidate pairs, 541 evidence records**, 23 of them promoted to
+expect: **363 candidate pairs, 517 evidence records**, 23 of them promoted to
 `MATCH`. They are stable across runs. `verify` exits 0.
 
 Artefacts written to the out-dir (the 10 plus the chain-of-custody file):
@@ -357,7 +361,7 @@ the process is serving; it proves nothing about dependencies.
 ### 4.2 `GET /version` — build + posture, no auth
 
 ```json
-{"version":"0.8.26","outbound_network_blocked":true}
+{"version":"0.8.37","outbound_network_blocked":true}
 ```
 
 Two fields, deliberately. This used to publish `python` (an exact patch
@@ -378,7 +382,7 @@ token is a real one from `POST /api/auth/token`, and paths are elided:
 ```json
 {
   "status": "ok",
-  "version": "0.8.26",
+  "version": "0.8.37",
   "checks": {
     "connectors": {
       "ok": true,
@@ -494,7 +498,7 @@ reset on restart and are not shared between workers.
 | `python -m silos.launcher` prints "API only on :<port>" despite a build | `SILOS_FRONTEND_OUT` is set but the path has no `index.html` | Fix the variable or unset it (`silos/launcher.py:78-85`). |
 | `413` / `SILOS_E003` on intake | body over `SILOS_REQUEST_MAX_BYTES` (5 MiB) | Raise it, or split the file. |
 | `404` on `/{artefact}` | artefacts not generated yet, or wrong `SILOS_OUT_DIR` | `GET /artifacts` lists what exists. |
-| Tests fail with `NameError: app` in `tests/unit/test_launcher.py` | ordering-dependent test, only when another module reloads `backend.app` and you also export `SILOS_ALLOW_NETWORK` in the shell | Unset `SILOS_ALLOW_NETWORK` for the unit run, or run the file on its own. Verified: 238 passed with it unset. |
+| Tests fail with `NameError: app` in `tests/unit/test_launcher.py` | ordering-dependent test, only when another module reloads `backend.app` and you also export `SILOS_ALLOW_NETWORK` in the shell | Unset `SILOS_ALLOW_NETWORK` for the unit run, or run the file on its own. Verified on 3.11.15: 928 passed / 11 skipped / 2 xfailed with it unset. |
 
 ### 5.1 "The LLM does not load"
 
@@ -622,11 +626,16 @@ again with a fresh `admin` + a new password file.
    There is no row-level scoping; every authenticated user sees the same
    project. `backend/auth.py:105-107` says to swap the store for your IdP.
    Roles are only `steward` vs read.
-3. **The air-gap guard is a monkey-patch, not a sandbox.**
-   `socket.create_connection` is replaced in-process. Code that uses
-   `socket.socket().connect()` directly bypasses it, and it does not stop a
-   child process. It is a strong smell-test, not a security boundary —
-   run the box on an isolated network if that matters.
+3. **The air-gap guard is a monkey-patch, not a sandbox.** It patches
+   `socket.create_connection`, `socket.socket.connect`, `connect_ex`,
+   `getaddrinfo` and (since the UDP gap was closed) `sendto`/`sendmsg`
+   in-process; all of those now raise `AirGapViolation` on a non-loopback
+   destination. What it is *not* is a sandbox: it does not stop a child
+   process, a C extension or a vendored library with its own networking, and
+   `UNGUARDED_ENTRY_POINTS` (`silos/security/air_gap.py:120`) names the name
+   resolvers deliberately left open — `gethostbyname`, `gethostbyname_ex`,
+   `gethostbyaddr`, `getnameinfo`. It is a strong smell-test, not a security
+   boundary — run the box on an isolated network if that matters.
 4. **Secrets in the environment.** `SILOS_API_SECRET` and
    `SILOS_BOOTSTRAP_PASSWORD` are plain env vars; they land in
    `/proc/<pid>/environ`, `docker inspect`, and CI logs if you are careless.
@@ -644,18 +653,19 @@ again with a fresh `admin` + a new password file.
    `NEXT_PUBLIC_SILOS_API_URL=http://127.0.0.1:<port>` or run
    `npm run dev` pointed at the backend. The UI does display an
    "unverified" badge when it falls back, but it is easy to miss.
-7. **`ruff format --check` on a OneDrive-synced checkout.** Line endings
-   churn under OneDrive sync and ruff's formatter is line-ending aware, so
-   this check can flip without any code changing. If `python tools/ci.py
-   lint` fails on files nobody touched, check `git diff --stat` for
-   whitespace-only churn before "fixing" anything.
+7. ~~**`ruff format --check` on a OneDrive-synced checkout.**~~ — **no longer
+   part of the gate.** `ruff format` was withdrawn in 0.8.37: it was red on 66
+   files, formatting them buried a security fix in ~1400 unrelated lines, and
+   it moves lines, which invalidated 29 `file:line` citations. The gate is the
+   linter only. Line-ending churn under OneDrive sync can still show up in
+   `git diff --stat`; it just does not fail CI any more.
 8. **The exported Prometheus counter name is malformed**
    (`silos_http_requests_total_total`), so a real Prometheus scrape will
    reject it. `/metrics` is fine for eyeballing and for a text-file
    collector; it is not drop-in compatible today.
 9. ~~**`pyproject.toml` version ≠ `silos.__version__`.**~~ — **closed.**
    Both are bumped in the same commit and were re-measured in agreement
-   (`0.8.26`). `/version` and `/healthz/deep` now report that same value, so
+   (`0.8.37`). `/version` and `/healthz/deep` now report that same value, so
    they are usable for fleet inventory. Read the live number rather than this
    document: `python -c "import silos; print(silos.__version__)"`.
 10. **The optional `llama-cpp-python` may need a compiler.** The five
@@ -672,7 +682,7 @@ again with a fresh `admin` + a new password file.
 ## 8. CI gate
 
 ```powershell
-python tools/ci.py lint          # ruff check + ruff format --check
+python tools/ci.py lint          # ruff check (linter only; no ruff format)
 python tools/ci.py unit          # pytest tests/unit
 python tools/ci.py integration   # pytest tests/integration
 python tools/ci.py frontend      # npm run lint + tsc --noEmit + npm run build
@@ -687,10 +697,15 @@ failing step; there is no `|| true` and no `continue-on-error`.
 Verified on this machine:
 
 * `python tools/ci.py unit integration` → `PASS unit (exit 0)`,
-  `PASS integration (exit 0)` — 238 passed / 4 deselected (no `llama_cpp`),
-  86 integration passed.
+  `PASS integration (exit 0)`.
 * `.venv\Scripts\python.exe -m pytest tests/unit -q` (Python 3.11.15, with
-  `llama_cpp` installed) → `245 passed`.
+  `llama_cpp` 0.3.35 installed) → `928 passed, 11 skipped, 2 xfailed`.
+  The skips are absent optional drivers (snowflake, databricks, bigquery,
+  `psycopg`) plus one Windows-only env-casing test — not LLM tests.
+* `.venv\Scripts\python.exe -m pytest tests/integration -q` → `389 passed,
+  4 skipped`.
+* The `make test` equivalent (`python scripts/run_tests.py -v`) →
+  `1317 passed, 15 skipped, 2 xfailed`.
 * `npx tsc --noEmit` → exit 0. `npm run build` → exit 0, 13 static routes
   prerendered.
 * `npm run lint` → **exit 1**, 13 problems (5 errors, 8 warnings).

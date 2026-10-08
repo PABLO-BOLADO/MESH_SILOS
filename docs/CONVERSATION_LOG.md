@@ -146,8 +146,8 @@ A stranger with `git clone`, Python 3.11+ and no internet can
 
 1. The synthetic bank's six silos wired together.
 2. ≥6 `MATCH` pairs produced by content evidence.
-3. The four artefacts (`id_crosswalk.csv`, `id_crosswalk.parquet`,
-   `candidates.json`, `map.html`) sitting under `out/`.
+3. The artefacts (`id_crosswalk.csv`, `id_crosswalk.parquet`,
+   `weave.json`, `map.html`) sitting under `out/`.
 4. A `artefacts.sha256` chain-of-custody file.
 
 `make verify` is the source of truth. If it doesn't pass, the PR

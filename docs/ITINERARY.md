@@ -1,5 +1,12 @@
 # silos — Itinerary
 
+> **Historical.** This is the original sprint plan. "This release" meant 0.1;
+> the tree is at 0.8.37 and most of the later sprints shipped under other
+> names. Read it as a record of intent, not as a description of the project.
+> Two notes where it is actively misleading: `EmbeddingWorker` was
+> suppressed in 0.8.36 and emits nothing, and the air-gap guard no longer
+> works by replacing `socket.socket`.
+
 ## Sprint 1 (this release)
 
 * Repo scaffold: pyproject, Makefile, CLI, 6-silo synthetic bank
@@ -12,8 +19,11 @@
 * Outputs: CSV / Parquet / JSON exporters.
 * `map.html`: self-contained interactive SVG.
 * Audit log: signed SHA-256 chain (Ed25519 signer in 0.2).
-* Air-gap probe: replaces `socket.socket` at import time.
-* Tests: 90 stdlib + integration tests.
+* Air-gap probe: installed at import time. (As shipped it patches
+  `socket.create_connection`, `socket.socket.connect`, `connect_ex`,
+  `getaddrinfo` and `sendto` — not `socket.socket` wholesale.)
+* Tests: 90 stdlib + integration tests. (0.8.37 measures 928 unit +
+  389 integration under pytest; 1317 via `scripts/run_tests.py`.)
 
 ## Sprint 2
 

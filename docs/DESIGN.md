@@ -1,6 +1,13 @@
 # silos — Design (Sprint 1)
 
-> Stub. Full design notes ship with Sprint 2.
+> **Historical stub.** This is the Sprint 1 design note, written when the
+> project was four workers deep. It is kept for the reasoning, not as a
+> description of the current tree — the tree is documented in
+> [`ARCHITECTURE.md`](ARCHITECTURE.md). Read it as "this was the plan", never
+> as "this is what ships". Concretely, the sprint map below is long since out
+> of date: `EmbeddingWorker` was suppressed in 0.8.36 and is no longer a
+> default worker, and most of the "Sprint 3/4/5" items shipped under other
+> names.
 
 ## Module layout
 
@@ -31,9 +38,17 @@ rationale. The implementation is `CandidatePair.promotion()` in
 
 1. Any `EXCLUSION` evidence ⇒ `EXCLUDED`.
 2. Any `SPECIAL` evidence ⇒ `REDUCED`.
-3. ≥1 strong evidence ⇒ `MATCH`.
+3. ≥1 strong evidence **and not vetoed** ⇒ `MATCH`. `VALUE_DISJOINT` is a
+   veto: it blocks promotion to `MATCH` but never downgrades an existing
+   strong-evidence match.
 4. ≥2 medium evidence ⇒ `CANDIDATE_LIKELY`.
-5. Otherwise ⇒ `NO`.
+5. A high-confidence `SEMANTIC` verdict can nudge a pair across the
+   threshold, but only with at least one non-`SEMANTIC` medium
+   corroborating it — the model alone is not trusted.
+6. Otherwise ⇒ `NO`.
+
+Measured on the bundled synthetic bank: `{'NO': 335, 'MATCH': 23,
+'CANDIDATE_LIKELY': 5}`.
 
 ## Threading model
 
@@ -51,6 +66,11 @@ and 3.
 
 * Sprint 2: `DistributionWorker`, `TemporalWorker`,
   `LateralWorker`, `StructuralWorker`, `EmbeddingWorker`.
+  (All shipped. `EmbeddingWorker` was then suppressed in 0.8.36 as inert —
+  it was a sha256 fold duplicating `ValueOverlapWorker`, slower — and is
+  no longer in `DEFAULT_WORKERS`.)
 * Sprint 3: `FrameworkWorker` (consumes the Knowledge Framework
   YAML), `slm_referee_worker.py` for ambiguous pairs.
+  (`FrameworkWorker` shipped. `slm_referee_worker.py` does **not** exist
+  on disk; arbitration is `SemanticWorker` plus `core.py`'s veto rules.)
 * Sprint 5: bundled Cytoscape.js front-end.

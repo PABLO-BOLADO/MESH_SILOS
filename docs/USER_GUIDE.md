@@ -16,8 +16,10 @@ make verify     # canonical: tests + demo + air-gap check
 ```
 
 This builds the synthetic bank's six silos, runs the orchestrator,
-writes the four artefacts under `out/`, and verifies the chain of
-custody.
+writes the artefacts under `out/`, and verifies the chain of
+custody. Measured on 0.8.37: **363 candidate pairs, 23 promoted to
+`MATCH`, 517 evidence records, and 10 artefacts plus `artefacts.sha256`**
+(and `audit.jsonl`, which is not byte-reproducible between runs).
 
 ## CLI
 
@@ -42,8 +44,13 @@ exact — the guard reads `SILOS_ALLOW_NETWORK` and nothing else.
 
 * `out/id_crosswalk.csv` — promoted match pairs
 * `out/id_crosswalk.parquet` — same, in Parquet
-* `out/candidates.json` — full evidence graph
-* `out/map.html` — self-contained interactive SVG map
+* `out/weave.json` — the evidence graph (promotion counts, `pair_count`)
+* `out/golden_records.csv`, `out/fk_candidates.csv`, `out/temporal_windows.csv`
+* `out/validation_rules.yaml`
+* `out/map.html`, `out/executive_summary.html`, `out/compliance_readiness.html`
+* `out/artefacts.sha256` — the chain-of-custody manifest
+
+There is no `out/candidates.json`: the evidence graph is `weave.json`.
 
 ## Payroll / GDPR Art. 9
 

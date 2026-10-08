@@ -5,6 +5,16 @@
 > start the project from zero. The session is the source of truth from
 > this point on. Nothing outside this brief is required.
 
+> **Read this first if you are auditing rather than bootstrapping.** This
+> brief is the *original greenfield spec*, written before any code existed.
+> Its file tree and its model choices are a **plan**, not a report of the
+> tree: several entries never got built and a few contradict the shipped
+> product (the spec names DeepSeek; the product is EU-first on
+> `OpenEuroLLM`). Where the two disagree, the tree and
+> [`ARCHITECTURE.md`](ARCHITECTURE.md) are right and this document is
+> history. What is still binding is the non-negotiable principles table and
+> the anti-slop rules.
+
 ---
 
 ## 1. The project in one paragraph
@@ -43,7 +53,7 @@ violates one of them.
 | 7 | **GDPR special categories explicit.** Health, ideology, sexual orientation, biometric, criminal records, racial/ethnic origin — detected by column-name + content and refused or reduced to pseudonymised statistics. |
 | 8 | **EU AI Act transparency.** Every SLM inference is logged: input hash, prompt, output, model version, decision impact. |
 | 9 | **No telemetry.** No analytics, no crash reports, no usage metrics, no auto-update. |
-| 10 | **Verifiable chain of custody.** Every artefact has a SHA-256 of its inputs and outputs. Releases are GPG-signed. Dependencies are pinned and SBOM-exportable. |
+| 10 | **Verifiable chain of custody.** Every artefact has a SHA-256 of its inputs and outputs. Releases are GPG-signable (`tools/sign_release.py`). Dependencies have a declared **floor** (`>=`, each pinned to the oldest version the repo actually exercises) and the SBOM is regenerable via `tools/gen_sbom.sh`. Note what this is *not*: dependencies are **not** pinned to exact versions, and a custody claim needs an external trust anchor (SILOS_AUDIT_PUBLIC_KEY_HEX); without it the audit log is only internally consistent. |
 | 11 | **Auditor-first.** Every match decision has an explanation a non-technical compliance officer can read. |
 | 12 | **The user owns everything.** Documents uploaded for the SLM-2 intake, the resulting Knowledge Framework, the audit log, the embeddings cache, and the user-trained model are encrypted at rest on the user's machine and can be wiped with one command. |
 
@@ -173,14 +183,14 @@ silomap/
 │   │   ├── workers/
 │   │   │   ├── identifier_worker.py
 │   │   │   ├── distribution_worker.py
-│   │   │   ├── embedding_worker.py    # 0.2
+│   │   │   ├── embedding_worker.py    # 0.2 — SUPPRESSED 0.8.36, inert, not a default worker
 │   │   │   ├── temporal_worker.py     # 0.2
 │   │   │   ├── structural_worker.py   # 0.2
 │   │   │   ├── lateral_worker.py      # 0.2
 │   │   │   ├── framework_worker.py    # 0.3
-│   │   │   └── slm_referee_worker.py  # 0.2
+│   │   │   └── slm_referee_worker.py  # NEVER BUILT - not on disk; SemanticWorker does this role
 │   │   └── evidence_graph.py
-│   ├── translation/
+│   ├── translation/               # code_tables.py planned; shipped as silos/i18n + silos/translation/
 │   │   └── code_tables.py             # enum/enum crosswalk generator
 │   ├── fabric/
 │   │   ├── route_builder.py
@@ -207,13 +217,13 @@ silomap/
 │   │   ├── air_gap.py
 │   │   └── sbom.py
 │   ├── slm/
-│   │   ├── embedded.py                # llama-cpp-python wrapper
-│   │   ├── interpreter.py             # SLM-1 (Mistral-7B-Instruct-v0.3)
-│   │   ├── reasoner.py                # SLM-2 (DeepSeek-R1-Distill-Qwen-7B)
-│   │   ├── chat.py
-│   │   └── fine_tuner.py              # 0.3
+│   │   ├── embedded.py                # NEVER BUILT — the wrapper is silos/slm/reasoner.py
+│   │   ├── interpreter.py             # NEVER BUILT — not on disk
+│   │   ├── reasoner.py                # SLM-2 — shipped as OpenEuroLLM-1B-Instruct, NOT DeepSeek (see §5)
+│   │   ├── chat.py                    # NEVER BUILT - not on disk
+│   │   └── fine_tuner.py              # NEVER BUILT — not on disk; see silos/slm/train/qlora.py
 │   ├── embeddings/
-│   │   └── content_embedder.py        # BGE-M3, 0.2
+│   │   └── content_embedder.py        # NEVER BUILT — not on disk; no embedding model ships with SILOS
 │   ├── viz/
 │   │   └── map_html.py                # static SVG / Cytoscape.js
 │   └── i18n/

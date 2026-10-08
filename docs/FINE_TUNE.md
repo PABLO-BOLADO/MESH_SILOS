@@ -13,9 +13,12 @@ Two models, both slim European LLMs:
 | **Reasoner (general)** | `OpenEuroLLM-1B-Instruct` | ~700 MB | Out-of-the-box reasoning for cold-start deployments |
 | **SILOS specialised** | `OpenEuroLLM-1B-Instruct` + QLoRA r=64 | ~800 MB | Specialised on column-pair classification |
 
-Both are loaded by `llama.cpp`'s `server` binary and exposed on
-`http://127.0.0.1:8080/v1/chat/completions`. SILOS speaks to it
-through `silos/slm/reasoner.py`.
+Both are loaded **in-process** through the `llama-cpp-python` bindings
+(`silos/slm/reasoner.py:598` does `from llama_cpp import Llama`). There is
+no `llama-server` process, no OpenAI-compatible HTTP endpoint, and no
+`SILOS_LLM_URL`: nothing under `silos/` or `backend/` reads that variable.
+An older revision of this document described a local server on
+`127.0.0.1:8080`; `RELEASE_NOTES_0.4.0.md` is where that changed.
 
 We do **not** use DeepSeek, Qwen, Yi, or any US closed-source model.
 
@@ -25,7 +28,9 @@ We do **not** use DeepSeek, Qwen, Yi, or any US closed-source model.
     - **Minimum**: NVIDIA RTX 3060 / 8 GB VRAM (for OpenEuroLLM-1B).
     - **Recommended**: NVIDIA RTX 4090 / 24 GB (for Mistral-7B).
 - Python 3.11+, `uv` recommended.
-- `llama.cpp` cloned and built (`make llama-server llama-quantize`).
+- `llama-cpp-python` installed (`pip install ".[llm]"`). You do **not** need a
+  `llama.cpp` checkout: it needs CMake plus a C/C++ toolchain on every
+  platform, which is why that extra is kept out of `[all]`.
 
 ## 3. Generate the SFT dataset
 
@@ -34,8 +39,10 @@ We do **not** use DeepSeek, Qwen, Yi, or any US closed-source model.
 python tests/fixtures/multi_vertical/build_fixture.py --out-dir out/fixtures_mv
 
 # 2. Weave it (produces out/weave.json + 11 artefacts).
+#    NOTE: `silos verify` always weaves the *bundled* synthetic bank. It has
+#    no flag to point it at another silo directory, so building the
+#    multi-vertical fixture above does not change what `verify` weaves.
 python -m silos verify --out-dir out/mv_run
-#     (uses out/fixtures_mv as the silos dir; see --help)
 
 # 3. Turn the weave into SFT examples.
 python -m silos train dataset \
@@ -93,12 +100,10 @@ python -m silos train merge \
 ```
 
 The merge step requires the trained base model to be present on
-the GPU host. The quantise step shells out to
-`llama.cpp/convert_hf_to_gguf.py` and `llama-quantize`; if
-neither is found in the common locations (`./vendor/llama.cpp`,
-`~/llama.cpp`, `/opt/llama.cpp`, `C:/llama.cpp`) the command
-prints a helpful message and leaves the merged HF model on disk
-for manual conversion.
+the GPU host. The quantise step is pure Python: it calls
+`silos/slm/train/hf2gguf.py` (`convert_hf_to_gguf`), which uses the
+`gguf` package. **No `llama-quantize` binary and no `llama.cpp`
+checkout are involved** (`silos/slm/train/merge.py:12`).
 
 ## 6. Slimming options
 
@@ -119,25 +124,33 @@ losing as much quality.
 ## 7. Wire SILOS to the local server
 
 ```bash
-export SILOS_LLM_URL=http://127.0.0.1:8080
+export SILOS_LLM_MODEL_PATH=out/train/silos-slm-Q4_K_M.gguf
 export SILOS_LLM_MODEL=OpenEuroLLM-1B-Instruct
-llama-server -m out/train/silos-slm-Q4_K_M.gguf \
-    --host 127.0.0.1 --port 8080 -c 2048 -n 80
+python -m silos weave --with-llm
 ```
 
-The orchestrator now calls `SemanticWorker.evidence()` for every
-`CANDIDATE_LIKELY` pair. Set `SILOS_LLM_DISABLED=1` to disable
-the LLM and fall back to algorithmic promotion only.
+There is nothing to start: the reasoner loads the GGUF in-process.
+`SILOS_LLM_MODEL_PATH` is the variable the code actually reads
+(`silos/slm/reasoner.py:421`); `SILOS_LLM_URL` is read by nothing.
+
+The orchestrator calls `SemanticWorker.evidence()` for every
+`CANDIDATE_LIKELY` pair **only when the LLM is opted in** — either
+`--with-llm` on the command or `SILOS_LLM_ENABLED=1` in the
+environment. It is off by default, precisely so a run does not depend
+on whether a GGUF happens to be on disk. Set `SILOS_LLM_DISABLED=1`
+to force the algorithmic path even when opted in.
 
 ## 8. Operational guarantees
 
-- **Air-gap safe**: the reasoner client uses `urllib` so it
-  inherits the `socket.create_connection` air-gap guard.
+- **Air-gap safe**: the reasoner is in-process, so it never opens a socket to
+  reach a model server. It does not use `urllib` (nothing under `silos/slm/`
+  imports it) — it inherits the air-gap property by not doing network I/O at
+  all, not by being caught by the guard.
 - **No telemetry**: nothing in the training pipeline phones home.
 - **Reproducible**: the dataset builder is deterministic
   (`seed=20260301`); training randomness is controlled via
   `QLoRAConfig.seed`.
-- **Tested**: 10 unit tests cover dataset generation, balancing,
+- **Tested**: 9 unit tests in `tests/unit/test_slm_train.py` cover dataset generation, balancing,
   and the end-to-end pipeline. QLoRA training itself is
   smoke-tested on a GPU host.
 

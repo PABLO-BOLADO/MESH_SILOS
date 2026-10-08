@@ -131,8 +131,8 @@ column pairs are even worth scoring, and `evidence(left, right)` emits 0..N
 | 2 | `DistributionWorker` | `DISTRIBUTION` | medium | yes |
 | 3 | `TemporalWorker` | `TEMPORAL` | medium | yes |
 | 4 | `LateralWorker` | `PATTERN` | medium | yes (see §8.1) |
-| 5 | `StructuralWorker` | `FK_STRUCTURAL` | strong | **no** — see §8.2 |
-| 6 | `EmbeddingWorker` | `EMBEDDING` | medium | yes, but it is a hash (§8.3) |
+| 5 | `StructuralWorker` | `FK_STRUCTURAL` | strong | yes — **21 records** measured; §8.2 is stale |
+| 6 | `EmbeddingWorker` | `EMBEDDING` | medium | **no — inert and out of `DEFAULT_WORKERS` since 0.8.36** (§8.3) |
 | 7 | `SemanticWorker` | `SEMANTIC` | medium (LLM) | only when the reasoner is enabled |
 | 8 | `ValueOverlapWorker` | `VALUE_OVERLAP` / `VALUE_DISJOINT` | strong / **negative** | yes |
 | 9 | `FrameworkWorker` | `FRAMEWORK_GUIDED` | strong | only when `data/intake/framework.yml` exists |
@@ -288,29 +288,46 @@ all pairs and inflated the `medium_count >= 2` threshold.
 promotion-count improvement caused by `LateralWorker` is an artefact, not
 signal.
 
-### 8.2 `FK_STRUCTURAL` can never fire
+### 8.2 ~~`FK_STRUCTURAL` can never fire~~ — **fixed in v0.7.4**
 
+*(Kept because the shape of the bug is worth remembering.)*
 `StructuralWorker.evidence()` requires `left.extras["bloom"]` and
-`right.extras["bloom"]` (`structural_worker.py:85-90`) and returns early without
-them. Its comment says "the orchestrator pre-computes them and stashes them in
-extras". **The orchestrator does not.** A grep for `bloom` across the repository
-finds it only in `structural_worker.py`, its tests, and one orchestrator
-docstring sentence — there is no pre-pass. The `StructuralWorker` therefore
-emits nothing at all in the pipeline.
+`right.extras["bloom"]` and returns early without them, on the strength of a
+comment claiming the orchestrator pre-computed them. The orchestrator did not:
+the pre-pass was never written, so the worker emitted nothing.
 
-This matters beyond tidiness: `FK_STRUCTURAL` is in `STRONG_EVIDENCE`, and
-`silos/outputs/real_artefacts.py:219` gates `fk_candidates.csv` on
-`FK_STRUCTURAL` or `IDENTIFIER` — so that CSV is, in practice, being produced
-by the identifier path alone.
+The pre-pass exists now — `silos/matching/orchestrator.py:136-152` sketches
+identifier-like columns with real cardinality (`_BLOOM_CTYPES`,
+`_BLOOM_MIN_DISTINCT = 5`) and `_attach_bloom_sketch` (`:357-384`) populates
+`meta.extras["bloom"]`. **Measured on the bundled synthetic bank: 21
+`FK_STRUCTURAL` records** from `structural_worker_v1`, and `fk_candidates.csv`
+is no longer produced by the identifier path alone.
 
-### 8.3 `EmbeddingWorker` is a hash, not an embedding
+The lesson that still applies: a comment asserting that a collaborator
+pre-computes something is not evidence that it does. Measure it.
 
-`silos/matching/workers/embedding_worker.py` computes a 64-dimensional vector
+### 8.3 `EmbeddingWorker` is a hash, not an embedding — and is now inert
+
+`silos/matching/workers/embedding_worker.py` computed a 64-dimensional vector
 by SHA-256 hashing each token and comparing by cosine similarity. The
-docstring calls it "BGE-M3 semantic similarity" and the rationale admits the
+docstring called it "BGE-M3 semantic similarity" and the rationale admitted the
 model "ships in 0.2" — it did not; 0.2 shipped long ago. Cosine similarity of
-hashed tokens approximates *string* similarity, not meaning. The `EMBEDDING`
-medium evidence should not be read as semantic.
+hashed tokens approximates *string* similarity, not meaning.
+
+**As of 0.8.36 it is worse than useless: it is out of `DEFAULT_WORKERS` and
+`EmbeddingWorker().enabled` is `False`.** Measured: on a six-silo weave it
+produced 24 records with median cosine `1.000000`, 2 distinct values and 23 of
+them exactly 1.0 — 22 of the 24 pairs held *identical sampled value sets*,
+which is `ValueOverlapWorker`'s job computed worse — and it was 1.35 s of a
+2.18 s profile. `verify` went 0.574 s → 0.203 s (2.83x) with verdicts
+identical. The module is kept importable as the seam for a real model, and
+`tests/unit/test_embedding_worker.py` pins the inert behaviour so a relabel
+cannot creep back in. `silos/core.py:162` still declares `EMBEDDING` with the
+comment "inert: no worker emits this".
+
+So: `EMBEDDING` is a declared evidence type that nothing emits. That is the
+same defect shape as §8.1, and it is unresolved — `LATERAL_2HOP` was deleted
+for exactly this reason in 0.7.5.
 
 ### 8.4 The golden set is still circular
 
@@ -327,16 +344,23 @@ pipeline's own output, so **F1 is 1.0 by construction** and stays 1.0 even if
 the matching logic is broken. Do not quote the shipped F1 as an accuracy
 figure until this is fixed.
 
-### 8.5 Compliance controls that cannot fail
+### 8.5 ~~Compliance controls that cannot fail~~ — **closed in v0.7.5**
 
-- `silos/compliance/readiness.py:166` — the ENS `no_data_movement` control is a
-  hardcoded `True`. It always passes, so it asserts nothing.
-- `silos/compliance/readiness.py:172-173` — the LOPDGDD score is the *same
-  expression* as the GDPR score, over the same control list. The two
-  regulations are not separately assessed; they cannot diverge.
-- By contrast, the rest of the module is honest: `_score` returns `0.0` when
-  there are no controls instead of a flattering default
-  (`readiness.py:1-21`).
+*(Kept because the failure mode is the interesting part.)*
+
+- ~~the ENS `no_data_movement` control is a hardcoded `True`~~ — it was. It is
+  now appended with `passed=False` and a "NOT ASSESSED" reason
+  (`readiness.py:314-326`), because nothing in `assess()` observes whether
+  silo data was copied anywhere. A control that is not assessed is excluded
+  from the denominator rather than counted as a pass.
+- ~~the LOPDGDD score is the same expression as the GDPR score~~ — it was
+  (`_score([x for x in c if x.key.startswith("rgpd.")])`). It now scores
+  `lopdgdd.*` controls (`readiness.py:333`) and the module ships
+  `lopdgdd.security_measures` as explicitly not assessed, so the two
+  frameworks can diverge and currently do.
+- The rest of the module is honest: `_score` returns `0.0` when there are no
+  assessed controls, instead of a flattering default, and filters on
+  `c.assessed` so an unmeasured control can never count as a pass.
 
 ### 8.6 Evidence records contain real values
 
@@ -344,15 +368,27 @@ figure until this is fixed.
 `silos/profilers/stats.py:41-44` — the docstring states plainly that
 "email-class columns are *not* redacted here". Values then flow into evidence:
 
-- `ValueOverlapWorker` puts up to three real shared values in
-  `extras["examples"]` (`value_overlap_worker.py:272`).
-- `IdentifierWorker` embeds a raw sample value in the free-text `rationale`
-  (`identifier_worker.py:62-63`).
+- `ValueOverlapWorker` used to put real shared values in `extras["examples"]`;
+  it now publishes `extras["shared_digests"]` — truncated SHA-256 digests —
+  plus counts. Measured `extras` keys on a real record: `jaccard`,
+  `shared_count`, `shared_digests`, `union_count`. No `"examples"` key exists
+  anywhere in `silos/matching/workers/`.
+- `IdentifierWorker` used to embed a raw sample value in the free-text
+  `rationale`; the rationale now ends "Values themselves are deliberately not
+  quoted: an artefact carries this text to the compliance officer".
 
-Verified by running `silos verify` on the synthetic fixture: **`weave.json`
-contains 38 raw email-shaped strings.** On synthetic data this is fine; on a
-real estate `weave.json` is personal data, and it is the file you are most
-likely to hand to an auditor. Nothing re-hashes or redacts it on the way out.
+**Measured on the bundled synthetic fixture at 0.8.37: `weave.json` contains
+zero email-shaped strings (`@` count = 0).** This section was written before
+the leak was closed; the code now says so in its own comments
+(`identifier_worker.py:58-66`: "This used to render
+`signature.sample_values[0]` into the rationale ... Values themselves are
+deliberately not quoted").
+
+What the artefacts carry instead is *shape*: `VALUE_OVERLAP` publishes
+`shared_digests` (16-hex-char digests, `value_overlap_worker.py`) rather than
+the values, and `IDENTIFIER` publishes `left_pii`, `ctype` and
+`left_value_length`. The redaction is real; the claim that `weave.json` is a
+file full of your customers' email addresses is no longer true.
 
 Note that the source comment is wrong about this: `stats.py:43-44` justifies
 leaving values in the signature by arguing "the orchestrator never sees the

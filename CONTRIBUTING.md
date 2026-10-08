@@ -28,7 +28,7 @@ python -m venv .venv
 
 `make venv` does the same thing and prefers `uv` when it is on the `PATH`.
 
-The extras are deliberately split (`pyproject.toml:53-127`):
+The extras are deliberately split (`pyproject.toml:68-168`):
 
 | Extra | Installs | Why it is separate |
 |---|---|---|
@@ -40,7 +40,7 @@ The extras are deliberately split (`pyproject.toml:53-127`):
 
 `[all]` **deliberately excludes two things**, because including either makes
 `pip install "silos[all] @ git+https://github.com/PABLO-BOLADO/SILOS"` fail on
-a clean machine (`pyproject.toml:109-118`):
+a clean machine (`pyproject.toml:145-158`):
 
 - `train` — GPU-only authoring path.
 - `llama-cpp-python` — publishes no wheels, so pip compiles from source and
@@ -108,6 +108,14 @@ python tools/_verify_audit_chain.py   # weave.json audit hash chain is intact
 python tools/_verify_wheel_install.py # the built wheel imports and runs outside the checkout
 ```
 
+`_verify_csp.py` compares `backend/csp_hashes.json` against a **built**
+`frontend/out/`. If you have not run `make frontend` (or the build is older
+than the checked-in hashes) it exits 1 and tells you to regenerate with
+`python tools/csp_hashes.py --out-dir frontend/out --write backend/csp_hashes.json`.
+That is the gate working, not a defect. `_verify_wheel_install.py` needs `pip`
+in the driving interpreter — a `uv`-created `.venv` has none, and it fails
+with `No module named pip`; run it from an interpreter that has pip.
+
 `tools/ci.py` runs them in the same order it releases in. If you change the CSP
 policy, the frontend build, the audit format or the packaging, run all four —
 those are exactly the four things they exist to catch.
@@ -129,9 +137,14 @@ Ruff is the only linter, configured in `pyproject.toml`:
   hurts the failure message more than it helps the line length.
 
 ```bash
-.venv/Scripts/python -m ruff check .
-.venv/Scripts/python -m ruff format --check .
+.venv/Scripts/python -m ruff check .      # the whole gate
 ```
+
+`ruff format` is **not** part of the gate and must not be run over the tree.
+It was withdrawn in 0.8.37: it was red on 66 files, reformatting them buried
+a security fix in ~1400 unrelated lines, and it moves lines, which
+invalidated 29 `file:line` citations at once. This project lints; it does not
+reformat. See `tools/ci.py:step_lint`.
 
 ### The per-file-ignores are load-bearing
 
@@ -142,12 +155,12 @@ Each one exists because of a specific reason. Do not "clean them up" casually.
 | `silos/cli.py` | `E402` | The air-gap socket guard is installed **before** anything that could open a socket. The late imports are the security mechanism working. Moving them up silently defeats the guard. |
 | `silos/launcher.py` | `E402` | Resolves the FastAPI app lazily so a module reload cannot desynchronise the mounted routes. |
 | `silos/connectors/sqlalchemy_connector.py` | `E402` | Optional dependency imported inside `try/except`, so a missing driver degrades to "this scheme is unavailable" instead of breaking the whole connector package. |
-| `backend/auth.py` | `E501`, `E501` | The role matrix is a Markdown table in the docstring, and a test asserts it matches `render_role_matrix_doc()` byte for byte. Reflowing it breaks the test *and* the table. |
+| `backend/auth.py` | `E501` | The role matrix is a Markdown table in the docstring, and a test asserts it matches `render_role_matrix_doc()` byte for byte. Reflowing it breaks the test *and* the table. |
 | `silos/compliance/generators.py` | `E501` | Markdown control tables written into the compliance report. Wrapping a cell misaligns the rendered table. |
 | `silos/profilers/cache.py` | `E501` | One long SQL statement; splitting it obscures the query. |
 | `silos/viz/map_html.py` | `E501` | Generated HTML/JS where line breaks change behaviour. |
 | `tools/_*.py` | `E402`, `F401` | Glue scripts legitimately import late; `F401` is how they pull CLI arguments out of `tools/`. |
-| `tools/*` | `PLW1510`, `S603`, `S607` | These scripts legitimately `subprocess.run` their own sibling tools. |
+| `tools/*` | `PLW1510`, `S603`, `S607` | These scripts legitimately `subprocess.run` their own sibling tools. Note these three codes are not in `select = ["F", "E", "I", "B"]`, so today they are inert; they are kept as a declaration of intent for a future widening of `select`. |
 
 ---
 
@@ -258,7 +271,7 @@ good the rest of it is.
 
 ### 7.1 No `unsafe-inline` in the CSP
 
-`tools/_verify_csp.py:100-101` fails the build if `unsafe-inline` appears in the
+`tools/_verify_csp.py:99-100` fails the build if `unsafe-inline` appears in the
 script-src directive. This is not pedantry: the CSP is the control that stops a
 malicious cell value from becoming JavaScript in the map page. `unsafe-inline`
 would hand that back. If you need a script or style that CSP rejects, the fix
