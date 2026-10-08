@@ -118,18 +118,43 @@ class SignedAuditLog(AuditLog):
         self._prev_hash = h
         return h
 
-    def verify(self) -> tuple[bool, int]:
-        """Re-verify every entry.
+    def verify(self, expected_pub: str | bytes | None = None) -> tuple[bool, int]:
+        """Re-verify every entry, optionally against a trust anchor.
 
         Returns ``(ok, entry_count)``.
 
-        ``entry_count`` counts **entries**, not physical lines — a signed
-        entry occupies two of them — and it counts every entry in the
-        file, i.e. the whole chain including every earlier run that
-        wrote to this path. ``append`` is append-only by design: this
-        log is a chain of custody, so a second ``silos verify`` into the
-        same ``--out`` adds entries rather than replacing them, and
-        deliberately so — truncating it would delete signed decisions
+        ``expected_pub`` is the **trust anchor**: pass the public key the
+        chain is supposed to have been signed with, and an entry signed by
+        any other key is rejected outright.
+
+        v0.8.36: this used to read ``record["pub"]`` out of the record it
+        was verifying, which made it useless as a custody control. An
+        attacker with write access could re-sign every entry with their
+        own Ed25519 key, rewrite every decision, put their key in ``pub``,
+        and ``verify()`` returned ``(True, n)``. A security audit
+        demonstrated it: every decision flipped to REJECT, re-signed,
+        ``(True, 3)``. The compliance generator publishes this check as an
+        ENS integrity control, so the artefact's central "custody verified"
+        claim was false.
+
+        Pinning ``SILOS_AUDIT_PRIVATE_KEY_PEM`` did not help before,
+        because nothing compared against it. It helps now.
+
+        **Without an anchor this is internal consistency, not custody.**
+        The default key is generated per process, so by default nobody
+        outside the process holds the matching public key and "verifies"
+        means "nobody re-signed it inconsistently". That is a real check
+        and worth having; it is not a claim an outsider cannot forge.
+        Callers that publish the result must say which they got, which is
+        what :func:`is_anchored` answers.
+
+        ``entry_count`` counts **entries**, not physical lines - a signed
+        entry occupies two of them - and it counts every entry in the
+        file, i.e. the whole chain including every earlier run that wrote
+        to this path. ``append`` is append-only by design: this log is a
+        chain of custody, so a second ``silos verify`` into the same
+        ``--out`` adds entries rather than replacing them, and
+        deliberately so - truncating it would delete signed decisions
         from the record.
 
         That makes this count the wrong number to publish as "what this
@@ -139,13 +164,12 @@ class SignedAuditLog(AuditLog):
         label the total or report their own delta instead. See
         ``silos/compliance/readiness.py`` for the published scope.
         """
+        want = expected_pub.hex() if isinstance(expected_pub, bytes) else expected_pub
         prev = "0" * 64
         n = 0
-        # Read the file as one logical block and split on ``\\n\\n``
-        # boundaries — every entry occupies two physical lines.
+        # Read the file as one logical block and split on blank-line
+        # boundaries - every entry occupies two physical lines.
         text = self._path.read_text(encoding="utf-8")
-        # Strip trailing whitespace and split by double newline OR by
-        # counting physical lines (json + sig).
         for block in _iter_entries(text):
             n += 1
             json_part, sig_hex = block
@@ -153,14 +177,32 @@ class SignedAuditLog(AuditLog):
                 record = json.loads(json_part)
                 if record.get("prev") != prev:
                     return False, n
-                pub = Ed25519PublicKey.from_public_bytes(bytes.fromhex(record["pub"]))
+                record_pub = record["pub"]
+                # The anchor. Without it a re-signed chain verifies.
+                if want is not None and record_pub != want:
+                    return False, n
+                pub = Ed25519PublicKey.from_public_bytes(bytes.fromhex(record_pub))
                 pub.verify(bytes.fromhex(sig_hex), json_part.encode("utf-8"))
             except (InvalidSignature, KeyError, ValueError):
                 return False, n
-            # The chain hash includes the signature too — so re-signing
-            # a tampered record would break the chain.
+            # The chain recipe, unchanged: the next entry's ``prev`` is the
+            # sha256 of this entry's json plus its signature hex, so
+            # re-signing a tampered record breaks the chain.
             prev = hashlib.sha256((json_part + "\n" + sig_hex).encode("utf-8")).hexdigest()
         return True, n
+
+    def is_anchored(self) -> bool:
+        """True when a public key to anchor against is configured.
+
+        ``$SILOS_AUDIT_PUBLIC_KEY_HEX`` is the explicit anchor. Without it
+        the chain is still tamper-*evident* - flipping a byte without
+        re-signing breaks it - but not tamper-*proof*: whoever can write
+        the file can re-sign it. Reports must say which of the two they
+        have before publishing "custody verified".
+        """
+        import os
+
+        return bool(os.environ.get("SILOS_AUDIT_PUBLIC_KEY_HEX", "").strip())
 
 
 def _iter_entries(text: str):

@@ -331,15 +331,44 @@ def _signed_audit_facts(out_dir: Path) -> dict[str, Any]:
             "path": None,
         }
     try:
+        import os as _os
+
         from .signed_audit_log import SignedAuditLog
 
-        ok, n = SignedAuditLog(log_path).verify()
+        log = SignedAuditLog(log_path)
+        # v0.8.36: verify against the configured anchor when there is
+        # one. Previously the check read the public key out of the record
+        # it was verifying, so a fully re-signed chain reported "verified"
+        # -- and this is the block that publishes the ENS integrity
+        # control. With no anchor configured the result is genuine
+        # internal consistency but NOT proof of custody, and the status
+        # says so rather than implying otherwise.
+        anchor = _os.environ.get("SILOS_AUDIT_PUBLIC_KEY_HEX", "").strip() or None
+        ok, n = log.verify(expected_pub=anchor)
+        anchored = bool(anchor)
+        if not ok:
+            status, detail = "BROKEN CHAIN", (
+                f"{n} entr{'y' if n == 1 else 'ies'}; signature + hash chain "
+                f"did NOT verify" + ("" if anchored else " (no anchor configured)")
+            )
+        elif anchored:
+            status, detail = "verified (anchored)", (
+                f"{n} entr{'y' if n == 1 else 'ies'}; signature + hash chain "
+                f"verified against the pinned public key"
+            )
+        else:
+            status, detail = "verified (self-consistent only)", (
+                f"{n} entr{'y' if n == 1 else 'ies'}; internal consistency "
+                f"verified, but NO anchor: whoever can write this file can "
+                f"re-sign it. Set SILOS_AUDIT_PUBLIC_KEY_HEX to make this "
+                f"a custody claim."
+            )
         return {
-            "status": "verified" if ok else "BROKEN CHAIN",
-            "detail": f"{n} entr{'y' if n == 1 else 'ies'}; signature + hash "
-                      f"chain {'verified' if ok else 'did NOT verify'}",
+            "status": status,
+            "detail": detail,
             "entries": n,
             "chain_intact": bool(ok),
+            "anchored": anchored,
             "path": str(log_path),
         }
     except Exception as exc:  # noqa: BLE001

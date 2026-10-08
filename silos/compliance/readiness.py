@@ -154,7 +154,8 @@ _CHAIN_SCOPE = (
 def assess(pairs: list[Any], *, pii_flags: int = 0,
            excluded: int = 0, reduced: int = 0,
            audit_entries: int = 0,
-           audit_chain_intact: bool = False) -> Readiness:
+           audit_chain_intact: bool = False,
+           audit_chain_anchored: bool = False) -> Readiness:
     """Score one run against the four frameworks SILOS maps to.
 
     ``pairs`` are the promoted pairs (MATCH + CANDIDATE_LIKELY) that
@@ -268,16 +269,45 @@ def assess(pairs: list[Any], *, pii_flags: int = 0,
     ))
 
     # -- ENS (media, high-criticality) ---------------------------------
+    #
+    # v0.8.36: this note used to say, unconditionally, "the signed audit
+    # log verifies end to end". That is the claim a security audit
+    # demolished: `verify()` read the public key out of the record it
+    # was verifying, so a chain re-signed wholesale with a foreign key
+    # reported `verified` -- and this is the control the ENS report
+    # publishes. Integrity is now a property of the ANCHOR: with
+    # SILOS_AUDIT_PUBLIC_KEY_HEX set, this is a custody claim; without
+    # it, it is internal consistency and the note says so.
+    if not audit_chain_intact:
+        _chain_detail = (
+            "The signed audit log did NOT verify. A broken chain is never "
+            "reported as compliant, and this run is not scored on it."
+        )
+    elif audit_chain_anchored:
+        _chain_detail = (
+            "The signed audit log verifies end to end against the pinned "
+            "public key, so a wholesale re-signing by anyone else would "
+            "fail. Integrity is a property of the whole chain, which is "
+            "why entries counts every run and not this one."
+        )
+    else:
+        _chain_detail = (
+            "The signed audit log is internally consistent - no record was "
+            "altered without re-signing it - but NO anchor is configured "
+            "(SILOS_AUDIT_PUBLIC_KEY_HEX is unset), so this is NOT proof of "
+            "custody: whoever can write this file can re-sign the whole "
+            "chain. The signature key is generated per process by default. "
+            "Set SILOS_AUDIT_PUBLIC_KEY_HEX to make this a custody claim."
+        )
+
     c.append(Control(
         "ens.integrity_chain",
         audit_chain_intact,
         1.5,
-        "The signed audit log verifies end to end; a broken chain is "
-        "never reported as compliant. Integrity is a property of the "
-        "whole chain, which is why entries counts every run and not "
-        "this one.",
+        _chain_detail,
         {"verified": audit_chain_intact, "entries": audit_entries,
          "entries_scope": _CHAIN_SCOPE,
+         "anchored": audit_chain_anchored,
          "promoted_this_run": n_promoted},
     ))
     # v0.7.5: `passed=True` with no evidence — a guaranteed 1.0 of free

@@ -515,12 +515,18 @@ def _readiness_for(graph, promoted_pairs: list,
 
     audit_entries = 0
     chain_intact = False
+    chain_anchored = False
     if audit_path is not None:
         try:
             from .compliance.signed_audit_log import SignedAuditLog
 
-            ok, n = SignedAuditLog(audit_path).verify()
+            # v0.8.36: verify against the pinned public key when there is
+            # one. Without it this is internal consistency only, and the
+            # readiness note says so instead of claiming custody.
+            anchor = os.environ.get("SILOS_AUDIT_PUBLIC_KEY_HEX", "").strip() or None
+            ok, n = SignedAuditLog(audit_path).verify(expected_pub=anchor)
             audit_entries, chain_intact = n, ok
+            chain_anchored = bool(anchor)
         except Exception:
             pass
 
@@ -535,6 +541,7 @@ def _readiness_for(graph, promoted_pairs: list,
         reduced=by.get("REDUCED", 0),
         audit_entries=audit_entries,
         audit_chain_intact=chain_intact,
+        audit_chain_anchored=chain_anchored,
     )
     return result.as_dict()
 
