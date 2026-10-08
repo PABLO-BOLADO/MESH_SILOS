@@ -312,7 +312,7 @@ class TestCitationAnchors(unittest.TestCase):
         ("backend_rbac", "backend/auth.py", 625, "ROLE_MATRIX"),
         ("backend_rbac", "backend/auth.py", 91, "VALID_ROLES"),
         ("in_process_metrics", "backend/observability.py", 104, "Metrics"),
-        ("knowledge_framework", "backend/app.py", 2349, "require_role"),
+        ("knowledge_framework", "backend/app.py", 2343, "save_intake"),
         ("knowledge_framework", "silos/matching/workers/framework_worker.py", 122, "entidades_criticas"),
         ("knowledge_framework", "silos/matching/workers/framework_worker.py", 264, "FRAMEWORK_GUIDED"),
         ("knowledge_framework", "silos/matching/workers/framework_worker.py", 42, "FrameworkWorker"),

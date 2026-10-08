@@ -219,14 +219,26 @@ def _verify_api_signed_log() -> tuple[bool, int, bool]:
     Measures rather than assumes: a log that does not exist yet, or that
     does not verify, reports ``verified=False``. Callers that publish the
     result must keep that distinction.
+
+    v0.8.38 (F9): this called ``verify()`` with no anchor. ``verify()``
+    takes the trust anchor as an argument and does **not** read
+    ``$SILOS_AUDIT_PUBLIC_KEY_HEX`` itself, so the configured key was
+    never compared against anything: the chain kept verifying against
+    the ``pub`` recorded inside the very record being verified, which is
+    the defect v0.8.36 removed from the CLI path. Setting the anchor in
+    the environment made ``audit_log_anchored`` flip to true while the
+    comparison it implied was still not happening. The anchor is read
+    here and passed in, matching ``_audit_log_facts()`` in
+    ``silos/compliance/generators.py``.
     """
     log = _signed_api_log()
-    anchored = log.is_anchored()
+    anchor = os.environ.get("SILOS_AUDIT_PUBLIC_KEY_HEX", "").strip() or None
+    anchored = bool(anchor)
     path = _api_audit_log_path()
     if not path.exists():
         return False, 0, anchored
     try:
-        ok, n = log.verify()
+        ok, n = log.verify(expected_pub=anchor)
     except OSError:
         return False, 0, anchored
     return ok, n, anchored
@@ -2619,9 +2631,27 @@ def _compliance_payload(project) -> dict[str, Any]:
     the chain the API actually appends to: ``verify()`` over that file,
     with the entry count and the anchor state beside it so a reader can
     tell "internally consistent" from "anchored custody".
+
+    v0.8.38 (F9): that fix stopped short. ``has_signed`` was still
+    ``signed_ok`` alone, and ``signed_ok`` is ``verify()`` *without* an
+    anchor — measured, not reasoned: re-signing the whole API chain with
+    a foreign key left ``audit_log_signed: true`` while
+    ``audit_log_anchored`` sat right beside it saying ``false``. The UI
+    renders that field as a green tick labelled "Audit log signed
+    (Ed25519)", so a reader was shown a custody claim backed only by
+    internal consistency — the precise defect v0.8.36 fixed in
+    ``silos/compliance/readiness.py``, still live in the API path.
+
+    So the field now means what its name says. ``audit_log_signed``
+    requires the anchor, and the weaker property keeps its own honest
+    name in ``audit_log_chain_intact``. Nothing is hidden by the change:
+    both booleans are published side by side.
     """
     signed_ok, signed_entries, signed_anchored = _verify_api_signed_log()
-    has_signed = signed_ok
+    # "Signed" is a custody claim, so it is gated on the anchor. The
+    # unanchored case is still reported, under a name that does not
+    # over-read it.
+    has_signed = signed_ok and signed_anchored
     has_dpia = Path("./out/compliance/DPIA.md").exists()
     has_dpa = Path("./out/compliance/DPA.md").exists()
     has_annex = Path("./out/compliance/annex_iv.md").exists()
@@ -2638,6 +2668,7 @@ def _compliance_payload(project) -> dict[str, Any]:
         "payroll_refused": True,
         "gdpr_art9_reduced": True,
         "audit_log_signed": has_signed,
+        "audit_log_chain_intact": signed_ok,
         "audit_log_signed_entries": signed_entries,
         "audit_log_anchored": signed_anchored,
         "audit_trail": audit_trail_status(),

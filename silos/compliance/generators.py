@@ -166,7 +166,7 @@ VERIFIED_CONTROLS: dict[str, str] = {
     "knowledge_framework": (
         "`FrameworkWorker` (`silos/matching/workers/framework_worker.py:42`) "
         "reads the analyst's draft written by `POST /api/intake/save` "
-        "(`backend/app.py:2349`), resolves the `entidades_criticas` / "
+        "(`backend/app.py:2343`), resolves the `entidades_criticas` / "
         "`identificadores_esperados` map "
         "(`silos/matching/workers/framework_worker.py:122`) and emits "
         "`FRAMEWORK_GUIDED` strong evidence "
@@ -333,6 +333,7 @@ def _signed_audit_facts(out_dir: Path) -> dict[str, Any]:
                       "(expected audit.jsonl in the parent output directory)",
             "entries": 0,
             "chain_intact": None,
+            "anchored": None,
             "path": None,
         }
     try:
@@ -905,7 +906,16 @@ def write_eu_ai_act_annex_iv(
                 "topic": "Logging (automatic event logs)",
                 "automatic_logs": audit["entries"] > 0,
                 "audit_log_size": audit["entries"],
-                "audit_log_signed": audit["chain_intact"],
+                # v0.8.38: this said ``audit["chain_intact"]``, i.e.
+                # "signed" meant "self-consistent". `_audit_log_facts()`
+                # already fetched the anchor two lines above and the
+                # adjacent `evidence` string spells out "NO anchor" when
+                # there is none -- so the boolean contradicted the
+                # sentence printed beside it. Gated on the anchor now,
+                # with the weaker property published under its own name
+                # so the reader loses nothing.
+                "audit_log_signed": bool(audit["chain_intact"]) and bool(audit.get("anchored")),
+                "audit_log_chain_intact": audit["chain_intact"],
                 "evidence": (
                     f"silos/compliance/signed_audit_log.py — {audit['status']}: "
                     f"{audit['detail']}"

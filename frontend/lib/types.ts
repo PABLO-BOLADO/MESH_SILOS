@@ -90,6 +90,14 @@ export interface ComplianceReadiness {
   payroll_refused: boolean;
   gdpr_art9_reduced: boolean;
   audit_log_signed: boolean;
+  /**
+   * The chain verifies against its own records but no external trust
+   * anchor is pinned. This is weaker than `audit_log_signed` and is
+   * published separately so the UI cannot present it as custody.
+   */
+  audit_log_chain_intact: boolean;
+  audit_log_signed_entries: number;
+  audit_log_anchored: boolean;
   air_gap_enforced: boolean;
   sbom_present: boolean;
   chain_of_custody_present: boolean;

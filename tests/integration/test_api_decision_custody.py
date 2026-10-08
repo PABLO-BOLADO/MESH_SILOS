@@ -45,6 +45,27 @@ pytest.importorskip("httpx", reason="httpx not installed")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
+# Only for building test keys; ``cryptography`` is a hard dependency of
+# ``signed_audit_log.py`` so it is present wherever that module imports.
+from cryptography.hazmat.primitives import serialization  # noqa: E402
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey  # noqa: E402
+
+
+def _pem(key: Ed25519PrivateKey) -> str:
+    return key.private_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PrivateFormat.PKCS8,
+        encryption_algorithm=serialization.NoEncryption(),
+    ).decode("ascii")
+
+
+def _pub_hex(key: Ed25519PrivateKey) -> str:
+    """Raw 32-byte public key, hex -- the form the anchor env var takes."""
+    return key.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PublicFormat.Raw,
+    ).hex()
+
 # ``backend.app`` is imported *inside the sandbox fixture*, not here.
 #
 # This module sorts first alphabetically in tests/integration, and several
@@ -298,15 +319,83 @@ class TestCompliancePayloadIsMeasured:
         assert payload["audit_log_signed_entries"] == 0
         assert payload["audit_trail"]["durable"] is False
 
-    def test_audit_log_signed_is_true_only_after_it_verifies(self, client):
+    def test_signed_means_anchored_not_merely_self_consistent(self, client, monkeypatch):
+        """``audit_log_signed`` must not be true on internal consistency alone.
+
+        The chain in a default run verifies against itself: every record
+        carries the public key that signed it, so ``verify()`` compares
+        each entry against a key taken from the record being verified.
+        Publishing that as "signed" is the defect v0.8.36 fixed on the
+        CLI path and left live here — and the UI draws this field as a
+        green tick labelled "signed (Ed25519)".
+        """
+        monkeypatch.delenv("SILOS_AUDIT_PUBLIC_KEY_HEX", raising=False)
+        monkeypatch.delenv("SILOS_AUDIT_PRIVATE_KEY_PEM", raising=False)
         token = _login(client, *REVIEWER)
         client.post("/api/review", json=REVIEW, headers=_bearer(token))
         payload = client.get("/api/compliance", headers=_bearer(token)).json()
+
+        assert payload["audit_log_chain_intact"] is True, (
+            "precondition: an unanchored chain is still internally consistent"
+        )
+        assert payload["audit_log_anchored"] is False
+        assert payload["audit_log_signed"] is False, (
+            "the API published a custody claim with no trust anchor pinned"
+        )
+        assert payload["audit_log_signed_entries"] >= 1
+
+    def test_signed_is_true_once_the_anchor_is_pinned(self, client, sandbox, monkeypatch):
+        key = Ed25519PrivateKey.generate()
+        monkeypatch.setenv("SILOS_AUDIT_PRIVATE_KEY_PEM", _pem(key))
+        monkeypatch.setenv("SILOS_AUDIT_PUBLIC_KEY_HEX", _pub_hex(key))
+        # A fresh path forces `_signed_api_log()` to rebuild, so the chain
+        # is signed by the pinned key rather than a per-process ephemeral.
+        monkeypatch.setenv("SILOS_API_AUDIT_LOG", str(sandbox["root"] / "anchored.jsonl"))
+
+        token = _login(client, *REVIEWER)
+        client.post("/api/review", json=REVIEW, headers=_bearer(token))
+        payload = client.get("/api/compliance", headers=_bearer(token)).json()
+
+        assert payload["audit_log_anchored"] is True
+        assert payload["audit_log_chain_intact"] is True
         assert payload["audit_log_signed"] is True
         assert payload["audit_log_signed_entries"] >= 1
-        # Anchored state travels with it, so a reader is never told
-        # "signed" without the anchor caveat being visible.
-        assert isinstance(payload["audit_log_anchored"], bool)
+
+    def test_a_chain_resigned_with_another_key_is_not_published_as_signed(
+        self, client, sandbox, monkeypatch
+    ):
+        """The defect injection: this is what the old code got wrong.
+
+        Build a complete, internally consistent chain signed by someone
+        else, then pin *our* key as the trust anchor and ask the API
+        what it thinks. Before v0.8.38 (F9) the answer was ``signed:
+        true`` — and worse, ``anchored: true`` too, because ``verify()``
+        was called with no anchor at all and the environment variable
+        was only ever read to set that second boolean.
+        """
+        theirs = Ed25519PrivateKey.generate()
+        ours = Ed25519PrivateKey.generate()
+        foreign = sandbox["root"] / "foreign-chain.jsonl"
+
+        monkeypatch.setenv("SILOS_AUDIT_PRIVATE_KEY_PEM", _pem(theirs))
+        writer = sal.SignedAuditLog(foreign)
+        writer.append("review.decision", {"decision": "accept"})
+        writer.append("review.decision", {"decision": "accept"})
+
+        # Sanity: signed by *their* key, the chain verifies as itself.
+        assert writer.verify() == (True, 2)
+
+        monkeypatch.setenv("SILOS_AUDIT_PRIVATE_KEY_PEM", _pem(ours))
+        monkeypatch.setenv("SILOS_AUDIT_PUBLIC_KEY_HEX", _pub_hex(ours))
+        monkeypatch.setenv("SILOS_API_AUDIT_LOG", str(foreign))
+
+        token = _login(client, *REVIEWER)
+        payload = client.get("/api/compliance", headers=_bearer(token)).json()
+
+        assert payload["audit_log_anchored"] is True, "the anchor IS configured"
+        assert payload["audit_log_signed"] is False, (
+            "a chain signed by a different key must not be published as signed"
+        )
 
 
 # ---------------------------------------------------------------------------

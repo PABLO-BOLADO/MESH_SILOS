@@ -69,7 +69,14 @@ export default async function CompliancePage() {
                 <CardContent className="space-y-2 text-xs">
                   <ControlRow label="Payroll refusal enforced" ok={compliance.payroll_refused} />
                   <ControlRow label="GDPR Art. 9 reduced" ok={compliance.gdpr_art9_reduced} />
-                  <ControlRow label="Audit log signed (Ed25519)" ok={compliance.audit_log_signed} />
+                  <ControlRow
+                    label="Audit log signed AND anchored (Ed25519)"
+                    ok={compliance.audit_log_signed}
+                  />
+                  <ControlRow
+                    label="Audit log chain verifies (against the anchor when one is pinned)"
+                    ok={compliance.audit_log_chain_intact}
+                  />
                   <ControlRow label="Air-gap enforced" ok={compliance.air_gap_enforced} />
                   <ControlRow label="SBOM present per release" ok={compliance.sbom_present} />
                   <ControlRow label="Chain of custody (SHA-256)" ok={compliance.chain_of_custody_present} />
