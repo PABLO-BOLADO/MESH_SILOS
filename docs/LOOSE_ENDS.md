@@ -232,15 +232,25 @@ float rounding in `silos/core.py` remains as a second line of defence.
   repo-touching process was the obvious suspect and it did not reproduce
   under exactly that pressure.
 
-  It has been observed once and not explained. The traceback was
-  available — the 500 handler logs with `exc_info=exc` — but the sweep
-  runs with `--tb=line` and its captured log section was not preserved,
-  so the exception itself is gone. Recorded here rather than filed under
-  "flaky, ignore": if it returns, run that module alone and then the
-  whole integration directory, and capture the log. What would make it
-  a product defect rather than a test-isolation one is a shared path
-  between the rate-limit fixture and `cmd_init`'s intake directory;
-  that has not been checked.
+  It has been observed once and not explained. Since then that
+  interpreter has passed **five** full-suite runs (1322 passed each),
+  one of them deliberately run while `tools/_verify_outdir_pinning.py`
+  was executing `silos verify` in parallel — concurrency with another
+  repo-touching process was the obvious suspect and it did not reproduce
+  under exactly that pressure — and the last of them a full four-
+  interpreter sweep in which all four reported PASS, run by the same
+  harness that caught it. Five clean runs does not explain the sixth,
+  so it is not filed as fixed; it is filed as not-yet-reproduced.
+
+  The traceback was available — the 500 handler logs with
+  `exc_info=exc` — but the sweep runs with `--tb=line` and its captured
+  log section was not preserved, so the exception itself is gone.
+  Recorded here rather than under "flaky, ignore": if it returns, run
+  that module alone and then the whole integration directory, and
+  **capture the log section**, which is the part that was lost. What
+  would make it a product defect rather than a test-isolation one is a
+  shared path between the rate-limit fixture and `cmd_init`'s intake
+  directory; that has not been checked.
 
 * No screen reader was available on this host; ARIA was verified
   structurally, never by listening to it.
