@@ -14,6 +14,15 @@
 > [`ARCHITECTURE.md`](ARCHITECTURE.md) are right and this document is
 > history. What is still binding is the non-negotiable principles table and
 > the anti-slop rules.
+>
+> **On the name, since this brief is full of `silomap`.** That was a
+> placeholder the brief itself says to keep "until the user renames it"
+> (section 14), and the name has since been settled: the distribution is
+> **`silos-mesh`** -- `silos` is taken on PyPI by an unrelated Selenium
+> wrapper -- while the import name and the console script are **`silos`**.
+> So `python -m silomap` below is not a command that works; `python -m
+> silos` is, and every `silomap/` in the file tree below stands for
+> `silos/`.
 
 ---
 
