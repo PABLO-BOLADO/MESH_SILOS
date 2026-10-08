@@ -106,7 +106,7 @@ thing to tell someone sizing their handling controls.
   does not perform is worse than no field at all.
 
 Verified on the synthetic fixture after the fix: **zero** raw email
-addresses, NIFs, IBANs or phone numbers across all eleven artefacts.
+addresses, NIFs, IBANs or phone numbers across all twelve artefacts.
 
 What an artefact *does* carry is column **names** - and in a customer
 estate a name can be sensitive on its own. A column called
@@ -134,7 +134,7 @@ may read it, and whether Art. 9 columns may be profiled at all. The generated
 The reasoner is a *tie-breaker*, not a matcher. Its influence is structurally
 limited: a semantic verdict can promote an under-supported pair **only** if at
 least one non-semantic medium evidence already corroborates it
-(`silos/core.py:293-296`). A model with no algorithmic support gets no vote.
+(`silos/core.py:327-347`). A model with no algorithmic support gets no vote.
 This is deliberate — an LLM that could promote on its own would make every
 promotion non-reproducible and would arguably bring the system into scope of
 the AI Act's high-risk provisions for no measurable gain.
@@ -160,21 +160,37 @@ replacement for it.
 
 **No. Not yet, and you should be suspicious of any mapping tool that says 100%.**
 
-The number is circular. The golden set is *derived from the pipeline's own
-evidence* — `build_golden_set` reads `VALUE_OVERLAP` / `FK_STRUCTURAL` to decide
-what the truth is (`tools/golden_set.py:178-183`), and that is then used to
-score the pipeline that produced it. The rule against this is written down
-(`tools/golden_set.py:76-102`); the implementation does not follow it yet.
+The number is circular, and both paths are. `derive_truth_from_evidence`
+labels a pair from `VALUE_OVERLAP` / `VALUE_DISJOINT`
+(`tools/golden_set.py:125-126`); `build_golden_set` reads `VALUE_OVERLAP` /
+`FK_STRUCTURAL` (`tools/golden_set.py:189`). That label is then used to score
+the pipeline that produced it.
 
-The practical consequence: **the F1 will stay 1.0 even if the matching logic is
-completely broken.** A self-scoring ruler is not evidence of accuracy. Do not
-quote the shipped F1 to a stakeholder.
+What this costs you is not what you would guess. Measured by suppressing
+`ValueOverlapWorker`'s evidence entirely: **the F1 does not sit at a
+flattering 1.0 — it disappears.** On `public_data` the labelled set fell from
+148 pairs to 147 and on `synthetic_bank` from 46 to 23, with the lost ground
+truth matching the suppressed evidence 1:1 in both. The reference moves
+with the prediction, so breaking the matcher deletes the ruler instead of
+failing it.
+
+Two further things before you quote any of this: on `public_data` the
+positive class is a **single** pair, so its F1 of 1.0 is one instance and not
+a measurement. And `tools/golden_set.py` used to carry a docstring promising
+that truth came from a fixture manifest and that the function returned an
+empty set without one; no such manifest branch exists in the code. That
+docstring is corrected as of v0.8.38 — it is worth knowing it was wrong, since
+it is the kind of claim that survives review because it reads like a fix
+rather than a promise.
+
+Treat the shipped F1 as a regression signal between two runs of the same
+code. Never as evidence of matching quality.
 
 What you can rely on instead:
 
 - **The veto works, and it is tested.** `VALUE_DISJOINT` demonstrably blocks
   promotion of shape-identical, value-disjoint columns
-  (`silos/core.py:301-311`). This is the property that makes false positives
+  (`silos/core.py:316-325`). This is the property that makes false positives
   less likely, and you can see it in `weave.json`.
 - **Your own review.** Run it, look at `CANDIDATE_LIKELY`, and check the
   evidence by hand. That is the only accuracy measurement that means anything
@@ -192,7 +208,7 @@ SILOS separates *proposing* from *accepting*, and records who did which.
 - `golden_records.csv` is the reviewable subset — pairs a human has decided on.
 - `POST /api/review` persists a decision and writes it to the audit log **with
   the reviewer's identity**, not just that something happened
-  (`backend/app.py:1439-1461`).
+  (`backend/app.py:2156-2195`).
 - **Engineers are excluded from that endpoint on purpose.** They build the
   candidate pairs, so letting them accept or reject them would defeat the
   separation of duties the audit trail exists to evidence. `steward` and
@@ -203,6 +219,33 @@ The audit log is hash-chained and Ed25519-signed, and
 *"who decided these two columns are the same customer?"* is a signature-backed
 record, not a hunch.
 
+One qualification, because "signature-backed" is worth two different things
+depending on one setting. The signing key is generated per process by
+default, so the signature proves nobody re-signed the log inconsistently —
+tamper-*evident*. Pin `$SILOS_AUDIT_PUBLIC_KEY_HEX` to a key you hold and it
+becomes tamper-*proof* for anyone who does not have that key: a wholesale
+re-signing fails verification. Without the pin, whoever can write the file
+can re-sign the whole chain. The report prints which of the two you have;
+it does not silently take the stronger reading.
+
+One qualification, because "signature-backed" is worth two different things
+depending on one setting. The signing key is generated per process by
+default, so the signature proves nobody re-signed the log inconsistently —
+tamper-*evident*. Pin `$SILOS_AUDIT_PUBLIC_KEY_HEX` to a key you hold and it
+becomes tamper-*proof* for anyone who does not have that key: a wholesale
+re-signing fails verification. Without the pin, whoever can write the file
+can re-sign the whole chain. The report prints which of the two you have;
+it does not silently take the stronger reading.
+
+One qualification, because "signature-backed" is worth two different things
+depending on one setting. The signing key is generated per process by
+default, so the signature proves nobody re-signed the log inconsistently —
+tamper-*evident*. Pin `$SILOS_AUDIT_PUBLIC_KEY_HEX` to a key you hold and it
+becomes tamper-*proof* for anyone who does not have that key: a wholesale
+re-signing fails verification. Without the pin, whoever can write the file
+can re-sign the whole chain. The report prints which of the two you have;
+it does not silently take the stronger reading.
+
 ---
 
 ## 7. Can I run this in an air-gapped environment?
@@ -210,9 +253,9 @@ record, not a hunch.
 Yes — that is the primary use case.
 
 The socket guard is installed at import time, before any other `silos` import,
-and blocks `socket.create_connection`, `socket.getaddrinfo`, `socket.connect`
-and `socket.connect_ex` (`silos/security/air_gap.py`, installed at
-`backend/app.py:92-95`).
+and blocks `socket.create_connection`, `socket.getaddrinfo`, `socket.connect`, `socket.connect_ex`,
+`socket.sendto` and `socket.sendmsg` (`silos/security/air_gap.py`, installed at
+`backend/app.py:99-102`).
 
 Three caveats, stated plainly:
 
@@ -223,7 +266,7 @@ Three caveats, stated plainly:
 2. **`probe()` is a containment test, not a status flag.** It performs a real
    DNS resolution and a real socket connect and expects them to be refused, so
    the compliance report cannot say "compliant" while the control is broken.
-3. **The tests run with `SILOS_ALLOW_NETWORK=1`** (`scripts/run_tests.py:24`),
+3. **The tests run with `SILOS_ALLOW_NETWORK=1`** (`scripts/run_tests.py:49`),
    because pyarrow and the sqlite drivers may open sockets internally. Your
    production run does not.
 

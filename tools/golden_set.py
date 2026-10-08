@@ -74,31 +74,42 @@ _ENUM_CARDINALITY = 32
 
 
 def derive_truth_from_evidence(pairs: list[dict]) -> list[GoldenPair]:
-    """Derive ground truth from the *data*, not from the pipeline's decision.
+    """Derive ground truth from the pipeline's own evidence.
 
-    **v0.6.1 — this function was circular and its F1 was meaningless.**
+    **Read the measurement before the number: this benchmark is circular,
+    and this docstring used to hide it.**
 
-    The previous version labelled a pair ``match`` iff the pipeline had
-    emitted ``VALUE_OVERLAP`` above threshold, and ``VALUE_OVERLAP`` is
-    in ``STRONG_EVIDENCE``, so the promotion is MATCH *by construction*.
-    It labelled ``non_match`` iff the pipeline emitted ``VALUE_DISJOINT``,
-    which blocks promotion *by construction*. Every true positive and
-    every true negative was therefore true by definition, and the
-    reported F1 was 1.0 no matter how good the matcher actually was.
+    Until v0.8.38 this docstring claimed the opposite. It described a v0.6.1
+    fix in which truth is read from a fixture manifest (``golden.json``),
+    that the pipeline's evidence is "never consulted", and that the function
+    returns an empty set when no manifest exists. None of that is in this
+    function. The code below opens no manifest -- there is no manifest
+    branch, and no ``golden.json`` ships with the fixtures -- and it labels
+    a pair from ``VALUE_OVERLAP`` and ``VALUE_DISJOINT``, which is exactly
+    the circularity the old text claimed to have removed. A reader checking
+    the claim against the code would have found prose where the mechanism
+    was supposed to be.
 
-    The fix: truth is now derived from the **fixture manifest**, which is
-    written by the fixture generator and knows which column pairs were
-    built to model the same entity. The pipeline's evidence is never
-    consulted.
+    What the circularity does to the number, measured 2026-10-08 by
+    suppressing ``ValueOverlapWorker``'s evidence entirely:
 
-    If no manifest is available the function returns an empty set, so
-    the caller reports "no ground truth" instead of a flattering number.
+    ==================  =====================  ============
+    fixture              labelled pairs, before   after
+    ==================  =====================  ============
+    public_data          148 (1 match)         147 (0 matches), F1 -> None
+    synthetic_bank        46 (23 matches)        23 (0 matches), F1 -> None
+    ==================  =====================  ============
 
-    Manifest format (``golden.json`` inside the fixture directory)::
+    Broken pairs lost to lost ground truth were 1:1 in both fixtures. So the
+    F1 does not stay a flattering 1.0 when the matcher breaks -- it
+    disappears, because the reference moves with the prediction. That is
+    worse than a stable number: it looks like a result rather than the
+    absence of one. And on ``public_data`` the positive class is a single
+    pair, so an F1 of 1.0 there is one instance, not a measurement.
 
-        {"expected_matches": [
-            {"left": "bank_a.dni", "right": "crm.nif", "why": "..."}
-        ]}
+    Use it to compare two runs of the *same* code, never as evidence of
+    matching quality. ``build_golden_set`` is the older, equivalent path and
+    produces the same labels.
     """
     golden: list[GoldenPair] = []
     seen: set[frozenset[str]] = set()

@@ -3,9 +3,11 @@
 ## Local-first
 
 `silos` makes no outbound network connections. The canonical guard in
-`silos/security/air_gap.py` patches four socket entry points —
+`silos/security/air_gap.py` patches every egress entry point it can —
 `socket.create_connection`, `socket.socket.connect`,
-`socket.socket.connect_ex` and `socket.getaddrinfo` — and raises
+`socket.socket.connect_ex`, `socket.socket.sendto` (the UDP transmit
+path), `socket.getaddrinfo`, and `socket.socket.sendmsg` where the
+platform defines it (Windows does not) — and raises
 `AirGapViolation` on any attempt. It is installed by importing
 `silos.cli`, before any module that could open a socket is loaded.
 
@@ -32,6 +34,13 @@ wider than it is.** `socket.gethostbyname`, `gethostbyname_ex`,
 `status()` report them so the gap is visible rather than implied away.
 `socket.connect_ex` is patched but cannot be probed behaviourally — it
 signals refusal by returning an errno — so it is verified structurally.
+`socket.socket.sendmsg` is patched where the platform defines it and is
+absent on Windows, so on this platform it is a structural fact and no
+behavioural probe is claimed for it. Everything else listed above —
+`create_connection`, `connect`, `getaddrinfo` and `sendto` — is exercised
+for real by `probe()`. That the probe is a measurement and not a tautology
+is itself asserted: `tests/unit/test_air_gap.py` neuters the guard and
+requires `probe()` to report the escapees.
 
 ## Where the data-root boundary applies — and where it does not
 
@@ -66,12 +75,29 @@ job account no other filesystem rights.
 
 ## Read-only on user data
 
-Read-only is enforced by the driver, not by a guard function. The SQLite
-connector opens files with `mode=ro`, so a write fails inside SQLite
-itself; SQL-backed silos go through a `before_cursor_execute` hook that
-raises `ReadOnlyViolationError`; the CSV / JSON / Parquet connectors have
-no write path to guard at all. The connector `Protocol`
-(`silos/connectors/base.py`) deliberately omits any write method.
+Read-only is enforced in layers, and the outer layer matters: `mode=ro`
+alone does not close the vectors.
+
+- The SQLite connector opens files with `mode=ro` **and** sets
+  `PRAGMA query_only=1`.
+- A statement classifier rejects writes **and** any `PRAGMA` with an
+  `=` -- the assignment shape, not a list of names -- so
+  `journal_mode`, `user_version` and friends cannot be used to change
+  durability settings on a read-only handle.
+- `ATTACH` is refused, for a file and for `:memory:` alike. The refusal
+  does not enumerate the attached schema, so it is not an oracle for
+  what is on disk elsewhere.
+- A SQLite `authorizer` callback denies by default, and SQL-backed silos
+  additionally go through a `before_cursor_execute` hook that raises
+  `ReadOnlyViolationError`.
+- The CSV / JSON / Parquet connectors have no write path to guard at all,
+  and the connector `Protocol` (`silos/connectors/base.py`) deliberately
+  omits any write method.
+
+`mode=ro` is the layer that cannot be argued with -- SQLite itself
+refuses the write -- but it is not the layer that closes `ATTACH` or a
+`PRAGMA` assignment. Those need the classifier, which is why both are
+listed.
 
 `ReadOnlyError` is the *declared* contract every connector must honour.
 No connector currently raises it, because each one is closed by a

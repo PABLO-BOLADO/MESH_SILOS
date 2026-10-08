@@ -17,10 +17,10 @@
 
 Everything here was verified in the working tree:
 
-* **Matching** — nine workers with real evidence
+* **Matching** — eight workers with real evidence
   (`IdentifierWorker`, `ValueOverlapWorker`, `FrameworkWorker`,
   `DistributionWorker`, `TemporalWorker`, `LateralWorker`,
-  `StructuralWorker`, `EmbeddingWorker`, `SemanticWorker`), the promotion
+  `StructuralWorker`, `SemanticWorker`), the promotion
   rules, and negative evidence that vetoes.
 * **Connectors** — csv/tsv, json, sqlite, parquet, xlsx, and SQL
   (Postgres/MySQL/MSSQL/Oracle via SQLAlchemy) plus Snowflake,
@@ -306,7 +306,7 @@ a confident, wrong answer.
   (v0.8.34): snowflake-connector-python, google-cloud-bigquery,
   databricks-sql-connector and psycopg installed in a scratch venv. The
   DSN-to-kwargs mapping for all three is a pure function of a parsed
-  URL, which is what makes it checkable without a warehouse, and 22
+  URL, which is what makes it checkable without a warehouse, and 16
   tests do. This found a crash the mocked cursors could not:
   `snowflake://user@account/db` — database, no schema, which is what most
   operators type — raised `IndexError` before `connect()` was reached.

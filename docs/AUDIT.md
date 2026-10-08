@@ -1,9 +1,25 @@
 # SILOS — Audit (Sprint 1 → 0.1 readiness)
 
-> Honest, evidence-driven assessment of where SILOS stands today
-> versus what it claims to be, plus a prioritised improvement
-> roadmap. Filed in `docs/AUDIT.md` so the audit is itself
-> version-controlled.
+> **This is a frozen snapshot of Sprint 1, taken when the project was
+> v0.1. It is kept as the record of what the first audit found and
+> what it cost to fix — not as a description of the current
+> project, which is at v0.8.37.**
+>
+> Every number below is the v0.1 number: ~5,700 lines, 90 tests, 29
+> MATCH pairs, 4 artefacts, one matcher. They were true when
+> written and are not true now. The line that used to say "where
+> SILOS stands today" is the reason this banner exists.
+>
+> Several findings were closed long ago, and later audits found real
+> defects this one missed — including a forged audit chain that
+> passed its own verification. For the current state read the
+> README, `SECURITY.md` and `CHANGELOG.md`; for the current
+> compliance register see `silos/compliance/generators.py`.
+
+> Honest, evidence-driven assessment of where SILOS stood at the end
+> of Sprint 1 versus what it claimed to be, plus a prioritised
+> improvement roadmap. Filed in `docs/AUDIT.md` so the audit is
+> itself version-controlled.
 
 **TL;DR.** Sprint 1 ships a working bootstrap that meets the §16
 acceptance on a 60-customer synthetic bank fixture. The codebase is

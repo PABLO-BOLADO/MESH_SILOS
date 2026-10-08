@@ -63,6 +63,46 @@ much of the promoted set is verified against values, how much
 sensitive data was caught before promotion, and whether the signed
 audit chain verifies end to end.
 
+What "verifies" is worth depends on one thing, and the report says
+which of the two you are reading. With `$SILOS_AUDIT_PUBLIC_KEY_HEX`
+pinned to a key you hold, verification means an entry signed by
+anyone else fails -- a custody claim. With it unset, the default
+signing key is generated per process, so verification means only that
+nobody re-signed the chain inconsistently: tamper-*evident*, not
+tamper-*proof*, because whoever can write the file can re-sign it.
+The generated artefacts print that distinction rather than picking
+the flattering reading.
+
+What "verifies" is worth depends on one thing, and the report says
+which of the two you are reading. With `$SILOS_AUDIT_PUBLIC_KEY_HEX`
+pinned to a key you hold, verification means an entry signed by
+anyone else fails -- a custody claim. With it unset, the default
+signing key is generated per process, so verification means only that
+nobody re-signed the chain inconsistently: tamper-*evident*, not
+tamper-*proof*, because whoever can write the file can re-sign it.
+The generated artefacts print that distinction rather than picking
+the flattering reading.
+
+What "verifies" is worth depends on one thing, and the report says
+which of the two you are reading. With `$SILOS_AUDIT_PUBLIC_KEY_HEX`
+pinned to a key you hold, verification means an entry signed by
+anyone else fails -- a custody claim. With it unset, the default
+signing key is generated per process, so verification means only that
+nobody re-signed the chain inconsistently: tamper-*evident*, not
+tamper-*proof*, because whoever can write the file can re-sign it.
+The generated artefacts print that distinction rather than picking
+the flattering reading.
+
+What "verifies" is worth depends on one thing, and the report says
+which of the two you are reading. With `$SILOS_AUDIT_PUBLIC_KEY_HEX`
+pinned to a key you hold, verification means an entry signed by
+anyone else fails -- a custody claim. With it unset, the default
+signing key is generated per process, so verification means only that
+nobody re-signed the chain inconsistently: tamper-*evident*, not
+tamper-*proof*, because whoever can write the file can re-sign it.
+The generated artefacts print that distinction rather than picking
+the flattering reading.
+
 A run with no evidence scores low and says so. That is deliberate —
 before v0.7.1 the report printed the same four numbers (0.92, 0.88,
 0.81, 0.74) on every run regardless of the data, which made a
@@ -249,8 +289,12 @@ weave never loads a silo into memory.
   bootstrap is allowed by exact SHA-256 hash, not by relaxing the
   policy.
 
-SILOS does not *enforce* read-only; it never issues a write. Add
-`mode=ro` or a read-only database role as the belt to that braces.
+SILOS enforces read-only in layers rather than merely declining to write —
+see [Read-only on user data](SECURITY.md#read-only-on-user-data) for what
+each layer closes. `mode=ro` is applied by the connectors themselves; you
+do not have to add it. Give the job account a read-only database role as
+well: that is the layer SILOS cannot supply, because it is the operating
+system's to grant.
 
 ---
 
@@ -283,7 +327,7 @@ different questions:
 
 ```bash
 pip install -e .[dev]
-pytest tests               # 1334 tests collected (count it yourself: pytest tests --collect-only -q)
+pytest tests               # 1336 tests collected (count it yourself: pytest tests --collect-only -q)
 ruff check .
 cd frontend && npm install && npm run build
 ```
