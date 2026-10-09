@@ -354,9 +354,26 @@ float rounding in `silos/core.py` remains as a second line of defence.
   variables and captures stdout through a pipe; neither has been
   examined.
 
-  So the flake stands where it did before this detour: observed in
-  three consecutive sweeps, never in a direct run, cause unknown. The
-  A/B is real; the explanation was not.
+  **A third candidate was tested and refuted** (2026-10-10): stdout
+  captured through a pipe, which is exactly what the sweep does. Driving
+  the suite through `subprocess.run(capture_output=True)` gave
+  **1326 passed, exit 0**.
+
+  So the pipe, the install and the harness are all not it. The variable
+  never controlled is **machine load**: every sweep that failed ran while
+  other work was in flight on this host -- a Docker build, another suite,
+  a pip install for another leg -- and every run that passed had the
+  machine to itself.
+
+  That is the best-supported reading, **not a proven one**. It fits the
+  symptom, which is a `PermissionError` from an unlink inside a
+  `TemporaryDirectory`, exactly what an antivirus scanner or indexer
+  holding `C:\Users\josep\AppData\Local\Temp` produces. But consistent
+  with is not measured, and nothing here isolated load.
+
+  Starting point for the next reader: three explanations already ruled
+  out, and the remaining candidate is environmental contention on the
+  temp directory rather than a defect in `test_outputs.py`.
 
 * **`docker build` has now been executed**, and the first run found two
   defects that reading the Dockerfile could not have found.
