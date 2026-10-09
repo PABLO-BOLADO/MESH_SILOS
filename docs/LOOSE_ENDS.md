@@ -341,11 +341,22 @@ float rounding in `silos/core.py` remains as a second line of defence.
   does not is `pip install -e .[dev]` immediately beforehand, in every
   leg.
 
-  So the flake is not a property of `test_outputs.py`. It is correlated
-  with a package install happening just before it, which points into the
-  packaging path rather than into the test. That is the whole claim; no
-  cause is asserted, and `out/_probe_parquet_flake_rate.py` is the
-  script that reproduces the direct-run side of the comparison.
+  **That discriminator was wrong, and is withdrawn.** It was tested on
+  2026-10-09 rather than argued about:
+
+      A. py311 -m pytest tests -q                              -> 1326 passed
+      B. py311 -m pip install -e ".[dev]"; then the same suite  -> 1326 passed
+
+  The install does not reproduce it. The reasoning behind naming it
+  was that same-interpreter, same-command, same-tree left the install
+  as the only candidate — but there was more than one difference, and
+  only the one I had named got tested. The sweep also sets environment
+  variables and captures stdout through a pipe; neither has been
+  examined.
+
+  So the flake stands where it did before this detour: observed in
+  three consecutive sweeps, never in a direct run, cause unknown. The
+  A/B is real; the explanation was not.
 
 * **`docker build` has now been executed**, and the first run found two
   defects that reading the Dockerfile could not have found.
