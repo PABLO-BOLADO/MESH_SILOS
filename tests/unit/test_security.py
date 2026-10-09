@@ -274,13 +274,26 @@ class TestStatusIsReported:
         assert st["guard_installed"] is True
         assert st["air_gap_enforced"] is True
         assert st["escape_hatch"] is None
-        assert st["patched"] == {
-            "create_connection": True,
-            "getaddrinfo": True,
-            "socket.connect": True,
-            "socket.connect_ex": True,
-            "socket.sendto": True,
+        # v0.8.38: this asserted the reported set is *exactly* five entries,
+        # which is a Windows-only truth -- `socket.socket.sendmsg` exists on
+        # Linux and is patched there too, so the honest set is six and CI
+        # on ubuntu-latest went red on it. The property is "every entry
+        # point the guard knows about is patched, and nothing is reported
+        # patched that is not". That holds on either platform and is
+        # strictly stronger against a *missing* patch than a set
+        # comparison, which a sixth key would satisfy by accident.
+        patched = st["patched"]
+        expected = {
+            "create_connection",
+            "getaddrinfo",
+            "socket.connect",
+            "socket.connect_ex",
+            "socket.sendto",
         }
+        missing = sorted(k for k in expected if patched.get(k) is not True)
+        assert not missing, f"entry points reported as NOT patched: {missing}; got {patched}"
+        lying = sorted(k for k, v in patched.items() if v is not True)
+        assert not lying, f"reported as patched but not: {lying}"
 
     def test_status_reports_each_refusal(self, guarded):
         before = air_gap.status()["refusals"]["create_connection"]

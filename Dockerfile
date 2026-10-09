@@ -83,6 +83,9 @@ COPY docs/ ./docs/
 # its own dirs. Mount your real data with -v instead (see the header).
 COPY .coveragerc ./
 COPY LICENSE README.md ./
+# MANIFEST.in is what makes the sdist carry the staged UI at all;
+# `tests/unit/test_ui_packaging.py` reads it and fails without it.
+COPY MANIFEST.in ./
 
 # The web UI is a build artefact that git never carries: `frontend/out/` is
 # gitignored, so `COPY silos/ ./silos/` above brings whatever the host has

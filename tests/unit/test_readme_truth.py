@@ -62,6 +62,28 @@ class TestReadmeNumbers(unittest.TestCase):
         cls.text = README.read_text(encoding="utf-8")
 
     def test_stated_test_count_matches_reality(self):
+        # v0.8.38: the number is a property of a *default* install. With
+        # the optional warehouse drivers present, several modules
+        # `importorskip` at module level and are not collected at all --
+        # 1331 inside the Docker image against 1343 on the host -- so the
+        # claim is compared only where the claim is well defined. Skipping
+        # with a reason beats loosening the comparison to a tolerance,
+        # which would hide a genuine off-by-one on the default install.
+        for module, extra in (
+            ("snowflake", "snowflake"),
+            ("google.cloud.bigquery", "bigquery"),
+            ("databricks", "databricks"),
+        ):
+            try:
+                __import__(module)
+            except Exception:  # noqa: BLE001
+                continue
+            self.skipTest(
+                f"optional driver {extra} is installed; module-level "
+                f"importorskip changes what is collected, so the README's "
+                f"count no longer describes this environment"
+            )
+
         match = _COUNT_IN_README.search(self.text)
         self.assertIsNotNone(
             match,

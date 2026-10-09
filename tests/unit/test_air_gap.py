@@ -164,13 +164,27 @@ class TestCliPathInstallsTheCanonicalGuard:
         assert r["guard_installed"] is True, (
             "the CLI must install the canonical guard, not a private one"
         )
-        assert r["patched"] == {
-            "create_connection": True,
-            "getaddrinfo": True,
-            "socket.connect": True,
-            "socket.connect_ex": True,
-            "socket.sendto": True,
-        }, f"not every entry point is patched on the CLI path: {r['patched']}"
+        # v0.8.38: compared the set for *equality* with a five-entry list.
+        # That is a Windows-only truth: `socket.socket.sendmsg` exists on
+        # Linux and is patched there, so on ubuntu-latest the reported set
+        # has six entries and the comparison failed on a correct guard.
+        # The property is that every known entry point is patched and
+        # nothing is claimed patched that is not -- both platform-agnostic.
+        patched = r["patched"]
+        expected = {
+            "create_connection",
+            "getaddrinfo",
+            "socket.connect",
+            "socket.connect_ex",
+            "socket.sendto",
+        }
+        missing = sorted(k for k in expected if patched.get(k) is not True)
+        assert not missing, (
+            f"not every entry point is patched on the CLI path: "
+            f"{missing}; got {patched}"
+        )
+        lying = sorted(k for k, v in patched.items() if v is not True)
+        assert not lying, f"reported patched but not: {lying}"
 
     def test_cli_path_patches_all_four_entry_points_not_one(self):
         """The old duplicate guarded one callable out of four."""
