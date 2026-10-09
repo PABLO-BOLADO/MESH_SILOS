@@ -327,10 +327,25 @@ float rounding in `silos/core.py` remains as a second line of defence.
   What the full record supports is narrower and more useful: **it fails
   only in full-suite runs on 3.11, never in isolation**, which points at
   state or load rather than at the test. No cause is claimed -- the
-  pyarrow memory-map theory was tested directly and refuted. If it is
-  still failing when this is read, run
-  `out/_probe_parquet_flake_rate.py`, which is what produced the table
-  above.
+  pyarrow memory-map theory was tested directly and refuted.
+
+  **A discriminator, measured 2026-10-09 after the correction above.**
+  Run the suite directly on the 3.11 venv --
+
+      out\_pyenvs\py311\Scripts\python.exe -m pytest tests -v --tb=long
+
+  -- and it passes **3 of 3**. Run it through
+  `out/_verify_all_pythons.py` and it fails **3 of 3**: same test, same
+  `PermissionError` from the same cleanup. Same interpreter, same
+  command, same tree. The one thing the sweep does that the direct run
+  does not is `pip install -e .[dev]` immediately beforehand, in every
+  leg.
+
+  So the flake is not a property of `test_outputs.py`. It is correlated
+  with a package install happening just before it, which points into the
+  packaging path rather than into the test. That is the whole claim; no
+  cause is asserted, and `out/_probe_parquet_flake_rate.py` is the
+  script that reproduces the direct-run side of the comparison.
 
 * **`docker build` has now been executed**, and the first run found two
   defects that reading the Dockerfile could not have found.
