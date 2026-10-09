@@ -271,7 +271,29 @@ def check() -> int:
                 f"frontend/out, e.g. {drift[:3]}). Re-run "
                 "`python scripts/build_ui.py`."
             )
-    print(f"[build-ui] OK - staged UI is present and current ({_describe(DEST)})")
+    # v0.8.38: the export is only useful if the policy allows it. A plain
+    # `next build` leaves `backend/csp_hashes.json` describing the
+    # *previous* export, and every inline script then gets blocked at
+    # runtime -- a blank page, on all ten routes, with no error anywhere.
+    #
+    # Measured by doing exactly that: rebuild without re-staging, and
+    # `tools/_verify_csp.py` reported `/, /login, /silos, /map, /results,
+    # /review, /compliance, /audit, /artifacts, /observability` all
+    # failing. Nothing warned. `--check` is where the answer belongs,
+    # because it already tells the operator to re-stage, and re-staging
+    # is what regenerates the hashes.
+    if SRC.is_dir() and (REPO / "tools" / "_verify_csp.py").is_file():
+        rc = subprocess.call(
+            [sys.executable, str(REPO / "tools" / "_verify_csp.py")], cwd=str(REPO)
+        )
+        if rc != 0:
+            return _fail(
+                "the CSP does not cover this export -- every inline script "
+                "would be blocked at runtime. Re-run "
+                "`python scripts/build_ui.py`, which regenerates the hashes "
+                "from the staged copy."
+            )
+    print(f"[build-ui] OK - staged UI is present, current and covered by the CSP ({_describe(DEST)})")
     return 0
 
 
