@@ -315,11 +315,22 @@ float rounding in `silos/core.py` remains as a second line of defence.
   basis — a fix for a cause the measurement just rejected is worse than
   no fix, because the commit message then claims something untrue.
 
-  Recorded as observed once and not reproduced, with the count. Like the
-  3.14 rate-limit one above, it is unexplained; both are Windows-era file
-  handling, and that is the whole of what the evidence supports. If it
-  returns, run `out/_probe_parquet_flake_rate.py`, which is what
-  produced the table above.
+  **Correction, 2026-10-09: "observed once" was an overstatement.** After
+  that entry was written it failed in **three consecutive
+  four-interpreter sweeps**, always on 3.11, always the same test, always
+  `PermissionError` from the `finally` cleanup. 3.12, 3.13 and 3.14 passed
+  every time. So the earlier measurement -- 8/8 isolated and 2/2
+  full-suite passes -- was real, and the conclusion drawn from it ("not
+  reproduced, rate unknown") was still stated with more confidence than
+  the evidence carried.
+
+  What the full record supports is narrower and more useful: **it fails
+  only in full-suite runs on 3.11, never in isolation**, which points at
+  state or load rather than at the test. No cause is claimed -- the
+  pyarrow memory-map theory was tested directly and refuted. If it is
+  still failing when this is read, run
+  `out/_probe_parquet_flake_rate.py`, which is what produced the table
+  above.
 
 * **`docker build` has now been executed**, and the first run found two
   defects that reading the Dockerfile could not have found.
