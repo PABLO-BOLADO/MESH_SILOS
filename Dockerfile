@@ -53,9 +53,27 @@ RUN apt-get update -qq && apt-get install -y --no-install-recommends \
 
 COPY pyproject.toml ./
 COPY silos/ ./silos/
+# `backend` is a top-level package (pyproject declares it), and
+# `pip install .` compiles from source -- so the directory has to be here
+# or the build dies with "package directory 'backend' does not exist".
+# The runtime stage does not need to copy it: `backend` is installed into
+# site-packages, which is where `uvicorn backend.app:app` imports it from.
+# This COPY was missing until the build was actually run, which is the
+# only reason it was ever found: nothing about the Dockerfile can be
+# verified by reading it.
+COPY backend/ ./backend/
 COPY scripts/ ./scripts/
 COPY tools/ ./tools/
 COPY tests/ ./tests/
+# `frontend/` carries sources and the lockfile. `.dockerignore` keeps
+# `node_modules`, `.next` and `out` out of the context, so this is a few
+# hundred KB -- but without it the build-time suite fails on
+# FileNotFoundError for `frontend/lib/api.ts` and friends, because several
+# tests read the frontend sources to check that they point at the right
+# API prefix. `frontend/out` is deliberately absent from the context;
+# tests that compare against it skip rather than fail, since a build
+# context is not a checkout.
+COPY frontend/ ./frontend/
 COPY docs/ ./docs/
 # No `COPY data/ ./data/`: `.gitignore` excludes `data/` (it is user data,
 # never committed), so `git ls-files data` is empty and the directory does

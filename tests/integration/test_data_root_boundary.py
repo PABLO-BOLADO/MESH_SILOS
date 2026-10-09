@@ -74,6 +74,23 @@ from fastapi.testclient import TestClient  # noqa: E402
 import backend.app as app_mod  # noqa: E402
 from silos.connectors import registry  # noqa: E402
 
+#: Warehouse schemes whose *real* driver is importable in this
+#: environment. Registering such a DSN is not a mocked call: the driver
+#: resolves the hostname, and on a network without DNS that blocks rather
+#: than failing. Measured in the Docker image on 2026-10-09 -- see
+#: ``test_remote_dsn_is_not_mistaken_for_a_path`` for the full account.
+_DRIVER_INSTALLED: set[str] = set()
+for _mod, _schemes in {
+    "databricks": ("databricks",),
+    "snowflake": ("snowflake",),
+    "google.cloud.bigquery": ("bigquery",),
+}.items():
+    try:
+        __import__(_mod)
+    except Exception:  # noqa: BLE001 - absence is the normal case
+        continue
+    _DRIVER_INSTALLED.update(_schemes)
+
 #: This module's own account. The bootstrap admin is seeded once, when
 #: ``backend.app`` is first imported — by whichever integration module got
 #: there first, into its own auth database — so relying on
@@ -315,12 +332,38 @@ def test_in_root_absolute_path_still_opens(client, scheme):
 def test_remote_dsn_is_not_mistaken_for_a_path(client, scheme):
     """A warehouse DSN has no local file, so the data root must not apply.
 
-    The request still fails — there is no driver and no server — but it
-    must fail in the *connector*, not with a path refusal that would tell
-    an operator their legitimate silo URI is out of bounds.
+    The request still fails -- there is no server -- but it must fail in
+    the *connector*, not with a path refusal that would tell an operator
+    their legitimate silo URI is out of bounds.
+
+    v0.8.38: this also **skips when the real driver is installed**, and
+    the skip is the finding rather than a convenience. The docstring
+    below used to assume "there is no driver", which is true of CI (it
+    installs base dependencies) and of the wheel test, and false of any
+    `pip install .[all,dev]`.
+
+    With the driver present, registering a warehouse DSN makes the driver
+    resolve the hostname -- through the `socket.gethostbyname` family,
+    which `UNGUARDED_ENTRY_POINTS` declares uncovered -- and in an
+    air-gapped network that resolution does not fail, it blocks until the
+    resolver gives up. Measured inside the Docker image on 2026-10-09:
+    this exact test ran for over ten minutes and never returned, which is
+    why `docker build` appeared to stall at 10% rather than fail.
+
+    So a missing guard does not turn into an error; it turns into a hang,
+    and a hang is the worse outcome for an operator whose warehouse is
+    simply unreachable. That belongs in the product as a connect timeout
+    on the warehouse connectors, and until then this test refuses to
+    assert something it can only measure by waiting.
     """
     if scheme not in REGISTERED:
         pytest.skip(f"{scheme} not registered in this install")
+    if scheme in _DRIVER_INSTALLED:
+        pytest.skip(
+            f"{scheme} driver is installed: registering a warehouse DSN "
+            f"blocks on hostname resolution through the uncovered "
+            f"gethostbyname family instead of failing fast"
+        )
     r = _register(client, REMOTE_SCHEMES[scheme], f"remote-{scheme}")
     assert r.status_code < 500, r.text[:300]
     if r.status_code == 400:

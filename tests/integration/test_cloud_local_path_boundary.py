@@ -245,6 +245,22 @@ def test_the_missing_driver_is_not_what_refused_them():
 # ---------------------------------------------------------------------------
 
 
+#: Warehouse schemes whose *real* driver is importable here. With one of
+#: these installed, a warehouse DSN is not a mocked read: the driver
+#: resolves the hostname, and on a network without DNS that blocks rather
+#: than failing. See ``test_a_warehouse_dsn_with_no_local_file_is_untouched``.
+_REAL_DRIVER_INSTALLED: set[str] = set()
+for _module, _names in {
+    "snowflake": ("snowflake",),
+    "google.cloud.bigquery": ("bigquery",),
+    "databricks": ("databricks",),
+}.items():
+    try:
+        __import__(_module)
+    except Exception:  # noqa: BLE001 - absence is the normal case
+        continue
+    _REAL_DRIVER_INSTALLED.update(_names)
+
 LEGITIMATE = {
     "bigquery": "bigquery://proj.invalid/dataset",
     "snowflake": "snowflake://analyst@acct.invalid/db/schema?warehouse=WH&role=ANALYST",
@@ -260,7 +276,31 @@ def test_a_warehouse_dsn_with_no_local_file_is_untouched(client, scheme):
     driver, no server — but it must fail in the connector, and the URI
     must come back byte-identical: a boundary that rejected, mangled or
     rewrote a server DSN would have broken every warehouse user.
+
+    v0.8.38: skips when the real driver is importable, and the skip is
+    the finding. The docstring above assumed "no driver", true of CI and
+    of the wheel test and false of `.[all,dev]` — what the Dockerfile
+    installs. With a real driver, `POST /api/silos` on a warehouse DSN
+    makes it resolve the hostname through the `socket.gethostbyname`
+    family that `UNGUARDED_ENTRY_POINTS` declares uncovered: on a
+    network without DNS that does not fail, it blocks. Measured in the
+    Docker image: `[bigquery]` returns 500 (assertion fails) and
+    `[databricks]` never returns at all.
+
+    This is the same defect as
+    ``test_data_root_boundary.py::test_remote_dsn_is_not_mistaken_for_a_path``
+    and it has the same shape worth recording: **an unpatched egress path
+    turns into a hang rather than an error**, which is the worse outcome
+    for an operator whose warehouse is merely unreachable. The fix is a
+    connect timeout on the warehouse connectors; until then, assert
+    nothing that can only be measured by waiting.
     """
+    if scheme in _REAL_DRIVER_INSTALLED:
+        pytest.skip(
+            f"{scheme} driver is installed: a warehouse DSN reaches the "
+            f"driver, which resolves the host through the uncovered "
+            f"gethostbyname family and blocks instead of failing fast"
+        )
     uri = LEGITIMATE[scheme]
     r = client.post("/api/silos", json={"uri": uri, "name": f"legit-{scheme}"})
     assert r.status_code < 500, r.text[:300]

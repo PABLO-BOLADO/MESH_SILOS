@@ -321,6 +321,34 @@ float rounding in `silos/core.py` remains as a second line of defence.
   returns, run `out/_probe_parquet_flake_rate.py`, which is what
   produced the table above.
 
+* **`docker build` has now been executed**, and the first run found two
+  defects that reading the Dockerfile could not have found.
+  - `backend/` was never copied into the builder stage, so `pip install .`
+    failed with `package directory 'backend' does not exist`. Fixed. The
+    runtime stage does not need it, which is precisely why it looked
+    correct on the page: the missing COPY was the one setuptools only
+    walks when it actually builds.
+  - `test_remote_dsn_is_not_mistaken_for_a_path[databricks]` **hung for
+    over ten minutes** inside the image and never returned. Its
+    docstring assumed no driver was installed, which is true of CI and of
+    the wheel test and false of `.[all,dev]` — what the Dockerfile
+    installs. With a real driver, registering a warehouse DSN resolves
+    the hostname through the `socket.gethostbyname` family that
+    `UNGUARDED_ENTRY_POINTS` declares uncovered; with no DNS reachable
+    that blocks rather than failing. After the fix the same module takes
+    **2.53 s** (87 passed, 3 skipped).
+
+    The finding worth keeping is the shape: a missing guard turns into a
+    **hang, not an error**, which is the worse outcome for an operator
+    whose warehouse is simply unreachable. The real fix is a connect
+    timeout on the warehouse connectors; it is not done, and the test
+    now skips when the driver is importable rather than asserting
+    something it can only measure by waiting.
+
+    Neither shipped path ever met this: neither CI nor the wheel test
+    installs `[all]`, so the suite never sees a real warehouse driver.
+    Only the Docker build does.
+
 * No screen reader was available on this host; ARIA was verified
   structurally, never by listening to it.
 * The GitHub Actions workflow has never executed — it needs a Linux
