@@ -431,6 +431,31 @@ float rounding in `silos/core.py` remains as a second line of defence.
     installs `[all]`, so the suite never sees a real warehouse driver.
     Only the Docker build does.
 
+* **The local mirror verified "okay" for two days and could not be
+  cloned.** `git bundle verify` answered *is okay* after every
+  regeneration -- the bundle was intact every time -- and a plain
+  `git clone SILOS-v0.8.38.bundle silos` warned "remote HEAD refers
+  to nonexistent ref, unable to checkout", leaving an empty branch
+  with no files. The bundle was created as `git bundle create <file>
+  main`, which stores `refs/heads/main` and no HEAD: integrity holds,
+  usability does not, and the check being run only answered the first
+  question. The restore command repeated in every handoff therefore
+  never worked, for the reader who would have needed it most.
+
+  Now created with `--all`, and verified the way a stranger would use
+  it rather than by running the verifier again:
+
+      git clone SILOS-v0.8.38.bundle silos
+      -> HEAD 13d20b4, 369 files
+      -> python -c "import silos; print(silos.__version__)"  ->  0.8.38
+
+  This is the packaging failure this repository already found once,
+  in another shape -- the wheel carried three UI exports at once and
+  every check that did not ask *is this the same thing I built?*
+  said yes. The habit worth keeping is not "run the verifier" but
+  **run the verifier and then use the artefact the way a stranger
+  would**.
+
 * No screen reader was available on this host; ARIA was verified
   structurally, never by listening to it.
 * The GitHub Actions workflow has never executed — it needs a Linux
