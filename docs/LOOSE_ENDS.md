@@ -377,10 +377,38 @@ float rounding in `silos/core.py` remains as a second line of defence.
 
     The finding worth keeping is the shape: a missing guard turns into a
     **hang, not an error**, which is the worse outcome for an operator
-    whose warehouse is simply unreachable. The real fix is a connect
-    timeout on the warehouse connectors; it is not done, and the test
-    now skips when the driver is importable rather than asserting
-    something it can only measure by waiting.
+    whose warehouse is simply unreachable.
+
+    **A connect timeout was tried and did not fix it** (2026-10-10), so
+    the advice this entry used to give was wrong, not merely undone. The
+    parameter names were read out of the installed drivers, which
+    mattered: `snowflake.connector` declares `socket_timeout` ("sets both
+    socket connect and read timeout") and `databricks.sql` reads
+    `_socket_timeout` from its kwargs. The obvious guess,
+    `connect_timeout`, is not a parameter of either and would have raised
+    on an unknown connection parameter -- breaking the connector for
+    every user instead of fixing the hang.
+
+    Both were wired through with a 30 s default and a
+    `?socket_timeout=N` override, with unit tests over those pure
+    functions: 23 passed. Then the real `databricks.sql.connect` ran
+    against a blackholed address with `_socket_timeout=5`, and **it still
+    hung** -- killed at 1500 s without returning. The driver reads the
+    parameter and does not let it bound the initial connect.
+
+    Both the wiring and the tests were reverted. The tests were the
+    worse half to keep: they assert the right kwargs are *produced*,
+    which is true, and say nothing about whether the driver *honours*
+    them -- green tests that only prove plumbing, which is the exact
+    shape this repository keeps catching.
+
+    So do not implement a connect timeout on the strength of the old
+    sentence. The hang is in hostname resolution through the
+    `gethostbyname` family that `UNGUARDED_ENTRY_POINTS` declares
+    uncovered, so the fix is upstream of the driver: cover that resolver
+    family, or fail the connector before it dials. The tests skip when
+    the driver is importable rather than asserting something they can
+    only measure by waiting.
 
     Neither shipped path ever met this: neither CI nor the wheel test
     installs `[all]`, so the suite never sees a real warehouse driver.
