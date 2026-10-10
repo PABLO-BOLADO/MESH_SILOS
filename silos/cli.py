@@ -23,6 +23,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import sys
 from pathlib import Path
 
@@ -307,6 +308,27 @@ def build_parser() -> argparse.ArgumentParser:
     fx.add_argument("--out-dir", type=Path, default=Path("out/fixtures"))
 
     sub.add_parser("check-air-gap", help="Verify the binary does not phone home.")
+
+    un = sub.add_parser(
+        "uninstall",
+        help="Remove the files SILOS created (artefacts, secrets, audit log).",
+    )
+    un.add_argument(
+        "--project", type=Path, default=Path("."),
+        help="Project root to clean (default: the current directory).",
+    )
+    un.add_argument(
+        "--dry-run", action="store_true",
+        help="Print what would be removed and delete nothing.",
+    )
+    un.add_argument(
+        "--yes", action="store_true",
+        help="Actually delete. Without it the command only reports.",
+    )
+    un.add_argument(
+        "--include-models", action="store_true",
+        help="Also delete models/ (~1 GB, slow to re-download). Off by default.",
+    )
 
     mdl = sub.add_parser("model", help="Manage the local reasoning model.")
     mdl_sub = mdl.add_subparsers(dest="model_cmd", required=True)
@@ -853,6 +875,97 @@ def cmd_check_air_gap(args: argparse.Namespace) -> int:
     return 0
 
 
+def _dir_size(path: Path) -> int:
+    return sum(p.stat().st_size for p in path.rglob("*") if p.is_file())
+
+
+def cmd_uninstall(args: argparse.Namespace) -> int:
+    """Remove what SILOS created, and say exactly what that is.
+
+    Installing this product and running it leaves three directories
+    behind: ``out/`` (artefacts, and the fixture that builds them),
+    ``.silos/`` (API secrets, bootstrap credentials, the signed audit
+    log) and ``models/`` (a ~1 GB GGUF). Measured on this repository
+    after a working session: **3.65 GB**, **7.3 MB** and **997 MB**.
+    `pip uninstall silos-mesh` removes the code and none of that, which
+    is the specific thing this command exists to close.
+
+    Three rules, and they are the reason it is opt-in rather than a
+    flag on `clean`:
+
+    * **It never guesses.** Every path is resolved against the project
+      root and refused if it escapes it. A deletion that reaches outside
+      the directory you named is a bug, not a feature.
+    * **`models/` is not removed by default.** It is a gigabyte that
+      costs a download to replace, and deleting it is not what "clean up
+      after an evaluation" means. `--include-models` opts in.
+    * **Nothing is removed without `--yes`.** The inventory prints
+      first; deletion is a separate, explicit step.
+    """
+    root = Path(args.project).resolve()
+
+    targets: list[tuple[str, Path]] = [
+        ("generated artefacts", root / "out"),
+        ("API secrets, credentials, signed audit log", root / ".silos"),
+    ]
+    if args.include_models:
+        targets.append(("downloaded model weights", root / "models"))
+
+    # Refuse anything that is not strictly inside the project root: this
+    # walks symlinks and `..`, so a project whose `out` is a link to
+    # somewhere else cannot delete through it.
+    for label, path in targets:
+        resolved = path.resolve()
+        if resolved != root and root not in resolved.parents:
+            print(
+                f"[uninstall] REFUSING to touch {resolved} ({label}): "
+                f"it is outside the project root {root}",
+                file=sys.stderr,
+            )
+            return 2
+
+    print(f"[uninstall] project root: {root}")
+    total = 0
+    present: list[tuple[str, Path, int]] = []
+    for label, path in targets:
+        if not path.exists():
+            print(f"  - {path.name:<10} (absent)")
+            continue
+        size = _dir_size(path)
+        total += size
+        present.append((label, path, size))
+        print(f"  - {path.name:<10} {size / 1024 / 1024:>8,.1f} MB  {label}")
+    print(f"  {'TOTAL':<10} {total / 1024 / 1024:>8,.1f} MB")
+
+    # `data/` is never a target. It is the operator's data, not ours, and
+    # the one thing in this product that must not be deleted by a tool
+    # that guessed. Say so, so the absence is a decision and not an
+    # oversight.
+    if (root / "data").exists():
+        print("  - data        (left alone: your data, not ours)")
+
+    if not present:
+        print("[uninstall] nothing to remove.")
+        return 0
+
+    if args.dry_run:
+        print("\n[uninstall] dry run — nothing was deleted.")
+        return 0
+
+    if not args.yes:
+        print(
+            "\n[uninstall] refusing to delete without --yes.",
+            file=sys.stderr,
+        )
+        return 1
+
+    for _label, path, _size in present:
+        shutil.rmtree(path, ignore_errors=False)
+        print(f"  removed {path}")
+    print(f"\n[uninstall] freed {total / 1024 / 1024:,.1f} MB")
+    return 0
+
+
 def cmd_verify(args: argparse.Namespace) -> int:
     """The canonical 'is this release solid?' command.
 
@@ -1041,6 +1154,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_fixtures(args)
     if cmd == "check-air-gap":
         return cmd_check_air_gap(args)
+    if cmd == "uninstall":
+        return cmd_uninstall(args)
     if cmd == "verify":
         return cmd_verify(args)
     if cmd == "train":

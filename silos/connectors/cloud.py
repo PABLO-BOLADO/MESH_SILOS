@@ -58,12 +58,95 @@ from .base import Connector, SiloAsset
 logger = logging.getLogger(__name__)
 
 
+class WarehouseUnreachable(TimeoutError):
+    """A warehouse did not answer within the connect deadline.
+
+    Distinct from every driver error on purpose. For an operator in an
+    air-gapped network the failure mode that matters is not the driver's
+    message -- it is that the product **stops responding at all**. Before
+    this existed, pointing SILOS at an unreachable warehouse hung the
+    process indefinitely: measured in the Docker image, over ten minutes
+    with no error and no timeout.
+
+    The driver cannot fix it. ``socket_timeout`` and
+    ``_socket_timeout`` were both tried and neither bounds the *initial*
+    connect -- hostname resolution alone can block, and that goes through
+    the ``socket.gethostbyname`` family which ``UNGUARDED_ENTRY_POINTS``
+    declares uncovered. So the wait is bounded here instead.
+    """
+
+
+#: Seconds to wait for a warehouse to answer before giving up on it.
+DEFAULT_CONNECT_DEADLINE = 30
+
+
+def _connect_deadline(parsed: urllib.parse.ParseResult) -> int:
+    """``?connect_deadline=N`` from the DSN, or the module default.
+
+    Non-numeric or non-positive values fall back rather than being passed
+    through: a deadline of 0 would make every warehouse unreachable, and
+    a nonsense value should not silently become that.
+    """
+    raw = urllib.parse.parse_qs(parsed.query or "").get("connect_deadline", [None])[0]
+    if raw is None:
+        return DEFAULT_CONNECT_DEADLINE
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        return DEFAULT_CONNECT_DEADLINE
+    return value if value > 0 else DEFAULT_CONNECT_DEADLINE
+
+
+def _open_within_deadline(open_call: Any, deadline: int, uri: str, silo: str) -> Any:
+    """Run ``open_call()`` on a worker and wait at most ``deadline``.
+
+    A plain daemon thread, and that is not incidental. The first attempt
+    used ``ThreadPoolExecutor`` as a context manager, which calls
+    ``shutdown(wait=True)`` on exit -- so it waited out the full 60 s even
+    after the timeout fired. Worse, ``concurrent.futures`` registers its
+    threads with an ``atexit`` hook that joins them, so the *process*
+    would not exit either. For a CLI whose whole point is giving the
+    operator their error back, neither is acceptable.
+
+    A daemon thread is released by the interpreter regardless of what it
+    is doing. The honest cost: on a genuinely hanging driver one thread
+    is abandoned, still blocked inside the driver, and will die with the
+    process. That is a good trade against a product that never comes
+    back, and the exception message says so.
+    """
+    import threading
+
+    box: dict[str, Any] = {}
+    done = threading.Event()
+
+    def worker() -> None:
+        try:
+            box["value"] = open_call()
+        except BaseException as exc:  # noqa: BLE001 - re-raised below
+            box["error"] = exc
+        finally:
+            done.set()
+
+    thread = threading.Thread(target=worker, name="silos-connect", daemon=True)
+    thread.start()
+    if not done.wait(deadline):
+        raise WarehouseUnreachable(
+            f"silo {silo!r} did not answer within {deadline}s: {uri!r}. "
+            f"The connection is still running on a daemon thread that the "
+            f"process can exit without waiting for; only the wait was "
+            f"bounded, the driver was not cancelled."
+        )
+    if "error" in box:
+        raise box["error"]
+    return box.get("value")
+
+
 class CloudConnectorBase:
     """Shared scaffolding for warehouse connectors.
 
     Subclasses implement ``_open()`` and ``_list_tables()``. The base
     handles SQL composition, asset enumeration and ``values()``
-    streaming.
+    streaming, and bounds how long ``_open()`` may take.
     """
 
     def __init__(self, uri: str, silo_name: str) -> None:
@@ -71,7 +154,8 @@ class CloudConnectorBase:
         self._parsed = parsed
         self._silo = silo_name
         self._uri = uri
-        self._conn = self._open()
+        self._deadline = _connect_deadline(parsed)
+        self._conn = _open_within_deadline(self._open, self._deadline, uri, silo_name)
 
     # ---- subclasses implement these -------------------------------------
 
