@@ -130,6 +130,38 @@ paragraph goes with it.
 
 Python 3.11+. No database server, no Docker, no cloud account.
 
+### What a bare `pip install silos-mesh` gives you, measured
+
+Not a promise — the exit codes and the first real message from the CLI,
+run in a fresh virtualenv with nothing from this repository on the path
+(`out/_audit_minimal_install.py`):
+
+| | exit | what you see |
+|---|---|---|
+| CLI importable and versioned | **0** | `silos 0.8.38` |
+| air-gap holds | **0** | `[air-gap] OK — silos refused the network call.` |
+| maps a local silo end to end | **0** | `[verify] promotion counts: {'NO': 335, 'MATCH': 23, 'CANDIDATE_LIKELY': 5}` |
+| Snowflake silo | 1 | `snowflake-connector-python is required … Install with uv pip install snowflake-connector-python.` |
+| BigQuery silo | 1 | `google-cloud-bigquery is required … Install with uv pip install google-cloud-bigquery.` |
+
+So: **the core promise works on a bare install.** CSV, JSON, SQLite,
+Parquet and Excel silos are mapped with no extra, no server and no
+account. The optional capabilities do not fail silently or dump a
+traceback — each one names the package it needs.
+
+**What a bare install does not give you**, and where:
+
+- **Warehouse silos** — Snowflake, Databricks and BigQuery need their
+  driver. Named in the error above.
+- **Local LLM reasoning** — `[llm]`, plus a ~1 GB model you download
+  separately. SILOS runs fully without it, on algorithmic evidence only.
+- **PDF and OCR** — reached from the API intake, not the CLI. `[pdf]`
+  needs `pypdf`; OCR needs `pytesseract` *and* a local Tesseract binary,
+  which is why neither is in `[all]`: the Python packages install
+  anywhere and the capability still would not work. A missing backend
+  answers with a hint rather than empty text
+  (`tests/integration/test_intake_document.py`).
+
 From a clone, which is what most people should do anyway because it
 gives you the tests and the docs:
 
