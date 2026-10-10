@@ -113,7 +113,7 @@ compliance report that could not fail.
 ## Install
 
 ```bash
-pip install "silos[all] @ git+https://github.com/PABLO-BOLADO/SILOS"
+pip install "silos-mesh[all] @ git+https://github.com/PABLO-BOLADO/SILOS"
 ```
 
 **The distribution name is `silos-mesh`, and it is not on PyPI yet.** The
@@ -143,7 +143,7 @@ The semantic reasoner is **opt-in**. Without it SILOS runs fully, using
 only algorithmic evidence:
 
 ```bash
-pip install "silos[llm] @ git+https://github.com/PABLO-BOLADO/SILOS"
+pip install "silos-mesh[llm] @ git+https://github.com/PABLO-BOLADO/SILOS"
 ```
 
 `llm` needs CMake and a C/C++ toolchain — `llama-cpp-python` publishes

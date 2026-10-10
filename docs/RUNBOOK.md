@@ -52,8 +52,14 @@ That is the whole runtime dependency story. `[project.dependencies]` declares
 `silos/launcher.py`, which imports `uvicorn` at module scope. That is why the
 server stack is a hard requirement rather than a `server` extra: the default
 entry point needs it. **The packaging gap this section used to warn about is
-closed** — `pip install silos` alone gives you a package that can serve the
-API.
+closed** — installing the distribution alone gives you a package that can
+serve the API.
+
+That is `pip install "silos-mesh[all]"`, or from the repository,
+`pip install "silos-mesh[all] @ git+https://github.com/PABLO-BOLADO/SILOS"`.
+The bare name `pip install silos` **must not be used**: it resolves on
+PyPI to an unrelated Selenium wrapper, and this line used to tell an
+operator to run exactly that.
 
 One package is deliberately *not* in that list: `httpx`. It is needed only by
 `starlette.testclient` (`TestClient`), which the test suite uses and the
@@ -670,7 +676,9 @@ again with a fresh `admin` + a new password file.
    document: `python -c "import silos; print(silos.__version__)"`.
 10. **The optional `llama-cpp-python` may need a compiler.** The five
     "undeclared" runtime dependencies this item used to warn about are all
-    declared now (§1.2), so `pip install silos` serves the API unaided.
+    declared now (§1.2), so installing the distribution serves the API
+    unaided — `pip install "silos-mesh[all]"`, never the bare `silos`,
+    which is a different package on PyPI.
     Air-gapped installs should still pre-build wheels (`pip wheel -w vendor .`)
     — the repo already ships a `vendor/` directory for this purpose.
 11. **`SILOS_DATA_ROOTS` uses `os.pathsep`** — `;` on Windows, `:` on POSIX.

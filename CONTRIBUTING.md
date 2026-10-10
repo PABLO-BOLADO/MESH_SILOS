@@ -39,7 +39,7 @@ The extras are deliberately split (`pyproject.toml:68-168`):
 | `.[all]` | everything installable on any platform | used by `make venv` |
 
 `[all]` **deliberately excludes two things**, because including either makes
-`pip install "silos[all] @ git+https://github.com/PABLO-BOLADO/SILOS"` fail on
+`pip install "silos-mesh[all] @ git+https://github.com/PABLO-BOLADO/SILOS"` fail on
 a clean machine (`pyproject.toml:145-158`):
 
 - `train` — GPU-only authoring path.
@@ -47,8 +47,8 @@ a clean machine (`pyproject.toml:145-158`):
   dies without a toolchain. Verified on a clean Windows venv: *"CMake Error:
   CMAKE_CXX_COMPILER not set"*.
 
-So it is `pip install "silos[all,llm]"` for local LLM inference, and
-`pip install "silos[all,dev]"` for the test tooling. There is no `sql` extra;
+So it is `pip install "silos-mesh[all,llm]"` for local LLM inference, and
+`pip install "silos-mesh[all,dev]"` for the test tooling. There is no `sql` extra;
 SQLAlchemy is a hard runtime dependency.
 
 The frontend is a separate Next.js app and is **not** part of the Python package:

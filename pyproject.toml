@@ -126,7 +126,7 @@ pdf = [
 # both Python packages below install everywhere, but OCR additionally
 # requires the Tesseract *binary* installed on the machine, so shipping
 # this in `all` would advertise an OCR capability that a plain
-# `pip install silos[all]` cannot deliver. See the `all` note below.
+# `pip install silos-mesh[all]` cannot deliver. See the `all` note below.
 ocr = [
     "pytesseract>=0.3.10",
     "Pillow>=10.0",
@@ -149,7 +149,7 @@ dev = [
 # not repeat them.
 #
 # `all` deliberately EXCLUDES two things, because including either makes
-# `pip install silos[all]` fail on a clean machine:
+# `pip install silos-mesh[all]` fail on a clean machine:
 #   * `train` - GPU-only authoring path; torch + bitsandbytes are multi-GB.
 #     silos/slm/train/qlora.py itself tells the user to install
 #     `.[train]` on a GPU host.
@@ -158,7 +158,7 @@ dev = [
 #     Windows venv: "CMake Error: CMAKE_CXX_COMPILER not set").
 #   * `ocr` - the two Python packages install fine, but OCR needs the
 #     Tesseract binary on the machine too. Including it in `all` would
-#     claim an OCR capability `pip install silos[all]` cannot deliver.
+#     claim an OCR capability `pip install silos-mesh[all]` cannot deliver.
 # Use `silos[all,llm]` for local LLM inference once a toolchain is present,
 # `silos[pdf]` for PDF intake, and `silos[all,dev]` for the test tooling.
 # `all` DOES include `pypdf` (pure Python, wheels everywhere).
@@ -289,7 +289,7 @@ packages = [
 # The Next.js static export, staged into the package by
 # `python scripts/build_ui.py`. frontend/out/ is gitignored and pruned from
 # the sdist, so without this the wheel ships no UI and silos/launcher.py
-# degrades to API-only on a fresh `pip install silos`. ~2.7 MB of plain
+# degrades to API-only on a fresh `pip install silos-mesh`. ~2.7 MB of plain
 # HTML/CSS/JS; every route is prerendered, so nothing here needs Node.js.
 # Recursive `**` glob needs setuptools>=68, which build-system already requires.
 "silos" = ["frontend/out/**"]
