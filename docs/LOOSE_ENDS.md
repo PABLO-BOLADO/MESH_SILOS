@@ -456,6 +456,25 @@ float rounding in `silos/core.py` remains as a second line of defence.
   **run the verifier and then use the artefact the way a stranger
   would**.
 
+* **The wheel selector guarantees the right *name*, not the right
+  *vintage*.** `out/_wheelpick.py` picks the wheel whose distribution
+  name and version match `pyproject.toml`, which is what fixed the
+  pre-rename wheel being analysed. It does not and cannot check that
+  the wheel is *current*: `out/dist` held nine wheels, and after a
+  later `next build` + `stage()` the selected `silos_mesh-0.8.38` was
+  still the one built before that export.
+
+  Caught only by `out/_check_wheel_ui_matches_staged.py`, which
+  compares the wheel's contents against the staged export rather
+  than counting files. That is the whole distinction: *a count
+  passes just as happily when it is made of the wrong files*.
+  Rebuilding restored MATCH, 112 UI files, 0 leaks.
+
+  Not closed by a committed gate, because verifying currency means
+  building a wheel, which is too slow for `tools/ci.py`. Until one
+  exists, a passing artefact check means *the right artefact exists*,
+  not *it was built from the current tree*.
+
 * No screen reader was available on this host; ARIA was verified
   structurally, never by listening to it.
 * The GitHub Actions workflow has never executed — it needs a Linux
