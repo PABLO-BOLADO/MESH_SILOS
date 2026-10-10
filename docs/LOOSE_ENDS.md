@@ -419,13 +419,26 @@ float rounding in `silos/core.py` remains as a second line of defence.
     them -- green tests that only prove plumbing, which is the exact
     shape this repository keeps catching.
 
-    So do not implement a connect timeout on the strength of the old
-    sentence. The hang is in hostname resolution through the
-    `gethostbyname` family that `UNGUARDED_ENTRY_POINTS` declares
-    uncovered, so the fix is upstream of the driver: cover that resolver
-    family, or fail the connector before it dials. The tests skip when
-    the driver is importable rather than asserting something they can
-    only measure by waiting.
+    **CLOSED 2026-10-10, and not by either of those.** The fix is
+    upstream of the driver in the only sense that matters: the *wait* is
+    now bounded, in `CloudConnectorBase.__init__`, so one mechanism covers
+    all three warehouse connectors. Default 30 s, `?connect_deadline=N`
+    to override, and a hanging warehouse raises `WarehouseUnreachable`
+    (a `TimeoutError`, so an existing `except TimeoutError` catches it)
+    instead of never returning.
+
+    A plain daemon thread, deliberately. The first attempt used
+    `ThreadPoolExecutor` as a context manager, whose `shutdown(wait=True)`
+    waited out the full hang *after* the timeout fired -- and whose
+    `atexit` hook joins its threads, so the process would not have exited
+    either. The test caught it: 120 s instead of 2. The residual cost is
+    stated in the code and in the exception message: on a genuinely
+    hanging driver one thread is abandoned and dies with the process.
+
+    This entry is kept because the reasoning is what matters: the
+    driver-level timeout looked right, passed its own unit tests, and
+    did nothing. Eight tests now cover it in both directions --
+    `tests/unit/test_cloud_connect_deadline.py`.
 
     Neither shipped path ever met this: neither CI nor the wheel test
     installs `[all]`, so the suite never sees a real warehouse driver.
