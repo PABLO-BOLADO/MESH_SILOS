@@ -131,7 +131,7 @@ evidencia adjunta.
 - [ ] `python tools/_verify_publication.py` → **COMPLETE AND COHERENT** (contactos reales en `SECURITY.md` / `CITATION.cff`, sin `example.invalid`).
 - [ ] `python -m build` + `twine check dist/*` limpio; wheel sin fugas (ni `.gguf`, ni `node_modules`, ni `.venv`, ni claves).
 - [ ] Ensayo **TestPyPI** (trusted publishing) → instalación limpia desde ahí → smoke → `uninstall`.
-- [ ] SBOM regenerable (`tools/gen_sbom.py`) y firma (`tools/sign_release.py`) probadas.
+- [x] SBOM regenerable (`tools/gen_sbom.py`) y firma (`tools/sign_release.py`) probadas — firma verificada end-to-end (Good→exit 0, manifiesto íntegro, tamper→BAD→exit 1), con `gpg` de Git for Windows.
 - [ ] Tag `vX.Y.Z` + `RELEASE_NOTES_X.Y.Z.md` + release en GitHub coherentes con el CHANGELOG.
 - [x] **El artefacto instalado sirve el producto**: `tools/_verify_wheel_install.py` construye wheel+sdist, los instala en un venv aislado y arranca el servidor ASGI del wheel (`/`, `/version`, `/healthz`). **Docker es opcional** (construido y arrancado una vez, luego desacoplado): el producto no lo requiere.
 - [ ] **Workflow de GitHub Actions ejecutado al menos una vez en un runner Linux real**.

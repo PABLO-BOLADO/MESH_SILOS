@@ -184,8 +184,15 @@ reproducible; sin el modelo, el weave es idéntico al modo reglas.
       re-construir desde fuente en esta sesión.
 - [ ] **TestPyPI**: residual (credenciales del operador). Documentar el
       comando exacto.
-- [ ] **Firma GPG**: instalar `gpg` (winget) y probar `sign_release.py`
-      end-to-end; si no, residual.
+- [x] **Firma GPG**: `tools/sign_release.py` probado end-to-end sobre
+      artefactos reales de `silos_mesh verify`, con una clave desechable en
+      un keyring temporal (nunca la del operador). **CERRADO 2026-10-11:**
+      el manifiesto se escribe y firma en modo detached; `gpg --verify` →
+      **Good signature** (exit 0); cada hash del manifiesto re-compone al
+      artefacto en disco (0 discrepancias); y **alterar el manifiesto →
+      BAD signature** (exit 1) — la cadena es tamper-evident, no solo
+      presente. `gpg` no hubo que instalar: **GnuPG 2.4.9 viene dentro de
+      Git for Windows** (`C:\Program Files\Git\usr\bin\gpg.exe`).
 
 **Bug real extra (Windows + OneDrive):** `os.replace` sobre
 `data/intake/framework.yml` fallaba con `WinError 5` cuando el sync de

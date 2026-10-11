@@ -28,6 +28,24 @@ installed package understated what it contained.
 
 ## [Unreleased]
 
+### 0.8.52
+
+**No tag.** The last executable item of §6: the release signature. GnuPG
+2.4.9 turned out to be already present — it ships inside Git for Windows,
+so no `winget install` was needed.
+
+`tools/sign_release.py` was verified end to end against real artefacts
+from `silos_mesh verify`, using a throwaway key in a temporary keyring
+(never the operator's): the manifest is written and detached-signed,
+`gpg --verify` reports a **Good signature** (exit 0), every hash in the
+manifest re-computes to the artefact on disk, and **tampering with the
+manifest flips it to a BAD signature** (exit 1) — the chain is
+tamper-evident, not merely present. The operator signs with their own
+key; this proves the tool and the invariant, not a shipped signature.
+
+Still residual in §6: the TestPyPI rehearsal (operator credentials) and
+the frontend rebuild from source.
+
 ### 0.8.51
 
 **No tag.** Docker is decoupled from the project. The product never

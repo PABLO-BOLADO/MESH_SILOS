@@ -338,6 +338,12 @@ float rounding in `silos_mesh/core.py` remains as a second line of defence.
 >   `Dockerfile` / `docker-compose.yml` stay as **optional** deployment
 >   conveniences, each with a header that says so; the product has no
 >   container dependency to remove.
+> * **GPG release signing verified (v0.8.52).** `tools/sign_release.py` was
+>   driven end to end on real `silos_mesh verify` artefacts with a
+>   throwaway key in a temporary keyring: detached sign, `gpg --verify` →
+>   Good signature (exit 0), manifest-vs-artefact hashes all match, and a
+>   tampered manifest → BAD signature (exit 1). `gpg` needed no install —
+>   GnuPG 2.4.9 ships inside Git for Windows.
 >
 > Still owed, unchanged: the Parquet round-trip `PermissionError` (the
 > refuted-mapping theory stands; still unexplained), MSSQL/Oracle
