@@ -242,8 +242,14 @@ CSP verde; lo demás, residual escrito con el comando que lo cierra.
       **CERRADO 2026-10-11.** La aserción tiene dientes, probado: un
       limiter **no atómico** admite **32** en vez de 5, así que el test
       falla si el read-modify-write deja de ser atómico.
-- [ ] **Límites de memoria/tiempo** en el weave de un dataset grande (perfil
-      ya hecho; formalizar el presupuesto).
+- [x] **Límites de memoria/tiempo** del weave: presupuesto **escrito** en
+      `docs/PERFORMANCE.md` y techo **vivo** en
+      `tools/_measure_weave_budget.py` (sale con código ≠ 0 si se excede).
+      Medido a 10k y 100k filas/silo: el coste por fila **baja** al crecer
+      (el parseo XLSX es un fijo ≈5 s) y el nº de pares es casi constante
+      (397→401 para 10× filas ⇒ el blocking mantiene la búsqueda
+      sub-cuadrática). Techo: **400 ms/1k filas** (peor medido 133.8) y
+      **4.000 KB/1k filas** (peor medido 312). **CERRADO 2026-10-11.**
 - [x] **Reproducibilidad**: re-verificada tras ocho releases de cambios —
       dos `silos_mesh verify` con `PYTHONHASHSEED` distinto dan **11/12
       artefactos byte-idénticos**; solo `audit.jsonl` difiere (timestamps y

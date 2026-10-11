@@ -138,7 +138,7 @@ run in a fresh virtualenv with nothing from this repository on the path
 
 | | exit | what you see |
 | --- | --- | --- |
-| CLI importable and versioned | **0** | `silos_mesh 0.8.54` |
+| CLI importable and versioned | **0** | `silos_mesh 0.8.55` |
 | air-gap holds | **0** | `[air-gap] OK — silos refused the network call.` |
 | maps a local silo end to end | **0** | `[verify] promotion counts: {'NO': 335, 'MATCH': 23, 'CANDIDATE_LIKELY': 5}` |
 | Snowflake silo | 1 | `snowflake-connector-python is required … Install with uv pip install snowflake-connector-python.` |
@@ -391,6 +391,7 @@ python tools/_verify_extras_matrix.py  # every extra installs or degrades with a
 python tools/_verify_real_db_engines.py # the connector reads real Postgres/MySQL servers
 python tools/_verify_llm_inference.py  # the local LLM infers, deterministically, audited
 python tools/_verify_ocr.py            # local OCR reads a bitmap and redacts PII
+python tools/_measure_weave_budget.py  # the weave stays within its written time/memory budget
 python tools/gen_sbom.py > sbom.json   # SBOM derived from pyproject (never stale)
 ```
 

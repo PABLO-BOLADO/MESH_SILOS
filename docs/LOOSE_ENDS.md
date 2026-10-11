@@ -357,6 +357,11 @@ float rounding in `silos_mesh/core.py` remains as a second line of defence.
 >   invariants a lost update would break. The assertion was itself proved
 >   falsifiable: a non-atomic limiter admits 32 where the atomic one admits
 >   5.
+> * **Weave budget formalised (v0.8.55).** `docs/PERFORMANCE.md` records
+>   the method and the measured table (10k and 100k rows/silo); the ceilings
+>   live in `tools/_measure_weave_budget.py`, which exits non-zero when
+>   exceeded. Scaling is sub-linear and the pair count is near-constant
+>   (397 -> 401 for 10x the rows), so the blocking holds.
 >
 > Still owed, unchanged: the Parquet round-trip `PermissionError` (the
 > refuted-mapping theory stands; still unexplained), MSSQL/Oracle

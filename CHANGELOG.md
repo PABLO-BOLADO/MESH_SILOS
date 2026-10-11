@@ -28,6 +28,33 @@ installed package understated what it contained.
 
 ## [Unreleased]
 
+### 0.8.55
+
+**No tag.** The last item of §7: the weave budget, formalised. A budget
+written after seeing the number is a description, not a budget, so the
+numbers were measured first and the ceilings were then set with headroom —
+and the ceilings live as constants in a tool that exits non-zero when they
+are exceeded, which is what turns a number in a document into a gate.
+
+`tools/_measure_weave_budget.py` builds the deterministic fixture, weaves
+four silos and reports wall time and peak memory, measured in two separate
+passes (`tracemalloc` slows execution 2–3×, so a wall time taken under it
+measures the profiler). New `docs/PERFORMANCE.md` records the method, the
+table and the ceilings.
+
+Measured at 10k and 100k rows/silo, the two things worth knowing both came
+out right: the per-row cost **falls** with scale (the XLSX parse is a
+fixed ~5 s, so it dominates the small run and vanishes into the large one),
+and the pair count is **essentially constant** — 397 → 401 for ten times
+the rows — which is the blocking keeping the match search sub-quadratic.
+The small-scale row is the conservative one; the ceilings sit ~3× above it
+(400 ms/1k rows, 4,000 KB/1k rows) and are a regression gate, not a
+grade for a laptop.
+
+Verified: `python tools/_measure_weave_budget.py --rows 10000` and
+`--rows 100000` both PASS; ruff clean; README release-gate list updated.
+Version 0.8.54 -> 0.8.55.
+
 ### 0.8.54
 
 **No tag.** §7's concurrency item: the in-memory rate limiter and the
