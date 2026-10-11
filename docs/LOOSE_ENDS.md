@@ -193,25 +193,22 @@ regression is pinned in `tests/unit/test_sqlite_untrusted_identifiers.py`
 the hostile table is read — rather than the reject-list mechanism) and in
 `tests/unit/test_connectors.py` (a spaced name is read).
 
-**Still open, and the same fix applies.** Two more copies of the
-reject-and-skip pattern remain:
+**Still open, and the same fix applies.** One more copy of the
+reject-and-skip pattern remains:
 
-* `silos_mesh/connectors/sqlalchemy_connector.py::_is_safe_ident` skips
-the row-count for a name outside `[A-Za-z0-9_]` and raises on
-`iter_rows`/`values`. The correct tool there is the dialect's own
-`conn.dialect.identifier_preparer.quote(name)`, which knows MySQL's
-backticks and MSSQL's brackets — strictly better than the ANSI helper.
+* `silos_mesh/connectors/sqlalchemy_connector.py::_is_safe_ident` —
+**resolved in v0.8.42**: the connector now quotes through its own
+dialect's `conn.dialect.identifier_preparer.quote(name)`, which knows
+MySQL's backticks and MSSQL's brackets. The `_is_safe_ident` reject-list is
+gone; a hostile name is read and counted instead of skipped, pinned in
+`tests/unit/test_sqlalchemy_connector.py`.
 * `silos_mesh/connectors/cloud.py::_safe` refuses in Snowflake/BigQuery/
 Databricks `_columns_of`/`_count_of`. Quoting there is per-dialect
 (Snowflake double-quote, BigQuery and Databricks backtick with their own
 escape rule) and **cannot be verified in this air-gapped host** — no
 warehouse exists to open the output — so it is deliberately not done
-blind.
-
-Neither is a regression: each keeps its pre-v0.8.41 behaviour. A silo
-uses exactly one connector, so the fix in SQLite does not leave a run
-inconsistent; it removes the limitation for the scheme where it was
-measured.
+blind. This is the one remaining copy, and it is not a regression: cloud
+connectors keep their pre-v0.8.41 behaviour.
 
 ### Performance
 

@@ -385,27 +385,24 @@ class SQLAlchemyConnector:
             with self._engine.connect() as conn:
                 cols = insp.get_columns(t)
                 col_names = tuple(c["name"] for c in cols)
-                # v0.6.1 security: the table name comes from a remote
-                # database we do not control, so it is untrusted input.
-                # SQLAlchemy's text() binds values, not identifiers, so
-                # the name still has to be validated before it is
-                # interpolated. A name with a quote broke the query and
-                # lost the whole silo.
+                # v0.8.42: the table name comes from a remote database we
+                # do not control, so it is untrusted input. SQLAlchemy's
+                # text() binds values, not identifiers, so the name is
+                # quoted by the *dialect itself*: identifier_preparer
+                # knows each engine's rule (Postgres/SQLite double quotes,
+                # MySQL backticks, MSSQL brackets), so a name a real schema
+                # uses is read rather than skipped. This replaces the
+                # v0.6.1 reject-list, which silently dropped any table
+                # whose name was outside [A-Za-z0-9_].
                 count = -1
-                if _is_safe_ident(t):
-                    try:
-                        count = int(
-                            conn.execute(text(f'SELECT COUNT(*) FROM "{t}"')).scalar()
-                            or -1
-                        )
-                    except Exception:
-                        count = -1
-                else:
-                    logger.warning(
-                        "silos sqlalchemy: table %r skipped — identifier "
-                        "contains characters outside [A-Za-z0-9_] and the "
-                        "row count cannot be safely quoted", t,
+                try:
+                    quoted = conn.dialect.identifier_preparer.quote(t)
+                    count = int(
+                        conn.execute(text(f"SELECT COUNT(*) FROM {quoted}")).scalar()
+                        or -1
                     )
+                except Exception:
+                    count = -1
             out.append(
                 SiloAsset(
                     silo=self._silo,
@@ -419,10 +416,9 @@ class SQLAlchemyConnector:
         return out
 
     def iter_rows(self, asset: str, *, chunk_size: int = 10_000) -> Iterator[dict[str, Any]]:
-        if not _is_safe_ident(asset):
-            raise ValueError(f"Refusing asset name {asset!r}")
         with self._engine.connect() as conn:
-            result = conn.execution_options(stream_results=True).execute(text(f'SELECT * FROM "{asset}"'))
+            quoted = conn.dialect.identifier_preparer.quote(asset)
+            result = conn.execution_options(stream_results=True).execute(text(f"SELECT * FROM {quoted}"))
             while True:
                 rows = result.fetchmany(chunk_size)
                 if not rows:
@@ -432,10 +428,13 @@ class SQLAlchemyConnector:
                     yield dict(zip(keys, row))
 
     def values(self, asset: str, column: str, *, chunk_size: int = 10_000) -> Iterator[Any]:
-        if not _is_safe_ident(asset) or not _is_safe_ident(column):
-            raise ValueError(f"Refusing name(s) {asset!r} {column!r}")
         with self._engine.connect() as conn:
-            result = conn.execution_options(stream_results=True).execute(text(f'SELECT "{column}" FROM "{asset}"'))
+            preparer = conn.dialect.identifier_preparer
+            quoted_asset = preparer.quote(asset)
+            quoted_column = preparer.quote(column)
+            result = conn.execution_options(stream_results=True).execute(
+                text(f"SELECT {quoted_column} FROM {quoted_asset}")
+            )
             while True:
                 rows = result.fetchmany(chunk_size)
                 if not rows:
@@ -449,10 +448,6 @@ class SQLAlchemyConnector:
     @property
     def silo_name(self) -> str:
         return self._silo
-
-
-def _is_safe_ident(name: str) -> bool:
-    return bool(name) and name.replace("_", "").isalnum()
 
 
 def _factory(uri: str, name: str) -> Connector:

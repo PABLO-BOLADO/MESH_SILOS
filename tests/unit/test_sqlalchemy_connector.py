@@ -28,7 +28,6 @@ Bugs these tests caught
 
 from __future__ import annotations
 
-import logging
 import sqlite3
 import tempfile
 import unittest
@@ -52,10 +51,7 @@ from sqlalchemy import create_engine, event, text  # noqa: E402
 
 from silos_mesh.connectors import open_silo  # noqa: E402
 from silos_mesh.connectors.registry import known_schemes  # noqa: E402
-from silos_mesh.connectors.sqlalchemy_connector import (  # noqa: E402
-    SQLAlchemyConnector,
-    _is_safe_ident,
-)
+from silos_mesh.connectors.sqlalchemy_connector import SQLAlchemyConnector  # noqa: E402
 
 #: A table name that is simultaneously (a) storable in SQLite and
 #: (b) an injection payload: a bare double quote, a statement
@@ -169,10 +165,29 @@ class TestAssetsAndRows(_SqliteDbCase):
         self.assertEqual(list(c.values("orders", "total")), [10.5, 99.9])
         self.assertEqual(list(c.values("customers", "name")), ["Ada", "Grace", "Alan"])
 
-    def test_values_refuses_a_hostile_column_name(self):
+    def test_a_hostile_column_name_cannot_execute_sql(self):
+        """v0.8.42: the column is quoted, so the payload is inert.
+
+        Before this it asserted a ``ValueError`` — the *mechanism* (a
+        reject-list). The property is that the injected statement did not
+        run, so the assertion is the property and the tables the payload
+        names are checked intact. Note SQLite does not even raise here: it
+        treats an unknown double-quoted identifier as a string literal, so
+        the call returns the literal per row. That is a curiosity of the
+        engine, not a hole — the ``; DROP TABLE`` never executes, which is
+        what is asserted.
+        """
         c = self.open_connector()
-        with self.assertRaises(ValueError):
+        try:
             list(c.values("customers", 'name" FROM customers; DROP TABLE orders; --'))
+        except Exception:
+            pass  # a dialect may raise; the property below is what matters
+        conn = sqlite3.connect(self.db)
+        try:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM orders").fetchone()[0], 2)
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM customers").fetchone()[0], 3)
+        finally:
+            conn.close()
 
 
 class TestReadOnlyContract(_SqliteDbCase):
@@ -297,8 +312,8 @@ class TestUntrustedTableNames(_SqliteDbCase):
         hostile = assets[HOSTILE_TABLE]
         self.assertEqual(hostile.columns, ("id", "name", "city"))
         self.assertEqual(
-            hostile.row_count, -1,
-            "a name that cannot be safely quoted must report an unknown count",
+            hostile.row_count, 3,
+            "v0.8.42: a hostile name is quoted and counted, not skipped",
         )
         self.assertEqual(assets["orders"].row_count, 2)
 
@@ -310,35 +325,26 @@ class TestUntrustedTableNames(_SqliteDbCase):
         finally:
             conn.close()
 
-    def test_the_skipped_count_is_logged_not_silent(self):
-        c = self.open_connector()
-        with self.assertLogs(
-            "silos_mesh.connectors.sqlalchemy_connector", level=logging.WARNING
-        ) as cap:
-            c.assets()
-        joined = "\n".join(cap.output)
-        self.assertIn("skipped", joined)
-        self.assertIn("evil", joined)
+    def test_reading_a_hostile_table_is_safe(self):
+        """v0.8.42: the name is quoted, so the DROP in it never executes.
 
-    def test_reading_a_hostile_table_is_refused_before_any_sql(self):
+        Before this the read was *refused* before any SQL; now the table
+        is read, which is the whole point — the payload is inert data,
+        not a reason to hide the operator's table.
+        """
         c = self.open_connector()
-        seen: list[str] = []
-        event.listen(
-            c._engine,
-            "before_cursor_execute",
-            lambda conn, cursor, statement, parameters, context, executemany: seen.append(statement),
-        )
-        with self.assertRaises(ValueError):
-            list(c.iter_rows(HOSTILE_TABLE))
-        self.assertEqual(seen, [], "the guard must fire before the statement is built")
-
-    def test_is_safe_ident_boundary(self):
-        for good in ("customers", "t_2024", "_tmp", "ABC123", "9lives"):
-            with self.subTest(good=good):
-                self.assertTrue(_is_safe_ident(good))
-        for bad in ('a"b', "a b", "a;b", "a-b", "a'b", "", "customers;DROP"):
-            with self.subTest(bad=bad):
-                self.assertFalse(_is_safe_ident(bad))
+        rows = list(c.iter_rows(HOSTILE_TABLE))
+        self.assertEqual(len(rows), 3, "the hostile table must be readable")
+        conn = sqlite3.connect(self.db)
+        try:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM orders").fetchone()[0], 2)
+            self.assertIn(
+                HOSTILE_TABLE,
+                [r[0] for r in conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'")],
+            )
+        finally:
+            conn.close()
 
 
 class TestRegistration(unittest.TestCase):

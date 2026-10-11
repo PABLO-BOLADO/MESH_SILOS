@@ -28,6 +28,34 @@ installed package understated what it contained.
 
 ## [Unreleased]
 
+### 0.8.42
+
+**No tag.** Completes the v0.8.41 identifier fix for the SQLAlchemy
+connector (Postgres / MySQL / MSSQL / Oracle).
+
+v0.8.41 quoted identifiers in the SQLite connector and left the
+SQLAlchemy connector's `_is_safe_ident` reject-list in place: a table
+whose name was outside `[A-Za-z0-9_]` had its row count skipped and was
+refused on `iter_rows`/`values`. It now quotes through the **dialect's
+own** preparer — `conn.dialect.identifier_preparer.quote(name)` — which
+is strictly better than the ANSI helper because it knows each engine's
+rule (Postgres/SQLite double quotes, MySQL backticks, MSSQL brackets).
+`_is_safe_ident` is gone; a hostile name is read and counted, and the
+injected `; DROP TABLE` stays inert.
+
+The tests now assert the **property** rather than the mechanism: the
+hostile table is readable (row count 3, not -1) and the statement the
+payload names never ran. One measured curiosity is recorded in the tests
+rather than papered over — SQLite does not even raise on the hostile
+column, it treats an unknown double-quoted identifier as a string literal
+— so the assertion is that `orders` is intact, which is the guarantee
+that holds whatever the engine does with the quoting.
+
+`cloud.py::_safe` is the one remaining copy and is **not** changed: its
+quoting is per-dialect and cannot be verified without a warehouse, so it
+is not done blind. Filed in `docs/LOOSE_ENDS.md`. README test count
+1354 -> 1352.
+
 ### 0.8.41
 
 **No tag.** The SQLite connector now quotes untrusted identifiers
