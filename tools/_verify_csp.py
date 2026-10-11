@@ -41,7 +41,7 @@ os.environ["SILOS_LLM_DISABLED"] = "1"
 from fastapi.testclient import TestClient  # noqa: E402
 
 from backend.app import _CSP_SCRIPT_HASHES, app  # noqa: E402
-from silos.launcher import _mount_static  # noqa: E402
+from silos_mesh.launcher import _mount_static  # noqa: E402
 
 _INLINE_RE = re.compile(
     r"<script(?P<attrs>[^>]*?)>(?P<body>.*?)</script>", re.DOTALL | re.I)

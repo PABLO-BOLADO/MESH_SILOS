@@ -1,4 +1,4 @@
-"""The data root over warehouse URIs — ``silos/connectors/cloud.py``.
+"""The data root over warehouse URIs — ``silos_mesh/connectors/cloud.py``.
 
 ``backend/app.py`` classified ``snowflake`` / ``bigquery`` / ``databricks``
 as ``remote`` and, on the strength of that, skipped the data-root check.
@@ -63,8 +63,8 @@ pytest.importorskip("httpx", reason="httpx not installed")
 from fastapi.testclient import TestClient  # noqa: E402
 
 import backend.app as app_mod  # noqa: E402
-import silos.connectors.cloud as cloud_mod  # noqa: E402
-from silos.connectors import registry  # noqa: E402
+import silos_mesh.connectors.cloud as cloud_mod  # noqa: E402
+from silos_mesh.connectors import registry  # noqa: E402
 
 #: This module's own account, seeded in the live store (the convention
 #: ``tests/integration/test_backend.py`` uses) so collection order

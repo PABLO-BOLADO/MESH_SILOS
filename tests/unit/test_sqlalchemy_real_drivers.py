@@ -1,6 +1,6 @@
 """The DSN path parameters, checked against the real driver stacks.
 
-``silos/connectors/sqlalchemy_connector.py`` declares which query
+``silos_mesh/connectors/sqlalchemy_connector.py`` declares which query
 parameters the driver behind a dialect reads as a **local file**, and
 ``backend.app`` governs exactly that set against the data root. A name
 missing from the table is a file the boundary stops governing; a name in
@@ -31,7 +31,7 @@ import pathlib
 
 import pytest
 
-from silos.connectors.sqlalchemy_connector import (
+from silos_mesh.connectors.sqlalchemy_connector import (
     LOCAL_FILE_PARAMS,
     TLS_LOCAL_FILE_PARAMS,
 )

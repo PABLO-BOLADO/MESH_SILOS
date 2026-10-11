@@ -27,7 +27,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from silos.connectors import open_silo
+from silos_mesh.connectors import open_silo
 
 ROWS = [("zeta", "1"), ("alpha", "2"), ("mu", "3"), ("beta", "4")]
 EXPECTED = [r[0] for r in ROWS]

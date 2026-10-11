@@ -5,7 +5,7 @@ real pipeline, or does it only work against fixtures?". Every endpoint
 is exercised against a real weave produced by the real orchestrator
 over real files on disk.
 
-Unlike the unit tests, this does NOT stub ``silos.matching.weave``: the
+Unlike the unit tests, this does NOT stub ``silos_mesh.matching.weave``: the
 point is to prove that ``POST /jobs/weave`` actually runs the workers
 and that ``GET /pairs`` then serves the results.
 

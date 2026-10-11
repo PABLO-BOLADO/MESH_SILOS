@@ -20,7 +20,7 @@ this file, is the only record of what those five patches did.
 line rather than a link. They are reconstructed from the commit subjects and
 bodies of `beddb56`, `8cc35f0`, `4ffba09`, `159c2e8`, `e3f1ef9`, `cab6f5e`,
 `ffd2f73`, `25b043c` and `be76c4a`. The version metadata was finally aligned
-to the tree in 0.8.8: `pyproject.toml` and `silos.__version__` had both been
+to the tree in 0.8.8: `pyproject.toml` and `silos_mesh.__version__` had both been
 left reading `0.7.7` while the code sat eight releases later, so the
 installed package understated what it contained.
 
@@ -83,12 +83,12 @@ entry points against five on Windows; `docs/AUDIT.md` opened with "where
 SILOS stands today" over v0.1 numbers and is now frozen with a banner
 saying so.
 
-**The distribution is now `silos-mesh`.** `silos` is taken on PyPI by an
+**The distribution is now `silos-mesh`.** `silos_mesh` is taken on PyPI by an
 unrelated Selenium wrapper ("Easy Automation using Selenium", GPLv3), so
 publishing under it would ship someone else's package. Verified free
 rather than assumed — PyPI's JSON API returns 404 for
 `/pypi/silos-mesh/json`. **The import name and the console script stay
-`silos`**: a distribution named `silos-mesh` whose import is `silos` is
+`silos_mesh`**: a distribution named `silos-mesh` whose import is `silos_mesh` is
 the ordinary shape of this, and renaming the command would break every
 documented invocation for nothing.
 
@@ -97,7 +97,7 @@ above sat unexamined for many releases: `CITATION.cff` pointed at
 `example.invalid` and `SECURITY.md` asked reporters to mail
 `security@silos.example.invalid`, both visible from the landing page and
 both contradicting this project's own premise. It inspects named fields
-rather than grepping for placeholders, because `silos/cli.py` and
+rather than grepping for placeholders, because `silos_mesh/cli.py` and
 `tests/unit/test_air_gap.py` use the reserved `.invalid` TLD on purpose
 as the air-gap probe's target — a grep would flag correct code, and a
 check that cries wolf is one that gets deleted. It is not in the CI gate:
@@ -151,17 +151,17 @@ the repository — no `.venv`, no scratch venv, no `PYTHONPATH`, and the
 source tree confirmed unreachable from it — and the **console script** is
 driven through the whole flow:
 
-    silos --version          -> silos 0.8.29
-    silos fixtures           -> 6 silos built
-    silos inspect <uri>      -> exit 0
-    silos check-air-gap      -> refused the network call
-    silos init / silo add    -> project created, 1 asset
-    silos weave              -> exit 0
-    silos export --emit all  -> sql, dbt, cypher written
-    silos verify             -> OK - 23 MATCH pair(s), 10 artefact(s) + sha256
+    silos_mesh --version          -> silos 0.8.29
+    silos_mesh fixtures           -> 6 silos built
+    silos_mesh inspect <uri>      -> exit 0
+    silos_mesh check-air-gap      -> refused the network call
+    silos_mesh init / silo add    -> project created, 1 asset
+    silos_mesh weave              -> exit 0
+    silos_mesh export --emit all  -> sql, dbt, cypher written
+    silos_mesh verify             -> OK - 23 MATCH pair(s), 10 artefact(s) + sha256
 
 and the web UI is in the installed package: 112 files, an 11 KB
-`index.html`, and `silos.launcher._resolve_static_dir()` resolving to it.
+`index.html`, and `silos_mesh.launcher._resolve_static_dir()` resolving to it.
 That is the claim that matters most here — without the staging step a
 `pip install` produces an API-only product, and a listing of the wheel
 does not tell you that.
@@ -233,7 +233,7 @@ not an exact status.
   numbers instead of aspirations.
 
 > The `cmd_init` README-overwrite entry that used to sit here was stale: that
-> bug was fixed in v0.7.3. Its sibling — `silos init` overwriting `silos.json`
+> bug was fixed in v0.7.3. Its sibling — `silos_mesh init` overwriting `silos.json`
 > and wiping every silo registration — was still open and is fixed in v0.8.9.
 
 ### 0.8.29
@@ -320,12 +320,12 @@ them tells an operator their silo is protected when it is broken.
 
 **No tag.**
 
-`silos inspect` exited 1 with **no output at all** on a default Windows
+`silos_mesh inspect` exited 1 with **no output at all** on a default Windows
 console: the line ended `rows≈N`, the console was cp1252, and
 `UnicodeEncodeError` killed the command. The user saw a traceback
 instead of the answer to "can silos read this file?" — on the command
 most likely to be run first on a new data source. The characters are now
-ASCII, and `silos/cli.py` reconfigures stdout/stderr with
+ASCII, and `silos_mesh/cli.py` reconfigures stdout/stderr with
 `errors="replace"` so a console cannot die on a glyph the CLI chose to
 print. All ten subcommands survive a real cp1252 stream.
 
@@ -423,7 +423,7 @@ whole life while the DPIA listed it as a verified control.
 
 `_overlap` summed bitcounts over a 131,072-byte sketch in a Python loop:
 6.2 s of a 7.5 s traced run. `int.from_bytes` + `bit_count` is the same
-arithmetic in C — `weave` 1285.8 → 440.2 ms, `silos verify` 2.018 →
+arithmetic in C — `weave` 1285.8 → 440.2 ms, `silos_mesh verify` 2.018 →
 1.164 s, with the evidence graph bit-identical.
 
 Also: `tests/unit/test_ui_packaging.py` used `Path.glob("**")`, which
@@ -433,7 +433,7 @@ yields files only on Python 3.13+. It failed on 3.11 and 3.12.
 
 **No tag.**
 
-`silos verify` reported RGPD 100.0% and `silos export` 60.0% from the
+`silos_mesh verify` reported RGPD 100.0% and `silos_mesh export` 60.0% from the
 identical `weave.json`, with no explanation on the page. A reader
 comparing the two had no way to tell which was right.
 
@@ -467,9 +467,9 @@ that claimed to cover them. Five things were still wrong.
 
 * **The README overstated the exporter count.** "nine route exporters"
   did not say how you reach them: nine implementations across eight
-  modules, of which `silos export --emit` accepts three (sql, dbt,
+  modules, of which `silos_mesh export --emit` accepts three (sql, dbt,
   cypher); the other six are registered for programmatic use.
-* **Two citations in `readiness.py` named nothing.** `silos/cli.py:484`
+* **Two citations in `readiness.py` named nothing.** `silos_mesh/cli.py:484`
   is a `reduced = sum(...)` accumulator and `:502` a closing
   parenthesis, both cited as proof that the CLI path is metadata-only.
 * **`run_tests.py` verified 650 of 945 tests.** unittest's discoverer
@@ -621,7 +621,7 @@ control, not a promotion filter.
 
 **No tag.**
 
-`ReadOnlyError` is declared in `silos/connectors/base.py` and the Protocol says
+`ReadOnlyError` is declared in `silos_mesh/connectors/base.py` and the Protocol says
 every connector MUST raise it on a write call — but no connector anywhere in the
 tree raises it, and the DPIA repeated that as a present-tense fact.
 
@@ -642,7 +642,7 @@ that does not exist.
 **No tag.**
 
 `cmd_init` wrote `silos.json` unconditionally before the README guard that
-was added in v0.7.3. Running `silos init` inside an already-configured
+was added in v0.7.3. Running `silos_mesh init` inside an already-configured
 project therefore replaced the silo registry with `{"silos": []}`, silently
 destroying every registration — the identical defect the README guard
 exists to prevent, one line up and still unguarded.
@@ -653,7 +653,7 @@ Both files are now left alone and reported when they already exist.
 
 **No tag.**
 
-`silos/cli.py` installed its own socket guard *before* the canonical one. It
+`silos_mesh/cli.py` installed its own socket guard *before* the canonical one. It
 patched only `socket.create_connection`, raised a bare `OSError` instead of
 `AirGapViolation`, and gated itself on `Silos_ALLOW_NETWORK` - a
 differently-spelled variable from the canonical `SILOS_ALLOW_NETWORK`. Because
@@ -682,11 +682,11 @@ Also in 0.8.8:
   against nine. `docs/LOOSE_ENDS.md` carried the same three falsehoods.
 * **The UI did not ship.** `frontend/out/` was gitignored, so `pip install
   silos` produced an API-only product. `scripts/build_ui.py` now stages the
-  export into `silos/frontend/out` as package data; `next build` reports all
+  export into `silos_mesh/frontend/out` as package data; `next build` reports all
   12 routes prerendered static, so no Node is needed at runtime. The degraded
   message names the exact fix for a source checkout versus a wheel install.
 * **Citations rotted.** Removing the duplicate guard moved eight `file:line`
-  anchors in `silos/cli.py` and reworking intake moved another. All 30 are
+  anchors in `silos_mesh/cli.py` and reworking intake moved another. All 30 are
   re-verified against the file, and two tests now fail if one drifts again.
 
 ### 0.8.7
@@ -711,7 +711,7 @@ than the prose, so unwiring the worker now breaks a test.
 **No tag.**
 
 `from gguf import GGUFWriter` sat at module scope in
-`silos/slm/train/hf2gguf.py`, so importing the module raised
+`silos_mesh/slm/train/hf2gguf.py`, so importing the module raised
 `ModuleNotFoundError` on any machine without the `train` extra. Every other
 optional dependency in the package loaded lazily. The hint string is ASCII
 only: it reaches a Windows console through cp1252, which cannot encode a
@@ -726,7 +726,7 @@ does not read YAML - `.lkml` is a brace-delimited DSL with its own lexer, so
 the files were valid YAML that no Looker instance would have parsed. The
 exporter now emits LookML (`silos.project.lkml`, per-view
 `<silo>_<asset>.view.lkml`, per-explore `.explore.lkml`, and
-`silos.connection.lkml`). The registry entry in `silos/fabric/registry.py`
+`silos.connection.lkml`). The registry entry in `silos_mesh/fabric/registry.py`
 describes the LookML shape.
 
 Two tests in `test_fabric_exporters.py` were asserting the defect: they called
@@ -817,11 +817,11 @@ air-gap forbids fetching one.
 
 ### Added
 
-* **`silos/fabric/` — nine route exporters** (SQL, dbt, Cypher, Power BI,
+* **`silos_mesh/fabric/` — nine route exporters** (SQL, dbt, Cypher, Power BI,
   Tableau, Looker, OpenMetadata, Great Expectations, SodaCL) driven by a shared
   crosswalk, behind a lazy registry so one broken exporter cannot take the
   others down.
-* **`silos/extractors/` — PDF (pypdf), DOCX (stdlib zipfile + XML) and an honest
+* **`silos_mesh/extractors/` — PDF (pypdf), DOCX (stdlib zipfile + XML) and an honest
   OCR detector.** All extracted text passes through `redact()` at the boundary.
 
 ### Fixed
@@ -832,7 +832,7 @@ air-gap forbids fetching one.
 
 ### Changed
 
-* `silos/connectors/_scheme.py` holds one shared alias table for
+* `silos_mesh/connectors/_scheme.py` holds one shared alias table for
   tsv/jsonl/ndjson/pq, so the four scheme aliases stop drifting.
   `backend/app.py` derives `_ALLOWED_SCHEMES` from `registered_schemes()`.
 
@@ -846,7 +846,7 @@ air-gap forbids fetching one.
 
 * **`FrameworkWorker`.** `data/intake/framework.yml` was written by the intake
   and read by nothing, so the operator's captured business vocabulary changed
-  no decision. `silos/matching/workers/framework_worker.py` now parses the
+  no decision. `silos_mesh/matching/workers/framework_worker.py` now parses the
   framework and emits `FRAMEWORK_GUIDED` — strong evidence. v0.7.5 had removed
   that evidence type precisely because it was declared and unreachable; this
   brings back the code rather than leaving the declaration behind.
@@ -870,7 +870,7 @@ air-gap forbids fetching one.
   while the shipped artefact was not trustworthy.
 * Computed compliance readiness — the hardcoded self-awarded score is gone, and
   every control is derived from evidence in the artefacts
-  (`silos/compliance/readiness.py`).
+  (`silos_mesh/compliance/readiness.py`).
 * Audit chain integrity is now verifiable (`tools/_verify_audit_chain.py`).
 * SQL connector: untrusted identifiers are validated rather than interpolated.
 
@@ -966,7 +966,7 @@ chain, working SQL connector". Superseded by 0.7.2, which hardened all three.*
 
 * **Accuracy over counts: `ValueOverlapWorker` + golden scoring.** The first
   version that looks at actual values rather than column shape, and the reason
-  the promotion ladder has a veto (`silos/core.py:301-311`): two categorical
+  the promotion ladder has a veto (`silos_mesh/core.py:301-311`): two categorical
   columns can share a shape and no values, and shape alone must not promote them.
 * Two-layer UI, honest data provenance in the UI, mobile navigation.
 
@@ -1051,11 +1051,11 @@ chain, working SQL connector". Superseded by 0.7.2, which hardened all three.*
   primitives, KPI cards, staggered overview entrance, dark-mode transitions.
 * **Multi-vertical fixture (Sprint 0.2):** 6 silos across banking / insurance /
   health. Deliberately a *hard* crosswalk — no shared key column.
-* **Semantic reasoner (Sprint 0.3):** `silos/slm/reasoner.py` as a local HTTP
+* **Semantic reasoner (Sprint 0.3):** `silos_mesh/slm/reasoner.py` as a local HTTP
   client to llama.cpp; `SemanticWorker`; `DisabledReasoner` fallback; graceful
   degradation; air-gap safe via `urllib`. European base model
   (`OpenEuroLLM-1B-Instruct`) — no DeepSeek, no Qwen.
-* **QLoRA training pipeline (Sprint 0.4):** `silos train dataset|qlora|merge`,
+* **QLoRA training pipeline (Sprint 0.4):** `silos_mesh train dataset|qlora|merge`,
   plus `docs/FINE_TUNE.md`.
 
 ---
@@ -1066,35 +1066,35 @@ chain, working SQL connector". Superseded by 0.7.2, which hardened all three.*
 
 * Repo structure: `pyproject.toml`, `Makefile`, `README`, `LICENSE`
   (EUPL-1.2), `CHANGELOG`, `SECURITY`, `docs/MASTER_PROMPT.md`.
-* `silos` package with full module layout for Sprint 1-6.
+* `silos_mesh` package with full module layout for Sprint 1-6.
 * **Connectors** (read-only):
-  * `silos.connectors.sqlite_connector` — SQLite, `mode=ro`.
-  * `silos.connectors.csv_connector` — CSV (dialect-sniffing).
-  * `silos.connectors.json_connector` — JSON records (list[dict]
+  * `silos_mesh.connectors.sqlite_connector` — SQLite, `mode=ro`.
+  * `silos_mesh.connectors.csv_connector` — CSV (dialect-sniffing).
+  * `silos_mesh.connectors.json_connector` — JSON records (list[dict]
     or `{"records": [...]}`), NDJSON fallback.
-  * `silos.connectors.parquet_connector` — Parquet via pyarrow.
+  * `silos_mesh.connectors.parquet_connector` — Parquet via pyarrow.
 * **Profilers**:
-  * `silos.profilers.schema` — content-derived `CType`.
-  * `silos.profilers.stats` — `DistSignature`.
-  * `silos.profilers.pii` — PII / GDPR Art. 9 detection.
+  * `silos_mesh.profilers.schema` — content-derived `CType`.
+  * `silos_mesh.profilers.stats` — `DistSignature`.
+  * `silos_mesh.profilers.pii` — PII / GDPR Art. 9 detection.
 * **Matching**:
-  * `silos.matching.workers.IdentifierWorker`.
-  * `silos.matching.orchestrator.weave` — naive parallel
+  * `silos_mesh.matching.workers.IdentifierWorker`.
+  * `silos_mesh.matching.orchestrator.weave` — naive parallel
     orchestrator with thread pool.
-  * `silos.matching.evidence_graph.EvidenceGraph`.
-* **Outputs**: `silos.outputs.csv_export`, `parquet_export`, `json_export`.
-* **Viz**: `silos.viz.map_html.write_map_html` — self-contained
+  * `silos_mesh.matching.evidence_graph.EvidenceGraph`.
+* **Outputs**: `silos_mesh.outputs.csv_export`, `parquet_export`, `json_export`.
+* **Viz**: `silos_mesh.viz.map_html.write_map_html` — self-contained
   interactive SVG, no JS, no CDN.
-* **Compliance**: `silos.compliance.audit_log.AuditLog` —
+* **Compliance**: `silos_mesh.compliance.audit_log.AuditLog` —
   append-only signed (SHA-256 chain) audit log.
-* **Security**: `silos.security.air_gap.probe` and the
-  module-level socket guard injected by `silos.cli`.
-* **CLI**: `silos {init, silo add, inspect, weave, export, map,
+* **Security**: `silos_mesh.security.air_gap.probe` and the
+  module-level socket guard injected by `silos_mesh.cli`.
+* **CLI**: `silos_mesh {init, silo add, inspect, weave, export, map,
   demos, fixtures, check-air-gap, verify}`.
 * **Synthetic bank fixture**: 6 silos, deterministic, 60 fictional
   customers across ES + PT, ≥ 6 content-derived MATCH pairs.
 * **Tests**: 90 stdlib + integration tests (no pytest required).
-* **Verify pipeline** (`silos verify`): fixtures + weave +
+* **Verify pipeline** (`silos_mesh verify`): fixtures + weave +
   export + map + SHA-256 chain-of-custody.
 
 ### Known limitations

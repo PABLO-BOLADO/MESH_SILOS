@@ -31,15 +31,15 @@ os.environ.setdefault("SILOS_LLM_DISABLED", "1")
 
 from golden_set import derive_truth_from_evidence, score  # noqa: E402
 
-import silos.connectors  # noqa: E402, F401
-import silos.connectors.csv_connector  # noqa: E402, F401
-import silos.connectors.json_connector  # noqa: E402, F401
-import silos.connectors.parquet_connector  # noqa: E402, F401
-import silos.connectors.sqlite_connector  # noqa: E402, F401
-import silos.connectors.xlsx_connector  # noqa: E402, F401
-from silos.connectors import open_silo  # noqa: E402
-from silos.matching import weave  # noqa: E402
-from silos.outputs.json_export import write_candidates_json  # noqa: E402
+import silos_mesh.connectors  # noqa: E402, F401
+import silos_mesh.connectors.csv_connector  # noqa: E402, F401
+import silos_mesh.connectors.json_connector  # noqa: E402, F401
+import silos_mesh.connectors.parquet_connector  # noqa: E402, F401
+import silos_mesh.connectors.sqlite_connector  # noqa: E402, F401
+import silos_mesh.connectors.xlsx_connector  # noqa: E402, F401
+from silos_mesh.connectors import open_silo  # noqa: E402
+from silos_mesh.matching import weave  # noqa: E402
+from silos_mesh.outputs.json_export import write_candidates_json  # noqa: E402
 
 _SUFFIX_SCHEME = {
     ".csv": "csv",

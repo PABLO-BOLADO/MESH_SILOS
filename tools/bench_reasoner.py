@@ -37,9 +37,9 @@ def _run_weave(label: str, fixture_dir: Path) -> dict:
 
     env = os.environ.copy()
     env["SILOS_OUT_DIR"] = str(out_root)
-    # Make sure the subprocess can `import silos`. The bench runs in a
+    # Make sure the subprocess can `import silos_mesh`. The bench runs in a
     # temp project_root; we add the original repo (parent of tools/) so
-    # `python -m silos ...` resolves the in-tree source.
+    # `python -m silos_mesh ...` resolves the in-tree source.
     silos_root = Path(__file__).resolve().parent.parent
     existing_pp = env.get("PYTHONPATH", "")
     env["PYTHONPATH"] = str(silos_root) + (os.pathsep + existing_pp if existing_pp else "")
@@ -55,7 +55,7 @@ def _run_weave(label: str, fixture_dir: Path) -> dict:
     for silo_meta in fixture_meta.get("silos", []):
         uri = f"{silo_meta['format']}:{(fixture_dir / silo_meta['path']).resolve()}"
         reg = subprocess.run(
-            [sys.executable, "-m", "silos", "silo", "add", uri, "--name", silo_meta["name"]],
+            [sys.executable, "-m", "silos_mesh", "silo", "add", uri, "--name", silo_meta["name"]],
             cwd=str(project_root),
             env=env,
             capture_output=True,
@@ -76,7 +76,7 @@ def _run_weave(label: str, fixture_dir: Path) -> dict:
     env["SILOS_LLM_THREADS"] = "1"  # serialised anyway; pick 1 to avoid contention
     # Run the weave.
     res = subprocess.run(
-        [sys.executable, "-m", "silos", "weave", "--out", str(weave_path)],
+        [sys.executable, "-m", "silos_mesh", "weave", "--out", str(weave_path)],
         cwd=str(project_root),
         env=env,
         capture_output=True,
@@ -94,7 +94,7 @@ def _run_weave(label: str, fixture_dir: Path) -> dict:
         shutil.rmtree(project_root, ignore_errors=True)
         raise SystemExit(2)
     data = json.loads(weave_path.read_text(encoding="utf-8"))
-    # weave.json shape (silos.outputs.json_export): top-level has
+    # weave.json shape (silos_mesh.outputs.json_export): top-level has
     # by_promotion (dict of promotion -> [pairs]) + pair_count.
     by_promotion = data.get("by_promotion", {})
     pairs = [p for plist in by_promotion.values() for p in plist]

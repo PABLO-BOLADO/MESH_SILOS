@@ -31,15 +31,15 @@ from tempfile import TemporaryDirectory
 from typing import Iterator
 from unittest import mock
 
-from silos.connectors.base import SiloAsset
-from silos.core import EvidenceType
-from silos.matching.orchestrator import OrchestratorConfig, weave
-from silos.matching.workers.pipeline import (
+from silos_mesh.connectors.base import SiloAsset
+from silos_mesh.core import EvidenceType
+from silos_mesh.matching.orchestrator import OrchestratorConfig, weave
+from silos_mesh.matching.workers.pipeline import (
     DEFAULT_WORKERS,
     default_workers,
 )
-from silos.matching.workers.semantic_worker import SemanticWorker
-from silos.slm.reasoner import (
+from silos_mesh.matching.workers.semantic_worker import SemanticWorker
+from silos_mesh.slm.reasoner import (
     DisabledReasoner,
     SemanticReasoner,
     SemanticVerdict,
@@ -214,7 +214,7 @@ class TestNoSemanticWithoutOptIn(unittest.TestCase):
         asserts the class is never touched, not just that it fails.
         """
         with env(), mock.patch(
-            "silos.matching.workers.semantic_worker.SemanticReasoner",
+            "silos_mesh.matching.workers.semantic_worker.SemanticReasoner",
             side_effect=AssertionError("SemanticReasoner constructed "
                                        "without an explicit opt-in"),
         ):
@@ -335,8 +335,8 @@ def _semantic_of(workers) -> SemanticWorker:
 
 def _pair_metas():
     """Two metas, enough to exercise the pair-scoring path."""
-    from silos.core import PII, CType, DistSignature
-    from silos.matching.workers.base import ColumnMeta
+    from silos_mesh.core import PII, CType, DistSignature
+    from silos_mesh.matching.workers.base import ColumnMeta
 
     def meta(silo: str, col: str) -> ColumnMeta:
         return ColumnMeta(

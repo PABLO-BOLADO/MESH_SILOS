@@ -73,7 +73,7 @@ prompt §2 preserved.
   fixture is deterministic across runs.
 
 ### Semantic reasoner layer (Sprint 0.3) — European LLM
-- **`silos/slm/reasoner.py`** — HTTP client to a local llama.cpp
+- **`silos_mesh/slm/reasoner.py`** — HTTP client to a local llama.cpp
   server (`/v1/chat/completions`). Strict, deterministic output
   parser for `VERDICT` / `CONFIDENCE` / `RATIONALE` in Spanish.
 - **`SemanticWorker`** — orchestrates the reasoner for
@@ -90,12 +90,12 @@ prompt §2 preserved.
   (EuroHPC, Apache-2.0).
 
 ### QLoRA training pipeline (Sprint 0.4) — slim European LLM
-- **`silos train dataset`** — turn a weave.json into a balanced
+- **`silos_mesh train dataset`** — turn a weave.json into a balanced
   SFT dataset (chat-format examples, round-robin oversampling).
-- **`silos train qlora`** — QLoRA fine-tune loop with lazy
+- **`silos_mesh train qlora`** — QLoRA fine-tune loop with lazy
   imports of torch/transformers/peft/bitsandbytes/trl. r=64,
   alpha=128, 4-bit NF4 with double quant + bf16 compute.
-- **`silos train merge`** — fold the LoRA adapter into the base,
+- **`silos_mesh train merge`** — fold the LoRA adapter into the base,
   then quantise to GGUF Q4_K_M via llama.cpp. Auto-detects
   llama.cpp in common locations; falls back gracefully when
   the binaries aren't on PATH.
@@ -109,7 +109,7 @@ prompt §2 preserved.
   precision / recall / F1 on MATCH, plus a per-class confusion
   matrix and elapsed seconds.
 - **End-to-end test** (`test_e2e_release.py`) — verifies the
-  full release flow: `silos train dataset --help` works, the
+  full release flow: `silos_mesh train dataset --help` works, the
   fixture → verify → SFT dataset pipeline produces all three
   verdict classes, the compliance bundle is complete,
   `tools/bench_slm.py` runs end-to-end.
@@ -118,7 +118,7 @@ prompt §2 preserved.
 
 | Requirement | How we guarantee it |
 |-------------|---------------------|
-| No outbound network | `socket.create_connection` patched by default; `silos check-air-gap` proves it; llama.cpp only listens on 127.0.0.1. |
+| No outbound network | `socket.create_connection` patched by default; `silos_mesh check-air-gap` proves it; llama.cpp only listens on 127.0.0.1. |
 | No writes back to user data | Every connector inherits `ReadOnlyError`; URI validator blocks traversal outside `$SILOS_DATA_ROOT`. |
 | Payroll refusal | `EXCLUDED_PATTERNS` hard-excludes matches; orchestrator's promotion rule gives `EXCLUSION` the highest precedence. |
 | GDPR Art. 9 reduction | `SPECIAL_PATTERNS` reduces to `REDUCED`, never promotes to `MATCH`. |
@@ -133,10 +133,10 @@ prompt §2 preserved.
 ```
 213 tests in 30.1 s — OK
 Coverage: 89% (gate >= 85%)
-silos verify (multi-vertical fixture)
+silos_mesh verify (multi-vertical fixture)
   promotion counts: {'MATCH': 21, 'CANDIDATE_LIKELY': 1158, 'NO': 1306, 'REDUCED': 2}
   → 11 artefacts + sha256 + compliance bundle
-silos check-air-gap
+silos_mesh check-air-gap
   → [air-gap] OK — silos refused the network call.
 tools/bench_slm.py --fixture out/fixtures_mv
   algorithmic baseline: P=0.714 R=0.405 F1=0.517 (4.4 s)
@@ -148,7 +148,7 @@ tools/bench_slm.py --fixture out/fixtures_mv
 `id_crosswalk.{csv,parquet}`, etc.) and the 0.1.0 CLI surface
 (`init`, `silo`, `weave`, `verify`, …). New in 0.2.0:
 
-- `silos train dataset|qlora|merge` — new top-level subcommand.
+- `silos_mesh train dataset|qlora|merge` — new top-level subcommand.
 - `POST /auth/token` now requires username + password; the old
   `{"sub": "x", "role": "steward"}` body is gone. Operators must
   seed a bootstrap user via `SILOS_BOOTSTRAP_USER` /

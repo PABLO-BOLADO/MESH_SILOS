@@ -43,9 +43,9 @@ def _cleanup(p: Path) -> None:
 class TestE2ERelease(unittest.TestCase):
 
     def test_silos_train_dataset_cli_help(self):
-        """`python -m silos train dataset --help` must succeed."""
+        """`python -m silos_mesh train dataset --help` must succeed."""
         result = subprocess.run(
-            [sys.executable, "-m", "silos", "train", "dataset", "--help"],
+            [sys.executable, "-m", "silos_mesh", "train", "dataset", "--help"],
             capture_output=True, text=True, env={**os.environ, "PYTHONPATH": str(REPO)},
             cwd=str(REPO),
         )
@@ -62,7 +62,7 @@ class TestE2ERelease(unittest.TestCase):
             from tests.fixtures.multi_vertical.build_fixture import build
             build(fx)
             r = subprocess.run(
-                [sys.executable, "-m", "silos", "verify", "--out-dir", str(td / "run")],
+                [sys.executable, "-m", "silos_mesh", "verify", "--out-dir", str(td / "run")],
                 capture_output=True, text=True, env={**os.environ, "PYTHONPATH": str(REPO)},
                 cwd=str(REPO),
             )
@@ -71,7 +71,7 @@ class TestE2ERelease(unittest.TestCase):
             self.assertTrue(weave_path.exists(), "weave.json missing")
             train_dir = td / "train"
             r = subprocess.run(
-                [sys.executable, "-m", "silos", "train", "dataset",
+                [sys.executable, "-m", "silos_mesh", "train", "dataset",
                  "--weave", str(weave_path),
                  "--out", str(train_dir),
                  "--per-label", "100"],
@@ -100,7 +100,7 @@ class TestE2ERelease(unittest.TestCase):
             from tests.fixtures.multi_vertical.build_fixture import build
             build(fx)
             r = subprocess.run(
-                [sys.executable, "-m", "silos", "verify", "--out-dir", str(td / "run")],
+                [sys.executable, "-m", "silos_mesh", "verify", "--out-dir", str(td / "run")],
                 capture_output=True, text=True, env={**os.environ, "PYTHONPATH": str(REPO)},
                 cwd=str(REPO),
             )

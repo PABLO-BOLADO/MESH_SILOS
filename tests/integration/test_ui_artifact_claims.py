@@ -48,7 +48,7 @@ def _run(*args: str) -> subprocess.CompletedProcess:
     env = os.environ.copy()
     env["PYTHONPATH"] = str(ROOT)
     return subprocess.run(
-        [sys.executable, "-m", "silos", *args],
+        [sys.executable, "-m", "silos_mesh", *args],
         capture_output=True, text=True, env=env, timeout=1800,
     )
 

@@ -17,8 +17,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from silos.connectors import ConnectorSourceError, ReadOnlyError, open_silo
-from silos.connectors.sqlite_connector import SQLiteConnector
+from silos_mesh.connectors import ConnectorSourceError, ReadOnlyError, open_silo
+from silos_mesh.connectors.sqlite_connector import SQLiteConnector
 
 
 class TestCorruptSourceRaisesATypedError(unittest.TestCase):

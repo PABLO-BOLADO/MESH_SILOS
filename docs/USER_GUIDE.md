@@ -1,6 +1,6 @@
 # silos — User Guide (Sprint 1)
 
-## What `silos` does
+## What `silos_mesh` does
 
 It reads your silos (read-only), decides which columns mean the
 same thing across silos (by content, not by header), and produces a
@@ -24,18 +24,18 @@ custody. Measured on 0.8.37: **363 candidate pairs, 23 promoted to
 ## CLI
 
 ```
-silos init                    # create a project (silos/silos.json)
-silos silo add <uri>         # register a silo (path or URI)
-silos inspect <uri>          # show assets + columns of a silo
-silos weave                  # run the orchestrator
-silos export                 # CSV + Parquet + JSON from weave.json
-silos map                    # render map.html
-silos fixtures               # build the synthetic bank fixture
-silos check-air-gap          # verify outbound sockets are blocked
-silos verify                 # end-to-end check
+silos_mesh init                    # create a project (silos_mesh/silos.json)
+silos_mesh silo add <uri>         # register a silo (path or URI)
+silos_mesh inspect <uri>          # show assets + columns of a silo
+silos_mesh weave                  # run the orchestrator
+silos_mesh export                 # CSV + Parquet + JSON from weave.json
+silos_mesh map                    # render map.html
+silos_mesh fixtures               # build the synthetic bank fixture
+silos_mesh check-air-gap          # verify outbound sockets are blocked
+silos_mesh verify                 # end-to-end check
 ```
 
-`silos` refuses outbound network connections by default.
+`silos_mesh` refuses outbound network connections by default.
 Set `SILOS_ALLOW_NETWORK=1` in your own tooling (not in silos)
 if you really need to disable the guard for testing. The casing is
 exact — the guard reads `SILOS_ALLOW_NETWORK` and nothing else.
@@ -54,7 +54,7 @@ There is no `out/candidates.json`: the evidence graph is `weave.json`.
 
 ## Payroll / GDPR Art. 9
 
-`silos` refuses payroll data. If a column header matches the
+`silos_mesh` refuses payroll data. If a column header matches the
 `EXCLUDED_PATTERNS` catalogue, the orchestrator emits an `EXCLUSION`
 evidence and the pair is `EXCLUDED`. GDPR Art. 9 columns are reduced
 to pseudonymised statistics.

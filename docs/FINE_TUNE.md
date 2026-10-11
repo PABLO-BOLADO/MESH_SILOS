@@ -2,7 +2,7 @@
 
 This document is for the operator who wants to (re)train the
 `silos-slm` model on their own data. The full pipeline is
-implemented in `silos/slm/train/`.
+implemented in `silos_mesh/slm/train/`.
 
 ## 1. Architecture
 
@@ -14,9 +14,9 @@ Two models, both slim European LLMs:
 | **SILOS specialised** | `OpenEuroLLM-1B-Instruct` + QLoRA r=64 | ~800 MB | Specialised on column-pair classification |
 
 Both are loaded **in-process** through the `llama-cpp-python` bindings
-(`silos/slm/reasoner.py:598` does `from llama_cpp import Llama`). There is
+(`silos_mesh/slm/reasoner.py:598` does `from llama_cpp import Llama`). There is
 no `llama-server` process, no OpenAI-compatible HTTP endpoint, and no
-`SILOS_LLM_URL`: nothing under `silos/` or `backend/` reads that variable.
+`SILOS_LLM_URL`: nothing under `silos_mesh/` or `backend/` reads that variable.
 An older revision of this document described a local server on
 `127.0.0.1:8080`; `RELEASE_NOTES_0.4.0.md` is where that changed.
 
@@ -39,13 +39,13 @@ We do **not** use DeepSeek, Qwen, Yi, or any US closed-source model.
 python tests/fixtures/multi_vertical/build_fixture.py --out-dir out/fixtures_mv
 
 # 2. Weave it (produces out/weave.json + 11 artefacts).
-#    NOTE: `silos verify` always weaves the *bundled* synthetic bank. It has
+#    NOTE: `silos_mesh verify` always weaves the *bundled* synthetic bank. It has
 #    no flag to point it at another silo directory, so building the
 #    multi-vertical fixture above does not change what `verify` weaves.
-python -m silos verify --out-dir out/mv_run
+python -m silos_mesh verify --out-dir out/mv_run
 
 # 3. Turn the weave into SFT examples.
-python -m silos train dataset \
+python -m silos_mesh train dataset \
     --weave out/mv_run/weave.json \
     --out  out/train \
     --per-label 1000
@@ -60,7 +60,7 @@ class → 3000 total.
 ## 4. Fine-tune with QLoRA
 
 ```bash
-python -m silos train qlora \
+python -m silos_mesh train qlora \
     --base-model OpenEuroLLM-1B-Instruct \
     --dataset   out/train/dataset.jsonl \
     --adapter   out/train/adapter \
@@ -91,7 +91,7 @@ Hyperparameters (override via CLI flags):
 ## 5. Merge LoRA + quantise to GGUF
 
 ```bash
-python -m silos train merge \
+python -m silos_mesh train merge \
     --base-model OpenEuroLLM-1B-Instruct \
     --adapter    out/train/adapter \
     --merged     out/train/merged \
@@ -101,9 +101,9 @@ python -m silos train merge \
 
 The merge step requires the trained base model to be present on
 the GPU host. The quantise step is pure Python: it calls
-`silos/slm/train/hf2gguf.py` (`convert_hf_to_gguf`), which uses the
+`silos_mesh/slm/train/hf2gguf.py` (`convert_hf_to_gguf`), which uses the
 `gguf` package. **No `llama-quantize` binary and no `llama.cpp`
-checkout are involved** (`silos/slm/train/merge.py:12`).
+checkout are involved** (`silos_mesh/slm/train/merge.py:12`).
 
 ## 6. Slimming options
 
@@ -126,12 +126,12 @@ losing as much quality.
 ```bash
 export SILOS_LLM_MODEL_PATH=out/train/silos-slm-Q4_K_M.gguf
 export SILOS_LLM_MODEL=OpenEuroLLM-1B-Instruct
-python -m silos weave --with-llm
+python -m silos_mesh weave --with-llm
 ```
 
 There is nothing to start: the reasoner loads the GGUF in-process.
 `SILOS_LLM_MODEL_PATH` is the variable the code actually reads
-(`silos/slm/reasoner.py:421`); `SILOS_LLM_URL` is read by nothing.
+(`silos_mesh/slm/reasoner.py:421`); `SILOS_LLM_URL` is read by nothing.
 
 The orchestrator calls `SemanticWorker.evidence()` for every
 `CANDIDATE_LIKELY` pair **only when the LLM is opted in** — either
@@ -143,7 +143,7 @@ to force the algorithmic path even when opted in.
 ## 8. Operational guarantees
 
 - **Air-gap safe**: the reasoner is in-process, so it never opens a socket to
-  reach a model server. It does not use `urllib` (nothing under `silos/slm/`
+  reach a model server. It does not use `urllib` (nothing under `silos_mesh/slm/`
   imports it) — it inherits the air-gap property by not doing network I/O at
   all, not by being caught by the guard.
 - **No telemetry**: nothing in the training pipeline phones home.

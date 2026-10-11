@@ -13,7 +13,7 @@
 #
 # Two ways the UI is served, deliberately:
 #   * **production shape** - `scripts/build_ui.py` stages the Next.js
-#     export into `silos/frontend/out` as package data, and the launcher
+#     export into `silos_mesh/frontend/out` as package data, and the launcher
 #     mounts it at `/`. No Node in the running image.
 #   * **this file** - the `frontend` service runs Next.js in dev mode on
 #     :3000 with hot reload. Useful while editing, and it is why
@@ -27,16 +27,16 @@ services:
   postgres:
     image: postgres:16-alpine
     environment:
-      POSTGRES_DB: silos_demo
-      POSTGRES_USER: silos
-      POSTGRES_PASSWORD: silos_demo
+      POSTGRES_DB: silos_mesh_demo
+      POSTGRES_USER: silos_mesh
+      POSTGRES_PASSWORD: silos_mesh_demo
     volumes:
       - postgres_data:/var/lib/postgresql/data
     # Not started by `docker compose up`: nothing registers a silo
     # against it by default. Opt in with `docker compose --profile demo`.
     profiles: ["demo"]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U silos"]
+      test: ["CMD-SHELL", "pg_isready -U silos_mesh"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -45,7 +45,7 @@ services:
     build: .
     # Not versioned on purpose: this said 0.8.26 while the project was at
     # 0.8.38, and would have gone stale at every release after it.
-    image: silos:local
+    image: silos_mesh:local
     environment:
       SILOS_ALLOW_NETWORK: "0"
       SILOS_OUT_DIR: /app/out

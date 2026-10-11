@@ -25,12 +25,12 @@ import re
 import unittest
 from pathlib import Path
 
-from silos.connectors import registered_schemes
+from silos_mesh.connectors import registered_schemes
 
 REPO = Path(__file__).resolve().parents[2]
 CONNECTOR_DOCS = [
-    REPO / "silos" / "connectors" / "sqlalchemy_connector.py",
-    REPO / "silos" / "connectors" / "cloud.py",
+    REPO / "silos_mesh" / "connectors" / "sqlalchemy_connector.py",
+    REPO / "silos_mesh" / "connectors" / "cloud.py",
 ]
 
 #: Schemes a reader is plausibly going to copy out of these docstrings.

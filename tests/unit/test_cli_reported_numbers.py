@@ -28,7 +28,7 @@ REPO = Path(__file__).resolve().parents[2]
 
 def run_cli(args: list[str], cwd: Path) -> subprocess.CompletedProcess:
     return subprocess.run(
-        [sys.executable, "-m", "silos", *args],
+        [sys.executable, "-m", "silos_mesh", *args],
         cwd=str(cwd),
         capture_output=True,
         text=True,

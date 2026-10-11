@@ -39,7 +39,7 @@ call npm run build
 cd ..
 
 echo [installer] running PyInstaller...
-pyinstaller silos.spec --clean --noconfirm
+pyinstaller silos_mesh.spec --clean --noconfirm
 
 if errorlevel 1 (
     echo [installer] PyInstaller failed.

@@ -5,7 +5,7 @@ These tests exist to pin the *honest* contract, not the old behaviour.
 The worker used to emit 24 records with cosine 1.000 and a rationale
 promising "BGE-M3 ships in 0.2"; 22 of those 24 were pairs whose value
 sets were literally identical, i.e. duplicates of VALUE_OVERLAP. See
-``silos/matching/workers/embedding_worker.py`` for the measurement.
+``silos_mesh/matching/workers/embedding_worker.py`` for the measurement.
 
 If you are here to re-enable the worker, first read that module.
 """
@@ -14,10 +14,10 @@ from __future__ import annotations
 
 import unittest
 
-from silos.connectors.base import SiloAsset
-from silos.core import PII, CType, DistSignature
-from silos.matching.workers.base import ColumnMeta
-from silos.matching.workers.embedding_worker import (
+from silos_mesh.connectors.base import SiloAsset
+from silos_mesh.core import PII, CType, DistSignature
+from silos_mesh.matching.workers.base import ColumnMeta
+from silos_mesh.matching.workers.embedding_worker import (
     EmbeddingWorker,
     _embed_backend,
     _hash_embed,
@@ -86,7 +86,7 @@ class TestNoFalseModelClaim(unittest.TestCase):
     a model that does not exist."""
 
     def test_module_docstring_does_not_promise_a_model(self):
-        from silos.matching.workers import embedding_worker as mod
+        from silos_mesh.matching.workers import embedding_worker as mod
 
         doc = (mod.__doc__ or "").lower()
         self.assertNotIn("ships in 0.2", doc)
@@ -94,7 +94,7 @@ class TestNoFalseModelClaim(unittest.TestCase):
     def test_no_emitted_rationale_names_a_model(self):
         # Force the scoring path open by faking the backend, then check
         # the rationale names the real producer rather than a model.
-        import silos.matching.workers.embedding_worker as mod
+        import silos_mesh.matching.workers.embedding_worker as mod
 
         original = mod._embed_backend
         mod._embed_backend = lambda: True

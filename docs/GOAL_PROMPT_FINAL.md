@@ -18,7 +18,7 @@ a la vista de nadie. Concretamente, cerrar estos puntos, que a fecha de
 hoy **no existen o no están hechos**:
 
 1. **Apollo.** No hay ninguna referencia a Apollo en el repositorio
-   (`grep -ri apollo` sobre `silos/` y `backend/` → 0). Definir qué es
+   (`grep -ri apollo` sobre `silos_mesh/` y `backend/` → 0). Definir qué es
    Apollo en este proyecto, implementarlo, y que sea una pieza del
    producto y no una nota en un TODO.
 2. **Crawler / descubrimiento de tablas.** No existe nada que enumere las
@@ -60,7 +60,7 @@ están en `out/` y `tools/`.
   previo, y la captura de stdout por tubería— y **sin causa
   establecida**.
 - **Linux**: 1309 tests verdes, 0 fallos, ejecutados dentro de la imagen
-  `silos:local` (953 MB). `GET /` devuelve 200 con la UI montada y
+  `silos_mesh:local` (953 MB). `GET /` devuelve 200 con la UI montada y
   `/version` devuelve `outbound_network_blocked: true`.
 - **Wheel**: `silos_mesh-0.8.38`, 223 entradas, 112 ficheros de UI,
   **0 fugas**, MATCH exacto con la exportación stageada, y
@@ -172,7 +172,7 @@ siempre que los ficheros no se solapen.
    esas palabras en el README. **Criterio**: un `pip install` + una
    invocación, en un venv vacío, produce un producto funcional, o el
    README dice exactamente qué falta y por qué.
-2. **`silos uninstall`.** Borra lo que el producto creó y nada más. Con
+2. **`silos_mesh uninstall`.** Borra lo que el producto creó y nada más. Con
    lista de lo que toca y `--dry-run`. **Criterio**: ejecutar el ciclo
    completo —instalar, usar, desinstalar— y comprobar con un inventario
    antes/después que no queda `out/`, `.silos/` ni `models/` salvo que
@@ -190,7 +190,7 @@ siempre que los ficheros no se solapen.
    mentioned en README y CHANGELOG.
 5. **Crawler de tablas.** Recorrer cada silo hasta el nivel de metadata
    y construir el catálogo automáticamente. **Criterio**: dado un silo
-   con 5 tablas unbekannt, `silos inspect` las lista todas con esquema y
+   con 5 tablas unbekannt, `silos_mesh inspect` las lista todas con esquema y
    tipos, y un test lo cubre con un almacén real en un contenedor.
 6. **Conectores que faltan.** S3, Athena, Trino, Delta Lake, ClickHouse,
    REST. Prioriza por lo que se pueda **verificar**: S3 con LocalStack y

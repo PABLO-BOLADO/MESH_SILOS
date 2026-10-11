@@ -4,7 +4,7 @@ The orchestrator ships **without** the weights by default (EUPL-1.2
 permits this, and the weights are ~1 GB). To get a working
 semantic reasoner, the operator runs::
 
-    silos model download
+    silos_mesh model download
 
 This command pulls ``EuroLLM-1.7B-Instruct.Q4_K_M.gguf`` from
 ``QuantFactory/EuroLLM-1.7B-Instruct-GGUF`` (Apache-2.0) and saves

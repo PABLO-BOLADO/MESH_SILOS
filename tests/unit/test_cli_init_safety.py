@@ -23,7 +23,7 @@ from pathlib import Path
 os.environ.setdefault("SILOS_ALLOW_NETWORK", "1")
 os.environ.setdefault("SILOS_API_SECRET", "dev-secret")
 
-from silos.cli import cmd_init  # noqa: E402
+from silos_mesh.cli import cmd_init  # noqa: E402
 
 
 class _Args:

@@ -66,7 +66,7 @@ fixtures:
 
 .PHONY: demo
 demo: fixtures
-	@$(PY) -m silos verify --out-dir $(OUT)
+	@$(PY) -m silos_mesh verify --out-dir $(OUT)
 
 .PHONY: test
 test:
@@ -86,7 +86,7 @@ test:
 .PHONY: coverage
 coverage:
 	@$(PY) -m pip install coverage
-	@$(PY) -m coverage run --source=silos,backend -m pytest tests -q
+	@$(PY) -m coverage run --source=silos_mesh,backend -m pytest tests -q
 	@$(PY) -m coverage report --fail-under=85
 
 .PHONY: frontend
@@ -100,7 +100,7 @@ verify: test air-gap demo
 
 .PHONY: air-gap
 air-gap:
-	@$(PY) -m silos check-air-gap
+	@$(PY) -m silos_mesh check-air-gap
 
 .PHONY: sbom
 sbom:

@@ -38,9 +38,9 @@ from typing import Any, Iterator
 import pytest
 import yaml
 
-from silos.core import CandidatePair, ColumnRef, Evidence, EvidenceType
-from silos.fabric._crosswalk import build_crosswalk
-from silos.fabric.routes_to_data_quality import (
+from silos_mesh.core import CandidatePair, ColumnRef, Evidence, EvidenceType
+from silos_mesh.fabric._crosswalk import build_crosswalk
+from silos_mesh.fabric.routes_to_data_quality import (
     CROSSWALK_SLUG,
     _comment_text,
     build_soda_document,
@@ -304,7 +304,7 @@ def _real_pairs() -> list[CandidatePair] | None:
     this exercises the same objects the exporters get in production, not a
     hand-built fixture.
     """
-    from silos.cli import _load_pairs_from_json
+    from silos_mesh.cli import _load_pairs_from_json
 
     weave = REPO_ROOT / "out" / "dq_check" / "weave.json"
     if not weave.exists():
@@ -318,13 +318,13 @@ def test_real_promoted_pairs_emit_a_checks_document_with_no_embedded_line_break(
     """Real crosswalk, real emitter, parsed result.
 
     Skipped unless ``out/dq_check/weave.json`` exists — run
-    ``python -m silos verify --out-dir out/dq_check`` to produce it. The
+    ``python -m silos_mesh verify --out-dir out/dq_check`` to produce it. The
     names here come from the synthetic bank's real connectors, so this proves
     the emitter handles a genuine crosswalk, not only the hostile fixture.
     """
     pairs = _real_pairs()
     if pairs is None:
-        pytest.skip("no out/dq_check/weave.json; run `python -m silos verify --out-dir out/dq_check`")
+        pytest.skip("no out/dq_check/weave.json; run `python -m silos_mesh verify --out-dir out/dq_check`")
 
     out = write_soda(pairs, tmp_path)
     doc = yaml.safe_load(out["checks"].read_text(encoding="utf-8"))

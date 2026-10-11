@@ -1,4 +1,4 @@
-"""Unit tests for silos.extractors (PDF / DOCX / local-OCR detector).
+"""Unit tests for silos_mesh.extractors (PDF / DOCX / local-OCR detector).
 
 The PDF and DOCX fixtures are built here byte by byte - no
 reportlab, no python-docx, no binary blobs checked into the repo - so
@@ -16,8 +16,8 @@ import zipfile
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from silos import extractors
-from silos.extractors import base, docx, ocr, pdf
+from silos_mesh import extractors
+from silos_mesh.extractors import base, docx, ocr, pdf
 
 # ---------------------------------------------------------------------------
 # Fixture builders

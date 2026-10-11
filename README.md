@@ -38,7 +38,7 @@ and refuses outbound connections and DNS resolution.
 ## What it produces
 
 | Artefact | What it is |
-|---|---|
+| --- | --- |
 | `id_crosswalk.csv` / `.parquet` | Promoted column pairs with their score and evidence |
 | `golden_records.csv` | The reviewable subset — what a human signed off |
 | `fk_candidates.csv` | Foreign-key candidates, scored |
@@ -58,7 +58,7 @@ look alike.
 
 ### Compliance scores are computed, not asserted
 
-`silos verify` derives the four framework scores from the run: how
+`silos_mesh verify` derives the four framework scores from the run: how
 much of the promoted set is verified against values, how much
 sensitive data was caught before promotion, and whether the signed
 audit chain verifies end to end.
@@ -117,11 +117,11 @@ pip install "silos-mesh[all] @ git+https://github.com/PABLO-BOLADO/SILOS"
 ```
 
 **The distribution name is `silos-mesh`, and it is not on PyPI yet.** The
-plain name `silos` belongs to an unrelated package — "Easy Automation
+plain name `silos_mesh` belongs to an unrelated package — "Easy Automation
 using Selenium", GPLv3, a different author — so installing *that* and
-then running `silos` gives you a Selenium wrapper, not this tool. The
+then running `silos_mesh` gives you a Selenium wrapper, not this tool. The
 name was chosen for this project because PyPI returned 404 for it
-(checked against the PyPI JSON API on 2026-10-08); `silos` is the import
+(checked against the PyPI JSON API on 2026-10-08); `silos_mesh` is the import
 name and the console script, and neither changes.
 
 Until the package is uploaded, install from the repository as above.
@@ -137,8 +137,8 @@ run in a fresh virtualenv with nothing from this repository on the path
 (`out/_audit_minimal_install.py`):
 
 | | exit | what you see |
-|---|---|---|
-| CLI importable and versioned | **0** | `silos 0.8.38` |
+| --- | --- | --- |
+| CLI importable and versioned | **0** | `silos_mesh 0.8.38` |
 | air-gap holds | **0** | `[air-gap] OK — silos refused the network call.` |
 | maps a local silo end to end | **0** | `[verify] promotion counts: {'NO': 335, 'MATCH': 23, 'CANDIDATE_LIKELY': 5}` |
 | Snowflake silo | 1 | `snowflake-connector-python is required … Install with uv pip install snowflake-connector-python.` |
@@ -185,9 +185,9 @@ Installing the extra is not what turns it on. The model stays **off**
 until you ask for it:
 
 ```bash
-silos weave --with-llm      # let the local SLM arbitrate ambiguous pairs
-silos verify --with-llm
-silos weave --no-llm        # force the rules-only path
+silos_mesh weave --with-llm      # let the local SLM arbitrate ambiguous pairs
+silos_mesh verify --with-llm
+silos_mesh weave --no-llm        # force the rules-only path
 ```
 
 `SILOS_LLM_ENABLED=1` is the equivalent for unattended runs that cannot
@@ -210,25 +210,25 @@ by default.
 ## Quick start
 
 ```bash
-silos init                                 # create a project
-silos silo add "csv:/data/customers.csv" --name crm
-silos silo add "sqlite:/data/bank.sqlite" --name bank
-silos weave                                # match the columns
-silos export                               # write the artefacts
-silos map                                  # render map.html
+silos_mesh init                                 # create a project
+silos_mesh silo add "csv:/data/customers.csv" --name crm
+silos_mesh silo add "sqlite:/data/bank.sqlite" --name bank
+silos_mesh weave                                # match the columns
+silos_mesh export                               # write the artefacts
+silos_mesh map                                  # render map.html
 ```
 
 Or see it work end to end on synthetic data:
 
 ```bash
-silos verify
+silos_mesh verify
 ```
 
 To start the UI — the FastAPI backend serving the built frontend on a
 single port:
 
 ```bash
-python -m silos.launcher
+python -m silos_mesh.launcher
 ```
 
 ---
@@ -247,7 +247,7 @@ NO               not the same thing
 ```
 
 | Worker | Evidence | What it looks at |
-|---|---|---|
+| --- | --- | --- |
 | `IdentifierWorker` | IDENTIFIER (strong) | both columns profile as the same strong type |
 | `ValueOverlapWorker` | VALUE_OVERLAP (strong), VALUE_DISJOINT (negative) | whether the columns **share actual values** |
 | `FrameworkWorker` | FRAMEWORK_GUIDED (strong) | the operator's declared entity vocabulary, from `data/intake/framework.yml` |
@@ -282,7 +282,7 @@ to vote at all unless you passed `--with-llm`.
 Measured on this machine, single CPU core, no GPU:
 
 | Dataset | Wall time | Throughput | Notes |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | 3 000 000 rows across 3 CSVs | 6.0 s | 503 000 rows/s | +3.1 MB RSS |
 | 20 000 rows, 4 silos | 12.0 s | — | full evidence graph |
 | Same fixtures, rules only (default) | ~2 s | — | 23 MATCH, 0 SEMANTIC, GGUF never loaded |
@@ -306,22 +306,22 @@ weave never loads a silo into memory.
 
 ## Security posture
 
-* **Air-gap enforced at import.** `socket.create_connection`,
+- **Air-gap enforced at import.** `socket.create_connection`,
   `socket.socket.connect` and `socket.getaddrinfo` are all blocked.
   `probe()` tests the real guard, so the compliance report cannot
   report "compliant" while the control is broken.
-* **Read-only.** The connectors have no write path — verified by
+- **Read-only.** The connectors have no write path — verified by
   recording every statement they issue. SQL identifiers derived from a
   third-party file are validated before they reach a statement.
-* **RBAC** — `steward`, `engineer`, `reviewer`, `auditor`, enforced by
+- **RBAC** — `steward`, `engineer`, `reviewer`, `auditor`, enforced by
   a declarative matrix that is tested cell-by-cell against the running
   application and cannot drift from the documentation.
-* **Token revocation** — disabling an account invalidates its live
+- **Token revocation** — disabling an account invalidates its live
   tokens immediately, not at expiry.
-* **Rate limiting** that is not evadable by rotating
+- **Rate limiting** that is not evadable by rotating
   `X-Forwarded-For`, with separate budgets for failures and volume so
   a correct login never locks you out.
-* **CSP without `unsafe-inline`** — the built frontend's inline
+- **CSP without `unsafe-inline`** — the built frontend's inline
   bootstrap is allowed by exact SHA-256 hash, not by relaxing the
   policy.
 
@@ -337,7 +337,7 @@ system's to grant.
 ## Project layout
 
 ```
-silos/
+silos_mesh/
   connectors/    read-only adapters: csv, json, sqlite, parquet, xlsx, sql, cloud
   fixtures/      synthetic fixture builders, shipped in the package
   profilers/     column profiling and the signature cache
@@ -354,8 +354,8 @@ tools/           benches, verifiers, fixture builders
 The UI is split into two layers because the two audiences ask
 different questions:
 
-* **Operations** (data steward) — where is my data, what got matched
-* **Governance** (DPO, auditor) — can I prove compliance, who decided
+- **Operations** (data steward) — where is my data, what got matched
+- **Governance** (DPO, auditor) — can I prove compliance, who decided
 
 ---
 
@@ -397,8 +397,8 @@ Stated plainly, because you will find them anyway. The full list,
 verified against the code, is in
 [`docs/LOOSE_ENDS.md`](docs/LOOSE_ENDS.md).
 
-* **`weave.json` is now byte-reproducible; `audit.jsonl` cannot be.** This
-  one used to say the opposite and was wrong. Two `silos verify` runs on the
+- **`weave.json` is now byte-reproducible; `audit.jsonl` cannot be.** This
+  one used to say the opposite and was wrong. Two `silos_mesh verify` runs on the
   bundled fixtures produce **11 of the 12 top-level artefacts byte for byte
   identical, `weave.json` included**. Before v0.8.24 the orchestrator filled
   the evidence graph in completion order and the files genuinely did differ;
@@ -410,7 +410,7 @@ verified against the code, is in
   `compliance/` documents also embed their generation timestamp. So: compare
   the eleven, and treat `audit.jsonl` as a chain to verify, not a file to
   diff.
-* **`LateralWorker` is still not a two-hop traversal**, but it no longer
+- **`LateralWorker` is still not a two-hop traversal**, but it no longer
   claims to be one in its output. It used to emit an ungated `PATTERN`
   with `score=0.0` for all 595 pairs on the bundled fixtures, which made
   the `medium_count >= 2` gate meaningless — a witness that always says
@@ -424,7 +424,7 @@ verified against the code, is in
   graph inside `evidence()`, which the `Worker` protocol does not
   expose. That is a protocol change, not a worker change, and it has not
   been made.
-* **The inference log now exists**, with one caveat. Each SLM call is
+- **The inference log now exists**, with one caveat. Each SLM call is
   recorded to `out/inference_log.jsonl` — canonical input hash, prompt,
   raw output, verdict, the sha256 of the weights actually opened, and
   what the call contributed — hash-chained like `audit.jsonl`. Cache
@@ -432,30 +432,30 @@ verified against the code, is in
   records what the *reasoner* contributed, which is not the promotion
   the orchestrator then applied; the two are different steps and the log
   only covers the first.
-* **No encryption at rest, and no secure deletion.** The compliance
+- **No encryption at rest, and no secure deletion.** The compliance
   documents say so rather than claiming otherwise.
-* **The exporters are structurally validated, not tool-validated.**
-  `silos/fabric/` holds nine route exporters across eight modules — SQL, dbt,
+- **The exporters are structurally validated, not tool-validated.**
+  `silos_mesh/fabric/` holds nine route exporters across eight modules — SQL, dbt,
   Cypher, Power BI, Tableau, Looker, OpenMetadata, and one module emitting two
   (data quality: Great Expectations *and* SodaCL) — driven by a shared
   crosswalk. They are not all reached the same way, and the distinction
-  matters if you are counting: `silos export --emit` accepts **sql, dbt and
-  cypher**; the other six are registered in `silos/fabric/registry.py` for
-  programmatic use and are not CLI flags. `silos/extractors/` holds PDF, DOCX
+  matters if you are counting: `silos_mesh export --emit` accepts **sql, dbt and
+  cypher**; the other six are registered in `silos_mesh/fabric/registry.py` for
+  programmatic use and are not CLI flags. `silos_mesh/extractors/` holds PDF, DOCX
   and OCR. They emit real artefacts and the test suite parses those artefacts
   back, but no Power BI Desktop, Tableau, Looker, Soda or OpenMetadata instance
   exists in this air-gapped environment, so nothing here claims those
   tools open the output. DOCX extraction is stdlib-only; OCR reports
   whether a document carries a text layer rather than guessing.
-* The cloud connectors are covered against mocked cursors; their
+- The cloud connectors are covered against mocked cursors; their
   drivers are not exercised here.
-* The master prompt mandates Mistral-7B and DeepSeek-R1 as SLM-1 and
+- The master prompt mandates Mistral-7B and DeepSeek-R1 as SLM-1 and
   SLM-2. SILOS ships a 1.7B EuroLLM instead, because the mandated
   models are heavier than a laptop-class, EU-hosted deployment. That
   is a deliberate deviation, not a fulfilment.
-* The rate limiter and the logout denylist live in process memory; a
+- The rate limiter and the logout denylist live in process memory; a
   multi-worker deployment needs shared state for both.
-* `backend/` is distributed as a top-level package, which is a
+- `backend/` is distributed as a top-level package, which is a
   namespace collision hazard in site-packages.
 
 ## Licence

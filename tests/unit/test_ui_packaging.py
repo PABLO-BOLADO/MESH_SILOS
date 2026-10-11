@@ -2,7 +2,7 @@
 
 ``frontend/out/`` is a build artefact excluded from git, so a fresh
 ``pip install silos`` would ship an API-only product. The fix is to stage
-it into ``silos/frontend/out`` and declare it as package data
+it into ``silos_mesh/frontend/out`` and declare it as package data
 (``scripts/build_ui.py``). That chain has three places where it can
 silently break:
 
@@ -12,7 +12,7 @@ silently break:
 
 None of these fail loudly. A wheel built without the UI installs fine,
 starts fine, answers ``/healthz`` 200, and shows the operator an empty
-page -- the exact silent failure ``silos/launcher.py`` grew a long error
+page -- the exact silent failure ``silos_mesh/launcher.py`` grew a long error
 message to explain.
 
 This module asserts all three. It cannot prove the wheel *contents*
@@ -30,7 +30,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 SRC = REPO / "frontend" / "out"
-STAGED = REPO / "silos" / "frontend" / "out"
+STAGED = REPO / "silos_mesh" / "frontend" / "out"
 REQUIRED = ("index.html", "_next")
 
 
@@ -79,9 +79,9 @@ class TestUiReachesTheWheel(unittest.TestCase):
         """
         pattern = (REPO / "pyproject.toml").read_text(encoding="utf-8")
         self.assertIn(
-            '"silos" = ["frontend/out/**"]',
+            '"silos_mesh" = ["frontend/out/**"]',
             pattern,
-            msg="pyproject.toml no longer declares the UI as package data for `silos`",
+            msg="pyproject.toml no longer declares the UI as package data for `silos_mesh`",
         )
 
         # NOT Path.glob(".../**"). That pattern only yields *files* on
@@ -93,7 +93,7 @@ class TestUiReachesTheWheel(unittest.TestCase):
         matched = {
             Path(p).relative_to(REPO).as_posix()
             for p in glob.glob(
-                str(REPO / "silos" / "frontend" / "out" / "**"), recursive=True
+                str(REPO / "silos_mesh" / "frontend" / "out" / "**"), recursive=True
             )
             if Path(p).is_file()
         }
@@ -107,7 +107,7 @@ class TestUiReachesTheWheel(unittest.TestCase):
         self.assertEqual(missed, set(), msg=f"glob misses {len(missed)} staged file(s)")
 
     def test_manifest_does_not_prune_the_staged_tree(self):
-        """``prune frontend`` must not reach ``silos/frontend``.
+        """``prune frontend`` must not reach ``silos_mesh/frontend``.
 
         distutils' ``prune`` filters with an anchored pattern
         (``['frontend', 'frontend/*']``), so the root-level source
@@ -128,7 +128,7 @@ class TestUiReachesTheWheel(unittest.TestCase):
 
         self.assertTrue(pruned_by("frontend/out/index.html"), "the source tree IS pruned, as intended")
         self.assertFalse(
-            pruned_by("silos/frontend/out/index.html"),
+            pruned_by("silos_mesh/frontend/out/index.html"),
             "the staged UI would be pruned out of the sdist",
         )
 
@@ -143,7 +143,7 @@ class TestLauncherFindsThePackageDataDir(unittest.TestCase):
     """The launcher must search the staged location, not just the checkout."""
 
     def test_staged_path_is_a_candidate(self):
-        src = (REPO / "silos" / "launcher.py").read_text(encoding="utf-8")
+        src = (REPO / "silos_mesh" / "launcher.py").read_text(encoding="utf-8")
         self.assertIn(
             '"frontend" / "out"',
             src,
@@ -154,7 +154,7 @@ class TestLauncherFindsThePackageDataDir(unittest.TestCase):
     def test_resolve_prefers_an_explicit_override(self):
         import os
 
-        from silos.launcher import _resolve_static_dir
+        from silos_mesh.launcher import _resolve_static_dir
 
         saved = os.environ.get("SILOS_FRONTEND_OUT")
         os.environ["SILOS_FRONTEND_OUT"] = str(STAGED)
@@ -172,7 +172,7 @@ class TestLauncherFindsThePackageDataDir(unittest.TestCase):
 
         import os
 
-        from silos.launcher import _resolve_static_dir
+        from silos_mesh.launcher import _resolve_static_dir
 
         saved = os.environ.get("SILOS_FRONTEND_OUT")
         os.environ["SILOS_FRONTEND_OUT"] = tempfile.mkdtemp()

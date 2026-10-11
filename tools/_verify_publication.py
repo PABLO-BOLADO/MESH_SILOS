@@ -9,7 +9,7 @@ because no check ever looked at them.
 
 **Why this inspects named fields instead of grepping for placeholders.**
 A plain ``grep example.invalid`` over the tree returns hits in
-``silos/cli.py`` and ``tests/unit/test_air_gap.py``, where the reserved
+``silos_mesh/cli.py`` and ``tests/unit/test_air_gap.py``, where the reserved
 ``.invalid`` TLD is used *deliberately*: the air-gap probe resolves and
 connects to it to prove egress is blocked. Flagging those would be wrong,
 and a check that cries wolf on correct code is a check that gets deleted.
@@ -91,9 +91,9 @@ def main() -> int:
           f"publishing under it would ship someone else's package.")
 
     init_version = re.search(r'__version__\s*=\s*"([^"]+)"',
-                             (REPO / "silos" / "__init__.py").read_text(encoding="utf-8"))
+                             (REPO / "silos_mesh" / "__init__.py").read_text(encoding="utf-8"))
     pv, iv, cv = toml_field("version"), (init_version.group(1) if init_version else ""), cff_field("version")
-    check("version agrees across pyproject, silos.__version__ and CITATION.cff",
+    check("version agrees across pyproject, silos_mesh.__version__ and CITATION.cff",
           pv == iv == cv and pv != "",
           f"pyproject={pv!r} __version__={iv!r} CITATION={cv!r}")
 

@@ -17,15 +17,15 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from silos.connectors.base import SiloAsset
-from silos.core import (
+from silos_mesh.connectors.base import SiloAsset
+from silos_mesh.core import (
     STRONG_EVIDENCE,
     CType,
     DistSignature,
     EvidenceType,
     PII,
 )
-from silos.matching.workers.framework_worker import FrameworkWorker
+from silos_mesh.matching.workers.framework_worker import FrameworkWorker
 
 FRAMEWORK = r"""
 empresa:
@@ -53,7 +53,7 @@ def _meta(column: str, samples: tuple[str, ...], *,
         n=len(samples), n_null=0, n_uniq_estimate=len(set(samples)),
         lang=None, pii=PII.NONE, ctype=ctype, sample_values=samples,
     )
-    from silos.matching.workers.base import ColumnMeta
+    from silos_mesh.matching.workers.base import ColumnMeta
 
     return ColumnMeta(asset=sil, column=column, header=column,
                       signature=sig)

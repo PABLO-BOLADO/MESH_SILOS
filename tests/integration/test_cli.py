@@ -21,7 +21,7 @@ class TestCLI(unittest.TestCase):
         if env_extra:
             env.update(env_extra)
         return subprocess.run(
-            [sys.executable, "-m", "silos", *args],
+            [sys.executable, "-m", "silos_mesh", *args],
             capture_output=True,
             text=True,
             cwd=str(ROOT),
@@ -40,7 +40,7 @@ class TestCLI(unittest.TestCase):
         # v0.6.3: this asserted a hardcoded "0.1", so it failed on every
         # release from 0.1.1 onward and taught everyone to ignore it.
         # Assert the version the package actually reports instead.
-        from silos import __version__
+        from silos_mesh import __version__
         self.assertIn(__version__, cp.stdout)
 
     def test_check_air_gap(self):

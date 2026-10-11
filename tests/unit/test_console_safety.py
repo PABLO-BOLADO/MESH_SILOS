@@ -4,7 +4,7 @@
 line printed `rows≈`, the console was cp1252, and `UnicodeEncodeError`
 killed the command. The user saw a traceback instead of an answer.
 
-Two `≈` and two `≥` became ASCII, and `silos/cli.py` now reconfigures
+Two `≈` and two `≥` became ASCII, and `silos_mesh/cli.py` now reconfigures
 stdout/stderr with `errors="replace"`. This test asserts the property
 rather than the fix: every subcommand is run in a child process whose
 stdout is a real cp1252 stream and whose output is decoded **strictly**,
@@ -27,8 +27,8 @@ import unittest
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-CLI = REPO / "silos" / "cli.py"
-LAUNCHER = REPO / "silos" / "launcher.py"
+CLI = REPO / "silos_mesh" / "cli.py"
+LAUNCHER = REPO / "silos_mesh" / "launcher.py"
 
 
 def console_safe(ch: str) -> bool:
@@ -89,7 +89,7 @@ class TestNoConsoleUnsafeCharacters(unittest.TestCase):
             offenders,
             [],
             "these literals cannot be printed on a default Windows console; "
-            "use ASCII, or rely on the stdout guard in silos/cli.py:\n"
+            "use ASCII, or rely on the stdout guard in silos_mesh/cli.py:\n"
             + "\n".join(offenders),
         )
 
@@ -127,7 +127,7 @@ class TestCliSurvivesAnAsciiConsole(unittest.TestCase):
         env["PYTHONIOENCODING"] = "cp1252"
         env["PYTHONPATH"] = str(REPO)
         proc = subprocess.run(
-            [sys.executable, "-m", "silos", *args],
+            [sys.executable, "-m", "silos_mesh", *args],
             cwd=str(cwd),
             capture_output=True,
             env=env,

@@ -27,8 +27,8 @@ from pathlib import Path
 os.environ["SILOS_ALLOW_NETWORK"] = "1"
 os.environ.setdefault("SILOS_API_SECRET", "rate-limit-test-secret")
 
-import silos.connectors  # noqa: F401 - side-effect: registers connectors
-import silos.connectors.csv_connector  # noqa: F401
+import silos_mesh.connectors  # noqa: F401 - side-effect: registers connectors
+import silos_mesh.connectors.csv_connector  # noqa: F401
 
 from fastapi.testclient import TestClient
 

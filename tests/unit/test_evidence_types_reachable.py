@@ -15,9 +15,9 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 
-from silos.core import STRONG_EVIDENCE, EvidenceType
+from silos_mesh.core import STRONG_EVIDENCE, EvidenceType
 
-WORKER_DIR = Path(__file__).resolve().parents[2] / "silos" / "matching" / "workers"
+WORKER_DIR = Path(__file__).resolve().parents[2] / "silos_mesh" / "matching" / "workers"
 
 
 def _emitted_types() -> set[str]:

@@ -2,12 +2,12 @@
 
 ``tools/_gen_citation_table.py`` builds a symbol-level table for the claim
 *register* (``VERIFIED_CONTROLS`` / ``NOT_IMPLEMENTED``). That register is
-not the only place the code cites itself: ``silos/compliance/readiness.py``
+not the only place the code cites itself: ``silos_mesh/compliance/readiness.py``
 writes citations into the ``ens.no_data_movement`` and ``pii_flags``
 payload strings, which reach the ENS report a reader is handed.
 
 An independent release gate found two of those pointing at unrelated
-lines -- ``silos/cli.py:484`` is a ``reduced = sum(...)`` accumulator and
+lines -- ``silos_mesh/cli.py:484`` is a ``reduced = sum(...)`` accumulator and
 ``:502`` a closing parenthesis, cited as proof that the CLI path is
 "metadata-only by construction". The register table did not cover them,
 so it stayed green.
@@ -25,9 +25,9 @@ import unittest
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-COMPLIANCE = REPO / "silos" / "compliance"
+COMPLIANCE = REPO / "silos_mesh" / "compliance"
 
-#: ``silos/cli.py:103`` or ``cli.py:103, :598`` (the second is relative
+#: ``silos_mesh/cli.py:103`` or ``cli.py:103, :598`` (the second is relative
 #: to the first file in the same string).
 CITATION = re.compile(r"(?P<rel>[A-Za-z_][\w./\\-]*\.py):(?P<line>\d+)(?:\s*,\s*:(?P<line2>\d+))?")
 
@@ -39,7 +39,7 @@ def _citations_in(path: Path) -> list[tuple[str, int, int]]:
         for m in CITATION.finditer(line):
             rel = m.group("rel")
             if "/" not in rel:
-                rel = f"silos/{rel}" if (REPO / "silos" / rel).exists() else rel
+                rel = f"silos_mesh/{rel}" if (REPO / "silos_mesh" / rel).exists() else rel
             found.append((rel, n, int(m.group("line"))))
             if m.group("line2"):
                 found.append((rel, n, int(m.group("line2"))))
@@ -87,13 +87,13 @@ class TestComplianceCitationsResolve(unittest.TestCase):
         drift, it is just Python. What must not happen is the citation
         naming something that is no longer there.
         """
-        cli = (REPO / "silos" / "cli.py").read_text(encoding="utf-8").splitlines()
+        cli = (REPO / "silos_mesh" / "cli.py").read_text(encoding="utf-8").splitlines()
 
         def line_of(needle: str) -> str:
             for line in cli:
                 if needle in line:
                     return line
-            self.fail(f"silos/cli.py no longer contains {needle!r}")
+            self.fail(f"silos_mesh/cli.py no longer contains {needle!r}")
 
         self.assertIn("def promoted_pairs", line_of("def promoted_pairs"))
         self.assertIn(
@@ -110,7 +110,7 @@ class TestComplianceCitationsResolve(unittest.TestCase):
         """The replacement citations must point at what the claim says."""
         readiness = (COMPLIANCE / "readiness.py").read_text(encoding="utf-8")
         self.assertRegex(readiness, r"cli\.py:\d+")
-        cli = (REPO / "silos" / "cli.py").read_text(encoding="utf-8").splitlines()
+        cli = (REPO / "silos_mesh" / "cli.py").read_text(encoding="utf-8").splitlines()
         cited = {int(m) for m in re.findall(r"cli\.py:(\d+)", readiness)}
         for line in cited:
             self.assertTrue(

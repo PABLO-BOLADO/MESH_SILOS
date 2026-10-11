@@ -1,6 +1,6 @@
 """Load-test bench — measure orchestrator + profiler on millions of rows.
 
-Runs ``silos.matching.weave`` on a fixture with N rows per silo and
+Runs ``silos_mesh.matching.weave`` on a fixture with N rows per silo and
 records:
 
   - asset open time per silo (connectors)
@@ -102,14 +102,14 @@ def main(argv: list[str] | None = None) -> int:
     os.environ["PYTHONPATH"] = str(REPO)
     os.environ.setdefault("SILOS_ALLOW_NETWORK", "1")
 
-    import silos.connectors  # noqa: F401
-    import silos.connectors.csv_connector  # noqa: F401
-    import silos.connectors.json_connector  # noqa: F401
-    import silos.connectors.parquet_connector  # noqa: F401
-    import silos.connectors.sqlite_connector  # noqa: F401
-    import silos.connectors.xlsx_connector  # noqa: F401
-    from silos.connectors import open_silo
-    from silos.matching import weave
+    import silos_mesh.connectors  # noqa: F401
+    import silos_mesh.connectors.csv_connector  # noqa: F401
+    import silos_mesh.connectors.json_connector  # noqa: F401
+    import silos_mesh.connectors.parquet_connector  # noqa: F401
+    import silos_mesh.connectors.sqlite_connector  # noqa: F401
+    import silos_mesh.connectors.xlsx_connector  # noqa: F401
+    from silos_mesh.connectors import open_silo
+    from silos_mesh.matching import weave
 
     silo_paths = [
         ("bank_a", f"csv:{args.fixture_dir / 'bank_a.csv'}"),

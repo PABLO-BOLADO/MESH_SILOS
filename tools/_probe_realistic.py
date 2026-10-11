@@ -38,7 +38,7 @@ def run(label: str) -> int:
     for s in fixture_meta["silos"]:
         uri = f"{s['format']}:{FIX / s['path']}"
         subprocess.run(
-            [PY, "-m", "silos", "silo", "add", uri, "--name", s["name"]],
+            [PY, "-m", "silos_mesh", "silo", "add", uri, "--name", s["name"]],
             cwd=str(project),
             check=True,
             capture_output=True,
@@ -50,7 +50,7 @@ def run(label: str) -> int:
     else:
         env.pop("SILOS_LLM_DISABLED", None)
     res = subprocess.run(
-        [PY, "-m", "silos", "weave", "--out", str(weave_path)],
+        [PY, "-m", "silos_mesh", "weave", "--out", str(weave_path)],
         cwd=str(project),
         env=env,
         capture_output=True,

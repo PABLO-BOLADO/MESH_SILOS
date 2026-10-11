@@ -6,8 +6,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from silos.connectors.sqlite_connector import SQLiteConnector
-from silos.connectors.resilience import SchemaError
+from silos_mesh.connectors.sqlite_connector import SQLiteConnector
+from silos_mesh.connectors.resilience import SchemaError
 
 
 def _make_db() -> Path:

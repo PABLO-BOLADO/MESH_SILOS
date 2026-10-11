@@ -71,7 +71,7 @@ def main() -> int:
 
     print("\n  running from a neutral cwd (repo not on sys.path):")
 
-    rc, out, err = run([str(py), "-m", "silos", "--version"], cwd=str(neutral),
+    rc, out, err = run([str(py), "-m", "silos_mesh", "--version"], cwd=str(neutral),
                        env=clean_env)
     # The property is "the installed CLI reports the version the source
     # declares". This asserted the literal "0.7", a hardcoded prefix from
@@ -80,25 +80,25 @@ def main() -> int:
     # running. docs/ARCHITECTURE.md §8.12 recorded it as "will fail on
     # 0.8.0"; this is 0.8.38 and it did.
     #
-    # The expected string is read from silos/__init__.py by regex rather
+    # The expected string is read from silos_mesh/__init__.py by regex rather
     # than imported: importing would put the checkout on sys.path, and
     # the point of this script is that nothing here comes from the repo
     # except the wheel.
     declared = re.search(r'__version__\s*=\s*"([^"]+)"',
-                         (REPO / "silos" / "__init__.py").read_text(encoding="utf-8"))
-    check("python -m silos --version",
+                         (REPO / "silos_mesh" / "__init__.py").read_text(encoding="utf-8"))
+    check("python -m silos_mesh --version",
           rc == 0 and declared is not None and declared.group(1) in out,
           out + err)
 
     rc, out, err = run([str(py), "-c",
-                        "import silos, silos.cli; print(silos.__file__)"],
+                        "import silos_mesh, silos_mesh.cli; print(silos.__file__)"],
                        cwd=str(neutral), env=clean_env)
     installed_from = out.strip()
     check("imports from site-packages, not the repo",
           rc == 0 and "site-packages" in installed_from, installed_from + err)
 
     # THE acceptance command.
-    rc, out, err = run([str(py), "-m", "silos", "verify", "--out-dir",
+    rc, out, err = run([str(py), "-m", "silos_mesh", "verify", "--out-dir",
                         str(td / "run")], cwd=str(neutral),
                        env=clean_env, timeout=900)
     check("silos verify from a wheel", rc == 0,
@@ -108,7 +108,7 @@ def main() -> int:
                 "audit.jsonl", "compliance_readiness.html"):
         check(f"artefact {art}", (td / "run" / art).exists())
 
-    rc, out, err = run([str(py), "-m", "silos", "fixtures"], cwd=str(neutral),
+    rc, out, err = run([str(py), "-m", "silos_mesh", "fixtures"], cwd=str(neutral),
                        env=clean_env, timeout=300)
     check("silos fixtures from a wheel", rc == 0, (out + err)[-400:])
 

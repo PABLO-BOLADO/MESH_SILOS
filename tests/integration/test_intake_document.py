@@ -32,7 +32,7 @@ os.environ.setdefault("SILOS_CSRF_DISABLE", "1")
 from fastapi.testclient import TestClient
 
 import backend.app as app_module
-import silos.connectors  # noqa: F401 - registers connector schemes
+import silos_mesh.connectors  # noqa: F401 - registers connector schemes
 from backend.app import app as fastapi_app
 from backend.auth import ROLE_MATRIX
 
@@ -212,7 +212,7 @@ class TestIntakeDocument(unittest.TestCase):
 
     def test_missing_backend_is_501_with_hint(self):
         """A PDF on a machine without pypdf must say so, not return empty text."""
-        import silos.extractors.pdf as pdf_mod
+        import silos_mesh.extractors.pdf as pdf_mod
 
         if pdf_mod.is_available():
             self.skipTest("pypdf is installed here, so the unavailable branch is unreachable")

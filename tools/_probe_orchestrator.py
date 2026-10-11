@@ -22,16 +22,16 @@ _os.environ["SILOS_LLM_MODEL_PATH"] = str(
 )
 _os.environ["SILOS_LLM_MAX_CALLS"] = "4"
 
-import silos.connectors.csv_connector  # noqa: F401
-import silos.connectors.json_connector  # noqa: F401
-import silos.connectors.parquet_connector  # noqa: F401
+import silos_mesh.connectors.csv_connector  # noqa: F401
+import silos_mesh.connectors.json_connector  # noqa: F401
+import silos_mesh.connectors.parquet_connector  # noqa: F401
 
 # Import connectors so they register their schemes.
-import silos.connectors.sqlite_connector  # noqa: F401
-import silos.connectors.xlsx_connector  # noqa: F401
-from silos.connectors import open_silo
-from silos.connectors.base import SiloAsset
-from silos.matching.orchestrator import DEFAULT_WORKERS, OrchestratorConfig, weave
+import silos_mesh.connectors.sqlite_connector  # noqa: F401
+import silos_mesh.connectors.xlsx_connector  # noqa: F401
+from silos_mesh.connectors import open_silo
+from silos_mesh.connectors.base import SiloAsset
+from silos_mesh.matching.orchestrator import DEFAULT_WORKERS, OrchestratorConfig, weave
 from tests.fixtures.synthetic_bank.build_fixture import build as build_bank
 
 fx_dir = Path(tempfile.mkdtemp(prefix="probe-fx-"))
@@ -63,7 +63,7 @@ for s in json.loads((fx_dir2 / "fixture.json").read_text())["silos"]:
     print(f"  registered {s['name']}")
 
 # Add silos to project.
-from silos.cli import _register_silo_via_api  # type: ignore
+from silos_mesh.cli import _register_silo_via_api  # type: ignore
 
 print("Running weave...")
 graph = weave(cfg, on_progress=lambda m: print(f"  >> {m}"))

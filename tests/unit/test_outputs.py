@@ -10,9 +10,9 @@ from pathlib import Path
 
 import pyarrow.parquet as pq
 
-from silos.core import CandidatePair, ColumnRef, Evidence, EvidenceType
-from silos.outputs import write_crosswalk_csv, write_crosswalk_parquet, write_candidates_json
-from silos.matching.evidence_graph import EvidenceGraph
+from silos_mesh.core import CandidatePair, ColumnRef, Evidence, EvidenceType
+from silos_mesh.outputs import write_crosswalk_csv, write_crosswalk_parquet, write_candidates_json
+from silos_mesh.matching.evidence_graph import EvidenceGraph
 
 
 def _pair(left: str, right: str, ev: Evidence | None = None) -> CandidatePair:

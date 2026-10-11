@@ -76,8 +76,8 @@ pytest.importorskip("httpx", reason="httpx not installed")
 from fastapi.testclient import TestClient  # noqa: E402
 
 import backend.app as app_mod  # noqa: E402
-import silos.connectors.sqlalchemy_connector as sa_mod  # noqa: E402
-from silos.connectors import registry  # noqa: E402
+import silos_mesh.connectors.sqlalchemy_connector as sa_mod  # noqa: E402
+from silos_mesh.connectors import registry  # noqa: E402
 
 _USER = "tls-boundary-auditor"
 _PASSWORD = "tls-boundary-auditor-passphrase"

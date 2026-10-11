@@ -26,7 +26,7 @@ env = {**os.environ, "PYTHONPATH": str(REPO), "SILOS_OUT_DIR": str(pr / "out"), 
 for s in man["silos"]:
     uri = f"{s['format']}:{(fx / s['path']).resolve()}"
     r = subprocess.run(
-        [sys.executable, "-m", "silos", "silo", "add", uri, "--name", s["name"]],
+        [sys.executable, "-m", "silos_mesh", "silo", "add", uri, "--name", s["name"]],
         cwd=str(pr),
         env=env,
         capture_output=True,
@@ -36,7 +36,7 @@ for s in man["silos"]:
         print("silo add FAILED:", s["name"], r.stderr[-300:])
 
 r = subprocess.run(
-    [sys.executable, "-m", "silos", "weave", "--out", str(pr / "out" / "weave.json")],
+    [sys.executable, "-m", "silos_mesh", "weave", "--out", str(pr / "out" / "weave.json")],
     cwd=str(pr),
     env=env,
     capture_output=True,
@@ -69,7 +69,7 @@ r = subprocess.run(
     [
         sys.executable,
         "-m",
-        "silos",
+        "silos_mesh",
         "train",
         "dataset",
         "--weave",

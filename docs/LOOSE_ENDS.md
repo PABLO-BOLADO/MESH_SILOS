@@ -8,7 +8,7 @@
 > This file previously claimed "everything in Sprints 1–6 is
 > implemented", listing dbt / Cypher / Power BI / Tableau / Looker
 > route exporters and a `FrameworkWorker`. None of them existed:
-> `silos/fabric/` and `silos/extractors/` contain only an
+> `silos_mesh/fabric/` and `silos_mesh/extractors/` contain only an
 > `__init__.py`, and no `class FrameworkWorker` exists anywhere. A
 > false open-items file is worse than none — it invites someone to
 > rebuild what exists and to assume what does not.
@@ -40,7 +40,7 @@ Everything here was verified in the working tree:
 ### Route exporters — resolved in v0.8.1
 
 An earlier version of this file claimed the `routes_to_*.py` modules were
-absent. They are not. `silos/fabric/` carries nine exporter functions
+absent. They are not. `silos_mesh/fabric/` carries nine exporter functions
 across eight modules — SQL, dbt, Cypher, Power BI, Tableau, Looker,
 OpenMetadata, and Great Expectations + SodaCL — driven by a shared
 crosswalk, plus `registry.py`, `_crosswalk.py`, `identifiers.py`,
@@ -62,7 +62,7 @@ extracted text passes through `redact()` at the boundary.
 
 ### `FrameworkWorker` — resolved in v0.8.0
 
-`silos/matching/workers/framework_worker.py` defines `FrameworkWorker`,
+`silos_mesh/matching/workers/framework_worker.py` defines `FrameworkWorker`,
 it is wired into `DEFAULT_WORKERS`, it reads `data/intake/framework.yml`
 and emits `FRAMEWORK_GUIDED`. The evidence type was removed in v0.7.5
 precisely because nothing emitted it, and v0.8.0 brought the code back
@@ -97,7 +97,7 @@ MATCHes from 143 to 49.
 
 ### Inference logging (§2.8) — shipped in v0.7.6
 
-`silos/slm/inference_log.py` records each inference append-only,
+`silos_mesh/slm/inference_log.py` records each inference append-only,
 hash-chained and Ed25519-signed, reusing `SignedAuditLog` rather than
 inventing a second trail format. Per entry: input hash, prompt,
 output, the real GGUF path and its SHA-256, verdict, confidence,
@@ -136,7 +136,7 @@ with `diagnostics()["model_path"]`.
 
 Still not implemented, and no longer claimed. The generated compliance
 documents previously *asserted* both; the correction landed in
-`silos/compliance/generators.py` (`NOT_IMPLEMENTED`), which now states
+`silos_mesh/compliance/generators.py` (`NOT_IMPLEMENTED`), which now states
 plainly that nothing in SILOS encrypts silo payloads, caches or emitted
 artefacts, and that erasure means deleting the artefact directory — no
 shredding, no key destruction. Until it ships, encryption at rest comes
@@ -173,7 +173,7 @@ their real drivers" below.
 ### The Art. 9 / payroll guard is a property of a *run*, not of the type
 
 `CandidatePair.promotion` is still an evidence rule. The column-level
-guard lives in `silos/matching/orchestrator.py` and attaches evidence
+guard lives in `silos_mesh/matching/orchestrator.py` and attaches evidence
 during `weave()`, so a pair SILOS produced cannot carry Art. 9 or
 payroll columns into a promoted set — measured: zero of 191 pairs
 touching six protected columns promoted.
@@ -187,7 +187,7 @@ class.
 
 That is the right boundary for what this product is: the control holds
 for the runs SILOS performs, which is what the compliance documents
-describe. It is stated here and in `silos/cli.py:promoted_pairs` so it is
+describe. It is stated here and in `silos_mesh/cli.py:promoted_pairs` so it is
 a decision on the record rather than a surprise. Closing it properly
 means moving the column class onto `ColumnRef`, so the promotion rule
 cannot be evaluated without it — a larger change than a filter.
@@ -217,7 +217,7 @@ their Jensen-Shannon divergence over a `set` of strings, and CPython
 randomises `str.__hash__` per process, so the summation order varied and
 float addition is not associative. `vocab` is now `sorted(...)`, which
 makes the result bit-identical rather than merely close; the serialised
-float rounding in `silos/core.py` remains as a second line of defence.
+float rounding in `silos_mesh/core.py` remains as a second line of defence.
 
 ### Verification still owed
 
@@ -249,7 +249,7 @@ float rounding in `silos/core.py` remains as a second line of defence.
     Dockerfile bug).
   - The build previously shipped an **API-only image without complaining**
     when the host had not run `scripts/build_ui.py`, because
-    `frontend/out/` is gitignored and `COPY silos/ ./silos/` therefore
+    `frontend/out/` is gitignored and `COPY silos_mesh/ ./silos_mesh/` therefore
     brought nothing. The silent-failure case `test_ui_packaging.py` was
     written for. `Dockerfile` now runs `python scripts/build_ui.py
     --check` between the COPY and the install; proven red without the
@@ -267,14 +267,14 @@ float rounding in `silos/core.py` remains as a second line of defence.
   of the endpoint, not a rate-limit assertion. The same interpreter then
   passed four consecutive full-suite runs (1322 passed each), one of
   them deliberately run while `tools/_verify_outdir_pinning.py` was
-  executing `silos verify` in parallel, because concurrency with another
+  executing `silos_mesh verify` in parallel, because concurrency with another
   repo-touching process was the obvious suspect and it did not reproduce
   under exactly that pressure.
 
   It has been observed once and not explained. Since then that
   interpreter has passed **five** full-suite runs (1322 passed each),
   one of them deliberately run while `tools/_verify_outdir_pinning.py`
-  was executing `silos verify` in parallel — concurrency with another
+  was executing `silos_mesh verify` in parallel — concurrency with another
   repo-touching process was the obvious suspect and it did not reproduce
   under exactly that pressure — and the last of them a full four-
   interpreter sweep in which all four reported PASS, run by the same
@@ -460,7 +460,7 @@ float rounding in `silos/core.py` remains as a second line of defence.
 
       git clone SILOS-v0.8.38.bundle silos
       -> HEAD 13d20b4, 369 files
-      -> python -c "import silos; print(silos.__version__)"  ->  0.8.38
+      -> python -c "import silos_mesh; print(silos_mesh.__version__)"  ->  0.8.38
 
   This is the packaging failure this repository already found once,
   in another shape -- the wheel carried three UI exports at once and
@@ -503,7 +503,7 @@ float rounding in `silos/core.py` remains as a second line of defence.
   interpreter rather than the `build` frontend, which is not installed
   here.
 
-  The extracted contents import and report `silos 0.8.17` on Python
+  The extracted contents import and report `silos_mesh 0.8.17` on Python
   3.11.15, 3.12.13 and the project `.venv` — with **stub modules**
   standing in for the third-party dependencies, because pip cannot
   resolve them without network. So this proves the packaging decisions
@@ -522,17 +522,17 @@ is installed into an environment that shares nothing with the repo
 is confirmed unreachable from it, and then the *console script* is
 driven through the whole flow:
 
-    silos --version            -> silos 0.8.29
-    silos fixtures             -> 6 silos built
-    silos inspect <uri>        -> exit 0
-    silos check-air-gap        -> refused the network call
-    silos init / silo add      -> project created, 1 asset
-    silos weave                -> exit 0
-    silos export --emit all    -> sql, dbt, cypher written
-    silos verify               -> OK - 23 MATCH pair(s), 10 artefact(s) + sha256
+    silos_mesh --version            -> silos 0.8.29
+    silos_mesh fixtures             -> 6 silos built
+    silos_mesh inspect <uri>        -> exit 0
+    silos_mesh check-air-gap        -> refused the network call
+    silos_mesh init / silo add      -> project created, 1 asset
+    silos_mesh weave                -> exit 0
+    silos_mesh export --emit all    -> sql, dbt, cypher written
+    silos_mesh verify               -> OK - 23 MATCH pair(s), 10 artefact(s) + sha256
 
 and the web UI is present in the installed package — 112 files, an 11 KB
-`index.html`, and `silos.launcher._resolve_static_dir()` resolving to it.
+`index.html`, and `silos_mesh.launcher._resolve_static_dir()` resolving to it.
 That last point is the one that matters: without the staging step a
 `pip install` produces an API-only product, and that is not something a
 listing in the wheel can tell you.

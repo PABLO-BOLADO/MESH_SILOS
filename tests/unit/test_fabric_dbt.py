@@ -12,10 +12,10 @@ from pathlib import Path
 import pytest
 import yaml
 
-from silos.core import CandidatePair, ColumnRef, Evidence, EvidenceType
-from silos.fabric.identifiers import slugify
-from silos.fabric.routes_to_dbt import build_dbt_project, build_model_sql, write_dbt_project
-from silos.fabric.route_model import build_route_model
+from silos_mesh.core import CandidatePair, ColumnRef, Evidence, EvidenceType
+from silos_mesh.fabric.identifiers import slugify
+from silos_mesh.fabric.routes_to_dbt import build_dbt_project, build_model_sql, write_dbt_project
+from silos_mesh.fabric.route_model import build_route_model
 
 
 def _pair(

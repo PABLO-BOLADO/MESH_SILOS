@@ -15,7 +15,7 @@ compliance officer, so every identifier value an IDENTIFIER pair touched
 was copied out of the air-gapped silo into two files.
 
 This is an **execution** test, not a unit test over a helper. It runs
-the real pipeline as a subprocess (``python -m silos verify``), then
+the real pipeline as a subprocess (``python -m silos_mesh verify``), then
 scans every byte it wrote. A unit test over ``IdentifierWorker`` would
 have passed while ``map.html`` still leaked, because the leak was the
 whole serialisation path, not the worker alone.
@@ -81,7 +81,7 @@ def verified_run(tmp_path_factory) -> Path:
     env.pop("SILOS_DIGEST_SALT", None)
 
     proc = subprocess.run(
-        [sys.executable, "-m", "silos", "verify", "--out-dir", str(out_dir)],
+        [sys.executable, "-m", "silos_mesh", "verify", "--out-dir", str(out_dir)],
         cwd=REPO_ROOT,
         env=env,
         capture_output=True,

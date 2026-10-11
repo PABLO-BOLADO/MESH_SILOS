@@ -51,8 +51,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Iterator
 
-from silos.connectors.base import SiloAsset
-from silos.core import (
+from silos_mesh.connectors.base import SiloAsset
+from silos_mesh.core import (
     SERIALISED_FLOAT_DECIMALS,
     CandidatePair,
     ColumnRef,
@@ -60,7 +60,7 @@ from silos.core import (
     EvidenceType,
     canonical_float,
 )
-from silos.matching.orchestrator import OrchestratorConfig, weave
+from silos_mesh.matching.orchestrator import OrchestratorConfig, weave
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -81,11 +81,11 @@ _MANIFEST_ARTEFACTS = (
 #: Written by ``silos verify`` but deliberately NOT byte-reproducible: each
 #: entry/document embeds the wall-clock time of generation.
 #:
-#: * ``audit.jsonl`` -- ``silos/compliance/signed_audit_log.py`` stamps
+#: * ``audit.jsonl`` -- ``silos_mesh/compliance/signed_audit_log.py`` stamps
 #:   ``datetime.now(timezone.utc).isoformat()`` on every entry, so the
 #:   payload digest, the ``prev`` chain and the Ed25519 signature are all
 #:   run-unique. That is the point of a signed log.
-#: * ``compliance/*`` -- ``silos/compliance/generators.py`` stamps
+#: * ``compliance/*`` -- ``silos_mesh/compliance/generators.py`` stamps
 #:   ``generated_at``; the DPIA's own SHA-256 follows from it.
 #:
 #: Both modules are outside the v0.8.22 change set. Their *content* is
@@ -481,7 +481,7 @@ class TestVerifyArtefactsByteIdentical(unittest.TestCase):
             out.mkdir()
             env = dict(os.environ, PYTHONHASHSEED=seed)
             proc = subprocess.run(
-                [sys.executable, "-m", "silos", "verify", "--out", str(out)],
+                [sys.executable, "-m", "silos_mesh", "verify", "--out", str(out)],
                 cwd=REPO_ROOT, env=env, capture_output=True, text=True,
             )
             if proc.returncode != 0:

@@ -8,9 +8,9 @@
 # at the Python interpreter level. The operator can flip
 # ``SILOS_ALLOW_NETWORK=1`` for *test* deployments only.
 #
-# Build:    docker build -t silos:local .
-# Run:      docker run --rm -p 8000:8000 -v $PWD/out:/app/out silos:local
-# Verify:   docker run --rm -v $PWD/out:/app/out silos:local python -m silos verify --out-dir /app/out
+# Build:    docker build -t silos_mesh:local .
+# Run:      docker run --rm -p 8000:8000 -v $PWD/out:/app/out silos_mesh:local
+# Verify:   docker run --rm -v $PWD/out:/app/out silos_mesh:local python -m silos_mesh verify --out-dir /app/out
 #
 # The tag is deliberately not versioned. These examples said `0.8.26` while
 # the project was at 0.8.38, and would have said so again at the next
@@ -27,7 +27,7 @@
 #     has to survive a bounce.
 #   * The web UI is **not** built here. Node is not in this image by
 #     design. Run ``python scripts/build_ui.py`` on the host before
-#     ``docker build`` so the staged export lands in ``silos/frontend/out``
+#     ``docker build`` so the staged export lands in ``silos_mesh/frontend/out``
 #     and ships as package data; the launcher then mounts it at ``/``.
 #
 # [unverified] These commands were NOT executed when this file was last
@@ -52,7 +52,7 @@ RUN apt-get update -qq && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 COPY pyproject.toml ./
-COPY silos/ ./silos/
+COPY silos_mesh/ ./silos_mesh/
 # `backend` is a top-level package (pyproject declares it), and
 # `pip install .` compiles from source -- so the directory has to be here
 # or the build dies with "package directory 'backend' does not exist".
@@ -88,7 +88,7 @@ COPY LICENSE README.md ./
 COPY MANIFEST.in ./
 
 # The web UI is a build artefact that git never carries: `frontend/out/` is
-# gitignored, so `COPY silos/ ./silos/` above brings whatever the host has
+# gitignored, so `COPY silos_mesh/ ./silos_mesh/` above brings whatever the host has
 # staged and nothing at all otherwise. That failure mode is silent in the
 # worst way -- the image builds, installs, starts, and serves an API with no
 # interface, which is exactly what `tests/unit/test_ui_packaging.py` was
@@ -113,7 +113,7 @@ RUN pip install --upgrade pip && \
 
 # The web UI is NOT built here -- Node is absent by design. Run
 # `python scripts/build_ui.py` on the host first so the staged export
-# lands in silos/frontend/out and ships as package data.
+# lands in silos_mesh/frontend/out and ships as package data.
 
 
 # ---------------------------------------------------------------------------
@@ -131,25 +131,25 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     SILOS_API_SECRET=""
 
 # Non-root user for the orchestrator process.
-RUN useradd --create-home --shell /usr/sbin/nologin silos
+RUN useradd --create-home --shell /usr/sbin/nologin silos_mesh
 
 COPY --from=builder /usr/local/lib/python3.11/site-packages /usr/local/lib/python3.11/site-packages
 COPY --from=builder /usr/local/bin /usr/local/bin
-COPY --from=builder /app/silos /app/silos
+COPY --from=builder /app/silos_mesh /app/silos_mesh
 COPY --from=builder /app/scripts /app/scripts
 COPY --from=builder /app/tools /app/tools
 COPY --from=builder /app/pyproject.toml /app/pyproject.toml
 COPY --from=builder /app/LICENSE /app/LICENSE
 COPY --from=builder /app/README.md /app/README.md
 
-RUN mkdir -p /app/out && chown -R silos:silos /app
+RUN mkdir -p /app/out && chown -R silos_mesh:silos_mesh /app
 
-USER silos
+USER silos_mesh
 WORKDIR /app
 
 EXPOSE 8000
 
 # Default: serve the FastAPI REST surface.
 # Operators who want to run the CLI instead override CMD:
-#   docker run --rm silos:local python -m silos verify --out-dir /app/out
+#   docker run --rm silos_mesh:local python -m silos_mesh verify --out-dir /app/out
 CMD ["uvicorn", "backend.app:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]

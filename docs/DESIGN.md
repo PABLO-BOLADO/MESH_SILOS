@@ -12,7 +12,7 @@
 ## Module layout
 
 ```
-silos/
+silos_mesh/
 ├── core.py                # CType, PII, Evidence, CandidatePair
 ├── cli.py                 # argparse-based CLI
 ├── connectors/            # SQLite, CSV, JSON, Parquet
@@ -34,7 +34,7 @@ silos/
 
 See [`docs/CONVERSATION_LOG.md`](CONVERSATION_LOG.md) for the
 rationale. The implementation is `CandidatePair.promotion()` in
-`silos/core.py`:
+`silos_mesh/core.py`:
 
 1. Any `EXCLUSION` evidence ⇒ `EXCLUDED`.
 2. Any `SPECIAL` evidence ⇒ `REDUCED`.

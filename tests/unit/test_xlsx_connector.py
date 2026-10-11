@@ -10,8 +10,8 @@ from pathlib import Path
 
 os.environ.setdefault("SILOS_ALLOW_NETWORK", "1")
 
-from silos.connectors.xlsx_connector import XlsxConnector
-import silos.connectors.xlsx_connector  # noqa: F401 - registers scheme
+from silos_mesh.connectors.xlsx_connector import XlsxConnector
+import silos_mesh.connectors.xlsx_connector  # noqa: F401 - registers scheme
 
 
 def _build_minimal_xlsx(path: Path, sheets: dict[str, list[list]] | None = None) -> Path:

@@ -1,11 +1,11 @@
-"""Unit tests for :mod:`silos.profilers.stats`."""
+"""Unit tests for :mod:`silos_mesh.profilers.stats`."""
 
 from __future__ import annotations
 
 import unittest
 
-from silos.core import CType, PII
-from silos.profilers.stats import signature_from_values
+from silos_mesh.core import CType, PII
+from silos_mesh.profilers.stats import signature_from_values
 
 
 class TestSignature(unittest.TestCase):

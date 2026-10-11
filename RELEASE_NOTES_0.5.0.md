@@ -27,7 +27,7 @@ more efficient on multi-million-row fixtures.
 
 ## Connector resilience (Mejora 2)
 
-* `silos/connectors/resilience.py` ships `with_timeout`,
+* `silos_mesh/connectors/resilience.py` ships `with_timeout`,
   `with_retry`, and `validate_columns` — small, pure-stdlib
   primitives every connector can use.
 * `SQLiteConnector` now wraps `assets()` in retry-with-timeout so a
@@ -113,7 +113,7 @@ non-trivial fraction of those UNCERTAIN pairs.
 
 ## OpenAPI tags (Mejora 7)
 
-* Every endpoint is now tagged (`health`, `auth`, `silos`, `pairs`,
+* Every endpoint is now tagged (`health`, `auth`, `silos_mesh`, `pairs`,
   `audit`, `jobs`, `compliance`, `artifacts`, `review`, `intake`,
   `air-gap`). The `/docs` page renders an organised table of
   contents instead of a flat URL list.
@@ -146,10 +146,10 @@ tools/audit.py → 4/4 OK
 ```
 backend/observability.py               # NEW: metrics + tracker + deep healthcheck
 backend/app.py                        # CSRF, size-limit, YAML validator, OpenAPI tags
-silos/connectors/resilience.py        # NEW: with_timeout, with_retry, validate_columns
-silos/connectors/sqlite_connector.py  # retry + schema validation
-silos/slm/reasoner.py                 # LRU cache, i18n parser, inference lock
-silos/matching/workers/semantic_worker.py  # real candidate pairs + UNCERTAIN drop
+silos_mesh/connectors/resilience.py        # NEW: with_timeout, with_retry, validate_columns
+silos_mesh/connectors/sqlite_connector.py  # retry + schema validation
+silos_mesh/slm/reasoner.py                 # LRU cache, i18n parser, inference lock
+silos_mesh/matching/workers/semantic_worker.py  # real candidate pairs + UNCERTAIN drop
 tools/bench_reasoner.py               # NEW: orchestrator on/off bench harness
 pyproject.toml                        # ruff config
 ```

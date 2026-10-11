@@ -44,12 +44,12 @@ def main() -> int:
 
     # sitecustomize runs before the interpreter puts REPO on sys.path,
     # so append it explicitly rather than relying on PYTHONPATH order.
-    (REPO / "silos" / "_reasoner_test_shim.py").exists() or None
+    (REPO / "silos_mesh" / "_reasoner_test_shim.py").exists() or None
     site = Path(tempfile.mkdtemp(prefix="silos-site-"))
     (site / "sitecustomize.py").write_text(
         "import sys\n"
         f"sys.path.insert(0, {str(REPO)!r})\n"
-        "import silos._reasoner_test_shim\n",
+        "import silos_mesh._reasoner_test_shim\n",
         encoding="utf-8")
 
     env = {
@@ -60,7 +60,7 @@ def main() -> int:
     }
     try:
         r = subprocess.run(
-            [PY, "-m", "silos", "verify", "--with-llm",
+            [PY, "-m", "silos_mesh", "verify", "--with-llm",
              "--out-dir", str(out)],
             cwd=str(REPO), env=env, capture_output=True, text=True,
             timeout=600)

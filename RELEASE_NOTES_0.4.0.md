@@ -32,7 +32,7 @@ in-process llama.cpp inference.
 
 ### In-process GGUF inference (`llama-cpp-python`)
 
-* `silos/slm/reasoner.py` now uses `llama_cpp.Llama` directly — no
+* `silos_mesh/slm/reasoner.py` now uses `llama_cpp.Llama` directly — no
   HTTP, no `urllib.request`, no socket.
 * The model loads lazily on first `reason()` call (~1 s on a
   corporate laptop) and stays resident in the same process.
@@ -52,13 +52,13 @@ in-process llama.cpp inference.
 
 ### Self-contained model download
 
-* `silos model download` — one-shot ~1 GB pull of
+* `silos_mesh model download` — one-shot ~1 GB pull of
   `EuroLLM-1.7B-Instruct.Q4_K_M.gguf` from
   `QuantFactory/EuroLLM-1.7B-Instruct-GGUF` via the
   `huggingface_hub` SDK. **This is the only network call in
   SILOS.** Everything else is air-gap safe; download requires
   `$SILOS_ALLOW_NETWORK=1`.
-* `silos model info` — shows the resolved model path, file existence
+* `silos_mesh model info` — shows the resolved model path, file existence
   and in-process health check (loads the model + reports `True`).
 * Default path resolver now picks `EuroLLM-1.7B-Instruct.Q4_K_M.gguf`
   first, with `OpenEuroLLM-1B-Instruct.Q4_K_M.gguf` kept as a
@@ -66,11 +66,11 @@ in-process llama.cpp inference.
 
 ### Pure-Python HF → GGUF + re-quantization
 
-* New `silos/slm/train/hf2gguf.py` converts a HuggingFace
+* New `silos_mesh/slm/train/hf2gguf.py` converts a HuggingFace
   LlamaForCausalLM model to a F16 GGUF in pure Python via the
   `gguf` package. Supports Llama / Mistral / EuroLLM / OpenEuroLLM
   (same architecture, same tensor names).
-* `silos/slm/train/merge.py` no longer shell-outs to
+* `silos_mesh/slm/train/merge.py` no longer shell-outs to
   `convert_hf_to_gguf.py` or `llama-quantize`. It folds LoRA via
   `peft.merge_and_unload`, converts HF → F16 GGUF, then re-quantizes
   to `Q4_K_M` / `Q5_K_M` / `Q8_0` via the `gguf` package — all
@@ -78,7 +78,7 @@ in-process llama.cpp inference.
 
 ### PyInstaller single-binary bundle
 
-* `silos.spec` now bundles the GGUF model (`models/*.gguf`) when
+* `silos_mesh.spec` now bundles the GGUF model (`models/*.gguf`) when
   present, plus the `llama_cpp` Python bindings.
 * The reasoner resolves the model from `sys._MEIPASS/models/` first,
   so the PyInstaller-built binary runs offline out-of-the-box.
@@ -88,7 +88,7 @@ in-process llama.cpp inference.
 ## Files
 
 ```
-silos/slm/
+silos_mesh/slm/
   reasoner.py        # in-process llama-cpp-python wrapper
   train/
     hf2gguf.py       # NEW: pure-Python HF → F16 GGUF
@@ -96,9 +96,9 @@ silos/slm/
     qlora.py         # unchanged
     dataset.py       # unchanged
 tools/download_model.py  # NEW: pulls EuroLLM-1.7B Q4_K_M via HF SDK
-silos.spec           # updated: bundles llama_cpp + GGUF
+silos_mesh.spec           # updated: bundles llama_cpp + GGUF
 pyproject.toml       # adds [reasoner] and [train] extras
-silos/cli.py         # new ``silos model download`` / ``silos model info``
+silos_mesh/cli.py         # new ``silos_mesh model download`` / ``silos_mesh model info``
 ```
 
 ---
@@ -117,12 +117,12 @@ tools/audit.py → 4/4 OK
 ## What the user now sees
 
 ```console
-$ silos model info
+$ silos_mesh model info
 model_path = ./models/EuroLLM-1.7B-Instruct.Q4_K_M.gguf
 exists     = True
 health     = True
 
-$ silos weave --out out/weave.json
+$ silos_mesh weave --out out/weave.json
 [orchestrator] loaded 6 silos, 7 workers, semantic reasoner…
 [reasoner] GGUF loaded: 1.7B params, Q4_K_M
 [weave] wrote out/weave.json (29 MATCH pairs, 134 CANDIDATE_LIKELY)
@@ -136,7 +136,7 @@ One process, no server, no shell-outs, ~1 GB on disk for the model.
 
 * **No action required** if you were on 0.3.0 and didn't use the
   reasoner (the orchestrator falls back to `DisabledReasoner`).
-* If you want the semantic reasoner, run `silos model download`
+* If you want the semantic reasoner, run `silos_mesh model download`
   once. Requires `$SILOS_ALLOW_NETWORK=1`. After that, everything
   is offline.
 * `pyproject.toml` adds two new optional groups:

@@ -2,7 +2,7 @@
 
 What was wrong
 --------------
-``silos.fabric.routes_to_looker`` used to write every ``.lkml`` with
+``silos_mesh.fabric.routes_to_looker`` used to write every ``.lkml`` with
 ``yaml.safe_dump`` and its own docstring claimed that "Looker reads
 LookML after a YAML pre-pass, so a file ``safe_load`` accepts is a file
 Looker can tokenise". That is false: LookML is a brace-delimited DSL and
@@ -30,7 +30,7 @@ generated text, with a tokeniser written for this file
 - every ``join_*`` clause names a view and declares ``sql_on`` and a
   ``relationship``;
 - every parameter *name* and every ``${...}`` field reference matches
-  ``[a-z0-9_]`` — the shapes :func:`silos.fabric._crosswalk.slug`
+  ``[a-z0-9_]`` — the shapes :func:`silos_mesh.fabric._crosswalk.slug`
   produces, so no customer string can reach either position.
 
 Those are necessary conditions for Looker's lexer to accept a file.
@@ -39,7 +39,7 @@ plainly_that_no_looker_ever_loaded_this` pins that boundary in the
 artefact itself.
 
 The structural assertions run against a **real** crosswalk: the
-synthetic bank built and woven by ``silos.fixtures.synthetic_bank``,
+synthetic bank built and woven by ``silos_mesh.fixtures.synthetic_bank``,
 through the same loader and registry entry the CLI uses.
 """
 
@@ -53,13 +53,13 @@ from pathlib import Path
 import pytest
 import yaml
 
-from silos.connectors import open_silo
-from silos.core import CandidatePair, ColumnRef, Evidence, EvidenceType
-from silos.fabric._crosswalk import RELATION_COLUMNS, Relation, build_crosswalk
-from silos.fabric.registry import run_exporter
-from silos.fabric.routes_to_looker import CROSSWALK_VIEW, view_name_for
-from silos.fixtures.synthetic_bank.build_fixture import build as build_bank
-from silos.matching import weave
+from silos_mesh.connectors import open_silo
+from silos_mesh.core import CandidatePair, ColumnRef, Evidence, EvidenceType
+from silos_mesh.fabric._crosswalk import RELATION_COLUMNS, Relation, build_crosswalk
+from silos_mesh.fabric.registry import run_exporter
+from silos_mesh.fabric.routes_to_looker import CROSSWALK_VIEW, view_name_for
+from silos_mesh.fixtures.synthetic_bank.build_fixture import build as build_bank
+from silos_mesh.matching import weave
 
 #: Every name the hostile fixture tries to smuggle past the emitter. The
 #: first three are the ones that matter for LookML specifically: ``{``
@@ -630,7 +630,7 @@ def test_manifest_says_plainly_that_no_looker_ever_loaded_this(real_export):
     the unverified part is written there, not only in this docstring.
     """
     manifest = json.loads(real_export["manifest.json"].read_text(encoding="utf-8"))
-    assert manifest["generator"] == "silos.fabric.routes_to_looker"
+    assert manifest["generator"] == "silos_mesh.fabric.routes_to_looker"
     assert "LookML" in manifest["grammar"]
     assert "never read as YAML" in manifest["grammar"]
     assert manifest["verified"], "the manifest claims nothing was checked"

@@ -3,7 +3,7 @@
 
 Run as part of the audit cycle (Sprint 0.10). Checks:
 
-  1. Every Python module in ``silos/`` and ``backend/`` imports cleanly.
+  1. Every Python module in ``silos_mesh/`` and ``backend/`` imports cleanly.
   2. Every CLI subcommand parses ``--help`` without crashing.
   3. The multi-vertical fixture builds deterministically.
   4. ``silos verify`` runs end-to-end and emits the full artefact bundle.
@@ -41,26 +41,26 @@ def _run_module(mod: str, args: list[str] | None = None) -> bool:
 
 
 def check_module_imports() -> list[str]:
-    """Import every public module under silos/ and backend/."""
+    """Import every public module under silos_mesh/ and backend/."""
     failures: list[str] = []
     candidates = [
         "silos",
         "backend",
-        "silos.cli",
-        "silos.launcher",
-        "silos.compliance.generators",
-        "silos.compliance.signed_audit_log",
-        "silos.slm.reasoner",
-        "silos.slm.train.dataset",
-        "silos.connectors.csv_connector",
-        "silos.connectors.json_connector",
-        "silos.connectors.parquet_connector",
-        "silos.connectors.sqlite_connector",
-        "silos.connectors.xlsx_connector",
-        "silos.connectors.sqlalchemy_connector",
-        "silos.connectors.cloud",
-        "silos.matching.workers.semantic_worker",
-        "silos.security.air_gap",
+        "silos_mesh.cli",
+        "silos_mesh.launcher",
+        "silos_mesh.compliance.generators",
+        "silos_mesh.compliance.signed_audit_log",
+        "silos_mesh.slm.reasoner",
+        "silos_mesh.slm.train.dataset",
+        "silos_mesh.connectors.csv_connector",
+        "silos_mesh.connectors.json_connector",
+        "silos_mesh.connectors.parquet_connector",
+        "silos_mesh.connectors.sqlite_connector",
+        "silos_mesh.connectors.xlsx_connector",
+        "silos_mesh.connectors.sqlalchemy_connector",
+        "silos_mesh.connectors.cloud",
+        "silos_mesh.matching.workers.semantic_worker",
+        "silos_mesh.security.air_gap",
     ]
     for mod in candidates:
         try:
@@ -88,7 +88,7 @@ def check_cli_help() -> list[str]:
     ]
     for sub in subcommands:
         code, _, err = _run(
-            [str(VENV_PY), "-m", "silos", sub, "--help"],
+            [str(VENV_PY), "-m", "silos_mesh", sub, "--help"],
             env={**os.environ, "PYTHONPATH": str(REPO), "SILOS_ALLOW_NETWORK": "1"},
         )
         if code != 0:
@@ -100,7 +100,7 @@ def check_verify_end_to_end() -> list[str]:
     """``silos verify`` must produce 11 + 5 artefacts in < 30 s."""
     with tempfile.TemporaryDirectory() as td:
         code, out, err = _run(
-            [str(VENV_PY), "-m", "silos", "verify", "--out-dir", td],
+            [str(VENV_PY), "-m", "silos_mesh", "verify", "--out-dir", td],
             env={**os.environ, "PYTHONPATH": str(REPO), "SILOS_ALLOW_NETWORK": "1"},
             timeout=300,
         )

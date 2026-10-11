@@ -4,7 +4,7 @@ from __future__ import annotations
 import time
 import unittest
 
-from silos.connectors.resilience import (
+from silos_mesh.connectors.resilience import (
     SchemaError, TimeoutError_, validate_columns, with_retry, with_timeout,
 )
 

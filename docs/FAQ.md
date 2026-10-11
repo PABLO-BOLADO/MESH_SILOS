@@ -39,7 +39,7 @@ you a list of columns and you still have to decide what they mean.
 ## 2. Will it work with my sources?
 
 Connectors ship for CSV, JSON/NDJSON, SQLite, Parquet, Excel, generic SQL, and
-Snowflake / BigQuery / Databricks. See `silos/connectors/`.
+Snowflake / BigQuery / Databricks. See `silos_mesh/connectors/`.
 
 Three things to check before you invest an afternoon:
 
@@ -58,14 +58,14 @@ against a real warehouse — the drivers were never installed in this project's
 own environment. Test on your account before you rely on it.
 
 **A source with no rows profiles as unknown.** Types are derived from content
-(`silos/core.py:27-56`), so a column with nothing to look at ends up `UNKNOWN`
+(`silos_mesh/core.py:27-56`), so a column with nothing to look at ends up `UNKNOWN`
 and carries no useful evidence. SILOS needs some values to do the thing it is
 good at — comparing value sets. A pure schema-to-schema mapping with no data
 behind it is a job for a catalog.
 
 **Unsupported source?** The contract is small — read columns, yield `ColumnMeta`
 — and adding a connector is a single file plus one import in
-`silos/connectors/__init__.py`. See [CONTRIBUTING.md](../CONTRIBUTING.md) §5.
+`silos_mesh/connectors/__init__.py`. See [CONTRIBUTING.md](../CONTRIBUTING.md) §5.
 
 ---
 
@@ -81,7 +81,7 @@ parts: what SILOS *does*, what SILOS *writes*, and what *you* still have to do.
 - **Classifies rather than transmits.** GDPR Art. 9 special-category columns
   (`salary`, `diagnosis`, …) are demoted to `REDUCED`; payroll is hard-excluded
   to `EXCLUDED` and can never be promoted to `MATCH`, regardless of evidence
-  strength (`silos/core.py:281-284`).
+  strength (`silos_mesh/core.py:281-284`).
 - **Closes the network.** The socket guard is installed before anything else is
   imported, so a dependency cannot quietly phone home.
 
@@ -93,10 +93,10 @@ thing to tell someone sizing their handling controls.
 
 - `ValueOverlapWorker` reports *counts* - how many values two columns
   share - not the values themselves
-  (`silos/matching/workers/value_overlap_worker.py`).
+  (`silos_mesh/matching/workers/value_overlap_worker.py`).
 - `IdentifierWorker` names both columns with their ctype, row count,
   distinct count, value-length range and sensitivity class
-  (`silos/matching/workers/identifier_worker.py`). It used to embed a raw
+  (`silos_mesh/matching/workers/identifier_worker.py`). It used to embed a raw
   sample value in its free-text `rationale`, which put **88 live email,
   phone, NIF and IBAN values** into `weave.json` and `map.html`.
 - `DistSignature.sample_values` still holds verbatim values **in memory**,
@@ -134,7 +134,7 @@ may read it, and whether Art. 9 columns may be profiled at all. The generated
 The reasoner is a *tie-breaker*, not a matcher. Its influence is structurally
 limited: a semantic verdict can promote an under-supported pair **only** if at
 least one non-semantic medium evidence already corroborates it
-(`silos/core.py:327-347`). A model with no algorithmic support gets no vote.
+(`silos_mesh/core.py:327-347`). A model with no algorithmic support gets no vote.
 This is deliberate — an LLM that could promote on its own would make every
 promotion non-reproducible and would arguably bring the system into scope of
 the AI Act's high-risk provisions for no measurable gain.
@@ -190,7 +190,7 @@ What you can rely on instead:
 
 - **The veto works, and it is tested.** `VALUE_DISJOINT` demonstrably blocks
   promotion of shape-identical, value-disjoint columns
-  (`silos/core.py:316-325`). This is the property that makes false positives
+  (`silos_mesh/core.py:316-325`). This is the property that makes false positives
   less likely, and you can see it in `weave.json`.
 - **Your own review.** Run it, look at `CANDIDATE_LIKELY`, and check the
   evidence by hand. That is the only accuracy measurement that means anything
@@ -252,16 +252,16 @@ it does not silently take the stronger reading.
 
 Yes — that is the primary use case.
 
-The socket guard is installed at import time, before any other `silos` import,
+The socket guard is installed at import time, before any other `silos_mesh` import,
 and blocks `socket.create_connection`, `socket.getaddrinfo`, `socket.connect`, `socket.connect_ex`,
-`socket.sendto` and `socket.sendmsg` (`silos/security/air_gap.py`, installed at
+`socket.sendto` and `socket.sendmsg` (`silos_mesh/security/air_gap.py`, installed at
 `backend/app.py:99-102`).
 
 Three caveats, stated plainly:
 
 1. **It is a CPython-level control.** Code that does not go through the Python
    socket API — a C extension, a subprocess, a vendored library with its own
-   networking — is not covered. `silos install` is not a substitute for a
+   networking — is not covered. `silos_mesh install` is not a substitute for a
    network-isolated host if your threat model requires one.
 2. **`probe()` is a containment test, not a status flag.** It performs a real
    DNS resolution and a real socket connect and expects them to be refused, so
@@ -270,7 +270,7 @@ Three caveats, stated plainly:
    because pyarrow and the sqlite drivers may open sockets internally. Your
    production run does not.
 
-Check your installation with `silos check-air-gap` or `GET /air-gap`.
+Check your installation with `silos_mesh check-air-gap` or `GET /air-gap`.
 
 ---
 

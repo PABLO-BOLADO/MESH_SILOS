@@ -54,27 +54,27 @@ from pathlib import Path
 os.environ.setdefault("SILOS_ALLOW_NETWORK", "1")
 os.environ.setdefault("SILOS_API_SECRET", "dev-secret")
 
-import silos.connectors  # noqa: F401,E402
-import silos.connectors.csv_connector  # noqa: F401,E402
-import silos.connectors.json_connector  # noqa: F401,E402
-import silos.connectors.parquet_connector  # noqa: F401,E402
-import silos.connectors.sqlite_connector  # noqa: F401,E402
+import silos_mesh.connectors  # noqa: F401,E402
+import silos_mesh.connectors.csv_connector  # noqa: F401,E402
+import silos_mesh.connectors.json_connector  # noqa: F401,E402
+import silos_mesh.connectors.parquet_connector  # noqa: F401,E402
+import silos_mesh.connectors.sqlite_connector  # noqa: F401,E402
 
-from silos.connectors import open_silo  # noqa: E402
-from silos.core import (  # noqa: E402
+from silos_mesh.connectors import open_silo  # noqa: E402
+from silos_mesh.core import (  # noqa: E402
     PII,
     CandidatePair,
     CType,
     EvidenceType,
 )
-from silos.matching import weave  # noqa: E402
-from silos.matching.orchestrator import (  # noqa: E402
+from silos_mesh.matching import weave  # noqa: E402
+from silos_mesh.matching.orchestrator import (  # noqa: E402
     ART9_GUARD_WORKER,
     PAYROLL_GUARD_WORKER,
 )
-from silos.outputs import write_candidates_json  # noqa: E402
-from silos.profilers.pii import pii_for  # noqa: E402
-from silos.profilers.stats import signature_from_values  # noqa: E402
+from silos_mesh.outputs import write_candidates_json  # noqa: E402
+from silos_mesh.profilers.pii import pii_for  # noqa: E402
+from silos_mesh.profilers.stats import signature_from_values  # noqa: E402
 
 PROMOTED = ("MATCH", "CANDIDATE_LIKELY")
 
@@ -406,7 +406,7 @@ class TestPayrollCrossPairsAreBlocked(_Fixture):
 
     def test_guard_rationale_leaks_no_row_values(self):
         """Rationales name headers only — the other half of the P0 fix."""
-        from silos.core import EvidenceType as ET
+        from silos_mesh.core import EvidenceType as ET
 
         for e in self.graph.audit_log():
             if e.worker_id in (ART9_GUARD_WORKER, PAYROLL_GUARD_WORKER):
@@ -568,7 +568,7 @@ class TestGuardSurvivesTheSignatureCache(_Fixture):
     fire — the control would exist only on a cold run."""
 
     def test_cached_weave_still_blocks_the_art9_cross_pair(self):
-        from silos.matching.orchestrator import OrchestratorConfig
+        from silos_mesh.matching.orchestrator import OrchestratorConfig
 
         cfg = OrchestratorConfig(
             cache_path=self.fx["root"] / "sigcache.sqlite",

@@ -22,7 +22,7 @@ from __future__ import annotations
 import re
 import unittest
 
-from silos.slm.reasoner import _format_samples
+from silos_mesh.slm.reasoner import _format_samples
 
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+")
 NIF = re.compile(r"\b\d{8}[A-Z]\b")
@@ -35,7 +35,7 @@ IBAN = re.compile(r"\bES\d{22}\b")
 def _prompt_examples() -> set[str]:
     import re as _re
 
-    from silos.slm.reasoner import _SYSTEM_PROMPT
+    from silos_mesh.slm.reasoner import _SYSTEM_PROMPT
 
     found: set[str] = set()
     found.update(EMAIL.findall(_SYSTEM_PROMPT))
@@ -99,7 +99,7 @@ class TestSamplesAreMaskedBeforeTruncated(unittest.TestCase):
         analysis. So the check looks only for values drawn from the
         columns, not for the examples.
         """
-        from silos.slm.reasoner import build_reasoning_prompt
+        from silos_mesh.slm.reasoner import build_reasoning_prompt
         secrets = (
             "bruno.henriques@synthetic-bank.example",
             "ana.lopez@empresa.es",

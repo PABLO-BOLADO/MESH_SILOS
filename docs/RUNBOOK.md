@@ -6,11 +6,11 @@ this repository before being written down. Where something is *not*
 verified, it is labelled **[unverified]** rather than asserted.
 
 - Version of the tree this was written against: `pyproject.toml` and
-  `silos.__version__` **agree** — both read `0.8.37` when re-measured. The
+  `silos_mesh.__version__` **agree** — both read `0.8.37` when re-measured. The
   number moves with every release bump; the *agreement* is the durable fact,
   and this document used to be wrong about it (it claimed `0.6.0` vs `0.1.0`).
   For the live value, run
-  `python -c "import silos; print(silos.__version__)"` and diff it against
+  `python -c "import silos_mesh; print(silos_mesh.__version__)"` and diff it against
   `pyproject.toml` yourself.
 - Verified on: Windows 11, Python 3.14.6 (system). Python 3.11 was used for
   the CI figures in §8.
@@ -37,19 +37,19 @@ That is the whole runtime dependency story. `[project.dependencies]` declares
 
 | Package | Imported by | Needed for |
 | --- | --- | --- |
-| `pyarrow` | `silos/connectors/parquet_connector.py` | Parquet silos and crosswalk output |
-| `PyYAML` | `silos/outputs/real_artefacts.py` | validation rules, the Knowledge Framework |
-| `SQLAlchemy` | `silos/connectors/sqlalchemy_connector.py` | SQL silos |
+| `pyarrow` | `silos_mesh/connectors/parquet_connector.py` | Parquet silos and crosswalk output |
+| `PyYAML` | `silos_mesh/outputs/real_artefacts.py` | validation rules, the Knowledge Framework |
+| `SQLAlchemy` | `silos_mesh/connectors/sqlalchemy_connector.py` | SQL silos |
 | `argon2-cffi` | `backend/auth.py` | Argon2id password hashing |
-| `cryptography` | `silos/compliance/signed_audit_log.py` | Ed25519 audit-log signatures |
-| `openpyxl` | `silos/connectors/xlsx_connector.py` | Excel silos |
+| `cryptography` | `silos_mesh/compliance/signed_audit_log.py` | Ed25519 audit-log signatures |
+| `openpyxl` | `silos_mesh/connectors/xlsx_connector.py` | Excel silos |
 | `fastapi` | `backend/app.py` | the API |
-| `starlette` | `silos/launcher.py` | imported directly, not via fastapi |
+| `starlette` | `silos_mesh/launcher.py` | imported directly, not via fastapi |
 | `pydantic` | `backend/app.py` | request/response models |
-| `uvicorn` | `silos/launcher.py` | the API server |
+| `uvicorn` | `silos_mesh/launcher.py` | the API server |
 
-`python -m silos` with no arguments boots the app through
-`silos/launcher.py`, which imports `uvicorn` at module scope. That is why the
+`python -m silos_mesh` with no arguments boots the app through
+`silos_mesh/launcher.py`, which imports `uvicorn` at module scope. That is why the
 server stack is a hard requirement rather than a `server` extra: the default
 entry point needs it. **The packaging gap this section used to warn about is
 closed** — installing the distribution alone gives you a package that can
@@ -125,7 +125,7 @@ you are not sure whether a name still exists, grep for it: `SILOS_[A-Z_]+`.
 
 | Variable | Default | Source | What it does |
 | --- | --- | --- | --- |
-| `SILOS_ALLOW_NETWORK` | unset ⇒ **air-gap enforced** | `backend/app.py:50`, `silos/cli.py:469` | Unless this is set, importing the app (or running the CLI) replaces `socket.create_connection` with a function that raises `OSError("silos: outbound sockets are blocked")`. `backend/app.py` only accepts the literal `1`; the CLI also accepts `true`/`yes`. |
+| `SILOS_ALLOW_NETWORK` | unset ⇒ **air-gap enforced** | `backend/app.py:50`, `silos_mesh/cli.py:469` | Unless this is set, importing the app (or running the CLI) replaces `socket.create_connection` with a function that raises `OSError("silos: outbound sockets are blocked")`. `backend/app.py` only accepts the literal `1`; the CLI also accepts `true`/`yes`. |
 
 Check your posture with `GET /version` → `outbound_network_blocked: true`.
 
@@ -137,7 +137,7 @@ Check your posture with `GET /version` → `outbound_network_blocked: true`.
 | `SILOS_DATA_ROOTS` | unset | `backend/app.py:469` | `os.pathsep`-separated (`;` on Windows, `:` on POSIX) list of roots. Added on top of `SILOS_DATA_ROOT`. |
 | `SILOS_OUT_DIR` | `./out/api` for the job queue (`backend/app.py:77`); `./out` for the healthcheck (`backend/observability.py:262`) | `backend/app.py:77` | Where job artefacts are written. **The two defaults differ** — set it explicitly so you know where artefacts land. |
 | `SILOS_INTAKE_DIR` | `./data/intake` | `backend/app.py:931` | Where `POST /intake/save` writes YAML drafts. |
-| `SILOS_AUDIT_PRIVATE_KEY_PEM` | unset ⇒ a fresh Ed25519 key per process | `silos/compliance/signed_audit_log.py:61` | PEM-encoded private key used to sign the audit log. Unset means old signatures cannot be verified after a restart. |
+| `SILOS_AUDIT_PRIVATE_KEY_PEM` | unset ⇒ a fresh Ed25519 key per process | `silos_mesh/compliance/signed_audit_log.py:61` | PEM-encoded private key used to sign the audit log. Unset means old signatures cannot be verified after a restart. |
 
 ### 2.4 HTTP surface
 
@@ -146,29 +146,29 @@ Check your posture with `GET /version` → `outbound_network_blocked: true`.
 | `SILOS_CORS_ORIGINS` | `http://localhost:3000` | `backend/app.py:381` | Comma-separated allow-list, also used as the CSRF origin allow-list. |
 | `SILOS_CSRF_DISABLE` | unset (= enabled) | `backend/app.py:164` | `1` disables double-submit CSRF. Tests use it; do not. |
 | `SILOS_REQUEST_MAX_BYTES` | `5242880` (5 MiB) | `backend/app.py:234,941` | Request body cap. Over it → `SILOS_E003`. |
-| `SILOS_PORT` | `0` (= pick a free port) | `silos/launcher.py:146` | Port for `python -m silos.launcher`. |
-| `SILOS_FRONTEND_OUT` | unset ⇒ auto-detect `<repo>/frontend/out` | `silos/launcher.py:78` | Explicit static-export directory. If set but unusable the launcher does **not** fall back — the API runs headless. |
+| `SILOS_PORT` | `0` (= pick a free port) | `silos_mesh/launcher.py:146` | Port for `python -m silos_mesh.launcher`. |
+| `SILOS_FRONTEND_OUT` | unset ⇒ auto-detect `<repo>/frontend/out` | `silos_mesh/launcher.py:78` | Explicit static-export directory. If set but unusable the launcher does **not** fall back — the API runs headless. |
 
 ### 2.5 LLM (all optional)
 
 | Variable | Default | Source |
 | --- | --- | --- |
-| `SILOS_LLM_MODEL_PATH` | unset ⇒ search `./models/*.gguf`, then `$SILOS_DATA_ROOT/models/...` | `silos/slm/reasoner.py:387-413` |
-| `SILOS_LLM_MODEL` | `OpenEuroLLM-1B-Instruct` | `silos/slm/reasoner.py:442` |
-| `SILOS_LLM_CTX` | `2048` | `silos/slm/reasoner.py:445` |
-| `SILOS_LLM_THREADS` | `max(1, cpu_count // 2)` | `silos/slm/reasoner.py:447` |
-| `SILOS_LLM_MAX_TOKENS` | `80` | `silos/slm/reasoner.py:450` |
-| `SILOS_LLM_TEMPERATURE` | `0.0` | `silos/slm/reasoner.py:452` |
-| `SILOS_LLM_CACHE_SIZE` | `256` (in-process LRU) | `silos/slm/reasoner.py:454` |
-| `SILOS_LLM_MAX_CALLS` | `256` per run | `silos/matching/workers/semantic_worker.py:63` |
-| `SILOS_LLM_DISABLED` | unset | `silos/slm/reasoner.py:692`, `semantic_worker.py:78` — `1`/`true`/`yes` forces the no-op reasoner |
+| `SILOS_LLM_MODEL_PATH` | unset ⇒ search `./models/*.gguf`, then `$SILOS_DATA_ROOT/models/...` | `silos_mesh/slm/reasoner.py:387-413` |
+| `SILOS_LLM_MODEL` | `OpenEuroLLM-1B-Instruct` | `silos_mesh/slm/reasoner.py:442` |
+| `SILOS_LLM_CTX` | `2048` | `silos_mesh/slm/reasoner.py:445` |
+| `SILOS_LLM_THREADS` | `max(1, cpu_count // 2)` | `silos_mesh/slm/reasoner.py:447` |
+| `SILOS_LLM_MAX_TOKENS` | `80` | `silos_mesh/slm/reasoner.py:450` |
+| `SILOS_LLM_TEMPERATURE` | `0.0` | `silos_mesh/slm/reasoner.py:452` |
+| `SILOS_LLM_CACHE_SIZE` | `256` (in-process LRU) | `silos_mesh/slm/reasoner.py:454` |
+| `SILOS_LLM_MAX_CALLS` | `256` per run | `silos_mesh/matching/workers/semantic_worker.py:63` |
+| `SILOS_LLM_DISABLED` | unset | `silos_mesh/slm/reasoner.py:692`, `semantic_worker.py:78` — `1`/`true`/`yes` forces the no-op reasoner |
 
 ### 2.6 Connectors
 
 | Variable | Default | Source |
 | --- | --- | --- |
-| `SILOS_CONNECTOR_RETRIES` | `3` | `silos/connectors/sqlite_connector.py:52` |
-| `SILOS_CONNECTOR_TIMEOUT` | `60` seconds | `silos/connectors/sqlite_connector.py:53` |
+| `SILOS_CONNECTOR_RETRIES` | `3` | `silos_mesh/connectors/sqlite_connector.py:52` |
+| `SILOS_CONNECTOR_TIMEOUT` | `60` seconds | `silos_mesh/connectors/sqlite_connector.py:53` |
 
 ### 2.7 Frontend
 
@@ -202,7 +202,7 @@ Verified: `/healthz` answered `ok` on this command.
 
 ```powershell
 cd frontend; npm ci --no-audit --no-fund; npm run build; cd ..
-python -m silos.launcher
+python -m silos_mesh.launcher
 ```
 
 The launcher picks a free port (or `SILOS_PORT`), mounts `frontend/out` and
@@ -218,7 +218,7 @@ opens the browser. Verified output:
 and `GET /healthz` → `ok`, `GET /` → `200` with the built HTML.
 
 > **The banner's `POST /auth/token` is stale.** It is printed verbatim by
-> `silos/launcher.py:292`, but the route moved to `/api/auth/token` and the
+> `silos_mesh/launcher.py:292`, but the route moved to `/api/auth/token` and the
 > old path 404s (verified). Treat that one line of the banner as wrong until
 > the launcher is fixed; everything else in the block was observed.
 
@@ -274,7 +274,7 @@ curl -s -XPOST localhost:8000/api/auth/token \
 **The route is `/api/auth/token`.** The bare `/auth/token` path returns `404`
 (verified) — it is one of the routes that moved under the `/api` prefix.
 Watch out for the launcher banner, which still prints the old path
-(`silos/launcher.py:292`); the banner is wrong, the route is not.
+(`silos_mesh/launcher.py:292`); the banner is wrong, the route is not.
 
 The token length is not a constant — it carries the username, so `admin` is
 shorter than the 304 measured for an 11-character user. Treat it as "a few
@@ -303,9 +303,9 @@ variable's behaviour is read from `frontend/lib/api.ts:14`.
 ### 3.5 CLI smoke test (no server)
 
 ```powershell
-python -m silos --help
-python -m silos check-air-gap
-python -m silos verify --out-dir out\probe
+python -m silos_mesh --help
+python -m silos_mesh check-air-gap
+python -m silos_mesh verify --out-dir out\probe
 ```
 
 Verified `check-air-gap` output (note: the CLI guard blocks the call and the
@@ -323,7 +323,7 @@ coloured red in a real terminal):
 
 ```
 [semantic_worker] semantic reasoner is DISABLED — no SEMANTIC evidence will be emitted and every promotion is decided by the deterministic workers alone.
-                  To enable it: `silos weave --with-llm` (or set SILOS_LLM_ENABLED=1).
+                  To enable it: `silos_mesh weave --with-llm` (or set SILOS_LLM_ENABLED=1).
                   Emergency kill-switch: SILOS_LLM_DISABLED=1.
 [verify] promotion counts: {'NO': 335, 'MATCH': 23, 'CANDIDATE_LIKELY': 5}
 [verify] SLM arbitration: OFF (0 SEMANTIC evidence record(s)).
@@ -501,7 +501,7 @@ reset on restart and are not shared between workers.
 | `Model load failed` / no semantic worker | LLM unusable | See §5.1. |
 | The UI renders data but it is **not yours** | `NEXT_PUBLIC_SILOS_API_URL` unset → `/api/...` 404 → silent fallback to demo fixtures | Set the variable and rebuild (`frontend/lib/api.ts:16-24`). |
 | Launcher says "No built frontend found" | `frontend/out` absent | `cd frontend && npm run build` (needs `output: "export"`, already set in `next.config.ts`). |
-| `python -m silos.launcher` prints "API only on :<port>" despite a build | `SILOS_FRONTEND_OUT` is set but the path has no `index.html` | Fix the variable or unset it (`silos/launcher.py:78-85`). |
+| `python -m silos_mesh.launcher` prints "API only on :<port>" despite a build | `SILOS_FRONTEND_OUT` is set but the path has no `index.html` | Fix the variable or unset it (`silos_mesh/launcher.py:78-85`). |
 | `413` / `SILOS_E003` on intake | body over `SILOS_REQUEST_MAX_BYTES` (5 MiB) | Raise it, or split the file. |
 | `404` on `/{artefact}` | artefacts not generated yet, or wrong `SILOS_OUT_DIR` | `GET /artifacts` lists what exists. |
 | Tests fail with `NameError: app` in `tests/unit/test_launcher.py` | ordering-dependent test, only when another module reloads `backend.app` and you also export `SILOS_ALLOW_NETWORK` in the shell | Unset `SILOS_ALLOW_NETWORK` for the unit run, or run the file on its own. Verified on 3.11.15: 928 passed / 11 skipped / 2 xfailed with it unset. |
@@ -511,7 +511,7 @@ reset on restart and are not shared between workers.
 `GET /healthz/deep` → `checks.llm`, or from Python:
 
 ```python
-from silos.slm.reasoner import SemanticReasoner
+from silos_mesh.slm.reasoner import SemanticReasoner
 r = SemanticReasoner()
 print(r.diagnostics())          # machine-readable
 print(r.diagnostics_report())   # one line for humans
@@ -531,7 +531,7 @@ LLM unavailable: llama_cpp_not_installed | install with 'pip install llama-cpp-p
  'model_present': True}
 ```
 
-The five `reason` values and their fixes (`silos/slm/reasoner.py:73-104`):
+The five `reason` values and their fixes (`silos_mesh/slm/reasoner.py:73-104`):
 
 | `reason` | Meaning | Fix |
 | --- | --- | --- |
@@ -541,7 +541,7 @@ The five `reason` values and their fixes (`silos/slm/reasoner.py:73-104`):
 | `model_file_missing` | the GGUF is not where the search expects it | place the GGUF at `model_path`, or set `SILOS_LLM_MODEL_PATH` (see `tools/download_model.py`) |
 | `model_load_failed` | anything else | read `model_path` and the backend log |
 
-`silos model info` gives the short form (verified):
+`silos_mesh model info` gives the short form (verified):
 
 ```
 model_path = ./models/EuroLLM-1.7B-Instruct.Q4_K_M.gguf
@@ -626,7 +626,7 @@ again with a fresh `admin` + a new password file.
 1. **Single process only.** The job queue, the auth rate limiter, the
    metrics registry and the reasoner cache are all in-process
    (`backend/jobs.py`, `backend/app.py:300`, `backend/observability.py`,
-   `silos/slm/reasoner.py`). Run exactly **one** uvicorn worker. The
+   `silos_mesh/slm/reasoner.py`). Run exactly **one** uvicorn worker. The
    in-memory rate limiter and the counters do not survive `--workers N`.
 2. **Not multi-tenant.** One `users` table, one project, one `silos.json`.
    There is no row-level scoping; every authenticated user sees the same
@@ -638,7 +638,7 @@ again with a fresh `admin` + a new password file.
    in-process; all of those now raise `AirGapViolation` on a non-loopback
    destination. What it is *not* is a sandbox: it does not stop a child
    process, a C extension or a vendored library with its own networking, and
-   `UNGUARDED_ENTRY_POINTS` (`silos/security/air_gap.py:120`) names the name
+   `UNGUARDED_ENTRY_POINTS` (`silos_mesh/security/air_gap.py:120`) names the name
    resolvers deliberately left open — `gethostbyname`, `gethostbyname_ex`,
    `gethostbyaddr`, `getnameinfo`. It is a strong smell-test, not a security
    boundary — run the box on an isolated network if that matters.
@@ -669,15 +669,15 @@ again with a fresh `admin` + a new password file.
    (`silos_http_requests_total_total`), so a real Prometheus scrape will
    reject it. `/metrics` is fine for eyeballing and for a text-file
    collector; it is not drop-in compatible today.
-9. ~~**`pyproject.toml` version ≠ `silos.__version__`.**~~ — **closed.**
+9. ~~**`pyproject.toml` version ≠ `silos_mesh.__version__`.**~~ — **closed.**
    Both are bumped in the same commit and were re-measured in agreement
    (`0.8.37`). `/version` and `/healthz/deep` now report that same value, so
    they are usable for fleet inventory. Read the live number rather than this
-   document: `python -c "import silos; print(silos.__version__)"`.
+   document: `python -c "import silos_mesh; print(silos_mesh.__version__)"`.
 10. **The optional `llama-cpp-python` may need a compiler.** The five
     "undeclared" runtime dependencies this item used to warn about are all
     declared now (§1.2), so installing the distribution serves the API
-    unaided — `pip install "silos-mesh[all]"`, never the bare `silos`,
+    unaided — `pip install "silos-mesh[all]"`, never the bare `silos_mesh`,
     which is a different package on PyPI.
     Air-gapped installs should still pre-build wheels (`pip wheel -w vendor .`)
     — the repo already ships a `vendor/` directory for this purpose.

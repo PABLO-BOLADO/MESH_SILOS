@@ -15,7 +15,7 @@ render, fired ~130 ms after load by Next's router chunk rather than by
 any application code. Setting ``prefetch={false}`` on the nav links did
 not help: the requests come from the router's own bootstrap.
 
-``silos.launcher`` installs a narrow middleware that rewrites only this
+``silos_mesh.launcher`` installs a narrow middleware that rewrites only this
 one shape.
 
 These tests exercise the middleware in isolation, against a throwaway
@@ -29,7 +29,7 @@ from __future__ import annotations
 
 import unittest
 
-from silos.launcher import _NextPayloadPathFixer
+from silos_mesh.launcher import _NextPayloadPathFixer
 
 
 class _RecordingApp:

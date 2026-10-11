@@ -7,7 +7,7 @@ set, and float addition is not associative -- so the same terms summed in
 a different sequence differed in the last bit. That is enough to make
 ``artefacts.sha256`` differ between two runs of identical input.
 
-``silos/core.py`` rounds floats at serialisation as a second line of
+``silos_mesh/core.py`` rounds floats at serialisation as a second line of
 defence. These tests cover the FIRST line: ``sorted(vocab)``, which makes
 the summation order defined and the result bit-identical.
 
@@ -33,8 +33,8 @@ SNIPPET = """
 import json, os
 from collections import Counter
 
-from silos.matching.workers.distribution_worker import _jensen_shannon as dist_jsd
-from silos.matching.workers.temporal_worker import _jensen_shannon as temp_jsd
+from silos_mesh.matching.workers.distribution_worker import _jensen_shannon as dist_jsd
+from silos_mesh.matching.workers.temporal_worker import _jensen_shannon as temp_jsd
 
 left, right = Counter(), Counter()
 for i, ch in enumerate("abcdefghijklmnopqrstuvwxyz"):

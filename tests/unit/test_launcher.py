@@ -11,7 +11,7 @@ from pathlib import Path
 os.environ.setdefault("SILOS_ALLOW_NETWORK", "1")
 os.environ.setdefault("SILOS_API_SECRET", "dev-secret")
 
-from silos.launcher import _find_free_port, _resolve_static_dir, _PORT
+from silos_mesh.launcher import _find_free_port, _resolve_static_dir, _PORT
 
 
 def _app():
@@ -21,7 +21,7 @@ def _app():
     exactly the bug this file also regresses against. Another test module
     reloads ``backend.app``, so the test must resolve late too.
     """
-    from silos.launcher import _current_app
+    from silos_mesh.launcher import _current_app
     return _current_app()
 
 
@@ -132,7 +132,7 @@ class TestMountStaticIsIdempotent(unittest.TestCase):
 
     def test_repeated_mounts_do_not_duplicate_routes(self):
         import tempfile
-        from silos.launcher import _mount_static
+        from silos_mesh.launcher import _mount_static
 
         with tempfile.TemporaryDirectory() as td:
             static = Path(td)
@@ -164,7 +164,7 @@ class TestMountStaticIsIdempotent(unittest.TestCase):
         import asyncio
         import tempfile
 
-        from silos.launcher import _mount_static
+        from silos_mesh.launcher import _mount_static
         from starlette.routing import Mount
 
         async def _body(mount) -> str:

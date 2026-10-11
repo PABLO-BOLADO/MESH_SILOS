@@ -55,7 +55,7 @@ os.environ.pop("Silos_ALLOW_NETWORK", None)
 ROOT = Path(__file__).resolve().parent.parent
 TESTS = ROOT / "tests"
 
-# Ensure project root is on sys.path so ``import silos`` and
+# Ensure project root is on sys.path so ``import silos_mesh`` and
 # ``import tests.unit.test_core`` resolve cleanly during discovery.
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))

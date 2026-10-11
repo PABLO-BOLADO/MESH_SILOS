@@ -1,6 +1,6 @@
 """The launcher must not print an instruction that 404s.
 
-`silos/launcher.py` is the first thing an operator sees. It told them to
+`silos_mesh/launcher.py` is the first thing an operator sees. It told them to
 open ``/docs`` -- a route the F7 fix deliberately removed, because a
 browser-hosted docs page fetches the whole OpenAPI schema without a
 bearer token -- and to POST a token to ``/auth/token``, which lives under
@@ -26,7 +26,7 @@ import unittest
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-LAUNCHER = REPO / "silos" / "launcher.py"
+LAUNCHER = REPO / "silos_mesh" / "launcher.py"
 
 #: Paths the launcher is allowed to name, with how each answers.
 #: A 401 is a route that exists and demands a token, which is the point.
@@ -78,7 +78,7 @@ class TestLauncherNamesOnlyRealRoutes(unittest.TestCase):
 
         from fastapi.testclient import TestClient
 
-        import silos.connectors  # noqa: F401
+        import silos_mesh.connectors  # noqa: F401
         from backend.app import app
 
         cls.client = TestClient(app)

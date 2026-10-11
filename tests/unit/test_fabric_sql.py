@@ -13,10 +13,10 @@ import sqlite3
 
 import pytest
 
-from silos.core import CandidatePair, ColumnRef, Evidence, EvidenceType
-from silos.fabric.identifiers import UnsafeIdentifierError
-from silos.fabric.route_model import build_route_model
-from silos.fabric.routes_to_sql import (
+from silos_mesh.core import CandidatePair, ColumnRef, Evidence, EvidenceType
+from silos_mesh.fabric.identifiers import UnsafeIdentifierError
+from silos_mesh.fabric.route_model import build_route_model
+from silos_mesh.fabric.routes_to_sql import (
     DIALECTS,
     SqlDialect,
     _header,

@@ -38,11 +38,11 @@ from pathlib import Path
 
 import pytest
 
-from silos.core import CandidatePair, ColumnRef, Evidence, EvidenceType
-from silos.fabric._crosswalk import build_crosswalk
-from silos.fabric.identifiers import UnsafeIdentifierError
-from silos.fabric.registry import get_exporter
-from silos.fabric.routes_to_openmetadata import (
+from silos_mesh.core import CandidatePair, ColumnRef, Evidence, EvidenceType
+from silos_mesh.fabric._crosswalk import build_crosswalk
+from silos_mesh.fabric.identifiers import UnsafeIdentifierError
+from silos_mesh.fabric.registry import get_exporter
+from silos_mesh.fabric.routes_to_openmetadata import (
     build_entities,
     build_ingest_config,
     write_openmetadata_model,
@@ -50,7 +50,7 @@ from silos.fabric.routes_to_openmetadata import (
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
-#: Pairs produced by ``python -m silos verify --out-dir out/om_check``.
+#: Pairs produced by ``python -m silos_mesh verify --out-dir out/om_check``.
 #: Absent in a clean checkout; the real-data tests skip rather than fake it.
 REAL_WEAVE = REPO_ROOT / "out" / "om_check" / "weave.json"
 
@@ -130,11 +130,11 @@ def _hostile_pairs() -> list[CandidatePair]:
 def _real_pairs() -> list[CandidatePair]:
     """Pairs loaded exactly as the CLI loads them.
 
-    Uses ``silos.cli._load_pairs_from_json``, the loader behind
+    Uses ``silos_mesh.cli._load_pairs_from_json``, the loader behind
     ``silos weave``'s output, so this is the same deserialisation path an
     operator's run takes — not a hand-rolled reimplementation.
     """
-    from silos.cli import _load_pairs_from_json
+    from silos_mesh.cli import _load_pairs_from_json
 
     pairs = _load_pairs_from_json(REAL_WEAVE)
     assert pairs, f"{REAL_WEAVE} exists but carries no pairs"
@@ -521,7 +521,7 @@ def test_every_join_names_the_two_columns_it_actually_relates(pair_set):
 def test_join_condition_quotes_every_identifier():
     """The condition is SQL; its operands are quoted, not interpolated raw.
 
-    ``quote_qualified`` (from ``silos.fabric.identifiers``) is what makes an
+    ``quote_qualified`` (from ``silos_mesh.fabric.identifiers``) is what makes an
     asset called ``crm_export.csv`` one identifier instead of three, and an
     asset carrying a quote one identifier instead of an injection.
     """
@@ -656,7 +656,7 @@ def test_names_no_quoting_scheme_can_express_are_refused_not_guessed():
     into a reported failure. Silently folding them would be inventing a
     column that does not exist in the customer's table.
     """
-    from silos.fabric.identifiers import quote_qualified
+    from silos_mesh.fabric.identifiers import quote_qualified
 
     with pytest.raises(UnsafeIdentifierError):
         quote_qualified(["crm", "a\x00b", "col"])

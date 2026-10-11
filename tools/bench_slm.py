@@ -116,13 +116,13 @@ def bench(fixture_dir: Path, out_dir: Path, *, use_reasoner: bool) -> dict:
     sys.path.insert(0, os.environ["PYTHONPATH"])
 
     # Import lazily so the env vars land first.
-    import silos.connectors  # noqa: F401
-    import silos.connectors.csv_connector  # noqa: F401
-    import silos.connectors.json_connector  # noqa: F401
-    import silos.connectors.parquet_connector  # noqa: F401
-    import silos.connectors.sqlite_connector  # noqa: F401
-    from silos.connectors import open_silo
-    from silos.matching import weave
+    import silos_mesh.connectors  # noqa: F401
+    import silos_mesh.connectors.csv_connector  # noqa: F401
+    import silos_mesh.connectors.json_connector  # noqa: F401
+    import silos_mesh.connectors.parquet_connector  # noqa: F401
+    import silos_mesh.connectors.sqlite_connector  # noqa: F401
+    from silos_mesh.connectors import open_silo
+    from silos_mesh.matching import weave
 
     if use_reasoner:
         os.environ.pop("SILOS_LLM_DISABLED", None)

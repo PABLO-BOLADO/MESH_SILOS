@@ -4,8 +4,8 @@
 
 Two commands, one ``weave.json``::
 
-    silos verify -> compliance_readiness.html reports RGPD 100.0%
-    silos export -> compliance_readiness.html reports RGPD 60.0%
+    silos_mesh verify -> compliance_readiness.html reports RGPD 100.0%
+    silos_mesh export -> compliance_readiness.html reports RGPD 60.0%
 
 The same underlying data, two numbers, and nothing in the artefact saying
 why. A reader comparing the two outputs cannot tell which is right, so the
@@ -39,9 +39,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from silos.compliance.readiness import assess
-from silos.core import CandidatePair, ColumnRef, Evidence, EvidenceType
-from silos.outputs.real_artefacts import write_compliance_readiness_html
+from silos_mesh.compliance.readiness import assess
+from silos_mesh.core import CandidatePair, ColumnRef, Evidence, EvidenceType
+from silos_mesh.outputs.real_artefacts import write_compliance_readiness_html
 
 
 def _pair(*types: EvidenceType) -> CandidatePair:

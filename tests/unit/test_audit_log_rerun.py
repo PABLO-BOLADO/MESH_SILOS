@@ -42,10 +42,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
 
-from silos.compliance import signed_audit_log as _sal
-from silos.compliance.readiness import assess
-from silos.compliance.signed_audit_log import SignedAuditLog, _iter_entries
-from silos.outputs.real_artefacts import write_compliance_readiness_html
+from silos_mesh.compliance import signed_audit_log as _sal
+from silos_mesh.compliance.readiness import assess
+from silos_mesh.compliance.signed_audit_log import SignedAuditLog, _iter_entries
+from silos_mesh.outputs.real_artefacts import write_compliance_readiness_html
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -93,7 +93,7 @@ def _run_a(path: Path, tag: str) -> None:
 
 def _run_verify(out: Path) -> None:
     proc = subprocess.run(
-        [sys.executable, "-m", "silos", "verify", "--out", str(out)],
+        [sys.executable, "-m", "silos_mesh", "verify", "--out", str(out)],
         cwd=REPO_ROOT, env=dict(os.environ), capture_output=True, text=True,
     )
     if proc.returncode != 0:
@@ -577,7 +577,7 @@ class TestPinnedAnchorsDidNotMove(unittest.TestCase):
     """
 
     def test_the_cited_lines_still_hold_the_symbols_they_claim(self) -> None:
-        lines = (REPO_ROOT / "silos" / "compliance" / "signed_audit_log.py"
+        lines = (REPO_ROOT / "silos_mesh" / "compliance" / "signed_audit_log.py"
                  ).read_text(encoding="utf-8").splitlines()
 
         def line_of(symbol: str) -> int:
@@ -606,9 +606,9 @@ class TestPinnedAnchorsDidNotMove(unittest.TestCase):
         """The DPIA's ``file:line`` for the audit log must not dangle."""
         import re
 
-        gen = (REPO_ROOT / "silos" / "compliance" / "generators.py"
+        gen = (REPO_ROOT / "silos_mesh" / "compliance" / "generators.py"
                ).read_text(encoding="utf-8")
-        target = (REPO_ROOT / "silos" / "compliance" / "signed_audit_log.py"
+        target = (REPO_ROOT / "silos_mesh" / "compliance" / "signed_audit_log.py"
                   ).read_text(encoding="utf-8").splitlines()
         for m in re.finditer(r"signed_audit_log\.py:(\d+)", gen):
             n = int(m.group(1))

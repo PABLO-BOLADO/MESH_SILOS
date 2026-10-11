@@ -80,7 +80,7 @@ class TestLauncherEndToEnd(unittest.TestCase):
         import uvicorn  # type: ignore
 
         from backend.app import app
-        from silos.launcher import _mount_static
+        from silos_mesh.launcher import _mount_static
 
         cls.port = _free_port()
         cls.base = f"http://127.0.0.1:{cls.port}"
@@ -165,7 +165,7 @@ class TestLauncherEndToEnd(unittest.TestCase):
     def test_static_index_returns_html(self):
         if not self.has_static:
             self.skipTest("frontend/out/ not built in this environment")
-        from silos.launcher import _mount_static
+        from silos_mesh.launcher import _mount_static
         frontend_out = REPO / "frontend" / "out"
         _mount_static(frontend_out)
 

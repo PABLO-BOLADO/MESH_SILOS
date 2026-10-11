@@ -56,9 +56,9 @@ if errorlevel 1 (
     echo [SETUP] NOTE: GNU make not on PATH. Falling back to direct Python.
     call .venv\Scripts\python.exe scripts\run_tests.py
     if errorlevel 1 exit /b 1
-    call .venv\Scripts\python.exe -m silos check-air-gap
+    call .venv\Scripts\python.exe -m silos_mesh check-air-gap
     if errorlevel 1 exit /b 1
-    call .venv\Scripts\python.exe -m silos verify --out-dir out
+    call .venv\Scripts\python.exe -m silos_mesh verify --out-dir out
     if errorlevel 1 exit /b 1
 ) else (
     make verify

@@ -2,25 +2,25 @@
 
 ## Local-first
 
-`silos` makes no outbound network connections. The canonical guard in
-`silos/security/air_gap.py` patches every egress entry point it can —
+`silos_mesh` makes no outbound network connections. The canonical guard in
+`silos_mesh/security/air_gap.py` patches every egress entry point it can —
 `socket.create_connection`, `socket.socket.connect`,
 `socket.socket.connect_ex`, `socket.socket.sendto` (the UDP transmit
 path), `socket.getaddrinfo`, and `socket.socket.sendmsg` where the
 platform defines it (Windows does not) — and raises
 `AirGapViolation` on any attempt. It is installed by importing
-`silos.cli`, before any module that could open a socket is loaded.
+`silos_mesh.cli`, before any module that could open a socket is loaded.
 
 To verify:
 
 ```
-silos check-air-gap
+silos_mesh check-air-gap
 ```
 
 or programmatically:
 
 ```python
-from silos.security.air_gap import probe
+from silos_mesh.security.air_gap import probe
 
 report = probe()
 assert report.ok          # == report.blocked
@@ -30,7 +30,7 @@ assert report.escape_hatch is None
 **What this guard does not cover, stated so the claim is not read as
 wider than it is.** `socket.gethostbyname`, `gethostbyname_ex`,
 `gethostbyaddr` and `getnameinfo` are **not** patched; they appear in
-`silos.security.air_gap.UNGUARDED_ENTRY_POINTS`, and both `probe()` and
+`silos_mesh.security.air_gap.UNGUARDED_ENTRY_POINTS`, and both `probe()` and
 `status()` report them so the gap is visible rather than implied away.
 `socket.connect_ex` is patched but cannot be probed behaviourally — it
 signals refusal by returning an errno — so it is verified structurally.
@@ -51,11 +51,11 @@ SQLAlchemy DSN with `sslrootcert`/`sslkey`, a `bigquery://` URI with
 `credentials_path`, and a `sqlite:///file:C:/…?uri=true` that reaches
 SQLite as a URI filename rather than a path.
 
-**It is not enforced by the CLI.** `silos silo add` and `silos inspect`
+**It is not enforced by the CLI.** `silos_mesh silo add` and `silos_mesh inspect`
 call `open_silo()` directly and will open any file the invoking user can
 read. Measured, both, deliberately:
 
-    silos silo add   <file outside the root>   -> accepted, and inspect reads it
+    silos_mesh silo add   <file outside the root>   -> accepted, and inspect reads it
     POST /api/silos  <the same file>           -> 400 SILOS_E001
 
 That is the intended shape, not an oversight. On the CLI the operator *is*
@@ -91,7 +91,7 @@ alone does not close the vectors.
   additionally go through a `before_cursor_execute` hook that raises
   `ReadOnlyViolationError`.
 - The CSV / JSON / Parquet connectors have no write path to guard at all,
-  and the connector `Protocol` (`silos/connectors/base.py`) deliberately
+  and the connector `Protocol` (`silos_mesh/connectors/base.py`) deliberately
   omits any write method.
 
 `mode=ro` is the layer that cannot be argued with -- SQLite itself
@@ -106,11 +106,11 @@ stronger mechanism instead.
 ## The escape hatch — and its spelling
 
 To opt out of the network guard for tests, set **`SILOS_ALLOW_NETWORK=1`**
-in the environment **before** importing `silos.cli`. That exact casing
+in the environment **before** importing `silos_mesh.cli`. That exact casing
 matters: the guard reads `SILOS_ALLOW_NETWORK` and nothing else.
 
 > This is worth stating because it was the bug. An earlier version of
-> this file documented `Silos_ALLOW_NETWORK`, and `silos/cli.py` shipped a
+> this file documented `Silos_ALLOW_NETWORK`, and `silos_mesh/cli.py` shipped a
 > duplicate guard gated on that same misspelling — so the real guard was
 > never installed on the console-script path, and `getaddrinfo` performed
 > genuine DNS lookups that left the machine. Fixed in v0.8.8.
@@ -131,7 +131,7 @@ matters: the guard reads `SILOS_ALLOW_NETWORK` and nothing else.
 ## Payroll hard-exclusion
 
 Payroll data is **always** refused. The `EXCLUDED_PATTERNS`
-catalogue in `silos/core.py` covers:
+catalogue in `silos_mesh/core.py` covers:
 
 ```
 nomina, nomina_, salario, salary, sueldo, wage,
@@ -145,7 +145,7 @@ trabajador, empleado_rrhh
 ```
 
 Any column whose header matches a pattern is flagged `PAYROLL`. The
-`promotion()` rule in `silos/core.py` returns `EXCLUDED` for any
+`promotion()` rule in `silos_mesh/core.py` returns `EXCLUDED` for any
 pair containing `EXCLUSION` evidence, and the guard is **column-level**:
 a pair with a payroll column on either side is never promoted, not
 merely a pair of the same column with itself.
@@ -154,8 +154,8 @@ merely a pair of the same column with itself.
 
 Health, ideology, sexual orientation, biometric and criminal-record
 columns, plus racial or ethnic origin, are detected by combined header +
-content heuristics (`SPECIAL_PATTERNS` in `silos/core.py`, decided by
-`pii_for()` in `silos/profilers/pii.py`) and promoted as `REDUCED`.
+content heuristics (`SPECIAL_PATTERNS` in `silos_mesh/core.py`, decided by
+`pii_for()` in `silos_mesh/profilers/pii.py`) and promoted as `REDUCED`.
 
 **They are blocked from promotion. They are not pseudonymised.** No
 pseudonymisation routine exists anywhere in the code base, so the only
@@ -163,7 +163,7 @@ available mitigation is exclusion, and the compliance documents say so
 under `NOT_IMPLEMENTED.pseudonymisation` rather than implying a control
 that is not there.
 
-A `REDUCED` pair cannot reach an artefact: `silos export` and `silos map`
+A `REDUCED` pair cannot reach an artefact: `silos_mesh export` and `silos_mesh map`
 route every writer through one filter, so a promoted crosswalk contains
 none — and a promoted pair's own column headers are the special-category
 signal, which is why the filter is column-level rather than value-level.

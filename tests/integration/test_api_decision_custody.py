@@ -117,8 +117,8 @@ def sandbox(tmp_path_factory) -> dict:
     # The app is imported here, with the env above in place - see the
     # module header for why this is not a top-level import.
     import backend.app as _app
-    from silos.compliance import signed_audit_log as _sal
-    from silos.compliance.signed_audit_log import SignedAuditLog as _Log
+    from silos_mesh.compliance import signed_audit_log as _sal
+    from silos_mesh.compliance.signed_audit_log import SignedAuditLog as _Log
 
     app_mod = _app
     sal = _sal

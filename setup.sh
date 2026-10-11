@@ -43,8 +43,8 @@ if command -v make >/dev/null 2>&1; then
 else
     echo "[setup] NOTE: GNU make not on PATH; running steps manually."
     python scripts/run_tests.py
-    python -m silos check-air-gap
-    python -m silos verify --out-dir out
+    python -m silos_mesh check-air-gap
+    python -m silos_mesh verify --out-dir out
 fi
 
 echo "[setup] Done. Outputs are under ./out/"

@@ -8,10 +8,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from silos.core import CType, PII
-from silos.profilers.cache import SignatureCache
-from silos.profilers.reservoir import ColumnStats, Reservoir
-from silos.profilers.streaming import signature_from_iterable
+from silos_mesh.core import CType, PII
+from silos_mesh.profilers.cache import SignatureCache
+from silos_mesh.profilers.reservoir import ColumnStats, Reservoir
+from silos_mesh.profilers.streaming import signature_from_iterable
 
 
 class TestReservoir(unittest.TestCase):
@@ -83,7 +83,7 @@ class TestSignatureCache(unittest.TestCase):
     def test_store_and_lookup(self):
         with tempfile.TemporaryDirectory() as d:
             cache = SignatureCache(Path(d) / "sig.sqlite")
-            from silos.core import DistSignature
+            from silos_mesh.core import DistSignature
             sig = DistSignature(n=10, n_null=0, n_uniq_estimate=5, lang=None,
                                 pii=PII.MEDIUM, ctype=CType.EMAIL)
             cache.store("a", "t", "email", 1, "abc", sig)
@@ -96,7 +96,7 @@ class TestSignatureCache(unittest.TestCase):
     def test_wipe(self):
         with tempfile.TemporaryDirectory() as d:
             cache = SignatureCache(Path(d) / "sig.sqlite")
-            from silos.core import DistSignature
+            from silos_mesh.core import DistSignature
             sig = DistSignature(n=1, n_null=0, n_uniq_estimate=1, lang=None,
                                 pii=PII.NONE, ctype=CType.UNKNOWN)
             cache.store("a", "t", "x", 1, "x", sig)

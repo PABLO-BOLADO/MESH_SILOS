@@ -10,7 +10,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
-from silos.slm.reasoner import SemanticReasoner  # noqa: E402
+from silos_mesh.slm.reasoner import SemanticReasoner  # noqa: E402
 
 
 def col(silo, column, header, ctype, samples):

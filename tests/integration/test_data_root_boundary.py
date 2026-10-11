@@ -72,7 +72,7 @@ pytest.importorskip("httpx", reason="httpx not installed")
 from fastapi.testclient import TestClient  # noqa: E402
 
 import backend.app as app_mod  # noqa: E402
-from silos.connectors import registry  # noqa: E402
+from silos_mesh.connectors import registry  # noqa: E402
 
 #: Warehouse schemes whose *real* driver is importable in this
 #: environment. Registering such a DSN is not a mocked call: the driver

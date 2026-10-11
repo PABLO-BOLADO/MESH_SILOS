@@ -24,8 +24,8 @@ import socket
 
 import pytest
 
-from silos.security import air_gap
-from silos.security.air_gap import (
+from silos_mesh.security import air_gap
+from silos_mesh.security.air_gap import (
     AirGapViolation,
     air_gap_enforced,
     escape_hatch,

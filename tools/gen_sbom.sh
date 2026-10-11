@@ -22,7 +22,7 @@ import re
 import sys
 from datetime import datetime, timezone
 
-from silos import __version__
+from silos_mesh import __version__
 
 # Direct runtime dependencies - mirrors [project.dependencies] in
 # pyproject.toml. The ``module`` is the importable name; ``name`` is

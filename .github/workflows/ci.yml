@@ -54,13 +54,13 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -e .
-          # These are imported by silos/ and backend/ at runtime but are
+          # These are imported by silos_mesh/ and backend/ at runtime but are
           # NOT declared in [project.dependencies]:
-          #   fastapi/starlette -> backend/app.py, silos/launcher.py
-          #   uvicorn           -> silos/launcher.py
+          #   fastapi/starlette -> backend/app.py, silos_mesh/launcher.py
+          #   uvicorn           -> silos_mesh/launcher.py
           #   httpx             -> starlette TestClient (integration tests)
-          #   cryptography      -> silos/compliance/signed_audit_log.py
-          #   openpyxl          -> silos/connectors/xlsx_connector.py
+          #   cryptography      -> silos_mesh/compliance/signed_audit_log.py
+          #   openpyxl          -> silos_mesh/connectors/xlsx_connector.py
           python -m pip install fastapi uvicorn httpx cryptography openpyxl
           # Gate tooling. pytest/coverage come from [dev]/[all]; ruff is
           # pinned so a new ruff release cannot turn a green branch red.

@@ -29,7 +29,7 @@ def silos(*args: str, cwd: Path) -> subprocess.CompletedProcess[str]:
     env = os.environ.copy()
     env["PYTHONPATH"] = str(ROOT)
     return subprocess.run(
-        [sys.executable, "-m", "silos", "uninstall", *args],
+        [sys.executable, "-m", "silos_mesh", "uninstall", *args],
         cwd=str(cwd), capture_output=True, text=True, env=env, timeout=300,
     )
 

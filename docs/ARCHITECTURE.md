@@ -16,7 +16,7 @@ the code is right and this document is a bug — please report it.
 
 **SILOS never moves, copies, joins or writes user data.** It reads column
 *statistics* and produces a crosswalk. The database files are opened read-only
-(`silos/connectors/sqlite_connector.py:40-44`), and there is no code path that
+(`silos_mesh/connectors/sqlite_connector.py:40-44`), and there is no code path that
 writes back to a connected source.
 
 Everything else in the architecture exists to make that invariant defensible
@@ -47,7 +47,7 @@ graph (§3) makes every claim traceable instead of asking you to trust a score.
                 ┌──────────────┐
                 │  Signature   │  the only thing workers ever see
                 │  (core.py)   │  CType is content-derived, 22 members
-                │              │  (silos/core.py:27-56): EMAIL, PHONE_E164,
+                │              │  (silos_mesh/core.py:27-56): EMAIL, PHONE_E164,
                 │              │  NIF_ES, CIF_ES, NIF_PT, IBAN, BIC, DATETIME,
                 │              │  DATE, AMOUNT, ENUM, ID_STRONG, ID_WEAK,
                 │              │  NAME, ADDRESS, FREE_TEXT, BOOLEAN, NUMERIC,
@@ -82,7 +82,7 @@ graph (§3) makes every claim traceable instead of asking you to trust a score.
                 └──────────────┘
 ```
 
-Entry point: `silos/matching/orchestrator.py:weave`. CLI: `silos verify`.
+Entry point: `silos_mesh/matching/orchestrator.py:weave`. CLI: `silos_mesh verify`.
 
 The orchestrator is deliberately **rule-based and deterministic** — no LLM is
 required to produce a crosswalk. The optional reasoner (§4) can only *nudge*
@@ -92,7 +92,7 @@ a decision that already has algorithmic corroboration; see §5.
 
 ## 3. The data model
 
-Four record types, all in `silos/core.py`, all `@dataclass(frozen=True)`.
+Four record types, all in `silos_mesh/core.py`, all `@dataclass(frozen=True)`.
 
 | Type | Holds | Why frozen |
 |---|---|---|
@@ -102,7 +102,7 @@ Four record types, all in `silos/core.py`, all `@dataclass(frozen=True)`.
 | `ColumnMeta` | `asset`, `column`, `header`, `signature`, `extras` | Frozen, but `extras` is a mutable dict by design — the documented escape hatch for pre-computed artefacts (`workers/base.py:18-23`). |
 
 **Promotion is a property, not a field.** `CandidatePair.promotion`
-(`silos/core.py:267-299`) is computed from the evidence list every time it is
+(`silos_mesh/core.py:267-299`) is computed from the evidence list every time it is
 read. There is no `promotion="MATCH"` sitting in a JSON file that could have
 been written by something else. That is the single most important structural
 decision in the project: the answer cannot drift from the reasoning, because
@@ -110,18 +110,18 @@ the answer *is* the reasoning.
 
 **Serializability.** Every one of these exposes `to_dict()`, and the evidence
 graph is persisted through `write_candidates_json`
-(`silos/outputs/json_export.py:11-21`). The audit log is JSON Lines with a
+(`silos_mesh/outputs/json_export.py:11-21`). The audit log is JSON Lines with a
 per-record SHA-256 chain, which is what `tools/_verify_audit_chain.py` checks.
 
 ---
 
 ## 4. The nine workers
 
-`DEFAULT_WORKERS` is an explicit tuple (`silos/matching/workers/pipeline.py:55-65`),
-re-exported from `silos/matching/workers/__init__.py` and imported one way only by
-`silos/matching/orchestrator.py`.
+`DEFAULT_WORKERS` is an explicit tuple (`silos_mesh/matching/workers/pipeline.py:55-65`),
+re-exported from `silos_mesh/matching/workers/__init__.py` and imported one way only by
+`silos_mesh/matching/orchestrator.py`.
 A worker is a stateless object with two methods
-(`silos/matching/workers/base.py:32-49`): `candidates(metas)` decides which
+(`silos_mesh/matching/workers/base.py:32-49`): `candidates(metas)` decides which
 column pairs are even worth scoring, and `evidence(left, right)` emits 0..N
 `Evidence` records. Workers never write to user data.
 
@@ -155,7 +155,7 @@ values at all — is a **veto** (§5). A hospital *type* column and a hospital
 promote them; the veto exists exactly so it does not.
 
 > **Caveat, verified:** a sample of raw shared values is written into the
-> evidence `extras["examples"]` (`silos/matching/workers/value_overlap_worker.py:272`)
+> evidence `extras["examples"]` (`silos_mesh/matching/workers/value_overlap_worker.py:272`)
 > and therefore into `weave.json`. On a synthetic fixture that is harmless; on
 > a real estate it puts real personal data into the artefact you hand to an
 > auditor. See §8.6.
@@ -164,7 +164,7 @@ promote them; the veto exists exactly so it does not.
 
 ## 5. Promotion
 
-`silos/core.py:267-299`. Evaluated in strict precedence order:
+`silos_mesh/core.py:267-299`. Evaluated in strict precedence order:
 
 | Result | Condition |
 |---|---|
@@ -227,7 +227,7 @@ one path is exempt from the auth flow, `/api/auth/token` (`app.py:599`).
 
 ## 7. The air-gap
 
-`silos/security/air_gap.py`. `install_air_gap_guard()` patches **four**
+`silos_mesh/security/air_gap.py`. `install_air_gap_guard()` patches **four**
 CPython-level callables to raise `AirGapViolation`:
 
 - `socket.create_connection`
@@ -236,7 +236,7 @@ CPython-level callables to raise `AirGapViolation`:
 - `socket.socket.connect_ex`
 
 It is installed at **import time, before any other silos import**
-(`backend/app.py:92-95`). That ordering is why `silos/cli.py` carries an `E402`
+(`backend/app.py:92-95`). That ordering is why `silos_mesh/cli.py` carries an `E402`
 lint exemption (`pyproject.toml` per-file-ignores): moving those imports above
 the guard would silently defeat it, and the linter is right to complain.
 
@@ -270,7 +270,7 @@ because a project that hides this is worth less than one that publishes it.
 
 *(Resolved in v0.7.5. Kept because the reasoning still applies.)*
 
-`LATERAL_2HOP` and `FRAMEWORK_GUIDED` were declared in `silos/core.py`
+`LATERAL_2HOP` and `FRAMEWORK_GUIDED` were declared in `silos_mesh/core.py`
 and both listed in `STRONG_EVIDENCE` — so they *counted* as strong
 evidence in promotion. No code anywhere constructed an `Evidence` with
 either type, and nothing read the Knowledge Framework that
@@ -296,7 +296,7 @@ signal.
 comment claiming the orchestrator pre-computed them. The orchestrator did not:
 the pre-pass was never written, so the worker emitted nothing.
 
-The pre-pass exists now — `silos/matching/orchestrator.py:136-152` sketches
+The pre-pass exists now — `silos_mesh/matching/orchestrator.py:136-152` sketches
 identifier-like columns with real cardinality (`_BLOOM_CTYPES`,
 `_BLOOM_MIN_DISTINCT = 5`) and `_attach_bloom_sketch` (`:357-384`) populates
 `meta.extras["bloom"]`. **Measured on the bundled synthetic bank: 21
@@ -308,7 +308,7 @@ pre-computes something is not evidence that it does. Measure it.
 
 ### 8.3 `EmbeddingWorker` is a hash, not an embedding — and is now inert
 
-`silos/matching/workers/embedding_worker.py` computed a 64-dimensional vector
+`silos_mesh/matching/workers/embedding_worker.py` computed a 64-dimensional vector
 by SHA-256 hashing each token and comparing by cosine similarity. The
 docstring called it "BGE-M3 semantic similarity" and the rationale admitted the
 model "ships in 0.2" — it did not; 0.2 shipped long ago. Cosine similarity of
@@ -322,7 +322,7 @@ which is `ValueOverlapWorker`'s job computed worse — and it was 1.35 s of a
 2.18 s profile. `verify` went 0.574 s → 0.203 s (2.83x) with verdicts
 identical. The module is kept importable as the seam for a real model, and
 `tests/unit/test_embedding_worker.py` pins the inert behaviour so a relabel
-cannot creep back in. `silos/core.py:162` still declares `EMBEDDING` with the
+cannot creep back in. `silos_mesh/core.py:162` still declares `EMBEDDING` with the
 comment "inert: no worker emits this".
 
 So: `EMBEDDING` is a declared evidence type that nothing emits. That is the
@@ -365,14 +365,14 @@ figure until this is fixed.
 ### 8.6 Evidence records contain real values
 
 `signature_from_values` does not redact despite the field name
-`silos/profilers/stats.py:41-44` — the docstring states plainly that
+`silos_mesh/profilers/stats.py:41-44` — the docstring states plainly that
 "email-class columns are *not* redacted here". Values then flow into evidence:
 
 - `ValueOverlapWorker` used to put real shared values in `extras["examples"]`;
   it now publishes `extras["shared_digests"]` — truncated SHA-256 digests —
   plus counts. Measured `extras` keys on a real record: `jaccard`,
   `shared_count`, `shared_digests`, `union_count`. No `"examples"` key exists
-  anywhere in `silos/matching/workers/`.
+  anywhere in `silos_mesh/matching/workers/`.
 - `IdentifierWorker` used to embed a raw sample value in the free-text
   `rationale`; the rationale now ends "Values themselves are deliberately not
   quoted: an artefact carries this text to the compliance officer".
@@ -399,12 +399,12 @@ false — the orchestrator's workers read `sample_values` directly (see the
 ### 8.7 Two worker registries disagree — resolved in v0.7.3
 
 `DEFAULT_WORKERS` used to be defined twice: once in
-`silos/matching/orchestrator.py` with eight workers, once in
-`silos/matching/workers/__init__.py` with a stale tuple of 2, exported in
+`silos_mesh/matching/orchestrator.py` with eight workers, once in
+`silos_mesh/matching/workers/__init__.py` with a stale tuple of 2, exported in
 `__all__`. Importing the wrong one silently ran a two-worker pipeline
 that produced different matches with no error.
 
-There is now one definition, in `silos/matching/workers/pipeline.py`, and
+There is now one definition, in `silos_mesh/matching/workers/pipeline.py`, and
 both names resolve to it. `workers/__init__.py:13` re-exports rather than
 redefines. `workers` never imports from `matching`, so no cycle can form.
 
@@ -421,7 +421,7 @@ worker that legitimately yields two.
 
 `pyproject.toml` lists `backend` in `packages`, so installation puts a bare
 `backend` package into `site-packages`. It collides with any other distribution
-of the same name. The correct fix is to move it under `silos/` and update the
+of the same name. The correct fix is to move it under `silos_mesh/` and update the
 imports — a real code change, not a packaging tweak, which is why it is still
 here.
 
@@ -450,15 +450,15 @@ wheel's `--version` output. That is a hardcoded version prefix: it passed on
 `test_version_matches_cli_output`.
 
 It did fail, on 0.8.38, the first time anybody ran the script. The check now
-reads the expected version out of `silos/__init__.py` by regex — not by
+reads the expected version out of `silos_mesh/__init__.py` by regex — not by
 importing it, since importing would put the checkout on `sys.path` and the
 whole point of that script is that nothing comes from the repo except the
 wheel. Re-verified: `THE INSTALLED PACKAGE WORKS`, all ten checks green.
 
 ### 8.13 `cmd_init` overwrites `README.md` — closed in v0.7.3
 
-`silos/cli.py` used to write `README.md` unconditionally into `Path.cwd()`, and
-`tests/integration/test_cli.py` ran `silos init` with the repository as the
+`silos_mesh/cli.py` used to write `README.md` unconditionally into `Path.cwd()`, and
+`tests/integration/test_cli.py` ran `silos_mesh init` with the repository as the
 working directory, so a plain `pytest` silently replaced a 10 KB README with a
 two-line stub — repeatedly.
 
@@ -486,11 +486,11 @@ note rather than deleted: if it returns, this is where it was seen first.
 
 | Question | File |
 |---|---|
-| How a pair becomes a match | `silos/matching/orchestrator.py` |
-| What counts as evidence | `silos/core.py` |
-| How a column is summarised | `silos/profilers/stats.py` |
-| How to add a connector | `silos/connectors/__init__.py`, `registry.py`, `base.py` |
-| What is refused on the network | `silos/security/air_gap.py` |
+| How a pair becomes a match | `silos_mesh/matching/orchestrator.py` |
+| What counts as evidence | `silos_mesh/core.py` |
+| How a column is summarised | `silos_mesh/profilers/stats.py` |
+| How to add a connector | `silos_mesh/connectors/__init__.py`, `registry.py`, `base.py` |
+| What is refused on the network | `silos_mesh/security/air_gap.py` |
 | What the API exposes | `backend/app.py` |
 | How to run and what to do when it breaks | `docs/RUNBOOK.md` |
 | What is still broken | §8 above, and [docs/LOOSE_ENDS.md](LOOSE_ENDS.md) |

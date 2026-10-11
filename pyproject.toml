@@ -43,7 +43,7 @@ classifiers = [
 ]
 dependencies = [
     # --- core data plane (every one of these is imported with no
-    # ImportError guard somewhere in silos/ or backend/) ---
+    # ImportError guard somewhere in silos_mesh/ or backend/) ---
     # A floor is a promise: "tested from here up". v0.8.8 opened each of
     # these at the oldest release that could plausibly work, which
     # admitted combinations nobody has ever run -- pyarrow>=14.0 spans 11
@@ -51,29 +51,29 @@ dependencies = [
     # version this repo actually exercises: see the comment on the line.
     # No upper caps: the point is to refuse untested *old* versions, not
     # to stop a resolver picking a newer one.
-    "pyarrow>=25.0.1",     # silos/connectors/parquet_connector.py (tested 25.0.1)
-    "PyYAML>=6.0",         # silos/outputs/real_artefacts.py (tested 6.0.3)
-    "SQLAlchemy>=2.0",     # silos/connectors/sqlalchemy_connector.py (tested 2.1.3)
+    "pyarrow>=25.0.1",     # silos_mesh/connectors/parquet_connector.py (tested 25.0.1)
+    "PyYAML>=6.0",         # silos_mesh/outputs/real_artefacts.py (tested 6.0.3)
+    "SQLAlchemy>=2.0",     # silos_mesh/connectors/sqlalchemy_connector.py (tested 2.1.3)
     "argon2-cffi>=23.0",   # backend/auth.py (tested 25.1.0)
-    "cryptography>=50.0.1",  # silos/compliance/signed_audit_log.py (Ed25519; tested 50.0.1)
-    "openpyxl>=3.1",       # silos/connectors/xlsx_connector.py (tested 3.1.5)
+    "cryptography>=50.0.1",  # silos_mesh/compliance/signed_audit_log.py (Ed25519; tested 50.0.1)
+    "openpyxl>=3.1",       # silos_mesh/connectors/xlsx_connector.py (tested 3.1.5)
     # --- web/API plane ---
-    # `python -m silos` with no arguments boots the FastAPI app via
-    # silos/launcher.py, which imports uvicorn at module scope. That makes
+    # `python -m silos_mesh` with no arguments boots the FastAPI app via
+    # silos_mesh/launcher.py, which imports uvicorn at module scope. That makes
     # the server stack part of the default entry point, not an add-on:
     # these four are hard requirements, not a `server` extra.
     "fastapi>=0.141.1",    # backend/app.py (tested 0.141.1)
     # starlette moved to a 1.x series by the time this floor was set;
     # fastapi 0.141.1 itself requires starlette>=0.46.0, so 0.36 was
     # already unreachable through fastapi alone. Tested 1.6.0.
-    "starlette>=1.6.0",    # silos/launcher.py (imported directly, not via fastapi)
+    "starlette>=1.6.0",    # silos_mesh/launcher.py (imported directly, not via fastapi)
     "pydantic>=2.6",       # backend/app.py (tested 2.13.5)
-    "uvicorn>=0.27",       # silos/launcher.py (tested 0.53.0)
+    "uvicorn>=0.27",       # silos_mesh/launcher.py (tested 0.53.0)
 ]
 
 [project.optional-dependencies]
 # Warehouse/lakehouse silo sources. Imported lazily inside
-# silos/connectors/cloud.py, which silos/connectors/__init__.py already
+# silos_mesh/connectors/cloud.py, which silos_mesh/connectors/__init__.py already
 # imports defensively - a missing driver degrades to "that scheme is
 # unavailable" and is reported by /healthz/deep.
 cloud = [
@@ -96,7 +96,7 @@ llm = [
 ]
 # QLoRA fine-tuning + GGUF merge/convert. GPU-host only, and the largest
 # extra by far (torch + bitsandbytes are multi-GB), so it is deliberately
-# NOT part of `all`. silos/slm/train/qlora.py itself tells the user to run
+# NOT part of `all`. silos_mesh/slm/train/qlora.py itself tells the user to run
 # `pip install '.[train]'` on a GPU host before invoking `silos train qlora`.
 # `datasets` and `numpy` were previously missing here even though
 # qlora.py and merge.py import them.
@@ -113,7 +113,7 @@ train = [
     "sentencepiece>=0.2",
     "safetensors>=0.4",
 ]
-# PDF intake (silos/extractors/pdf.py). `pypdf` is pure Python - no
+# PDF intake (silos_mesh/extractors/pdf.py). `pypdf` is pure Python - no
 # compiler, no system binary, a wheel on every platform we support -
 # so unlike `llm` this extra installs cleanly on a clean air-gapped
 # machine. It is still an extra rather than a hard dependency: a user
@@ -122,7 +122,7 @@ train = [
 pdf = [
     "pypdf>=5.0",
 ]
-# Local OCR (silos/extractors/ocr.py). Deliberately NOT part of `all`:
+# Local OCR (silos_mesh/extractors/ocr.py). Deliberately NOT part of `all`:
 # both Python packages below install everywhere, but OCR additionally
 # requires the Tesseract *binary* installed on the machine, so shipping
 # this in `all` would advertise an OCR capability that a plain
@@ -151,7 +151,7 @@ dev = [
 # `all` deliberately EXCLUDES two things, because including either makes
 # `pip install silos-mesh[all]` fail on a clean machine:
 #   * `train` - GPU-only authoring path; torch + bitsandbytes are multi-GB.
-#     silos/slm/train/qlora.py itself tells the user to install
+#     silos_mesh/slm/train/qlora.py itself tells the user to install
 #     `.[train]` on a GPU host.
 #   * `llama-cpp-python` - publishes no wheels, so pip compiles it from
 #     source and dies without CMake + a C/C++ toolchain (verified on a clean
@@ -174,13 +174,13 @@ all = [
 ]
 
 [project.scripts]
-silos = "silos.cli:main"
+silos_mesh = "silos_mesh.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/PABLO-BOLADO/SILOS"
-Source = "https://github.com/PABLO-BOLADO/SILOS"
-Issues = "https://github.com/PABLO-BOLADO/SILOS/issues"
-Changelog = "https://github.com/PABLO-BOLADO/SILOS/blob/main/CHANGELOG.md"
+Homepage = "https://github.com/PABLO-BOLADO/SILOS_MESH"
+Source = "https://github.com/PABLO-BOLADO/SILOS_MESH"
+Issues = "https://github.com/PABLO-BOLADO/SILOS_MESH/issues"
+Changelog = "https://github.com/PABLO-BOLADO/SILOS_MESH/blob/main/CHANGELOG.md"
 
 [build-system]
 requires = ["setuptools>=68", "wheel"]
@@ -216,15 +216,15 @@ ignore = ["B008", "B904", "B905", "B007"]
 # anything that could open a socket. The late imports are the security
 # mechanism working as designed, so silencing the rule here is correct;
 # moving them up would silently defeat the guard.
-"silos/cli.py" = ["E402"]
+"silos_mesh/cli.py" = ["E402"]
 "backend/auth.py" = ["E501"]
-# Launchers resolve the FastAPI app lazily (see silos/launcher.py) so a
+# Launchers resolve the FastAPI app lazily (see silos_mesh/launcher.py) so a
 # module reload cannot desynchronise the mounted routes.
-"silos/launcher.py" = ["E402"]
+"silos_mesh/launcher.py" = ["E402"]
 # SQLAlchemy is an optional dependency imported inside try/except so a
 # missing driver degrades to "this scheme is unavailable" instead of
 # breaking the connector package for the formats that do work.
-"silos/connectors/sqlalchemy_connector.py" = ["E402"]
+"silos_mesh/connectors/sqlalchemy_connector.py" = ["E402"]
 
 # E501 below: these files carry content whose line length is load-bearing
 # and cannot be reflowed without changing what it renders or executes.
@@ -232,64 +232,64 @@ ignore = ["B008", "B904", "B905", "B007"]
 #                                docstring; it must stay a table to be
 #                                readable, and a test asserts it matches
 #                                render_role_matrix_doc() byte for byte.
-#   silos/compliance/          - Markdown control tables written to the
+#   silos_mesh/compliance/          - Markdown control tables written to the
 #     generators.py               compliance report; wrapping a cell
 #                                would misalign the rendered table.
-#   silos/profilers/cache.py   - a single SQL statement; splitting the
+#   silos_mesh/profilers/cache.py   - a single SQL statement; splitting the
 #                                string would obscure the query.
-"silos/compliance/generators.py" = ["E501"]
-"silos/profilers/cache.py" = ["E501"]
-"silos/viz/map_html.py" = ["E501"]
+"silos_mesh/compliance/generators.py" = ["E501"]
+"silos_mesh/profilers/cache.py" = ["E501"]
+"silos_mesh/viz/map_html.py" = ["E501"]
 
 [tool.setuptools]
 packages = [
-    "silos",
-    "silos.connectors",
-    "silos.profilers",
-    "silos.matching",
-    "silos.matching.workers",
-    "silos.outputs",
-    "silos.compliance",
-    "silos.security",
-    "silos.slm",
-    # Added: silos/slm/train/ is a real package on disk (qlora, merge,
+    "silos_mesh",
+    "silos_mesh.connectors",
+    "silos_mesh.profilers",
+    "silos_mesh.matching",
+    "silos_mesh.matching.workers",
+    "silos_mesh.outputs",
+    "silos_mesh.compliance",
+    "silos_mesh.security",
+    "silos_mesh.slm",
+    # Added: silos_mesh/slm/train/ is a real package on disk (qlora, merge,
     # hf2gguf, dataset, cli) and `silos train ...` dispatches into
-    # silos/slm/train/cli.py, but it was missing from this list.
-    "silos.slm.train",
-    "silos.embeddings",
-    "silos.viz",
-    "silos.extractors",
-    "silos.fabric",
-    "silos.translation",
-    "silos.i18n",
+    # silos_mesh/slm/train/cli.py, but it was missing from this list.
+    "silos_mesh.slm.train",
+    "silos_mesh.embeddings",
+    "silos_mesh.viz",
+    "silos_mesh.extractors",
+    "silos_mesh.fabric",
+    "silos_mesh.translation",
+    "silos_mesh.i18n",
     # v0.7.1: the fixture builders live here so `silos verify` works
     # from a wheel. Under `tests/` they were not part of the
     # distribution and the product's own acceptance command failed
     # with `ModuleNotFoundError: No module named 'tests'`.
-    "silos.fixtures",
-    "silos.fixtures.synthetic_bank",
-    "silos.fixtures.multi_vertical",
-    "silos.fixtures.public_data",
-    "silos.fixtures.massive",
-    # Added: silos/launcher.py does `from backend.app import app`, so the
-    # REST surface is required at runtime by `silos serve` / `python -m silos`.
+    "silos_mesh.fixtures",
+    "silos_mesh.fixtures.synthetic_bank",
+    "silos_mesh.fixtures.multi_vertical",
+    "silos_mesh.fixtures.public_data",
+    "silos_mesh.fixtures.massive",
+    # Added: silos_mesh/launcher.py does `from backend.app import app`, so the
+    # REST surface is required at runtime by `silos serve` / `python -m silos_mesh`.
     # Shipping it as a top-level name is a namespace-collision hazard; the
-    # real fix is to move it under silos/, which is a code change.
+    # real fix is to move it under silos_mesh/, which is a code change.
     "backend",
 ]
 
 [tool.setuptools.package-data]
-"silos.i18n" = ["en/*.json", "es/*.json"]
+"silos_mesh.i18n" = ["en/*.json", "es/*.json"]
 # Added: backend/app.py loads Path(__file__).with_name("csp_hashes.json") at
 # runtime for the CSP allow-list. Without this the file is missing from the
 # wheel and the API's CSP middleware breaks.
 "backend" = ["csp_hashes.json"]
-# Removed: "silos" = ["viz/templates/*.html"] - silos/viz/templates/ does not
-# exist on disk; silos/viz/map_html.py builds its markup inline.
+# Removed: "silos_mesh" = ["viz/templates/*.html"] - silos_mesh/viz/templates/ does not
+# exist on disk; silos_mesh/viz/map_html.py builds its markup inline.
 # The Next.js static export, staged into the package by
 # `python scripts/build_ui.py`. frontend/out/ is gitignored and pruned from
-# the sdist, so without this the wheel ships no UI and silos/launcher.py
+# the sdist, so without this the wheel ships no UI and silos_mesh/launcher.py
 # degrades to API-only on a fresh `pip install silos-mesh`. ~2.7 MB of plain
 # HTML/CSS/JS; every route is prerendered, so nothing here needs Node.js.
 # Recursive `**` glob needs setuptools>=68, which build-system already requires.
-"silos" = ["frontend/out/**"]
+"silos_mesh" = ["frontend/out/**"]

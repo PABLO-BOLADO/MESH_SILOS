@@ -25,9 +25,9 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from typing import Optional
 
-from silos.connectors import open_silo
-from silos.matching import weave
-from silos.outputs import write_candidates_json
+from silos_mesh.connectors import open_silo
+from silos_mesh.matching import weave
+from silos_mesh.outputs import write_candidates_json
 
 from .errors import E008_ALREADY_RUNNING, make_error
 from .state import JobRecord, StateManager

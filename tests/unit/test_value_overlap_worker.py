@@ -1,4 +1,4 @@
-"""Unit tests for :mod:`silos.matching.workers.value_overlap_worker` (v0.6.0).
+"""Unit tests for :mod:`silos_mesh.matching.workers.value_overlap_worker` (v0.6.0).
 
 Covers the two signals that fix the observed false-positive pattern:
 
@@ -10,10 +10,10 @@ from __future__ import annotations
 
 import unittest
 
-from silos.connectors.base import SiloAsset
-from silos.core import CType, DistSignature, EvidenceType, PII
-from silos.matching.workers.base import ColumnMeta
-from silos.matching.workers.value_overlap_worker import (
+from silos_mesh.connectors.base import SiloAsset
+from silos_mesh.core import CType, DistSignature, EvidenceType, PII
+from silos_mesh.matching.workers.base import ColumnMeta
+from silos_mesh.matching.workers.value_overlap_worker import (
     ValueOverlapWorker,
     _DISJOINT,
     _OVERLAP_STRONG,
@@ -173,15 +173,15 @@ class TestValueOverlapWorker(unittest.TestCase):
     # ---- integration with promotion ------------------------------------
 
     def test_value_overlap_is_strong_evidence(self):
-        from silos.core import STRONG_EVIDENCE
+        from silos_mesh.core import STRONG_EVIDENCE
         self.assertIn(EvidenceType.VALUE_OVERLAP, STRONG_EVIDENCE)
 
     def test_value_disjoint_is_negative_evidence(self):
-        from silos.core import NEGATIVE_EVIDENCE
+        from silos_mesh.core import NEGATIVE_EVIDENCE
         self.assertIn(EvidenceType.VALUE_DISJOINT, NEGATIVE_EVIDENCE)
 
     def test_worker_is_registered_in_default_pipeline(self):
-        from silos.matching.orchestrator import DEFAULT_WORKERS
+        from silos_mesh.matching.orchestrator import DEFAULT_WORKERS
         self.assertIn(ValueOverlapWorker, DEFAULT_WORKERS)
 
 
@@ -280,7 +280,7 @@ class TestValueOverlapWorker(unittest.TestCase):
         self.assertTrue(all(len(d) == 16 for d in digests))
 
     def test_digest_is_stable_and_salted(self):
-        from silos.matching.workers.value_overlap_worker import _value_digest
+        from silos_mesh.matching.workers.value_overlap_worker import _value_digest
         import os
         first = _value_digest("abc")
         self.assertEqual(first, _value_digest("abc"))

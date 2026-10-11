@@ -6,7 +6,7 @@ All three made the product *look* fine while being wrong:
    Every request 404'd, ``tryFetch`` swallowed it, and the UI rendered
    demo fixtures forever — so the UI had never actually talked to the
    backend, and the demo-data banner was permanently on.
-2. ``silos.__version__`` said 0.1.0 while ``pyproject.toml`` said
+2. ``silos_mesh.__version__`` said 0.1.0 while ``pyproject.toml`` said
    0.6.x, and ``GET /version`` reported the stale number to operators.
 3. Counters were named ``..._total`` and the Prometheus writer appends
    ``_total`` itself, so ``/metrics`` exposed
@@ -25,13 +25,13 @@ REPO = Path(__file__).resolve().parents[2]
 class TestVersionIsSingleSourced(unittest.TestCase):
 
     def test_pyproject_matches_silos_version(self):
-        import silos
+        import silos_mesh
         toml = (REPO / "pyproject.toml").read_text(encoding="utf-8")
         m = re.search(r'^version\s*=\s*"([^"]+)"', toml, re.M)
         self.assertIsNotNone(m, "no version key in pyproject.toml")
         self.assertEqual(
-            silos.__version__, m.group(1),
-            "silos.__version__ and pyproject.toml have drifted apart; "
+            silos_mesh.__version__, m.group(1),
+            "silos_mesh.__version__ and pyproject.toml have drifted apart; "
             "GET /version would report a version that does not exist",
         )
 

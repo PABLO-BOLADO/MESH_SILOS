@@ -24,7 +24,7 @@ import time
 import unittest
 import urllib.parse
 
-from silos.connectors.cloud import (
+from silos_mesh.connectors.cloud import (
     DEFAULT_CONNECT_DEADLINE,
     CloudConnectorBase,
     WarehouseUnreachable,

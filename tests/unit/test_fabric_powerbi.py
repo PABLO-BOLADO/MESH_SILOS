@@ -25,7 +25,7 @@ tree:
   ``measures``), and its measures reference emitted tables.
 
 The invariant is checked over a synthetic crosswalk *and* over the pairs
-a real ``python -m silos verify --out-dir out/pbi_check`` produced; the
+a real ``python -m silos_mesh verify --out-dir out/pbi_check`` produced; the
 real-data case skips when that (gitignored) artefact is absent.
 
 What is **not** verified
@@ -47,11 +47,11 @@ from typing import Iterator, Sequence
 
 import pytest
 
-from silos.core import CandidatePair, ColumnRef, Evidence, EvidenceType
-from silos.fabric.routes_to_powerbi import write_powerbi_model
+from silos_mesh.core import CandidatePair, ColumnRef, Evidence, EvidenceType
+from silos_mesh.fabric.routes_to_powerbi import write_powerbi_model
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-#: Produced by ``python -m silos verify --out-dir out/pbi_check``.
+#: Produced by ``python -m silos_mesh verify --out-dir out/pbi_check``.
 REAL_WEAVE = REPO_ROOT / "out" / "pbi_check" / "weave.json"
 
 #: The crosswalk fact table the DAX measures aggregate.
@@ -298,16 +298,16 @@ def real_model(tmp_path_factory) -> Path:
     """The exporter run over a real ``silos verify`` crosswalk.
 
     The CLI loader is imported here, not at module scope, because
-    importing :mod:`silos.cli` installs the product's socket guard for the
+    importing :mod:`silos_mesh.cli` installs the product's socket guard for the
     whole pytest process — this suite should not change global state for
     tests it has nothing to do with.
     """
-    from silos.cli import _load_pairs_from_json  # noqa: PLC0415
+    from silos_mesh.cli import _load_pairs_from_json  # noqa: PLC0415
 
     if not REAL_WEAVE.exists():
         pytest.skip(
             f"{REAL_WEAVE} is absent; regenerate it with "
-            "'python -m silos verify --out-dir out/pbi_check'"
+            "'python -m silos_mesh verify --out-dir out/pbi_check'"
         )
     promoted = [
         p for p in _load_pairs_from_json(REAL_WEAVE)

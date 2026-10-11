@@ -16,8 +16,8 @@ import logging
 import sqlite3
 import unittest
 
-from silos.connectors import open_silo
-from silos.connectors.sqlite_connector import SQLiteConnector
+from silos_mesh.connectors import open_silo
+from silos_mesh.connectors.sqlite_connector import SQLiteConnector
 
 
 def _build_hostile_db(path) -> list[str]:
@@ -78,7 +78,7 @@ class TestUntrustedTableNames(unittest.TestCase):
         """Skipping data silently would hide a connected silo."""
         c = open_silo(f"sqlite:{self.db}", "hostile")
         try:
-            with self.assertLogs("silos.connectors.sqlite_connector",
+            with self.assertLogs("silos_mesh.connectors.sqlite_connector",
                                  level=logging.WARNING) as cap:
                 c.assets()
         finally:

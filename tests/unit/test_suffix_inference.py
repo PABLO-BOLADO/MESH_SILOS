@@ -21,7 +21,7 @@ from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from silos.connectors import inferred_schemes, open_silo, registered_schemes
+from silos_mesh.connectors import inferred_schemes, open_silo, registered_schemes
 
 
 def _xlsx_bytes() -> bytes:

@@ -13,7 +13,7 @@ with a fresh attacker-generated Ed25519 key**, wrote that key into
 `$SILOS_AUDIT_PRIVATE_KEY_PEM` did not help, because nothing compared
 against the pinned key.
 
-That matters because `silos/compliance/generators.py` publishes the
+That matters because `silos_mesh/compliance/generators.py` publishes the
 result as an ENS integrity control. The artefact's central "custody
 verified" claim was therefore false.
 
@@ -39,7 +39,7 @@ from pathlib import Path
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives import serialization
 
-from silos.compliance.signed_audit_log import SignedAuditLog, _iter_entries
+from silos_mesh.compliance.signed_audit_log import SignedAuditLog, _iter_entries
 
 
 def _forge(entries: list[tuple[str, str]], *, decisions: list[str]) -> str:

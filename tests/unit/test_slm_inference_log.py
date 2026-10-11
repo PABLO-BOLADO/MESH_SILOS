@@ -7,7 +7,7 @@ so that a regression in the implementation cannot hide itself:
    leave a signed, chained entry.
 2. **No cleartext PII.** The log must contain nothing that reads as an
    email or a Spanish NIF/DNI. The patterns in this file are written
-   *independently* of ``silos.slm.inference_log._PII_RE`` — if they
+   *independently* of ``silos_mesh.slm.inference_log._PII_RE`` — if they
    were imported from the module under test, a bug that widened or
    broke the redactor would silence the very check meant to catch it.
 3. **The chain is real.** Reopening verifies, tampering is detected,
@@ -33,13 +33,13 @@ from unittest import mock
 # tests below opt in explicitly by injecting a llama_factory.
 os.environ.setdefault("SILOS_LLM_DISABLED", "1")
 
-from silos.slm.inference_log import (  # noqa: E402
+from silos_mesh.slm.inference_log import (  # noqa: E402
     ENTRY_KIND,
     InferenceLog,
     canonical_input_sha256,
     redact,
 )
-from silos.slm.reasoner import SemanticReasoner  # noqa: E402
+from silos_mesh.slm.reasoner import SemanticReasoner  # noqa: E402
 
 # --- Independent PII detectors -------------------------------------------
 # Written from scratch, NOT imported from the module under test.
@@ -248,7 +248,7 @@ class TestNoCleartextPii(_LogFixture):
 
     def test_backstop_withholds_when_something_would_survive(self):
         """Direct test of the last-resort control."""
-        from silos.slm.inference_log import _scrub_residual
+        from silos_mesh.slm.inference_log import _scrub_residual
 
         payload = {"prompt": "titular 12345678A", "output": "a@b.com",
                    "prompt_sha256": "0" * 64}
@@ -260,7 +260,7 @@ class TestNoCleartextPii(_LogFixture):
 
     def test_backstop_ignores_hex_digests(self):
         """A 64-char digest is not PII and must not trigger withhold."""
-        from silos.slm.inference_log import _scrub_residual
+        from silos_mesh.slm.inference_log import _scrub_residual
 
         digest = "12345678a" * 8  # plenty of 8-digit runs
         payload = {"prompt": "normal text", "output": "normal text",
@@ -325,7 +325,7 @@ class TestNoCleartextPii(_LogFixture):
         e = self.entries()[0]
         self.assertNotIn("12345678A", e["prompt"])
         # …and the recorded hash still corresponds to the true prompt.
-        from silos.slm.reasoner import _render_chat_template, build_reasoning_prompt
+        from silos_mesh.slm.reasoner import _render_chat_template, build_reasoning_prompt
         true_prompt = _render_chat_template(build_reasoning_prompt(left, right))
         self.assertEqual(e["prompt_sha256"],
                          hashlib.sha256(true_prompt.encode("utf-8")).hexdigest())
@@ -490,7 +490,7 @@ class TestModelLabelIsTheTruth(_LogFixture):
 class TestAnnexIvCarriesInferences(_LogFixture):
 
     def test_annex_iv_includes_this_runs_inferences(self):
-        from silos.compliance.generators import write_eu_ai_act_annex_iv
+        from silos_mesh.compliance.generators import write_eu_ai_act_annex_iv
 
         r = self.reasoner()
         r.reason(*self.pair())
@@ -511,7 +511,7 @@ class TestAnnexIvCarriesInferences(_LogFixture):
         self.assertNotIn("12345678A", json.dumps(payload))
 
     def test_annex_iv_is_honest_when_no_reasoner_ran(self):
-        from silos.compliance.generators import write_eu_ai_act_annex_iv
+        from silos_mesh.compliance.generators import write_eu_ai_act_annex_iv
 
         out_dir = self.root / "compliance_empty"
         write_eu_ai_act_annex_iv(None, [], out_dir)
@@ -521,7 +521,7 @@ class TestAnnexIvCarriesInferences(_LogFixture):
         self.assertIsNone(section5["inference_log"]["chain_intact"])
 
     def test_bundle_itself_contains_no_cleartext_pii(self):
-        from silos.compliance.generators import write_eu_ai_act_annex_iv
+        from silos_mesh.compliance.generators import write_eu_ai_act_annex_iv
 
         r = self.reasoner()
         left, right = self.pair(

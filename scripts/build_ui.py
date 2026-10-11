@@ -13,9 +13,9 @@ at runtime (every route is prerendered; ``next build`` reports them all as
 
 The fix is to move that artefact *into the package* at build time::
 
-    frontend/out/  --copy-->  silos/frontend/out/  --package-data-->  the wheel
+    frontend/out/  --copy-->  silos_mesh/frontend/out/  --package-data-->  the wheel
 
-``silos/launcher.py::_resolve_static_dir()`` already searches
+``silos_mesh/launcher.py::_resolve_static_dir()`` already searches
 ``<silos>/frontend/out`` (it is the second entry in its candidate list),
 so once the files are staged there, an installed wheel serves the UI with
 no change to the launcher and no Node.js on the machine.
@@ -43,7 +43,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 FRONTEND = REPO / "frontend"
 SRC = FRONTEND / "out"
-DEST = REPO / "silos" / "frontend" / "out"
+DEST = REPO / "silos_mesh" / "frontend" / "out"
 ENTRYPOINT = "index.html"
 
 #: Files that must exist for the staged copy to be a usable UI. A partial
@@ -170,7 +170,7 @@ def purge_package_tree() -> int:
 
     Only ``build/lib`` is removed: it is a generated staging area, it is
     in the repository's ``.gitignore`` (line 2), and setuptools rebuilds
-    it from source. ``silos/frontend/out`` is untouched -- ``stage()``
+    it from source. ``silos_mesh/frontend/out`` is untouched -- ``stage()``
     owns that one.
     """
     target = REPO / "build" / "lib"

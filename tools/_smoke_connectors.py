@@ -26,12 +26,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 # Connector factories self-register on import — pull them in so
 # ``open_silo`` knows how to build a ``csv:`` or ``xlsx:`` URI.
-import silos.connectors.csv_connector  # noqa: E402, F401
-import silos.connectors.json_connector  # noqa: E402, F401
-import silos.connectors.parquet_connector  # noqa: E402, F401
-import silos.connectors.sqlite_connector  # noqa: E402, F401
-import silos.connectors.xlsx_connector  # noqa: E402, F401
-from silos.connectors.registry import open_silo  # noqa: E402
+import silos_mesh.connectors.csv_connector  # noqa: E402, F401
+import silos_mesh.connectors.json_connector  # noqa: E402, F401
+import silos_mesh.connectors.parquet_connector  # noqa: E402, F401
+import silos_mesh.connectors.sqlite_connector  # noqa: E402, F401
+import silos_mesh.connectors.xlsx_connector  # noqa: E402, F401
+from silos_mesh.connectors.registry import open_silo  # noqa: E402
 
 FIXTURES = [
     # synthetic_bank

@@ -7,7 +7,7 @@
 
 ## Origin
 
-`silos` is a 100% local, 100% offline tool for multinational
+`silos_mesh` is a 100% local, 100% offline tool for multinational
 midsize companies that need to consolidate reporting across dozens
 of internal silos — without buying a datalake, running a multi-year
 MDM project, or moving any data.
@@ -42,8 +42,8 @@ MDM project, or moving any data.
 ## The matching-by-content rule
 
 The single most important architectural rule. It is implemented in
-`silos/profilers/schema.py` and exercised by
-`silos/matching/workers/identifier_worker.py`.
+`silos_mesh/profilers/schema.py` and exercised by
+`silos_mesh/matching/workers/identifier_worker.py`.
 
 Two columns with the same header name are **never** promoted to
 `MATCH` on the strength of that header alone. Promotion requires
@@ -58,11 +58,11 @@ deterministic, content-derived evidence:
 Strong evidence ≥ 1 ⇒ `MATCH`. Two medium evidences ⇒
 `CANDIDATE_LIKELY`. Anything else ⇒ `NO`. **EXCLUSION evidence
 (payroll hit) and SPECIAL evidence (GDPR Art. 9) take precedence**
-over MATCH — see `CandidatePair.promotion()` in `silos/core.py`.
+over MATCH — see `CandidatePair.promotion()` in `silos_mesh/core.py`.
 
 ## Hard exclusions
 
-Defined in `silos/core.py`:
+Defined in `silos_mesh/core.py`:
 
 ```python
 EXCLUDED_PATTERNS = (

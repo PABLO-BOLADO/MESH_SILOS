@@ -24,13 +24,13 @@ from pathlib import Path
 os.environ.setdefault("SILOS_ALLOW_NETWORK", "1")
 os.environ.setdefault("SILOS_API_SECRET", "dev-secret")
 
-import silos.connectors  # noqa: F401
-import silos.connectors.csv_connector  # noqa: F401
-import silos.connectors.json_connector  # noqa: F401
-import silos.connectors.parquet_connector  # noqa: F401
-import silos.connectors.sqlite_connector  # noqa: F401
+import silos_mesh.connectors  # noqa: F401
+import silos_mesh.connectors.csv_connector  # noqa: F401
+import silos_mesh.connectors.json_connector  # noqa: F401
+import silos_mesh.connectors.parquet_connector  # noqa: F401
+import silos_mesh.connectors.sqlite_connector  # noqa: F401
 
-from silos.matching import weave
+from silos_mesh.matching import weave
 
 
 def _sha(p: Path) -> str:
@@ -145,7 +145,7 @@ class TestMultiVerticalFixture(unittest.TestCase):
         asegurados ↔ salud_publica), proving the orchestrator
         resolves the format-different NIFs.
         """
-        from silos.connectors import open_silo
+        from silos_mesh.connectors import open_silo
         silos = [
             open_silo(f"sqlite:{self.tmp / 'banco_es.sqlite'}",      name="banco_es"),
             open_silo(f"sqlite:{self.tmp / 'banco_pt.sqlite'}",      name="banco_pt"),

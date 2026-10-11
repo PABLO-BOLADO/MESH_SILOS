@@ -21,9 +21,9 @@ import inspect
 import unittest
 from pathlib import Path
 
-from silos.compliance import readiness
-from silos.compliance.readiness import Control, assess
-from silos.core import CandidatePair, ColumnRef, Evidence, EvidenceType
+from silos_mesh.compliance import readiness
+from silos_mesh.compliance.readiness import Control, assess
+from silos_mesh.core import CandidatePair, ColumnRef, Evidence, EvidenceType
 
 
 def _pair(*types: EvidenceType) -> CandidatePair:

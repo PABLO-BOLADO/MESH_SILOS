@@ -71,7 +71,7 @@ CHILD_ENV = {
 # ``llama_cpp.Llama``, and ``mock.patch`` resolves the target by importing
 # it -- without the module the patch target cannot be resolved and the
 # test errors out with ModuleNotFoundError instead of skipping.
-# These live in silos/slm/reasoner.py's own unit tests; nothing else.
+# These live in silos_mesh/slm/reasoner.py's own unit tests; nothing else.
 LLAMA_CPP_TESTS = (
     "tests/unit/test_semantic_reasoner.py::TestSemanticReasonerInProcess::test_health_returns_true_after_load",
     "tests/unit/test_semantic_reasoner.py::TestSemanticReasonerInProcess::test_successful_response_is_parsed",

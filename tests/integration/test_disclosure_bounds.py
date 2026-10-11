@@ -5,7 +5,7 @@ it should. All three were reproduced against this tree first, and each
 test here fails if the bound is removed again.
 
 1. **The air-gap claim was one vector wider than the control**
-   (``v0.8.38`` audit finding). ``silos/security/air_gap.py`` patched
+   (``v0.8.38`` audit finding). ``silos_mesh/security/air_gap.py`` patched
    ``connect``/``connect_ex``/``create_connection``/``getaddrinfo`` and
    nothing else, so ``socket.socket.sendto`` was open: a datagram could
    carry the contents of a local file off the machine — stdlib only,
@@ -57,8 +57,8 @@ pytest.importorskip("httpx", reason="httpx not installed")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from silos.security import air_gap  # noqa: E402
-from silos.security.air_gap import AirGapViolation  # noqa: E402
+from silos_mesh.security import air_gap  # noqa: E402
+from silos_mesh.security.air_gap import AirGapViolation  # noqa: E402
 
 # RFC 5737 TEST-NET-1: reserved for documentation, never globally
 # routable. The guard refuses every attempt below before the kernel is
@@ -326,7 +326,7 @@ def test_an_http_exception_detail_cannot_carry_a_server_path(c, api, monkeypatch
     path under the operator's home directory reached a 422. The intake
     route itself is not edited; the handler closes the channel.
     """
-    import silos.extractors as extractors
+    import silos_mesh.extractors as extractors
 
     def boom(path):
         raise extractors.ExtractionError(f"file not found: {path}")

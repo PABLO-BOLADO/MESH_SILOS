@@ -18,11 +18,11 @@
 > **On the name, since this brief is full of `silomap`.** That was a
 > placeholder the brief itself says to keep "until the user renames it"
 > (section 14), and the name has since been settled: the distribution is
-> **`silos-mesh`** -- `silos` is taken on PyPI by an unrelated Selenium
-> wrapper -- while the import name and the console script are **`silos`**.
+> **`silos-mesh`** -- `silos_mesh` is taken on PyPI by an unrelated Selenium
+> wrapper -- while the import name and the console script are **`silos_mesh`**.
 > So `python -m silomap` below is not a command that works; `python -m
 > silos` is, and every `silomap/` in the file tree below stands for
-> `silos/`.
+> `silos_mesh/`.
 
 ---
 
@@ -199,7 +199,7 @@ silomap/
 │   │   │   ├── framework_worker.py    # 0.3
 │   │   │   └── slm_referee_worker.py  # NEVER BUILT - not on disk; SemanticWorker does this role
 │   │   └── evidence_graph.py
-│   ├── translation/               # code_tables.py planned; shipped as silos/i18n + silos/translation/
+│   ├── translation/               # code_tables.py planned; shipped as silos_mesh/i18n + silos_mesh/translation/
 │   │   └── code_tables.py             # enum/enum crosswalk generator
 │   ├── fabric/
 │   │   ├── route_builder.py
@@ -226,11 +226,11 @@ silomap/
 │   │   ├── air_gap.py
 │   │   └── sbom.py
 │   ├── slm/
-│   │   ├── embedded.py                # NEVER BUILT — the wrapper is silos/slm/reasoner.py
+│   │   ├── embedded.py                # NEVER BUILT — the wrapper is silos_mesh/slm/reasoner.py
 │   │   ├── interpreter.py             # NEVER BUILT — not on disk
 │   │   ├── reasoner.py                # SLM-2 — shipped as OpenEuroLLM-1B-Instruct, NOT DeepSeek (see §5)
 │   │   ├── chat.py                    # NEVER BUILT - not on disk
-│   │   └── fine_tuner.py              # NEVER BUILT — not on disk; see silos/slm/train/qlora.py
+│   │   └── fine_tuner.py              # NEVER BUILT — not on disk; see silos_mesh/slm/train/qlora.py
 │   ├── embeddings/
 │   │   └── content_embedder.py        # NEVER BUILT — not on disk; no embedding model ships with SILOS
 │   ├── viz/

@@ -2,15 +2,15 @@
 
 v0.7.8 P0 compliance finding
 ---------------------------
-``silos/security/air_gap.py`` was always the canonical guard, but
-``silos/cli.py`` installed a **second, weaker** one of its own at the top
+``silos_mesh/security/air_gap.py`` was always the canonical guard, but
+``silos_mesh/cli.py`` installed a **second, weaker** one of its own at the top
 of the module — ``_hardened_create_connection``, patching only
 ``socket.create_connection`` and raising a bare ``OSError``. Because it
 installed *first*, ``install_air_gap_guard()`` was never reached on the
 console-script path. Measured consequences, before this fix:
 
 * ``guard_installed()`` -> ``False``
-* ``socket.create_connection.__qualname__`` -> ``silos.cli._hardened_create_connection``
+* ``socket.create_connection.__qualname__`` -> ``silos_mesh.cli._hardened_create_connection``
 * ``socket.getaddrinfo`` -> **unguarded** (a real DNS query was emitted;
   the probe saw ``gaierror`` from the OS, not from the guard)
 * ``probe()`` -> ``blocked=False``, 3/3 vectors "NOT blocked by the guard"
@@ -21,10 +21,10 @@ The DPIA asserts that ``air_gap.py`` patches four entry points and that
 What these tests pin
 --------------------
 * :class:`TestCliPathInstallsTheCanonicalGuard` — the console-script /
-  ``python -m silos`` path installs the canonical guard and all four of
+  ``python -m silos_mesh`` path installs the canonical guard and all four of
   its entry points, with no private duplicate left behind. Every check
   runs in a **subprocess** on purpose: the guard is process-global, so
-  importing ``silos.cli`` into the pytest process would close egress for
+  importing ``silos_mesh.cli`` into the pytest process would close egress for
   every other test in the suite.
 * :class:`TestProbeCanFail` — the probe is a control that can go red.
   :func:`test_probe_test_detects_a_neutered_guard` is proved non-vacuous
@@ -45,8 +45,8 @@ from pathlib import Path
 
 import pytest
 
-from silos.security import air_gap
-from silos.security.air_gap import (
+from silos_mesh.security import air_gap
+from silos_mesh.security.air_gap import (
     AirGapViolation,
     escape_hatch,
     guard_installed,
@@ -55,22 +55,22 @@ from silos.security.air_gap import (
 )
 
 ROOT = Path(__file__).resolve().parents[2]
-CLI_SOURCE = ROOT / "silos" / "cli.py"
+CLI_SOURCE = ROOT / "silos_mesh" / "cli.py"
 
 #: RFC 5737 TEST-NET-1 — reserved for documentation, never globally
 #: routable, so even a *broken* guard cannot leak to a real host.
 UNROUTABLE = ("192.0.2.1", 9)
 
-#: Runs in a child process so a guard installed by ``import silos.cli``
+#: Runs in a child process so a guard installed by ``import silos_mesh.cli``
 #: cannot outlive the test.
 _CHILD = r"""
 import json, os, socket, sys
 
 result = {}
 try:
-    import silos.cli
-    from silos.security import air_gap
-    from silos.security.air_gap import probe
+    import silos_mesh.cli
+    from silos_mesh.security import air_gap
+    from silos_mesh.security.air_gap import probe
     result["import_error"] = None
     result["guard_installed"] = air_gap.guard_installed()
     result["patched"] = air_gap.status()["patched"]
@@ -80,7 +80,7 @@ try:
         "socket.connect": socket.socket.connect.__qualname__,
         "socket.connect_ex": socket.socket.connect_ex.__qualname__,
     }
-    result["cli_private_stub"] = hasattr(silos.cli, "_hardened_create_connection")
+    result["cli_private_stub"] = hasattr(silos_mesh.cli, "_hardened_create_connection")
     rep = probe()
     result["blocked"] = rep.blocked
     result["escapees"] = list(rep.escapees)
@@ -156,7 +156,7 @@ def guarded():
 
 
 class TestCliPathInstallsTheCanonicalGuard:
-    """The P0 regression: ``import silos.cli`` shipped unguarded."""
+    """The P0 regression: ``import silos_mesh.cli`` shipped unguarded."""
 
     def test_import_silos_cli_installs_the_canonical_guard(self):
         r = _run_child(_CHILD)
@@ -196,7 +196,7 @@ class TestCliPathInstallsTheCanonicalGuard:
             "socket.connect_ex": "_hardened_connect_ex",
         }, f"a CLI-path entry point is still unguarded: {r['quals']}"
         assert not r["cli_private_stub"], (
-            "silos.cli still defines its own _hardened_create_connection"
+            "silos_mesh.cli still defines its own _hardened_create_connection"
         )
 
     def test_probe_is_green_on_the_cli_path(self):
@@ -212,7 +212,7 @@ class TestCliPathInstallsTheCanonicalGuard:
 import json, socket, sys
 out = {}
 try:
-    import silos.cli  # noqa: F401
+    import silos_mesh.cli  # noqa: F401
     socket.getaddrinfo("example.invalid", 443)
 except BaseException as exc:
     out["type"] = type(exc).__name__
@@ -242,12 +242,12 @@ class TestCliInstallOrder:
         src = CLI_SOURCE.read_text(encoding="utf-8")
         for banned in ("socket.create_connection =", "socket.getaddrinfo =", "socket.socket.connect ="):
             assert banned not in src, (
-                f"silos/cli.py re-defines the guard ({banned!r}); call "
-                "silos.security.air_gap.install_air_gap_guard() instead"
+                f"silos_mesh/cli.py re-defines the guard ({banned!r}); call "
+                "silos_mesh.security.air_gap.install_air_gap_guard() instead"
             )
 
     def test_python_dash_m_entry_point_still_works_with_the_hatch_closed(self):
-        for argv in (["-m", "silos", "--version"], ["-m", "silos", "--help"]):
+        for argv in (["-m", "silos_mesh", "--version"], ["-m", "silos_mesh", "--help"]):
             cp = subprocess.run(
                 [sys.executable, *argv],
                 capture_output=True,
@@ -261,7 +261,7 @@ class TestCliInstallOrder:
 
     def test_python_dash_m_entry_point_still_works_with_the_hatch_open(self):
         """The escape hatch must stay usable where it is intended."""
-        for argv in (["-m", "silos", "--version"], ["-m", "silos", "--help"]):
+        for argv in (["-m", "silos_mesh", "--version"], ["-m", "silos_mesh", "--help"]):
             cp = subprocess.run(
                 [sys.executable, *argv],
                 capture_output=True,

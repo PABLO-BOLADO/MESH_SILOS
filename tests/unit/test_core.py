@@ -1,10 +1,10 @@
-"""Unit tests for :mod:`silos.core`."""
+"""Unit tests for :mod:`silos_mesh.core`."""
 
 from __future__ import annotations
 
 import unittest
 
-from silos.core import (
+from silos_mesh.core import (
     CType,
     EXCLUDED_PATTERNS,
     Evidence,
@@ -99,7 +99,7 @@ class TestSemanticTieBreaker(unittest.TestCase):
     """
 
     def setUp(self) -> None:
-        from silos.core import VERDICT_MATCH, VERDICT_NO
+        from silos_mesh.core import VERDICT_MATCH, VERDICT_NO
         self.left = ColumnRef(silo="A", asset="t1", column="c")
         self.right = ColumnRef(silo="B", asset="t2", column="d")
         self.VERDICT_MATCH = VERDICT_MATCH

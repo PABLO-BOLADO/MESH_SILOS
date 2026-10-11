@@ -25,7 +25,7 @@ from pathlib import Path
 
 # Reuse the same domain types the orchestrator uses.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from silos.core import (  # noqa: E402
+from silos_mesh.core import (  # noqa: E402
     MEDIUM_EVIDENCE,
     STRONG_EVIDENCE,
     VERDICT_MATCH,
@@ -38,7 +38,7 @@ from silos.core import (  # noqa: E402
 def _promotion(evs: list[dict]) -> str:
     """Reimplement CandidatePair.promotion() on raw evidence dicts.
 
-    Kept in sync with ``silos.core.CandidatePair.promotion`` and
+    Kept in sync with ``silos_mesh.core.CandidatePair.promotion`` and
     ``_semantic_promotion``; the rules are simple enough that a small
     parallel implementation is safer than importing a frozen dataclass
     and reconstructing it from the weave.json payload.

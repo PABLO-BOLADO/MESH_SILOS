@@ -53,14 +53,14 @@ sqlalchemy = pytest.importorskip(
 
 from sqlalchemy import text  # noqa: E402
 
-from silos.connectors import sqlite_connector as sqlite_mod  # noqa: E402
-from silos.connectors.sqlalchemy_connector import (  # noqa: E402
+from silos_mesh.connectors import sqlite_connector as sqlite_mod  # noqa: E402
+from silos_mesh.connectors.sqlalchemy_connector import (  # noqa: E402
     _READ_ONLY_PRAGMAS,
     ReadOnlyViolationError,
     SQLAlchemyConnector,
     _is_write,
 )
-from silos.connectors.sqlite_connector import SQLiteConnector  # noqa: E402
+from silos_mesh.connectors.sqlite_connector import SQLiteConnector  # noqa: E402
 
 #: SQLite's write-ahead-log / rollback-journal sidecars. Their presence
 #: next to a customer's silo is itself a mutation of that silo, even when

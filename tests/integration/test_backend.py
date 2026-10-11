@@ -31,11 +31,11 @@ os.environ["SILOS_DATA_ROOT"] = str(Path(tempfile.gettempdir()).resolve())  # al
 
 # Force re-import of backend.app so it picks up the patched env var.
 import importlib
-import silos.connectors  # noqa: F401 - side-effect: registers CSV/JSON/Parquet/SQLite
-import silos.connectors.csv_connector  # noqa: F401
-import silos.connectors.json_connector  # noqa: F401
-import silos.connectors.parquet_connector  # noqa: F401
-import silos.connectors.sqlite_connector  # noqa: F401
+import silos_mesh.connectors  # noqa: F401 - side-effect: registers CSV/JSON/Parquet/SQLite
+import silos_mesh.connectors.csv_connector  # noqa: F401
+import silos_mesh.connectors.json_connector  # noqa: F401
+import silos_mesh.connectors.parquet_connector  # noqa: F401
+import silos_mesh.connectors.sqlite_connector  # noqa: F401
 import backend.app as _app_module  # noqa: E402
 importlib.reload(_app_module)
 from backend.app import app as fastapi_app  # noqa: E402

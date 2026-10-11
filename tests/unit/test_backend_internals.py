@@ -20,15 +20,15 @@ from pathlib import Path
 os.environ.setdefault("SILOS_ALLOW_NETWORK", "1")
 os.environ.setdefault("SILOS_API_SECRET", "dev-secret")
 
-# Importing ``silos.connectors`` registers the CSV/JSON/Parquet/SQLite
+# Importing ``silos_mesh.connectors`` registers the CSV/JSON/Parquet/SQLite
 # schemes in the connector registry. Without this the JobQueue can't
 # resolve a URI like ``csv:./demo.csv``. The sub-modules register on
 # import; the package ``__init__`` doesn't pull them in automatically.
-import silos.connectors  # noqa: F401 - side-effect import
-import silos.connectors.csv_connector      # noqa: F401
-import silos.connectors.json_connector     # noqa: F401
-import silos.connectors.parquet_connector  # noqa: F401
-import silos.connectors.sqlite_connector   # noqa: F401
+import silos_mesh.connectors  # noqa: F401 - side-effect import
+import silos_mesh.connectors.csv_connector      # noqa: F401
+import silos_mesh.connectors.json_connector     # noqa: F401
+import silos_mesh.connectors.parquet_connector  # noqa: F401
+import silos_mesh.connectors.sqlite_connector   # noqa: F401
 
 from backend.errors import (
     E001_INVALID_URI, E002_FILE_NOT_FOUND, E003_PAYLOAD_TOO_LARGE,

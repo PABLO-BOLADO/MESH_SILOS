@@ -21,15 +21,15 @@ import time
 import unittest
 from pathlib import Path
 
-from silos.connectors.base import Connector, SiloAsset
-from silos.core import CType, DistSignature, EvidenceType, PII
-from silos.matching.orchestrator import (
+from silos_mesh.connectors.base import Connector, SiloAsset
+from silos_mesh.core import CType, DistSignature, EvidenceType, PII
+from silos_mesh.matching.orchestrator import (
     _BLOOM_CTYPES,
     _BLOOM_MIN_DISTINCT,
     _attach_bloom_sketch,
     weave,
 )
-from silos.matching.workers.base import ColumnMeta
+from silos_mesh.matching.workers.base import ColumnMeta
 
 
 def _sig(values, ctype=CType.NIF_ES, n=None):
@@ -126,8 +126,8 @@ class TestStructuralEvidenceIsReachable(unittest.TestCase):
     """The end-to-end claim: FK_STRUCTURAL fires on a real weave."""
 
     def test_fk_structural_is_emitted_by_a_real_weave(self):
-        import silos.connectors  # noqa: F401 - registers the connectors
-        from silos.connectors import open_silo
+        import silos_mesh.connectors  # noqa: F401 - registers the connectors
+        from silos_mesh.connectors import open_silo
 
         repo = Path(__file__).resolve().parents[2]
         fixture = repo / "out" / "fixtures_join"

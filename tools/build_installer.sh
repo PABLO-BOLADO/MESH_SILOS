@@ -27,7 +27,7 @@ echo "[installer] building Next.js frontend..."
 (cd frontend && npm ci --no-audit --no-fund && npm run build)
 
 echo "[installer] running PyInstaller..."
-pyinstaller silos.spec --clean --noconfirm
+pyinstaller silos_mesh.spec --clean --noconfirm
 
 echo "[installer] SUCCESS — dist/silos"
 echo "[installer] ./dist/silos to launch the UI."

@@ -3,9 +3,9 @@
 v0.7.1: this builder lived only under ``tests/``, which is not part of
 the distribution, so ``silos verify`` failed on a wheel install with
 ``ModuleNotFoundError: No module named 'tests'``. The code moved to
-``silos.fixtures.massive.build_massive``; this module re-exports it so the tracked test files that
+``silos_mesh.fixtures.massive.build_massive``; this module re-exports it so the tracked test files that
 import from here are unchanged.
 """
 
-from silos.fixtures.massive.build_massive import *  # noqa: F401,F403
-from silos.fixtures.massive.build_massive import build  # noqa: F401
+from silos_mesh.fixtures.massive.build_massive import *  # noqa: F401,F403
+from silos_mesh.fixtures.massive.build_massive import build  # noqa: F401

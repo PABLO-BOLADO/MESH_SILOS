@@ -28,7 +28,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from silos.compliance.generators import NOT_IMPLEMENTED, VERIFIED_CONTROLS  # noqa: E402
+from silos_mesh.compliance.generators import NOT_IMPLEMENTED, VERIFIED_CONTROLS  # noqa: E402
 
 #: ``path:line`` and ``path:start-end`` both anchor on the start line.
 #: ``LICENSE`` is matched so the EUPL claim's licence reference is emitted
@@ -55,27 +55,27 @@ MANUAL: dict[tuple[str, str, int], str] = {
     # ReadOnlyError on any write call."), which meant needing a prose
     # exception in two places that then had to agree. The claim is about
     # the Protocol itself, so it cites the Protocol.
-    ("read_only_silos", "silos/connectors/base.py", 54): "Connector",
+    ("read_only_silos", "silos_mesh/connectors/base.py", 54): "Connector",
     # `mode=ro` is the whole mechanism the claim names -- the SQLite URI
     # flag that makes a write fail inside SQLite. The auto-picker would
     # take "file" out of the f-string, which says nothing.
-    ("read_only_silos", "silos/connectors/sqlite_connector.py", 41): "mode=ro",
+    ("read_only_silos", "silos_mesh/connectors/sqlite_connector.py", 41): "mode=ro",
     # The EXCLUSION and SPECIAL short-circuits are two adjacent lines in
     # `CandidatePair.promotion`, and the release gate caught a citation
     # pointing at the wrong one of the pair. Auto-picking gives both the
     # same generic token, so swapping the two anchors would still pass.
     # The enum member each line tests is what distinguishes them.
-    ("payroll_exclusion", "silos/core.py", 295): "EXCLUSION",
-    ("art9_blocking", "silos/core.py", 297): "SPECIAL",
+    ("payroll_exclusion", "silos_mesh/core.py", 295): "EXCLUSION",
+    ("art9_blocking", "silos_mesh/core.py", 297): "SPECIAL",
     # The claim names ROLE_MATRIX; `EndpointPolicy` is only its type.
     ("backend_rbac", "backend/auth.py", 625): "ROLE_MATRIX",
     # `payload` is a common word on a `def append` line; the method name
     # is what the claim is really pointing at.
-    ("signed_audit_log", "silos/compliance/signed_audit_log.py", 100): "append",
+    ("signed_audit_log", "silos_mesh/compliance/signed_audit_log.py", 100): "append",
     # `def cmd_verify` holds only a bare `try:` before the weave call.
     # The manifest is written by the block that hashes `required` over
     # the artefact list, so cli.py:865 is the anchor that names it.
-    ("artefact_manifest", "silos/cli.py", 865): "sha_path",
+    ("artefact_manifest", "silos_mesh/cli.py", 865): "sha_path",
 }
 
 

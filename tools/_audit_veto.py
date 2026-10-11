@@ -14,7 +14,7 @@ sys.path.insert(0, str(REPO))
 td = Path(tempfile.mkdtemp(prefix="veto-audit-"))
 env = {**os.environ, "PYTHONPATH": str(REPO)}
 r = subprocess.run(
-    [sys.executable, "-m", "silos", "verify", "--out-dir", str(td / "run")],
+    [sys.executable, "-m", "silos_mesh", "verify", "--out-dir", str(td / "run")],
     cwd=str(REPO),
     env=env,
     capture_output=True,

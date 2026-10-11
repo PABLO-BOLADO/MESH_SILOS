@@ -12,7 +12,7 @@ from pathlib import Path
 
 # Don't disable — we WANT to see the model's real behaviour.
 os.environ.pop("SILOS_LLM_DISABLED", None)
-from silos.slm.reasoner import SemanticReasoner
+from silos_mesh.slm.reasoner import SemanticReasoner
 
 PROBE_PAIRS = [
     # (left, right, expected_verdict)

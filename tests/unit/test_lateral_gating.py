@@ -16,10 +16,10 @@ from __future__ import annotations
 
 import unittest
 
-from silos.connectors.base import SiloAsset
-from silos.core import PII, CType, DistSignature, EvidenceType
-from silos.matching.workers.base import ColumnMeta
-from silos.matching.workers.lateral_worker import LateralWorker
+from silos_mesh.connectors.base import SiloAsset
+from silos_mesh.core import PII, CType, DistSignature, EvidenceType
+from silos_mesh.matching.workers.base import ColumnMeta
+from silos_mesh.matching.workers.lateral_worker import LateralWorker
 
 
 def _meta(silo: str, col: str, ctype: CType, *, min_len: int = 0,

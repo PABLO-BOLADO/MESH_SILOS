@@ -20,10 +20,10 @@ from unittest import mock
 # uses the DisabledReasoner by default.
 os.environ.setdefault("SILOS_LLM_DISABLED", "1")
 
-from silos.core import CType, DistSignature, EvidenceType, PII
-from silos.matching.workers.base import ColumnMeta
-from silos.matching.workers.semantic_worker import SemanticWorker
-from silos.slm.reasoner import (
+from silos_mesh.core import CType, DistSignature, EvidenceType, PII
+from silos_mesh.matching.workers.base import ColumnMeta
+from silos_mesh.matching.workers.semantic_worker import SemanticWorker
+from silos_mesh.slm.reasoner import (
     DisabledReasoner, ReasonerUnavailable, SemanticReasoner,
     SemanticVerdict, VALID_VERDICTS, build_reasoning_prompt,
     parse_reasoner_output,
@@ -39,7 +39,7 @@ def _sig(ctype: CType = CType.NAME, samples=("Ana", "Bruno", "Carla")) -> DistSi
 
 def _meta(silo: str, asset: str, col: str, header: str,
           ctype: CType = CType.NAME) -> ColumnMeta:
-    from silos.connectors.base import SiloAsset
+    from silos_mesh.connectors.base import SiloAsset
     return ColumnMeta(
         asset=SiloAsset(silo=silo, name=asset, kind="table", columns=(col,),
                         location="mem", row_count=100),
@@ -294,14 +294,14 @@ class TestDefaultFactory(unittest.TestCase):
 
     def test_disabled_env_returns_disabled_reasoner(self):
         with mock.patch.dict(os.environ, {"SILOS_LLM_DISABLED": "1"}):
-            from silos.slm.reasoner import make_default_reasoner
+            from silos_mesh.slm.reasoner import make_default_reasoner
             r = make_default_reasoner()
         self.assertIsInstance(r, DisabledReasoner)
 
     def test_kill_switch_beats_the_enable_flag(self):
         with mock.patch.dict(os.environ,
                              {"SILOS_LLM_ENABLED": "1", "SILOS_LLM_DISABLED": "1"}):
-            from silos.slm.reasoner import make_default_reasoner
+            from silos_mesh.slm.reasoner import make_default_reasoner
             r = make_default_reasoner()
         self.assertIsInstance(r, DisabledReasoner)
 
@@ -316,13 +316,13 @@ class TestDefaultFactory(unittest.TestCase):
         """
         with mock.patch.dict(os.environ,
                              {"SILOS_LLM_ENABLED": "1", "SILOS_LLM_DISABLED": ""}):
-            from silos.slm.reasoner import make_default_reasoner
+            from silos_mesh.slm.reasoner import make_default_reasoner
             r = make_default_reasoner()
         self.assertIsInstance(r, SemanticReasoner)
 
     def test_no_env_vars_returns_disabled_reasoner(self):
         with mock.patch.dict(os.environ, {}, clear=True):
-            from silos.slm.reasoner import make_default_reasoner
+            from silos_mesh.slm.reasoner import make_default_reasoner
             r = make_default_reasoner()
         self.assertIsInstance(r, DisabledReasoner)
 

@@ -39,13 +39,13 @@ class TestConnectorRegistration:
         """A fresh interpreter must see a populated registry.
 
         This is the exact regression: the API process imported only
-        ``silos.connectors`` and got an empty registry, so no silo could
+        ``silos_mesh.connectors`` and got an empty registry, so no silo could
         ever be registered.
         """
-        import silos.connectors as pkg
+        import silos_mesh.connectors as pkg
         schemes = pkg.registered_schemes()
         assert schemes, (
-            "importing silos.connectors must register the shipped "
+            "importing silos_mesh.connectors must register the shipped "
             "connectors; got an empty registry")
         for expected in ("csv", "sqlite", "json", "parquet", "xlsx"):
             assert expected in schemes, (
@@ -55,16 +55,16 @@ class TestConnectorRegistration:
         """open_silo must work as the sole entry point.
 
         The old error message literally said "Did you forget to import
-        silos.connectors?" — but importing it was not enough.
+        silos_mesh.connectors?" — but importing it was not enough.
         """
-        import silos.connectors as pkg
+        import silos_mesh.connectors as pkg
         assert "open_silo" in dir(pkg)
         # The registry is populated purely by the package import above;
         # nothing in this test imports a connector module by hand.
         assert len(pkg.registered_schemes()) >= 5
 
     def test_unavailable_modules_are_reported_not_fatal(self):
-        import silos.connectors as pkg
+        import silos_mesh.connectors as pkg
         # sqlalchemy may legitimately be absent; that must be reported
         # as data, not raise on import.
         unavailable = pkg.unavailable_schemes()
@@ -86,7 +86,7 @@ class TestDeepHealthcheck:
         assert isinstance(report, dict)
 
     def test_healthcheck_deep_reports_useful_sections(self):
-        from silos import __version__
+        from silos_mesh import __version__
         from backend.observability import healthcheck_deep
         report = healthcheck_deep()
         assert report["version"] == __version__

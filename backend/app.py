@@ -46,7 +46,7 @@ Security hardening (0.1.1 → 0.5.0):
   ``engineer`` cannot ``POST /review``: engineers build candidate
   pairs, reviewers grade them.
 
-Air-gap guard: ``silos.security.air_gap.install_air_gap_guard`` closes all
+Air-gap guard: ``silos_mesh.security.air_gap.install_air_gap_guard`` closes all
 three egress vectors (``socket.create_connection``, ``socket.socket.connect``
 and ``socket.getaddrinfo``) before any connector is imported, and
 ``GET /air-gap`` reports what the *live* guard does rather than a
@@ -77,7 +77,7 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field, field_validator
 
 # Air-gap guard: the single implementation lives in
-# ``silos.security.air_gap`` so the backend, the CLI and the
+# ``silos_mesh.security.air_gap`` so the backend, the CLI and the
 # ``GET /air-gap`` self-report all agree about what is blocked.
 #
 # v0.6.3 audit finding F3: this used to patch only
@@ -91,20 +91,20 @@ from pydantic import BaseModel, Field, field_validator
 #
 # Aliased: the ``/air-gap`` endpoint below is a function called
 # ``air_gap``, which would rebind the module-level name at import time.
-from silos.security import air_gap as air_gap_guard
+from silos_mesh.security import air_gap as air_gap_guard
 
 # Installed inside an ``if`` on purpose: the late imports below are the
 # security mechanism (a connector must not be imported before the guard
 # is in place), which is the pattern ruff's E402 exception is for —
-# ``silos/cli.py`` relies on it too. ``install_air_gap_guard`` re-checks
+# ``silos_mesh/cli.py`` relies on it too. ``install_air_gap_guard`` re-checks
 # the hatch itself, so the two conditions cannot disagree.
 if os.environ.get("SILOS_ALLOW_NETWORK") != "1":
     air_gap_guard.install_air_gap_guard()
 
 # Late imports so the air-gap guard is installed first.
-from silos import __version__
-from silos.compliance.signed_audit_log import SignedAuditLog
-from silos.connectors import open_silo
+from silos_mesh import __version__
+from silos_mesh.compliance.signed_audit_log import SignedAuditLog
+from silos_mesh.connectors import open_silo
 
 from .auth import (
     Principal,
@@ -146,7 +146,7 @@ bootstrap_admin(_user_store)
 # ``bool(audit_entries)``. The UI claimed a signed log the API had never
 # written.
 #
-# The CLI already signs (``silos/compliance/signed_audit_log.py``) and the
+# The CLI already signs (``silos_mesh/compliance/signed_audit_log.py``) and the
 # DPIA claims one Ed25519-signed hash-chained audit log as an implemented
 # control. A second, weaker store for API decisions would mean the weaker
 # custody covers the *more* consequential decision — a human overriding an
@@ -229,7 +229,7 @@ def _verify_api_signed_log() -> tuple[bool, int, bool]:
     the environment made ``audit_log_anchored`` flip to true while the
     comparison it implied was still not happening. The anchor is read
     here and passed in, matching ``_audit_log_facts()`` in
-    ``silos/compliance/generators.py``.
+    ``silos_mesh/compliance/generators.py``.
     """
     log = _signed_api_log()
     anchor = os.environ.get("SILOS_AUDIT_PUBLIC_KEY_HEX", "").strip() or None
@@ -1046,7 +1046,7 @@ _URI_SCHEME_RE = re.compile(r"^([a-z][a-z0-9+.\-]*):", re.IGNORECASE)
 # that will drift again. This one is computed.
 def _known_schemes() -> frozenset[str]:
     try:
-        from silos.connectors import registered_schemes
+        from silos_mesh.connectors import registered_schemes
 
         schemes = set(registered_schemes())
     except Exception:  # pragma: no cover - registry always imports
@@ -1076,7 +1076,7 @@ _SAFE_SCHEME_PATH = re.compile(r"^([a-z][a-z0-9+.\-]*):(.*)$", re.IGNORECASE)
 #
 # The decision is now derived from the registry itself. For a scheme we
 # ask the registry which factory handles it
-# (:func:`silos.connectors.registry.register` stores the factory, and a
+# (:func:`silos_mesh.connectors.registry.register` stores the factory, and a
 # factory knows the module that registered it) and classify by module:
 #
 #   ``remote``  a warehouse connector (Snowflake / BigQuery / Databricks).
@@ -1114,11 +1114,11 @@ _SAFE_SCHEME_PATH = re.compile(r"^([a-z][a-z0-9+.\-]*):(.*)$", re.IGNORECASE)
 #: remote module must publish ``LOCAL_FILE_PARAMS`` (a scheme -> query
 #: parameter mapping) naming every parameter it reads as a local file,
 #: and those files are then checked like any other.
-_REMOTE_DSN_MODULES = frozenset({"silos.connectors.cloud"})
+_REMOTE_DSN_MODULES = frozenset({"silos_mesh.connectors.cloud"})
 
 #: Modules whose factories take a DSN that may embed a local file
 #: (SQLAlchemy). Checked through :func:`_dsn_database`.
-_DSN_MODULES = frozenset({"silos.connectors.sqlalchemy_connector"})
+_DSN_MODULES = frozenset({"silos_mesh.connectors.sqlalchemy_connector"})
 
 #: SQLAlchemy drivers whose database component is a local file. Matched
 #: against the driver half of ``driver+dialect`` (``sqlite+pysqlite`` ->
@@ -1137,10 +1137,10 @@ def _connector_factories() -> dict[str, Callable[[str, str], Any]]:
     :func:`_known_schemes` allow-lists; this is the same module's own
     mapping from scheme to factory, which is the only thing that knows
     *what a scheme opens*. Both come from
-    ``silos.connectors.registry`` — there is no second list in this
+    ``silos_mesh.connectors.registry`` — there is no second list in this
     module for them to fall out of step with.
     """
-    from silos.connectors import registry as connector_registry
+    from silos_mesh.connectors import registry as connector_registry
 
     factories = getattr(connector_registry, "_REGISTRY", None)
     return dict(factories) if isinstance(factories, dict) else {}
@@ -1350,7 +1350,7 @@ def _decoded_forms(text: str, rounds: int = 4) -> list[str]:
 def _file_uri_text(text: str) -> str:
     """The path inside a ``file:`` URI, else ``text`` unchanged.
 
-    Mirrors ``silos.connectors._scheme.strip_scheme`` — including its
+    Mirrors ``silos_mesh.connectors._scheme.strip_scheme`` — including its
     Windows leading-slash rule — so this checks the path the connector
     will actually open rather than a different one that happens to look
     similar.
@@ -2410,9 +2410,9 @@ class IntakeDocumentRequest(BaseModel):
 
 def _document_id(filename: str, raw: bytes) -> str:
     """Storage name for an intake document: content-addressed, never client-controlled."""
-    # Local import: silos.fabric.__init__ pulls the whole exporter
+    # Local import: silos_mesh.fabric.__init__ pulls the whole exporter
     # registry, and the backend has no business loading it to name a file.
-    from silos.fabric.identifiers import slugify
+    from silos_mesh.fabric.identifiers import slugify
 
     digest = hashlib.sha256(raw).hexdigest()[:16]
     suffix = Path(filename).suffix.lower()
@@ -2432,7 +2432,7 @@ def intake_document(
     The browser has no filesystem access in an air-gapped deployment, so
     the document travels as base64 in the body (bounded by the global
     request cap) and is written to a scratch file purely so
-    :func:`silos.extractors.extract` can dispatch on a real suffix.
+    :func:`silos_mesh.extractors.extract` can dispatch on a real suffix.
 
     Three properties this endpoint is built to hold:
 
@@ -2451,7 +2451,7 @@ def intake_document(
     require_role(principal, "POST /intake/document")
     import base64
 
-    from silos.extractors import (
+    from silos_mesh.extractors import (
         SUPPORTED_SUFFIXES,
         ExtractionError,
         ExtractionUnavailable,
@@ -2536,12 +2536,12 @@ def intake_document(
 def intake_capabilities(_: Principal = Depends(get_principal)) -> dict[str, Any]:
     """What this installation can actually read right now.
 
-    Same purpose as ``silos.connectors.unavailable_schemes()``: the UI
+    Same purpose as ``silos_mesh.connectors.unavailable_schemes()``: the UI
     hides the upload control for a format this machine cannot decode,
     instead of accepting a file and failing after the analyst has
     already typed around it.
     """
-    from silos.extractors import SUPPORTED_FORMATS, available_formats, unavailable_formats
+    from silos_mesh.extractors import SUPPORTED_FORMATS, available_formats, unavailable_formats
 
     return {
         "formats": list(SUPPORTED_FORMATS),
@@ -2572,7 +2572,7 @@ def air_gap(_: Principal = Depends(get_principal)) -> dict[str, Any]:
 # FastAPI auto-registers ``GET /openapi.json`` (17 KB of the whole route
 # surface, every field name, every enums) plus the Swagger and ReDoc
 # shells with no auth at all. Route surgery rather than constructor
-# kwargs on purpose: ``silos/launcher.py`` already rewrites
+# kwargs on purpose: ``silos_mesh/launcher.py`` already rewrites
 # ``application.router.routes``, and dropping the routes here cannot be
 # silently undone by a later edit to the FastAPI(...) call.
 _UNAUTH_SCHEMA_ROUTES = frozenset({
@@ -2640,7 +2640,7 @@ def _compliance_payload(project) -> dict[str, Any]:
     renders that field as a green tick labelled "Audit log signed
     (Ed25519)", so a reader was shown a custody claim backed only by
     internal consistency — the precise defect v0.8.36 fixed in
-    ``silos/compliance/readiness.py``, still live in the API path.
+    ``silos_mesh/compliance/readiness.py``, still live in the API path.
 
     So the field now means what its name says. ``audit_log_signed``
     requires the anchor, and the weaker property keeps its own honest
@@ -2682,7 +2682,7 @@ def _compliance_payload(project) -> dict[str, Any]:
 # Error surface.
 #
 # Registered from a function, at the bottom of the module, on purpose:
-# ``docs/`` and ``silos/compliance/generators.py`` cite this file as
+# ``docs/`` and ``silos_mesh/compliance/generators.py`` cite this file as
 # ``backend/app.py:<line>``, so new code goes where it cannot move an
 # anchor another document already depends on.
 # ---------------------------------------------------------------------------

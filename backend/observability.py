@@ -22,7 +22,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Iterable
 
-from silos import __version__
+from silos_mesh import __version__
 
 
 @dataclass
@@ -239,7 +239,7 @@ def healthcheck_deep() -> dict:
 
     # ---- connectors ----------------------------------------------------
     try:
-        from silos.connectors import registered_schemes, unavailable_schemes
+        from silos_mesh.connectors import registered_schemes, unavailable_schemes
 
         checks["connectors"] = {
             "ok": len(registered_schemes()) > 0,
@@ -251,7 +251,7 @@ def healthcheck_deep() -> dict:
 
     # ---- semantic reasoner ---------------------------------------------
     try:
-        from silos.slm.reasoner import SemanticReasoner
+        from silos_mesh.slm.reasoner import SemanticReasoner
 
         diag = SemanticReasoner().diagnostics()
         checks["llm"] = {
@@ -271,7 +271,7 @@ def healthcheck_deep() -> dict:
     # ``enforced: not $SILOS_ALLOW_NETWORK`` — the *intent*, never
     # checked whether a guard was actually installed. It now asks the
     # guard itself and says so when the escape hatch is open.
-    from silos.security.air_gap import air_gap_enforced, escape_hatch, guard_installed
+    from silos_mesh.security.air_gap import air_gap_enforced, escape_hatch, guard_installed
 
     checks["air_gap"] = {
         "ok": True,

@@ -100,7 +100,7 @@ def stage_llm() -> dict:
     """Does the semantic worker work, and if not, exactly why not."""
     code = (
         "import json,sys;sys.path.insert(0,'.');"
-        "from silos.slm.reasoner import SemanticReasoner;"
+        "from silos_mesh.slm.reasoner import SemanticReasoner;"
         "r=SemanticReasoner();print(json.dumps(r.diagnostics()));"
         "print(r.diagnostics_report())"
     )

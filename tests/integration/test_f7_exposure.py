@@ -45,7 +45,7 @@ pytest.importorskip("httpx", reason="httpx not installed")
 from fastapi.testclient import TestClient  # noqa: E402
 
 import backend.app as app_mod  # noqa: E402
-from silos.security import air_gap  # noqa: E402
+from silos_mesh.security import air_gap  # noqa: E402
 
 _MANAGED_ENV = (
     "SILOS_CSRF_DISABLE",
@@ -141,7 +141,7 @@ class TestOpenApiIsNotPublic:
     def test_nothing_shadows_the_removed_routes(self):
         """The 404 above must come from the route being absent.
 
-        v0.8.14: ``silos.launcher._mount_static`` appends a
+        v0.8.14: ``silos_mesh.launcher._mount_static`` appends a
         ``StaticFiles(html=True)`` catch-all at ``/`` to the *global* app.
         ``tests/unit/test_launcher.py`` mounts into a tempdir and deletes
         it without restoring the route table, so under some orderings

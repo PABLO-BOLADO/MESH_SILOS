@@ -18,7 +18,7 @@ include docker-compose.yml
 # Docs travel with the sdist so `pip install` users get the runbook.
 recursive-include docs *.md
 
-# The FastAPI surface is a real runtime package (silos/launcher.py imports it).
+# The FastAPI surface is a real runtime package (silos_mesh/launcher.py imports it).
 recursive-include backend *.py *.json
 
 # Optional extras' toolchain (bench / sign / model download helpers).

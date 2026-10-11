@@ -27,14 +27,14 @@ sys.path.insert(0, str(REPO))
 # Disable LLM — algorithmic only.
 os.environ["SILOS_LLM_DISABLED"] = "1"
 
-import silos.connectors  # noqa: E402, F401
-import silos.connectors.csv_connector  # noqa: E402, F401
-import silos.connectors.json_connector  # noqa: E402, F401
-import silos.connectors.parquet_connector  # noqa: E402, F401
-import silos.connectors.sqlite_connector  # noqa: E402, F401
-import silos.connectors.xlsx_connector  # noqa: E402, F401
-from silos.connectors import open_silo  # noqa: E402
-from silos.matching import weave  # noqa: E402
+import silos_mesh.connectors  # noqa: E402, F401
+import silos_mesh.connectors.csv_connector  # noqa: E402, F401
+import silos_mesh.connectors.json_connector  # noqa: E402, F401
+import silos_mesh.connectors.parquet_connector  # noqa: E402, F401
+import silos_mesh.connectors.sqlite_connector  # noqa: E402, F401
+import silos_mesh.connectors.xlsx_connector  # noqa: E402, F401
+from silos_mesh.connectors import open_silo  # noqa: E402
+from silos_mesh.matching import weave  # noqa: E402
 
 
 def _discover_silos(root: Path) -> list[tuple[str, str]]:

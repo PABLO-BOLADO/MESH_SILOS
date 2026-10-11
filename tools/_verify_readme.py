@@ -17,7 +17,7 @@ REPO = Path(__file__).resolve().parent.parent
 def run(args: list[str], cwd: Path) -> tuple[int, str, str]:
     env = {**os.environ, "PYTHONPATH": str(REPO)}
     r = subprocess.run(
-        [sys.executable, "-m", "silos", *args],
+        [sys.executable, "-m", "silos_mesh", *args],
         cwd=str(cwd), env=env, capture_output=True, text=True, timeout=300)
     return r.returncode, r.stdout, r.stderr
 

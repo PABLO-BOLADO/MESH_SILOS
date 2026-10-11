@@ -6,10 +6,10 @@ import time
 
 os.environ.pop("SILOS_LLM_DISABLED", None)
 sys.path.insert(0, ".")
-from silos.connectors.base import SiloAsset
-from silos.core import PII, CType, DistSignature
-from silos.matching.workers.base import ColumnMeta
-from silos.matching.workers.semantic_worker import SemanticWorker
+from silos_mesh.connectors.base import SiloAsset
+from silos_mesh.core import PII, CType, DistSignature
+from silos_mesh.matching.workers.base import ColumnMeta
+from silos_mesh.matching.workers.semantic_worker import SemanticWorker
 
 
 def meta(silo, asset, col, ctype=CType.NAME, samples=("Ana",)):

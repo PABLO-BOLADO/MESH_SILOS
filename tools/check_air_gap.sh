@@ -23,7 +23,7 @@ assert "SILOS_ALLOW_NETWORK" not in os.environ, (
     "check would pass without testing anything. Unset it and re-run."
 )
 
-from silos.security.air_gap import probe
+from silos_mesh.security.air_gap import probe
 report = probe()
 assert report.guard_installed, "the canonical air-gap guard was not installed"
 assert report.escape_hatch is None, f"an escape hatch is open: {report.escape_hatch}"

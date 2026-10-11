@@ -3,14 +3,14 @@
 This file was rebuilt from scratch after the previous copy was lost to a
 binary corruption (29884 bytes of high-entropy data that is not Python at
 all and could not be recovered). It therefore asserts only what the
-generators in :mod:`silos.fabric` actually do, read off the code rather
+generators in :mod:`silos_mesh.fabric` actually do, read off the code rather
 than off an intention:
 
-* ``silos/fabric/routes_to_powerbi.py`` — TMDL folder + TMSL ``model.bim``
-* ``silos/fabric/routes_to_tableau.py`` — ``.twb`` XML workbook + manifest
-* ``silos/fabric/routes_to_looker.py`` — LookML project + manifest
-* ``silos/fabric/routes_to_openmetadata.py`` — ingest config + v1 entities
-* ``silos/fabric/routes_to_data_quality.py`` — GE suites + SodaCL checks
+* ``silos_mesh/fabric/routes_to_powerbi.py`` — TMDL folder + TMSL ``model.bim``
+* ``silos_mesh/fabric/routes_to_tableau.py`` — ``.twb`` XML workbook + manifest
+* ``silos_mesh/fabric/routes_to_looker.py`` — LookML project + manifest
+* ``silos_mesh/fabric/routes_to_openmetadata.py`` — ingest config + v1 entities
+* ``silos_mesh/fabric/routes_to_data_quality.py`` — GE suites + SodaCL checks
 
 The bar every exporter has to clear here is: *write an artefact from a
 real crosswalk, and have it parse*. Parsing is the floor, not the goal —
@@ -27,9 +27,9 @@ from pathlib import Path
 import pytest
 import yaml
 
-from silos.core import CandidatePair, ColumnRef, Evidence, EvidenceType
-from silos.fabric._crosswalk import build_crosswalk
-from silos.fabric.registry import EXPORTERS, get_exporter, run_exporter, run_exporter_all
+from silos_mesh.core import CandidatePair, ColumnRef, Evidence, EvidenceType
+from silos_mesh.fabric._crosswalk import build_crosswalk
+from silos_mesh.fabric.registry import EXPORTERS, get_exporter, run_exporter, run_exporter_all
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -230,7 +230,7 @@ def test_tableau_workbook_is_well_formed_xml_with_expected_nodes(tmp_path):
 def test_tableau_manifest_json_is_parseable_and_reports_scope(tmp_path):
     out = get_exporter("tableau").load()(_pairs(), tmp_path)
     manifest = json.loads(out["manifest"].read_text(encoding="utf-8"))
-    assert manifest["generator"] == "silos.fabric.routes_to_tableau"
+    assert manifest["generator"] == "silos_mesh.fabric.routes_to_tableau"
     assert manifest["workbook"] == "silos_crosswalk.twb"
     assert manifest["relations"] == len(_crosswalk().relations) + 1
     # 'joins' + 'self_pairs_skipped' partitions the crosswalk's *pairs*
@@ -347,7 +347,7 @@ def test_looker_every_lkml_declares_a_lookml_root_object(tmp_path):
 def test_looker_manifest_json_is_parseable(tmp_path):
     out = get_exporter("looker").load()(_pairs(), tmp_path)
     manifest = json.loads(out["manifest.json"].read_text(encoding="utf-8"))
-    assert manifest["generator"] == "silos.fabric.routes_to_looker"
+    assert manifest["generator"] == "silos_mesh.fabric.routes_to_looker"
     assert manifest["dialect"] == "snowflake"
     assert manifest["files"]
     assert manifest["crosswalk"]["pairs"] > 0
@@ -617,7 +617,7 @@ def test_run_exporter_reports_failure_without_raising(tmp_path):
 
     good = get_exporter("soda")
     broken = dataclasses.replace(good, attr="write_soda_but_renamed_upstream")
-    import silos.fabric.registry as reg
+    import silos_mesh.fabric.registry as reg
 
     original = reg.EXPORTERS
     reg.EXPORTERS = tuple(broken if s.name == "soda" else s for s in original)

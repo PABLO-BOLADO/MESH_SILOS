@@ -7,11 +7,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from silos.compliance.generators import (
+from silos_mesh.compliance.generators import (
     write_compliance_bundle, write_dpia, write_dpa,
     write_eu_ai_act_annex_iv, write_ens_readiness,
 )
-from silos.core import CandidatePair, ColumnRef, Evidence, EvidenceType
+from silos_mesh.core import CandidatePair, ColumnRef, Evidence, EvidenceType
 
 
 def _pair(promo: str, ls: str, la: str, lc: str, rs: str, ra: str, rc: str) -> CandidatePair:

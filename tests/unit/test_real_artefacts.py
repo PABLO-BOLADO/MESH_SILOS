@@ -6,8 +6,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from silos.core import CandidatePair, ColumnRef, Evidence, EvidenceType
-from silos.outputs.real_artefacts import (
+from silos_mesh.core import CandidatePair, ColumnRef, Evidence, EvidenceType
+from silos_mesh.outputs.real_artefacts import (
     write_compliance_readiness_html,
     write_executive_summary_html,
     write_fk_candidates_csv,

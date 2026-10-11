@@ -17,12 +17,12 @@ from pathlib import Path
 import pytest
 import yaml
 
-from silos.connectors import open_silo
-from silos.fabric.route_export import ROUTE_EXPORTERS, run_route_exporters
-from silos.fabric.route_model import build_route_model
-from silos.fabric.routes_to_sql import DIALECTS, build_route_model_sql, view_name
-from silos.matching import weave
-from silos.outputs import write_candidates_json
+from silos_mesh.connectors import open_silo
+from silos_mesh.fabric.route_export import ROUTE_EXPORTERS, run_route_exporters
+from silos_mesh.fabric.route_model import build_route_model
+from silos_mesh.fabric.routes_to_sql import DIALECTS, build_route_model_sql, view_name
+from silos_mesh.matching import weave
+from silos_mesh.outputs import write_candidates_json
 
 N_CUSTOMERS = 60
 
@@ -30,7 +30,7 @@ N_CUSTOMERS = 60
 @pytest.fixture(scope="module")
 def woven(tmp_path_factory):
     """Weave the synthetic-bank fixture once for the whole module."""
-    from silos.fixtures.synthetic_bank.build_fixture import build
+    from silos_mesh.fixtures.synthetic_bank.build_fixture import build
 
     root = tmp_path_factory.mktemp("fabric_e2e")
     fx = root / "fixtures"
@@ -56,7 +56,7 @@ def woven(tmp_path_factory):
     write_candidates_json(graph, weave_path)
     payload = json.loads(weave_path.read_text(encoding="utf-8"))
     pairs = []
-    from silos.core import CandidatePair
+    from silos_mesh.core import CandidatePair
 
     for group in payload.get("by_promotion", {}).values():
         for raw in group:
@@ -241,7 +241,7 @@ def test_route_rows_agree_with_the_crosswalk(woven, sqlite_world, tmp_path):
     model = build_route_model(promoted)
 
     # Persist the crosswalk exactly as `silos export` writes it.
-    from silos.outputs import write_crosswalk_csv
+    from silos_mesh.outputs import write_crosswalk_csv
 
     crosswalk_path = write_crosswalk_csv(promoted, tmp_path / "id_crosswalk.csv")
     rows = list(csv.DictReader(crosswalk_path.open(encoding="utf-8", newline="")))
@@ -283,13 +283,13 @@ def test_route_rows_agree_with_the_crosswalk(woven, sqlite_world, tmp_path):
 
 
 def build_view_sql_for(concept, sources):
-    from silos.fabric.routes_to_sql import build_view_sql
+    from silos_mesh.fabric.routes_to_sql import build_view_sql
 
     return build_view_sql(concept, dialect="sqlite", sources=sources)
 
 
 def _slug(name: str) -> str:
-    from silos.fabric.identifiers import slugify
+    from silos_mesh.fabric.identifiers import slugify
 
     return slugify(name)
 
@@ -370,7 +370,7 @@ def test_dbt_project_from_the_real_crosswalk_parses(woven, tmp_path):
 
 
 def test_cypher_from_the_real_crosswalk_loads_every_promoted_pair(woven):
-    from silos.fabric.routes_to_cypher import build_cypher
+    from silos_mesh.fabric.routes_to_cypher import build_cypher
 
     promoted = _promoted(woven["pairs"])
     model = build_route_model(promoted)
@@ -410,7 +410,7 @@ def test_every_registered_dialect_renders(woven):
 def test_untrusted_names_survive_a_full_export(woven, tmp_path, monkeypatch):
     """A customer's column named with quotes and spaces must not break
     the exporters or produce unquoted SQL."""
-    from silos.core import CandidatePair, ColumnRef, Evidence, EvidenceType
+    from silos_mesh.core import CandidatePair, ColumnRef, Evidence, EvidenceType
 
     hostile = 'nif "ES" 2024; --'
     pair = CandidatePair(

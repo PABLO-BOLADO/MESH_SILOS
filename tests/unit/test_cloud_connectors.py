@@ -33,7 +33,7 @@ import importlib.util
 import logging
 import unittest
 
-from silos.connectors.cloud import (
+from silos_mesh.connectors.cloud import (
     BigQueryConnector,
     CloudConnectorBase,
     DatabricksConnector,
@@ -307,7 +307,7 @@ class TestAssetsSkipsHostileTables(unittest.TestCase):
         c = SnowflakeWithFake("snowflake://u@acct/db/schema", "sf")
         c._list_tables = lambda: ["CUSTOMERS", HOSTILE]
 
-        with self.assertLogs("silos.connectors.cloud", level=logging.WARNING) as cap:
+        with self.assertLogs("silos_mesh.connectors.cloud", level=logging.WARNING) as cap:
             assets = c.assets()
 
         self.assertEqual([a.name for a in assets], ["CUSTOMERS"])
@@ -319,7 +319,7 @@ class TestAssetsSkipsHostileTables(unittest.TestCase):
         c = BigQueryWithFake("bigquery://project/ds", "bq")
         c._list_tables = lambda: ["customers", HOSTILE]
 
-        with self.assertLogs("silos.connectors.cloud", level=logging.WARNING):
+        with self.assertLogs("silos_mesh.connectors.cloud", level=logging.WARNING):
             assets = c.assets()
 
         self.assertEqual([a.name for a in assets], ["customers"])
@@ -423,7 +423,7 @@ class TestMissingDriverContract(unittest.TestCase):
 
 class TestRegistration(unittest.TestCase):
     def test_warehouse_schemes_are_registered(self):
-        from silos.connectors.registry import known_schemes
+        from silos_mesh.connectors.registry import known_schemes
 
         schemes = set(known_schemes())
         for expected in ("snowflake", "bigquery", "databricks"):

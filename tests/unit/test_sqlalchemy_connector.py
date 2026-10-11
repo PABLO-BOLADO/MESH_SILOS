@@ -35,7 +35,7 @@ import unittest
 from pathlib import Path
 
 # SQLAlchemy is a *hard* dependency in pyproject, but the connector is
-# imported by silos.connectors' defensive loader, so a broken install is
+# imported by silos_mesh.connectors' defensive loader, so a broken install is
 # a real possibility. Skip loudly and honestly rather than erroring or —
 # far worse — passing in false.
 import pytest
@@ -50,9 +50,9 @@ sqlalchemy = pytest.importorskip(
 
 from sqlalchemy import create_engine, event, text  # noqa: E402
 
-from silos.connectors import open_silo  # noqa: E402
-from silos.connectors.registry import known_schemes  # noqa: E402
-from silos.connectors.sqlalchemy_connector import (  # noqa: E402
+from silos_mesh.connectors import open_silo  # noqa: E402
+from silos_mesh.connectors.registry import known_schemes  # noqa: E402
+from silos_mesh.connectors.sqlalchemy_connector import (  # noqa: E402
     SQLAlchemyConnector,
     _is_safe_ident,
 )
@@ -313,7 +313,7 @@ class TestUntrustedTableNames(_SqliteDbCase):
     def test_the_skipped_count_is_logged_not_silent(self):
         c = self.open_connector()
         with self.assertLogs(
-            "silos.connectors.sqlalchemy_connector", level=logging.WARNING
+            "silos_mesh.connectors.sqlalchemy_connector", level=logging.WARNING
         ) as cap:
             c.assets()
         joined = "\n".join(cap.output)
@@ -343,7 +343,7 @@ class TestUntrustedTableNames(_SqliteDbCase):
 
 class TestRegistration(unittest.TestCase):
     def test_known_schemes_include_every_sqlalchemy_dialect(self):
-        import silos.connectors  # noqa: F401 - import side-effect registers schemes
+        import silos_mesh.connectors  # noqa: F401 - import side-effect registers schemes
 
         schemes = set(known_schemes())
         for expected in (
