@@ -4,14 +4,12 @@ Every table name, column name and alias these exporters emit is derived
 from a third-party payload: the silo label comes from ``silos.json``
 (written by the operator) but the *asset* and *column* names come out
 of the customer's .sqlite / .csv / .xlsx / .parquet file. Interpolating
-those straight into SQL is a real injection vector — the SQLite
-connector already refuses such names for exactly this reason (see
-``SQLiteConnector._validate_identifier``).
+those straight into SQL is a real injection vector.
 
 The exporters cannot simply *drop* an asset whose name carries a space
-or an accent the way the connector does: federating what the customer
-actually has is the whole point of the artefact. So the exporters quote
-instead of reject, which is the only safe option for an arbitrary name:
+or an accent: federating what the customer actually has is the whole
+point of the artefact. So the exporters quote instead of reject, which
+is the only safe option for an arbitrary name:
 
 * the identifier is wrapped in the dialect's quote character;
 * an embedded quote character is doubled — the SQL-standard escape, and

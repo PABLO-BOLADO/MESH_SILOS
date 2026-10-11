@@ -59,7 +59,7 @@ MANUAL: dict[tuple[str, str, int], str] = {
     # `mode=ro` is the whole mechanism the claim names -- the SQLite URI
     # flag that makes a write fail inside SQLite. The auto-picker would
     # take "file" out of the f-string, which says nothing.
-    ("read_only_silos", "silos_mesh/connectors/sqlite_connector.py", 41): "mode=ro",
+    ("read_only_silos", "silos_mesh/connectors/sqlite_connector.py", 42): "mode=ro",
     # The EXCLUSION and SPECIAL short-circuits are two adjacent lines in
     # `CandidatePair.promotion`, and the release gate caught a citation
     # pointing at the wrong one of the pair. Auto-picking gives both the

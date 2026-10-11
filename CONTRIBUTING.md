@@ -31,7 +31,7 @@ python -m venv .venv
 The extras are deliberately split (`pyproject.toml:68-168`):
 
 | Extra | Installs | Why it is separate |
-|---|---|---|
+| --- | --- | --- |
 | `.[dev]` | pytest, coverage, httpx, ruff | what CI and contributors need |
 | `.[cloud]` | snowflake-connector-python, google-cloud-bigquery, databricks-sql-connector | warehouse drivers; a missing one degrades to "scheme unavailable" rather than breaking the connector package |
 | `.[llm]` | llama-cpp-python + HF/GGUF tooling | **requires CMake and a C/C++ toolchain**; see §7.4 |
@@ -156,7 +156,7 @@ reformat. See `tools/ci.py:step_lint`.
 Each one exists because of a specific reason. Do not "clean them up" casually.
 
 | File | Ignore | Why |
-|---|---|---|
+| --- | --- | --- |
 | `silos_mesh/cli.py` | `E402` | The air-gap socket guard is installed **before** anything that could open a socket. The late imports are the security mechanism working. Moving them up silently defeats the guard. |
 | `silos_mesh/launcher.py` | `E402` | Resolves the FastAPI app lazily so a module reload cannot desynchronise the mounted routes. |
 | `silos_mesh/connectors/sqlalchemy_connector.py` | `E402` | Optional dependency imported inside `try/except`, so a missing driver degrades to "this scheme is unavailable" instead of breaking the whole connector package. |

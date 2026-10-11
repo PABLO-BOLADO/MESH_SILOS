@@ -9,6 +9,7 @@ import threading
 from pathlib import Path
 from typing import Any, Iterator
 
+from ..fabric.identifiers import quote_identifier
 from .base import Connector, ConnectorSourceError, SiloAsset
 from .registry import register
 from .resilience import validate_columns, with_retry, with_timeout
@@ -91,9 +92,12 @@ class SQLiteConnector:
             ) from exc
         out: list[SiloAsset] = []
         for t in tables:
-            # v0.6.1: one unreadable table must not cost the operator the
-            # whole silo. A hostile or simply awkward name is skipped
-            # and logged; the safe tables around it still register.
+            # v0.8.40: a table whose name carries a space, an accent or a
+            # quote is no longer a reason to skip it. The name is quoted
+            # (see :func:`quote_identifier`) so it stays one inert
+            # identifier. The except below now catches only the names no
+            # quoting can express (empty / NUL / over-length) and a probe
+            # that genuinely failed.
             try:
                 cols, count = self._probe_table(t)
             except ValueError as e:
@@ -114,26 +118,27 @@ class SQLiteConnector:
             )
         if not out and tables:
             logger.warning(
-                "sqlite silo %r: all %d table(s) were unreadable under the "
-                "identifier policy (quotes/spaces in table names); the silo "
+                "sqlite silo %r: all %d table(s) were unreadable; the silo "
                 "will register no assets",
                 self.silo_name, len(tables),
             )
         return out
 
     def iter_rows(self, asset: str) -> Iterator[dict[str, Any]]:
-        # Sanity: refuse ``asset`` names that look like SQL injections.
-        self._validate_identifier("asset", asset)
+        # The name comes from the third-party file, not the caller, so it
+        # is quoted rather than trusted: a hostile name becomes one inert
+        # identifier instead of reaching the SQL text raw.
+        quoted = quote_identifier(asset, kind="asset")
         with self._lock:
-            cur = self._conn.execute(f'SELECT * FROM "{asset}"')
+            cur = self._conn.execute(f"SELECT * FROM {quoted}")
             cols = [d[0] for d in cur.description]
             rows = cur.fetchall()
         for row in rows:
             yield dict(zip(cols, row))
 
     def values(self, asset: str, column: str) -> Iterator[Any]:
-        self._validate_identifier("asset", asset)
-        self._validate_identifier("column", column)
+        quoted_asset = quote_identifier(asset, kind="asset")
+        quoted_column = quote_identifier(column, kind="column")
         # v0.6.0: fetch the whole column in ONE locked transaction.
         # Streaming row-by-row while holding the lock would serialise
         # every other thread for the entire scan; one fetchall() keeps
@@ -141,10 +146,10 @@ class SQLiteConnector:
         # first ``max_rows_per_column`` values anyway.
         with self._lock:
             # Schema check — at most one cheap PRAGMA query up front.
-            cols = [r[1] for r in self._conn.execute(f'PRAGMA table_info("{asset}")')]
+            cols = [r[1] for r in self._conn.execute(f"PRAGMA table_info({quoted_asset})")]
             validate_columns(asset, cols, [column])
             cur = self._conn.execute(
-                f'SELECT "{column}" FROM "{asset}"' + self._natural_order(asset)
+                f"SELECT {quoted_column} FROM {quoted_asset}" + self._natural_order(asset)
             )
             values = cur.fetchall()
         for (val,) in values:
@@ -196,7 +201,7 @@ class SQLiteConnector:
         try:
             columns = {
                 r[1].lower()
-                for r in self._conn.execute(f'PRAGMA table_info("{asset}")')
+                for r in self._conn.execute(f"PRAGMA table_info({self._quoted('table', asset)})")
             }
         except sqlite3.DatabaseError:  # pragma: no cover - defensive
             return ""
@@ -221,38 +226,36 @@ class SQLiteConnector:
     # ---- internals ------------------------------------------------------
 
     @staticmethod
-    def _validate_identifier(kind: str, name: str) -> None:
-        """Reject identifiers that are not plain alphanumeric/underscore.
+    def _quoted(kind: str, name: str) -> str:
+        """Quote an untrusted identifier as a single safe SQL token.
 
-        v0.6.1 — this is now applied to *table names discovered from the
-        file*, not only to names the caller passes in. Table names come
-        from ``sqlite_master``, i.e. from the third-party .sqlite file the
-        user pointed SILOS at, which is untrusted input. Interpolating
-        such a name into ``PRAGMA table_info("{table}")`` is a real
-        injection: a table called ``inj"`` produced
-        ``OperationalError: unrecognized token: "")"`` and aborted
-        ``assets()`` for the whole silo.
+        Replaces the v0.6.1 reject-list. That policy refused any name
+        outside ``[A-Za-z0-9_]`` on the premise that a legitimate business
+        table never needs a space or punctuation. Measured against a real
+        public schema (Northwind) the premise is false — its table
+        ``Order Details`` has a space — and the effect was the one the old
+        docstring said must not happen: a connected table was *skipped*,
+        with only a log line, so data vanished from the weave silently.
 
-        SQLite cannot bind identifiers as parameters, so the only safe
-        options are to reject or to quote correctly. We reject: a
-        legitimate business table essentially never needs a quote,
-        space or punctuation in its name, and silently skipping such a
-        table would hide data the operator believes they connected.
+        Quoting is what the SQL standard provides for exactly this. The
+        canonical helper lives in :mod:`silos_mesh.fabric.identifiers`
+        (the route exporters already use it for the same reason); reusing
+        it keeps one definition of "safe identifier" in the tree. Only a
+        name no quoting can express (empty, whitespace-only, a NUL byte,
+        over the dialect length) still raises — as
+        :class:`~silos_mesh.fabric.identifiers.UnsafeIdentifierError`, a
+        ``ValueError``, so the ``assets()`` skip-and-log path still holds
+        for a table whose name is genuinely unrepresentable.
         """
-        if not name.replace("_", "").isalnum():
-            raise ValueError(
-                f"Refusing {kind} name {name!r}; must be alphanumeric/_"
-            )
+        return quote_identifier(name, kind=kind)
 
     def _probe_table(self, table: str) -> tuple[list[str], int]:
         """Read columns + row count with retry + timeout."""
-        # v0.6.1: validate the untrusted, file-derived table name BEFORE
-        # it reaches any interpolated SQL statement.
-        self._validate_identifier("table", table)
+        quoted = self._quoted("table", table)
 
         def _do() -> tuple[list[str], int]:
             with self._lock:
-                cols = [r[1] for r in self._conn.execute(f'PRAGMA table_info("{table}")')]
+                cols = [r[1] for r in self._conn.execute(f"PRAGMA table_info({quoted})")]
                 count = self._count(table)
             return cols, count
 
@@ -264,7 +267,7 @@ class SQLiteConnector:
 
     def _count(self, table: str) -> int:
         try:
-            cur = self._conn.execute(f'SELECT COUNT(*) FROM "{table}"')
+            cur = self._conn.execute(f"SELECT COUNT(*) FROM {self._quoted('table', table)}")
             return int(cur.fetchone()[0])
         except sqlite3.DatabaseError:
             return -1

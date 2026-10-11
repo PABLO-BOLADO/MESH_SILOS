@@ -162,41 +162,56 @@ drivers. What remains untested is the part that needs a server — no
 *reads* are untested. See "The cloud connectors are exercised against
 their real drivers" below.
 
-### Real-world identifiers are refused, not quoted — found with public data
+### Real-world identifiers: quoted, not refused — SQLite resolved in v0.8.41
 
 A measured end-to-end run over three real sources (the Chinook and
 Northwind SQLite schemas, 1 MB and 24.7 MB, plus a public CSV) completed
-cleanly: `init → silo add ×3 → weave → export --emit all → map`, with the
-air-gap guard installed. The numbers and artefacts are in the CHANGELOG
-under 0.8.40.
-
-It also surfaced a real defect the synthetic fixture never could.
-Northwind ships a table called `Order Details` — a space in the name — and
-the SQLite connector **refuses it**:
+cleanly. It also surfaced a real defect the synthetic fixture never
+could: Northwind ships a table called `Order Details` — a space in the
+name — and the SQLite connector **refused it**:
 
     sqlite silo 'northwind': skipping table 'Order Details' — Refusing
     table name 'Order Details'; must be alphanumeric/_
 
-`silos_mesh/connectors/sqlite_connector.py::_validate_identifier` rejects
-any identifier that is not `[A-Za-z0-9_]`, and its docstring justifies
-that with "a legitimate business table essentially never needs a quote,
-space or punctuation in its name". Northwind is a canonical schema and its
-table is exactly that, so the premise is false — and the effect is the one
-the docstring says must not happen: data the operator connected is
-silently skipped (a line in the log, not an error, and the silo still
-registers its other 12 tables).
+**Resolved for the SQLite connector in v0.8.41.**
+`silos_mesh/connectors/sqlite_connector.py` no longer carries a
+reject-list (`_validate_identifier`); it **quotes** every interpolated
+identifier through `silos_mesh/fabric/identifiers.py::quote_identifier`,
+the canonical helper the route exporters already used for the same
+reason. A name with a space is now read; a name carrying `"` or a
+`; DROP TABLE` payload becomes one inert identifier. Only a name no
+quoting can express (empty, whitespace-only, a NUL byte, over the
+dialect length) is still refused — as `UnsafeIdentifierError`, a
+`ValueError`, so the `assets()` skip-and-log path still holds for that
+narrow case.
 
-The safe fix is to **quote, not refuse**. SQLite cannot bind an identifier
-as a parameter, but it does define identifier quoting — wrap in `"`,
-escape an embedded `"` as `""` — which makes `Order Details`, `inj"` and
-`a; DROP TABLE x` all inert. That is a change to a security control
-(`_validate_identifier`, v0.6.1); it is duplicated in `cloud.py` and
-reached from `sqlalchemy_connector`; and
-`tests/unit/test_connectors.py::test_rejects_sql_injection_in_asset_name`
-asserts the current *mechanism* (`ValueError`) rather than the property
-(the injected `DROP` does not execute). So it is filed here with the repro
-and the plan rather than half-done: a partial fix in SQLite alone would
-leave the connectors disagreeing about the same identifier.
+Evidence, measured on the exact schema that exposed it: `northwind.db`
+now registers **13 assets** where it registered 12, with `Order Details`
+present, its columns and row count read and its values streamed. The
+regression is pinned in `tests/unit/test_sqlite_untrusted_identifiers.py`
+(rewritten to assert the *property* — the injected `DROP` does not run,
+the hostile table is read — rather than the reject-list mechanism) and in
+`tests/unit/test_connectors.py` (a spaced name is read).
+
+**Still open, and the same fix applies.** Two more copies of the
+reject-and-skip pattern remain:
+
+* `silos_mesh/connectors/sqlalchemy_connector.py::_is_safe_ident` skips
+the row-count for a name outside `[A-Za-z0-9_]` and raises on
+`iter_rows`/`values`. The correct tool there is the dialect's own
+`conn.dialect.identifier_preparer.quote(name)`, which knows MySQL's
+backticks and MSSQL's brackets — strictly better than the ANSI helper.
+* `silos_mesh/connectors/cloud.py::_safe` refuses in Snowflake/BigQuery/
+Databricks `_columns_of`/`_count_of`. Quoting there is per-dialect
+(Snowflake double-quote, BigQuery and Databricks backtick with their own
+escape rule) and **cannot be verified in this air-gapped host** — no
+warehouse exists to open the output — so it is deliberately not done
+blind.
+
+Neither is a regression: each keeps its pre-v0.8.41 behaviour. A silo
+uses exactly one connector, so the fix in SQLite does not leave a run
+inconsistent; it removes the limitation for the scheme where it was
+measured.
 
 ### Performance
 

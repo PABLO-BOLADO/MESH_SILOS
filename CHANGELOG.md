@@ -28,6 +28,42 @@ installed package understated what it contained.
 
 ## [Unreleased]
 
+### 0.8.41
+
+**No tag.** The SQLite connector now quotes untrusted identifiers
+instead of rejecting them, so a real-world table name it used to skip is
+read.
+
+**A legitimate table was being dropped silently.** Identifiers that come
+from the third-party `.sqlite` file (table and column names) are
+untrusted input, and v0.6.1 met that with a reject-list: any name outside
+`[A-Za-z0-9_]` was refused. That kept the injection out but also skipped
+any table whose name a real schema happens to use — measured against
+Northwind, whose `Order Details` has a space. The effect was the one the
+old docstring said must not happen: the operator's connected data
+disappeared from the weave with only a log line.
+
+The connector now quotes every interpolated identifier through
+`silos_mesh/fabric/identifiers.py::quote_identifier` — the canonical
+helper the route exporters already used, so there is one definition of a
+safe identifier rather than four. A name carrying `"` or a
+`; DROP TABLE` payload becomes one inert identifier; only a name no
+quoting can express (empty, whitespace-only, NUL, over-length) is still
+refused, as `UnsafeIdentifierError` (a `ValueError`, so `assets()` still
+skips-and-logs that narrow case). Measured on the exact schema that
+exposed it: `northwind.db` registers **13 assets** where it registered
+12, with `Order Details` present and readable.
+
+Two modules still carry the reject-and-skip pattern and are NOT changed
+here: `sqlalchemy_connector._is_safe_ident` and `cloud._safe`. The
+SQLAlchemy fix is its dialect's own `identifier_preparer.quote`; the
+cloud fix is per-dialect and **cannot be verified without a warehouse**,
+so it is not done blind. Neither is a regression — a silo uses one
+connector. Both are filed in `docs/LOOSE_ENDS.md`.
+
+The DPIA citation of `mode=ro` moved from `sqlite_connector.py:41` to
+`:42` (the new import), and the README test count to 1354.
+
 ### 0.8.40
 
 **No tag.** Two verification items closed: the release lifecycle gate now

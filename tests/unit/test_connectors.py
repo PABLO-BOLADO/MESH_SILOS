@@ -201,11 +201,45 @@ class TestSQLiteConnector(_Base):
         values = list(c.values("customers", "email"))
         self.assertEqual(values, ["a@b.com", "c@d.com"])
 
-    def test_rejects_sql_injection_in_asset_name(self):
+    def test_a_hostile_asset_name_cannot_execute_sql(self):
+        """An injected statement in the name never runs.
+
+        Before v0.8.40 this asserted a ``ValueError`` — the *mechanism*
+        (a reject-list). The property that matters is that the injected
+        statement did not execute, and it must hold whichever mechanism is
+        in place, so the assertion is now the property: the hostile name
+        is one quoted identifier, resolves to no table, and the table the
+        payload names is untouched.
+        """
         c = SQLiteConnector(str(self.path), "bank_es")
         self.connectors.append(c)
-        with self.assertRaises(ValueError):
+        with self.assertRaises(Exception):
             list(c.values("customers; DROP TABLE customers", "email"))
+        # The real table survived, with its data.
+        self.assertEqual(list(c.values("customers", "email")), ["a@b.com", "c@d.com"])
+
+    def test_reads_a_table_whose_name_contains_a_space(self):
+        """A real name found in the wild: Northwind's ``Order Details``.
+
+        v0.8.40: the connector used to *skip* any table whose name was
+        outside ``[A-Za-z0-9_]``, so this table vanished from the weave
+        with only a log line. It is now quoted — what the SQL standard
+        provides for such a name — so the operator gets their data.
+        """
+        p = _write_sqlite(
+            [{"OrderID": "1", "Product": "Chai"}, {"OrderID": "2", "Product": "Chang"}],
+            table="Order Details",
+        )
+        c = SQLiteConnector(str(p), "nw")
+        try:
+            assets = {a.name: a for a in c.assets()}
+            self.assertIn("Order Details", assets)
+            self.assertEqual(assets["Order Details"].row_count, 2)
+            self.assertEqual(set(assets["Order Details"].columns), {"OrderID", "Product"})
+            self.assertEqual(list(c.values("Order Details", "Product")), ["Chai", "Chang"])
+        finally:
+            c.close()
+            Path(p).unlink(missing_ok=True)
 
 
 class TestRegistry(unittest.TestCase):
