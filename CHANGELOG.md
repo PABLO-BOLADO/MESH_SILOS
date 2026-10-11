@@ -28,7 +28,41 @@ installed package understated what it contained.
 
 ## [Unreleased]
 
-### 0.8.49
+### 0.8.50
+
+**No tag.** Closes §7 of `docs/VERIFICATION_PLAN.md`, the depth half: a
+fuzz over the identifier path and a re-check that the deterministic
+artefacts are still byte-stable after eight releases of change.
+
+The identifier path is the only place SILOS interpolates third-party text
+into SQL (an identifier cannot be bound as a parameter). Three connectors
+carry a copy of the guard, and 0.8.41/0.8.42 changed two of them from
+*reject* to *quote*, so "the injection tests pass" rested on a handful of
+hand-written examples. `tests/unit/test_identifier_fuzzing.py` composes
+500 + 200 names from 23 injection pieces (`"`, `;`, `--`, `DROP`, `\x00`, …)
+under a fixed seed and drives them through the real SQLite connector, then
+asserts the two properties that actually matter: the decoy table the
+payloads name is still there with its row (nothing became code), and a
+legitimate awkward name the payload is shaped like — spaces, accents,
+quotes, a leading digit — is still *readable*, not refused. Writing it
+found the real contract is two-stage (refuse empty/NUL/over-length, quote
+everything else), which the test now pins instead of assuming.
+
+Reproducibility re-verified: two `silos_mesh verify` runs under different
+`PYTHONHASHSEED` give 11/12 artefacts byte-identical; only `audit.jsonl`
+differs, and only in its timestamps and chain signatures, by design.
+
+**Found by the guard that exists for it.** The full suite after 0.8.49
+went red on `test_compliance_claims.py::TestCitationAnchors`: 0.8.49's
+`_replace_with_retry` added ~28 lines to `backend/app.py` and pushed
+`save_intake` from line 2358 to 2386, so the compliance claim that cites
+the line, and the symbol table beside it, both pointed at a docstring
+continuation. 0.8.49 was committed from a targeted subset rather than
+the full suite — which is exactly the opening this guard closes. Both
+the citation and the symbol table now read 2386, and the anchor was
+re-audited: the insertion sits at line ~2354, so it is the only
+`backend/app.py` anchor in the project that moved (the rest are all
+above it).
 
 **No tag.** The Docker image finally builds *and* serves the product — and
 getting there found three real defects, two of them in the container.

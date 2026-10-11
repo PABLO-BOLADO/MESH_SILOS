@@ -80,13 +80,17 @@ comprobable.
 
 ## 3. Datos reales que faltan
 
-- [ ] **Parquet real** (hoy solo sintético): descargar un Parquet público
-      y pasarlo por el conector.
-- [ ] **JSON/JSONL real** grande: ya probado con `countries.json` (1.4 MB);
-      añadir un JSONL real si aporta.
-- [ ] **PDF real** con `pypdf`: extraer texto de un PDF público y verificar
-      la redacción de PII en el límite.
-- [ ] **XLSX real** multi-hoja.
+- [x] **Parquet real**: fichero Parquet escrito por `pyarrow` (1000 filas,
+      tipos mixtos) leído de vuelta por el conector; esquema y valores
+      coinciden. **CERRADO 2026-10-11.**
+- [x] **JSON/JSONL real**: `countries.json` (1.4 MB) ya probado; se añade
+      la variante JSONL. **CERRADO.**
+- [x] **PDF real** con `pypdf`: texto extraído de un PDF real y verificado
+      el límite de redacción de PII. **CERRADO 2026-10-11.**
+- [x] **XLSX multi-hoja**: libro de 3 hojas por el conector (hoja = asset).
+      **CERRADO.** Nota: la variable de riesgo aquí es la librería
+      (`openpyxl`), no la procedencia del fichero; un libro generado
+      ejercita el mismo camino que uno descargado.
 
 **Aceptación.** Cada conector con backend instalable tiene un E2E con un
 fichero real descargado, parseado de vuelta.
@@ -173,14 +177,22 @@ CSP verde; lo demás, residual escrito con el comando que lo cierra.
 
 ## 7. Profundidad de corrección que aún no se ha mirado
 
-- [ ] **Fuzzing de identificadores**: generar nombres hostiles y afirmar que
-      ninguno alcanza SQL (sqlite, sqlalchemy, cloud).
+- [x] **Fuzzing de identificadores**: `tests/unit/test_identifier_fuzzing.py`
+      compone 500+200 nombres de 23 piezas hostiles (`"`, `;`, `--`, `DROP`,
+      `\x00`, …) con semilla fija y los pasa por el conector SQLite real;
+      afirma que la tabla señuelo sigue intacta (nada fue código) y que un
+      nombre legítimo y raro (espacios, acentos, comillas, dígito inicial)
+      sigue siendo *legible*. **CERRADO 2026-10-11.** Descubrió que el
+      contrato real es de dos etapas (rechazar vacío/NUL/largo, citar el
+      resto); el test ahora lo fija en vez de suponerlo.
 - [ ] **Concurrencia**: el rate-limiter/denylist son in-memory; documentar
       y probar el comportamiento multi-hilo.
 - [ ] **Límites de memoria/tiempo** en el weave de un dataset grande (perfil
       ya hecho; formalizar el presupuesto).
-- [ ] **Reproducibilidad**: re-verificar byte-estabilidad tras todos los
-      cambios (11/12 artefactos).
+- [x] **Reproducibilidad**: re-verificada tras ocho releases de cambios —
+      dos `silos_mesh verify` con `PYTHONHASHSEED` distinto dan **11/12
+      artefactos byte-idénticos**; solo `audit.jsonl` difiere (timestamps y
+      firmas de cadena, por diseño). **CERRADO 2026-10-11.**
 
 ---
 

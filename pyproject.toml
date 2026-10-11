@@ -6,7 +6,7 @@
 # API on 2026-10-08: /pypi/silos-mesh/json returns 404, so the name is
 # free.
 name = "silos-mesh"
-version = "0.8.49"
+version = "0.8.50"
 description = "Local-first, offline-only virtual mapping of reporting silos into crosswalks, golden records, code tables, and BI/SQL/dbt artefacts."
 readme = "README.md"
 license = { text = "EUPL-1.2" }

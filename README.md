@@ -138,7 +138,7 @@ run in a fresh virtualenv with nothing from this repository on the path
 
 | | exit | what you see |
 | --- | --- | --- |
-| CLI importable and versioned | **0** | `silos_mesh 0.8.49` |
+| CLI importable and versioned | **0** | `silos_mesh 0.8.50` |
 | air-gap holds | **0** | `[air-gap] OK — silos refused the network call.` |
 | maps a local silo end to end | **0** | `[verify] promotion counts: {'NO': 335, 'MATCH': 23, 'CANDIDATE_LIKELY': 5}` |
 | Snowflake silo | 1 | `snowflake-connector-python is required … Install with uv pip install snowflake-connector-python.` |
@@ -367,7 +367,7 @@ different questions:
 
 ```bash
 pip install -e .[dev]
-pytest tests               # 1357 tests collected (count it yourself: pytest tests --collect-only -q)
+pytest tests               # 1359 tests collected (count it yourself: pytest tests --collect-only -q)
 ruff check .
 cd frontend && npm install && npm run build
 ```

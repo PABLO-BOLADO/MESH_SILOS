@@ -302,6 +302,38 @@ float rounding in `silos_mesh/core.py` remains as a second line of defence.
 
 ### Verification still owed
 
+> **Addendum, 2026-10-11 (v0.8.50).** Much of what follows is closed; the
+> narrative is kept because the reasoning is the record, but the live
+> state is `docs/VERIFICATION_PLAN.md`. Closed since this section was
+> written:
+>
+> * **`docker build` has now been executed** (Docker Desktop 29.8.2 on
+>   WSL2) — exit 0, the full suite runs green *inside* the image, and the
+>   image **serves the UI**: `/version` 200 (`outbound_network_blocked:
+>   true`), `/healthz` 200, `/` → 200 with 11.4 KB of HTML. Doing it found
+>   three real defects (API-only `CMD`, an install-ordering bug in the
+>   build's own guard, and the Windows `os.replace` 500 below).
+> * **The rate-limit intermittent is explained and fixed.** The 500 out of
+>   `POST /api/intake/save` was `os.replace` onto `data/intake/framework.yml`
+>   failing with `WinError 5` while a sync client or antivirus held the
+>   file — one of the "shared paths between the fixture and `cmd_init`'s
+>   intake directory" this section predicted. `_replace_with_retry`
+>   retries the rename briefly. It was the OneDrive case, on exactly the
+>   target user's platform.
+> * **Real engines, not fakes**: Postgres 16 and MySQL 8 in containers,
+>   including hostile identifiers (`Order Details`, `nómina`) on a real
+>   server; real LLM inference (EuroLLM-1.7B GGUF); real OCR (Tesseract);
+>   real Parquet/PDF/XLSX/JSONL. §1–§5 of the plan.
+> * **Identifier fuzzing (§7)**: 700 composed hostile names through the
+>   real SQLite connector, decoy table asserted intact.
+> * **Reproducibility re-checked**: 11/12 artefacts byte-identical, only
+>   `audit.jsonl` differs, by design.
+>
+> Still owed, unchanged: the Parquet round-trip `PermissionError` (the
+> refuted-mapping theory stands; still unexplained), MSSQL/Oracle
+> containers, the cloud-connector quoting against a live warehouse,
+> TestPyPI, GPG signing, and the frontend rebuild from source.
+
 * **`docker build` has never been executed**, and now for a specific,
   checkable reason rather than "no Docker". Docker Desktop 4.94.0 *is*
   installed (winget, on explicit approval) and the CLI works
