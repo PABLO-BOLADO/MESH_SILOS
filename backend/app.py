@@ -1707,13 +1707,28 @@ def _redact_paths(message: str) -> str:
 
 @app.exception_handler(SilosError)
 async def _silos_error_handler(_request: Request, exc: SilosError) -> JSONResponse:
+    details = {k: _redact_paths(str(v)) for k, v in (exc.details or {}).items()}
+    headers: dict[str, str] = {}
+    # RFC 6585: a 429 SHOULD carry ``Retry-After``. The write-rate-limit
+    # middleware sets it (see ``WriteRateLimitMiddleware``), but the
+    # ``/auth/token`` limiter raises a plain ``SilosError`` and answered
+    # with the body field only, so the two 429 surfaces disagreed. The
+    # header is derived here from the ``retry_after`` detail every
+    # limiter already supplies, giving one contract for both -- and for
+    # any future 429 that carries the detail.
+    if exc.http_status == 429 and "retry_after" in details:
+        try:
+            headers["Retry-After"] = str(max(1, int(float(details["retry_after"]))))
+        except (TypeError, ValueError):
+            pass  # unparseable value: keep the body field, drop the header
     return JSONResponse(
         status_code=exc.http_status,
         content={
             "code": exc.code,
             "message": _redact_paths(exc.message),
-            "details": {k: _redact_paths(str(v)) for k, v in (exc.details or {}).items()},
+            "details": details,
         },
+        headers=headers or None,
     )
 
 

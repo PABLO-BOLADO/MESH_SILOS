@@ -66,6 +66,7 @@ from __future__ import annotations
 import base64
 import hmac
 import json
+import logging
 import os
 import re
 import secrets
@@ -122,6 +123,19 @@ def _secret() -> bytes:
         # 32 random bytes encoded as base64 — survives env-var round-trips
         # through shells that mangle non-printable chars.
         s = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode("ascii")
+        # Fire once (the whole function is ``lru_cache``d), at the moment
+        # the first token is issued or verified. ``/healthz/deep`` already
+        # reports this as ``checks.auth.secret_pinned=false``, but an
+        # operator who never calls that endpoint would otherwise learn
+        # about it only when every session dies on the next restart.
+        logging.getLogger("silos.api").warning(
+            "SILOS_API_SECRET is unset: this process minted a random API "
+            "secret. Every token it issues becomes invalid the moment the "
+            "process restarts, and a second worker process will reject "
+            "them. Set SILOS_API_SECRET to a fixed value in any deployment "
+            "that outlives a single process (see /healthz/deep -> "
+            "checks.auth)."
+        )
     return s.encode("utf-8")
 
 

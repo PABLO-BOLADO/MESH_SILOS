@@ -28,6 +28,52 @@ installed package understated what it contained.
 
 ## [Unreleased]
 
+### 0.8.39
+
+**No tag.** Three findings from an audit-and-development pass: one stale
+open item, one inconsistent 429 contract, and one silent per-process
+secret. None changes a matching decision.
+
+**`docs/LOOSE_ENDS.md` carried a false open item.** The "Determinism:
+resolved in v0.7.6" section still claimed `weave.json`'s evidence order
+varied with the thread pool — the v0.8.22 defect, fixed since. Measured
+by running `silos verify` twice, under `PYTHONHASHSEED=1` and `=2`, and
+hashing every artefact: **11 of 12 are byte-identical, `weave.json`
+included.** The twelfth, `audit.jsonl`, differs by design (a wall-clock
+`ts` and an ephemeral Ed25519 key). The paragraph now states the
+measurement and names the gate that pins it
+(`tests/unit/test_reproducibility.py`, `tests/unit/test_hash_seed_independence.py`).
+The file says itself that a false open-items file is worse than none —
+this was one.
+
+**The two 429 surfaces disagreed on `Retry-After`.** The write-rate-limit
+middleware set the RFC-6585 header, but the `/auth/token` limiter raised
+a `SilosError` whose body carried `details.retry_after` while the header
+did not — on the brute-force surface, where a backoff hint matters most.
+`backend/app.py::_silos_error_handler` now derives the header from that
+same detail, so every 429 SILOS emits under any limiter answers the same
+way. Pinned by
+`tests/integration/test_rate_limit.py::TestF5SuccessFailureSplit::test_auth_429_carries_the_retry_after_header`.
+
+**An unpinned API secret was silent until it bit.** With
+`SILOS_API_SECRET` unset, `backend/auth.py::_secret()` mints a random
+secret for the process lifetime, so every token dies on restart and a
+second worker rejects the first's. `/healthz/deep` reported it, but only
+to an operator who polls that endpoint. The first resolution now logs a
+single actionable WARNING (the function is `lru_cache`d, so it fires
+once). Pinned by `tests/unit/test_api_secret_warning.py`, which drives a
+real interpreter because the once-per-process behaviour is the point.
+
+The DPIA citations that point into `backend/auth.py` and
+`backend/app.py` moved with the edits (`:91`→`:92`, `:625`→`:639`,
+`app.py:2343`→`:2358`), the `MANUAL` anchor in
+`tools/_gen_citation_table.py` moved with `ROLE_MATRIX`, and the
+committed anchor table in `tests/unit/test_compliance_claims.py` was
+regenerated — the citation watchdogs are what caught the shift, which is
+the behaviour they exist for. Version metadata (`pyproject.toml`,
+`silos_mesh/__init__.py`, `CITATION.cff`, the README's CLI line) moved to
+0.8.39 together.
+
 ### 0.8.38
 
 **No tag.** Two of the three audit findings this round were defects of

@@ -1,6 +1,6 @@
 # silos - Open items
 
-> What is **not** done, as of v0.8.35. Every item below was checked
+> What is **not** done, as of v0.8.38. Every item below was checked
 > against the code; nothing here is carried forward from a plan.
 > Sections titled "resolved in vX" are kept so the resolution and its
 > evidence stay on the record; they are not open items.
@@ -77,11 +77,20 @@ another. It is now opt-in: `--with-llm`, or `SILOS_LLM_ENABLED=1`,
 with `SILOS_LLM_DISABLED=1` as a kill switch that wins. Default off —
 silence is not consent.
 
-What is *still* non-deterministic: the order in which evidence
-records land in `weave.json`, because the workers run in a thread pool
-and `as_completed()` returns in completion order. The graph *content*
-is identical run to run, and `id_crosswalk.csv` is byte-identical;
-only the serialisation order of `weave.json` varies.
+**Corrected 2026-10-11 — the paragraph that used to sit here was stale
+and false.** It claimed `weave.json`'s evidence order still varied with
+the thread pool (`as_completed()` yielding in completion order). That
+was the v0.8.22 defect, and it is fixed: the emission order is now
+submission order, not completion order. Measured directly by running
+`silos verify` twice, under `PYTHONHASHSEED=1` and `=2`, and hashing
+every artefact: **11 of 12 are byte-identical, `weave.json` included.**
+The twelfth, `audit.jsonl`, differs by design — it carries a wall-clock
+`ts`, an ephemeral Ed25519 public key and the `prev` chain derived from
+both, so a run-unique signature is the point, not a bug. The claim is
+guarded in code, not merely believed:
+`tests/unit/test_reproducibility.py` pins byte-equality of the ten
+manifest artefacts and `tests/unit/test_hash_seed_independence.py` pins
+the float fix that made it hold across hash seeds.
 
 ### `LateralWorker` is not a two-hop traversal
 
@@ -166,7 +175,12 @@ their real drivers" below.
 * The rate limiter and the logout denylist live in process memory; a
   multi-worker deployment needs shared state for both.
 * The API secret defaults to a random per-process value, so every
-  restart invalidates every token. Set `SILOS_API_SECRET`.
+  restart invalidates every token. Set `SILOS_API_SECRET`. Since
+  v0.8.39 the first secret resolution logs a one-time WARNING when this
+  is the case (and `/healthz/deep` reports it as
+  `checks.auth.secret_pinned`), so the condition is no longer silent —
+  but the default itself is unchanged, and a single process still cannot
+  share sessions with a second one.
 * `backend/` is distributed as a top-level package — a namespace
   collision hazard in `site-packages`.
 

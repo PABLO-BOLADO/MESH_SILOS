@@ -256,6 +256,27 @@ class TestF5SuccessFailureSplit(RateLimitTestBase):
         os.environ["SILOS_AUTH_RATELIMIT_MAX"] = "2"
         self.assertEqual([self._login("WRONG").status_code for _ in range(4)], [401, 401, 429, 429])
 
+    def test_auth_429_carries_the_retry_after_header(self):
+        """RFC 6585: the auth 429 must carry ``Retry-After`` like the write one.
+
+        Before: the write-rate-limit middleware set the header itself, but
+        the ``/auth/token`` limiter raised a bare ``SilosError`` that only
+        carried ``details.retry_after`` in the JSON body. So the two 429
+        surfaces disagreed, and a client (or backoff library) that honours
+        the standard header got nothing from the brute-force limiter —
+        exactly the surface where it matters most. The header is now
+        derived once in the ``SilosError`` handler from the same detail.
+        """
+        os.environ["SILOS_AUTH_RATELIMIT_MAX"] = "2"
+        responses = [self._login("WRONG") for _ in range(3)]
+        self.assertEqual([r.status_code for r in responses], [401, 401, 429])
+        r = responses[-1]
+        self.assertIn("retry-after", {k.lower() for k in r.headers})
+        self.assertTrue(1 <= int(r.headers["retry-after"]) <= 60)
+        # The header and the body field must agree: both come from the
+        # same ``retry_after`` computation on the same request.
+        self.assertEqual(int(r.headers["retry-after"]), int(r.json()["details"]["retry_after"]))
+
 
 # ---------------------------------------------------------------------------
 # F5 — write endpoints must be limited.

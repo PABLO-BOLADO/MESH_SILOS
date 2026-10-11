@@ -151,8 +151,8 @@ VERIFIED_CONTROLS: dict[str, str] = {
     ),
     "backend_rbac": (
         "`VALID_ROLES = (steward, engineer, reviewer, auditor)` "
-        "(`backend/auth.py:91`) and the single-source role × endpoint matrix at "
-        "`backend/auth.py:625`, enforced by `require_role()` and regression-"
+        "(`backend/auth.py:92`) and the single-source role × endpoint matrix at "
+        "`backend/auth.py:639`, enforced by `require_role()` and regression-"
         "tested cell by cell. Applies to the **HTTP backend only** — the CLI "
         "has no authentication of any kind."
     ),
@@ -166,7 +166,7 @@ VERIFIED_CONTROLS: dict[str, str] = {
     "knowledge_framework": (
         "`FrameworkWorker` (`silos_mesh/matching/workers/framework_worker.py:42`) "
         "reads the analyst's draft written by `POST /api/intake/save` "
-        "(`backend/app.py:2343`), resolves the `entidades_criticas` / "
+        "(`backend/app.py:2358`), resolves the `entidades_criticas` / "
         "`identificadores_esperados` map "
         "(`silos_mesh/matching/workers/framework_worker.py:122`) and emits "
         "`FRAMEWORK_GUIDED` strong evidence "
@@ -205,7 +205,7 @@ NOT_IMPLEMENTED: dict[str, str] = {
     "rbac_on_cli": (
         "**RGPD Art. 32(1)(b) — required, not implemented for the CLI.** "
         "Role-based access control exists in the HTTP backend "
-        "(`backend/auth.py:91`, `:554`), but `silos weave`, "
+        "(`backend/auth.py:92`, `:568`), but `silos weave`, "
         "`silos verify` and `silos export` authenticate nobody and authorise "
         "nothing: anyone with filesystem access to a silo can run them."
     ),
@@ -1128,7 +1128,7 @@ def write_ens_readiness(
         "**Erasure on request**: not implemented — there is no `silos wipe` "
         "subcommand.",
         "**Access control on the CLI**: none. RBAC exists in the HTTP backend "
-        "(`backend/auth.py:91`), not in `silos weave` / `verify` / `export`.",
+        "(`backend/auth.py:92`), not in `silos weave` / `verify` / `export`.",
     ]
     body = f"""# ENS-media readiness — Spain
 

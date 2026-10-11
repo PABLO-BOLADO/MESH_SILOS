@@ -68,7 +68,7 @@ MANUAL: dict[tuple[str, str, int], str] = {
     ("payroll_exclusion", "silos_mesh/core.py", 295): "EXCLUSION",
     ("art9_blocking", "silos_mesh/core.py", 297): "SPECIAL",
     # The claim names ROLE_MATRIX; `EndpointPolicy` is only its type.
-    ("backend_rbac", "backend/auth.py", 625): "ROLE_MATRIX",
+    ("backend_rbac", "backend/auth.py", 639): "ROLE_MATRIX",
     # `payload` is a common word on a `def append` line; the method name
     # is what the claim is really pointing at.
     ("signed_audit_log", "silos_mesh/compliance/signed_audit_log.py", 100): "append",
