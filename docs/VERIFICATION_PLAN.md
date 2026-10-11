@@ -21,7 +21,7 @@ Northwind) + 5 datasets reales E2E, extras base/pdf/ocr/dev, SBOM, tag.
 ## 0. Infraestructura disponible (recon, 2026-10-11)
 
 | Recurso | Estado | Habilita |
-|---|---|---|
+| --- | --- | --- |
 | Docker 29.8.2 (WSL2, `desktop-linux`) | **funciona** (`docker run hello-world` OK) | §1, §2, §4, §5 |
 | Red saliente | sí (pypi 200, github 200) | descarga de datos, wheels |
 | `uv`, `git`, `node`, `npm`, `winget` | sí | build, frontend |
@@ -107,14 +107,20 @@ degrada con mensaje (ya probado).
 Lo único probado es opt-in / determinismo / degradación. **Nunca se ha
 ejecutado una inferencia.**
 
-- [ ] Instalar `llama-cpp-python` (intentar wheel precompilada;
-      `llama-cpp-python` CPU wheels existen en su índice).
-- [ ] Descargar un GGUF pequeño real (EuroLLM-1.7B o Qwen2.5-0.5B).
-- [ ] Correr el reasoner sobre un par real y comprobar: veredicto,
-      confianza, y que la inferencia queda **auditada** (hash + firma).
-- [ ] Confirmar determinismo del tie-breaker y el kill-switch
-      `SILOS_LLM_DISABLED=1`.
-- [ ] Si el toolchain no está disponible: **residual con el error literal**.
+- [x] Instalar `llama-cpp-python` (intentar wheel precompilada;
+      `llama-cpp-python` CPU wheels existen en su índice). **CERRADO:**
+      instalada la wheel CPU `0.3.36`.
+- [x] Descargar un GGUF pequeño real (EuroLLM-1.7B o Qwen2.5-0.5B).
+      **CERRADO:** `SILOS_EuroLLM-1.7B-Instruct.Q4_K_M.gguf` (996 MB).
+- [x] Correr el reasoner sobre un par real: veredicto `MATCH` 0.95, y la
+      inferencia queda **auditada** (registro firmado con `input_sha256`,
+      ruta del modelo real, confianza, `impact`).
+- [x] Determinismo del tie-breaker (temp 0: mismo par → mismo veredicto) y
+      el kill-switch `SILOS_LLM_DISABLED=1`.
+- [x] E2E `silos verify --with-llm`: **256 registros SEMANTIC**, 43 MATCH
+      (frente a 23 en modo reglas), 246 s. Todo en
+      `tools/_verify_llm_inference.py` (salida 0).
+- [ ] Si el toolchain no está disponible: residual (no aplica — funcionó).
 
 **Aceptación.** Una inferencia real produce un veredicto y una entrada de
 log firmada; `silos weave --with-llm` cambia el resultado de forma

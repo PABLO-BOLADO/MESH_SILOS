@@ -28,6 +28,24 @@ installed package understated what it contained.
 
 ## [Unreleased]
 
+### 0.8.47
+
+**No tag.** The local LLM is finally exercised for real — before this,
+everything about the reasoner was tested except running it.
+
+`llama-cpp-python` installed from its prebuilt CPU wheel, and the reasoner
+run against a real 996 MB GGUF: a verdict comes back (MATCH, 0.95) in 3 s,
+`reasoner.model` reports the file that was opened, two identical calls at
+temperature 0 agree, and **each call appends a signed entry** to
+`inference_log.jsonl` carrying the `input_sha256`, the model path, the
+confidence and the decision impact (EU AI Act / MASTER §2.8). The
+kill-switch `SILOS_LLM_DISABLED=1` yields a `DisabledReasoner` that never
+infers. End to end, `silos verify --with-llm` produced **256 SEMANTIC
+evidence records and 43 MATCH** against 23 in rules-only mode.
+
+New `tools/_verify_llm_inference.py` makes all of that repeatable, and
+reports MISSING (not pass) when the model or the binding is absent.
+
 ### 0.8.46
 
 **No tag.** The SQL connectors are verified against real Postgres and
