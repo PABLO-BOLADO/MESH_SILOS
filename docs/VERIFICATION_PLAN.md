@@ -22,11 +22,24 @@ Northwind) + 5 datasets reales E2E, extras base/pdf/ocr/dev, SBOM, tag.
 
 | Recurso | Estado | Habilita |
 | --- | --- | --- |
-| Docker 29.8.2 (WSL2, `desktop-linux`) | **funciona** (`docker run hello-world` OK) | §1, §2, §4, §5 |
+| Docker 29.8.2 (WSL2, `desktop-linux`) | **opcional** — se está desinstalando; el producto **no** lo requiere | §1, §2 (re-ejecución), §4, §5 |
 | Red saliente | sí (pypi 200, github 200) | descarga de datos, wheels |
 | `uv`, `git`, `node`, `npm`, `winget` | sí | build, frontend |
-| `psql`, `mysql`, `tesseract`, `gpg` | **no** | se cubren con contenedores (§1, §4) o residual |
-| `pg_ctl` local | no | Postgres se levanta en Docker |
+| `gpg` (GnuPG 2.4.9, el que trae Git) | **sí** (`C:\Program Files\Git\usr\bin\gpg.exe`) | §6 firma |
+| `tesseract` 5.4.0 | **sí** nativo (`C:\Program Files\Tesseract-OCR`) | §4 |
+| `psql` / `mysql` nativos | **no** | §1 se cerró con contenedores; re-ejecutar necesita un servidor |
+| `pg_ctl` local | no | Postgres se levantó en Docker para §1 |
+
+> **Docker se desacopla del proyecto (v0.8.51).** El producto **no**
+> requiere Docker en ninguna ruta: `pip install silos-mesh[all]` es la
+> entrega documentada, y `pyproject.toml`, `Makefile` y `tools/ci.py` no
+> contienen una sola referencia; ningún test lo invoca. `Dockerfile`,
+> `docker-compose.yml` y `frontend/Dockerfile` quedan como **conveniencia
+> opcional** de despliegue. La comprobación "el contenedor sirve la UI"
+> (§6) pasa a hacerse sobre el **artefacto instalado**:
+> `tools/_verify_wheel_install.py` construye el wheel, lo instala en un venv
+> aislado y **arranca el servidor ASGI del wheel** pidiendo `/` — prueba lo
+> mismo sin runtime de contenedores, y es la ruta de entrega real.
 
 ---
 
@@ -143,16 +156,24 @@ reproducible; sin el modelo, el weave es idéntico al modo reglas.
 
 ## 6. Contenedor, CI y publicación
 
-- [x] **`docker build`** de la imagen y **arranque**: `uvicorn backend.app:app`
-      responde en el contenedor (`/version`, `/healthz`). **CERRADO 2026-10-11:**
-      imagen construida (exit 0, test suite dentro verde) y **arrancada**;
-      `/version` 200 (`outbound_network_blocked: true`), `/healthz` 200,
-      **`/` → 200 con la UI (11.4 KB HTML)**. Requirió **dos arreglos reales**:
-      (a) el guard `build_ui.py --check` corría *antes* del `pip install` y
-      moría con `ModuleNotFoundError: fastapi`; (b) el `CMD` apuntaba a
-      `backend.app:app`, que sirve **solo la API** — la UI la monta
-      `silos_mesh.launcher`. Nuevo `silos_mesh/serve.py` monta la UI y expone
-      el mismo app; `CMD` y `docker-compose.yml` apuntan ahí.
+- [x] **El artefacto instalado sirve el producto** (sustituye a la
+      comprobación de contenedor, ya desacoplada). **CERRADO 2026-10-11:**
+      `tools/_verify_wheel_install.py` construye wheel + sdist, los instala
+      en un venv aislado (sin el árbol, sin `PYTHONPATH`), compara la carga
+      UI del wheel byte a byte con el export stageado, y **arranca el
+      servidor ASGI del wheel** (`uvicorn silos_mesh.serve:app`):
+      `/healthz` → 200 `ok`, `/version` → 200 con la versión declarada y
+      `outbound_network_blocked: true`, y **`/` → 200 con la UI (HTML, no
+      404)**. Ningún camino del producto necesita Docker.
+- [x] **`docker build`** (opcional) de la imagen y **arranque** — histórico
+      2026-10-11, antes de desacoplarlo: imagen construida (exit 0, suite
+      dentro verde) y arrancada; requirió **dos arreglos reales** (a) el guard
+      `build_ui.py --check` corría *antes* del `pip install` y moría con
+      `ModuleNotFoundError: fastapi`; (b) el `CMD` apuntaba a
+      `backend.app:app`, que sirve **solo la API**. Nuevo `silos_mesh/serve.py`
+      monta la UI y expone el mismo app; `CMD`, `docker-compose.yml` y el
+      verificador clean-room apuntan ahí. Se mantiene como conveniencia
+      opcional, no como requisito.
 - [x] **CI en Linux real**: `tools/ci.py all` dentro de un contenedor
       `python:3.12`. **CUBIERTO INDIRECTAMENTE:** el `docker build` corre
       `scripts/run_tests.py` (la suite completa) en `python:3.11-slim` y

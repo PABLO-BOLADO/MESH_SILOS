@@ -1,3 +1,7 @@
+# OPTIONAL. Docker Compose is a convenience for a local demo stack; the
+# product runs from `pip install silos-mesh[all]` with no container
+# runtime. Decoupled from the project in v0.8.51.
+#
 # The top-level `version:` key was removed: Compose v2 ignores it and
 # warns on every invocation.
 

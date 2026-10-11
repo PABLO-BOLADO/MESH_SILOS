@@ -328,6 +328,16 @@ float rounding in `silos_mesh/core.py` remains as a second line of defence.
 >   real SQLite connector, decoy table asserted intact.
 > * **Reproducibility re-checked**: 11/12 artefacts byte-identical, only
 >   `audit.jsonl` differs, by design.
+> * **Docker is no longer in the verification path (v0.8.51).** The host
+>   is uninstalling Docker Desktop, so the "the container serves the UI"
+>   check moved to the artefact that actually ships.
+>   `tools/_verify_wheel_install.py` now boots the **installed wheel's**
+>   ASGI server and asks for `/`; the run below (wheel 1410 KB) is green
+>   including `/healthz` 200 `ok`, `/version` 200 with the declared version
+>   and `outbound_network_blocked: true`, and `/` → 200 with the UI.
+>   `Dockerfile` / `docker-compose.yml` stay as **optional** deployment
+>   conveniences, each with a header that says so; the product has no
+>   container dependency to remove.
 >
 > Still owed, unchanged: the Parquet round-trip `PermissionError` (the
 > refuted-mapping theory stands; still unexplained), MSSQL/Oracle

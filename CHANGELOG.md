@@ -28,6 +28,38 @@ installed package understated what it contained.
 
 ## [Unreleased]
 
+### 0.8.51
+
+**No tag.** Docker is decoupled from the project. The product never
+required it — `pip install silos-mesh[all]` is the documented install,
+and `pyproject.toml`, `Makefile` and `tools/ci.py` contain no reference to
+a container runtime; no test invokes one. But §6 of the verification plan
+did: the only thing that booted the ASGI app and asked for `/` was
+`docker build`, and the author is uninstalling Docker Desktop, so that
+check would have gone dead the moment the engine was gone.
+
+The replacement proves the same property against the artefact that
+actually ships. `tools/_verify_wheel_install.py` already built the wheel,
+installed it into an isolated venv with no `PYTHONPATH` and no repo on the
+path, and compared the wheel's UI payload to the staged export byte for
+byte; it now also **starts the installed wheel's ASGI server**
+(`uvicorn silos_mesh.serve:app`) and asserts `/healthz` → 200 `ok`,
+`/version` → 200 with the declared version and
+`outbound_network_blocked: true`, and `/` → 200 with the UI. That is the
+container check without a container, on the delivery path the README
+documents, and it runs on any machine with Python.
+
+`Dockerfile`, `docker-compose.yml` and `frontend/Dockerfile` remain, with
+a header that states plainly they are **optional**; a wheel or an sdist is
+the product. `docs/VERIFICATION_PLAN.md` §0 and §6 and the README reflect
+the change.
+
+Verified: `python tools/_verify_wheel_install.py` → every check OK,
+including the new HTTP block (`/healthz` 200 `ok`, `/version` 200,
+`/ serves the UI` 200, on the 1410 KB wheel); README guards
+(`tests/unit/test_readme_truth.py`, `tools/_verify_readme.py`) green.
+Version 0.8.50 -> 0.8.51.
+
 ### 0.8.50
 
 **No tag.** Closes §7 of `docs/VERIFICATION_PLAN.md`, the depth half: a

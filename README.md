@@ -138,7 +138,7 @@ run in a fresh virtualenv with nothing from this repository on the path
 
 | | exit | what you see |
 | --- | --- | --- |
-| CLI importable and versioned | **0** | `silos_mesh 0.8.50` |
+| CLI importable and versioned | **0** | `silos_mesh 0.8.51` |
 | air-gap holds | **0** | `[air-gap] OK — silos refused the network call.` |
 | maps a local silo end to end | **0** | `[verify] promotion counts: {'NO': 335, 'MATCH': 23, 'CANDIDATE_LIKELY': 5}` |
 | Snowflake silo | 1 | `snowflake-connector-python is required … Install with uv pip install snowflake-connector-python.` |
@@ -394,10 +394,15 @@ python tools/_verify_ocr.py            # local OCR reads a bitmap and redacts PI
 python tools/gen_sbom.py > sbom.json   # SBOM derived from pyproject (never stale)
 ```
 
-The last five need external resources (Docker for the DB engines, a GGUF
-model + `llama-cpp-python` for the LLM, Tesseract for OCR); each reports
+Some of these need external resources (a reachable Postgres/MySQL server —
+any server works, a container is only one way to get one; a GGUF model +
+`llama-cpp-python` for the LLM; Tesseract for OCR); each reports
 **MISSING** with the exact hint rather than passing when its resource is
-absent. `make sbom` wraps the SBOM generator.
+absent. **Docker is not required** — by the product or by any check here:
+`pip install silos-mesh[all]` is the whole install, and
+`tools/_verify_wheel_install.py` proves the built wheel boots the ASGI
+server and serves the UI with no container runtime. `make sbom` wraps the
+SBOM generator.
 
 See [`docs/RUNBOOK.md`](docs/RUNBOOK.md) for deployment and
 diagnostics, [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the

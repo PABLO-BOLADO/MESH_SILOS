@@ -1,5 +1,14 @@
 # SILOS — Dockerfile for production deployment.
 #
+# OPTIONAL. The product does not require Docker: `pip install
+# silos-mesh[all]` is the documented install and a container is one
+# packaging option among several. Docker was decoupled from the project in
+# v0.8.51 — nothing in `pyproject.toml`, `Makefile` or `tools/ci.py`
+# references it, and the "the shipped artefact serves the UI" check runs
+# against the installed wheel (`tools/_verify_wheel_install.py`), not a
+# container. Keep this file if you deploy to a registry; ignore it if you
+# run from a wheel.
+#
 # Multi-stage build:
 #   1. ``builder`` installs the Python dependencies and the FastAPI app.
 #   2. ``runtime`` is a slim image with only what the orchestrator needs.

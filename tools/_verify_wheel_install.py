@@ -26,6 +26,12 @@ What it exercises, and why each one is here:
 * **``uninstall`` leaves nothing.** ``--dry-run`` must delete nothing and
   ``--yes`` must leave an empty directory. ``pip uninstall`` then has to
   remove both the package and the console script.
+* **The installed wheel serves the product over HTTP.** The container
+  check this replaces was the only thing that booted the ASGI app and
+  asked for `/`; the README's delivery path is a ``pip install``, so
+  booting the wheel and asking for `/` proves the same property on any
+  host with Python and **no container runtime**. Docker is an optional
+  convenience, not a requirement of the product.
 * **The sdist is usable.** Building from source is a different code path
   from installing a wheel; both are shipped, so both are proven.
 
@@ -42,12 +48,17 @@ Run:  python tools/_verify_wheel_install.py
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
+import time
+import urllib.error
+import urllib.request
 import venv
 import zipfile
 from pathlib import Path
@@ -130,6 +141,35 @@ def _find_console(venv_dir: Path) -> Path:
             if cand.exists():
                 return cand
     return venv_dir / "Scripts" / "silos_mesh"
+
+
+def _free_port() -> int:
+    """An ephemeral localhost port. Released on return, so bind it fast."""
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
+def _http_get(url: str, timeout: float = 5.0) -> tuple[int | None, bytes]:
+    """GET ``url``; return (status, body), or (None, b"") if unreachable."""
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as r:
+            return r.status, r.read()
+    except urllib.error.HTTPError as exc:  # a real status, not a crash
+        return exc.code, exc.read()
+    except Exception:
+        return None, b""
+
+
+def _wait_ready(port: int, deadline: float = 60.0) -> bool:
+    """Poll ``/healthz`` until the server answers or the deadline passes."""
+    end = time.monotonic() + deadline
+    while time.monotonic() < end:
+        status, _ = _http_get(f"http://127.0.0.1:{port}/healthz", timeout=2.0)
+        if status == 200:
+            return True
+        time.sleep(0.3)
+    return False
 
 
 def main() -> int:
@@ -224,6 +264,55 @@ def main() -> int:
     ui_count = int(lines[-1]) if lines and lines[-1].strip().isdigit() else 0
     check("the installed package serves the UI (static dir + files)",
           rc == 0 and "site-packages" in out and ui_count > 0, out + err)
+
+    # --- the ASGI app must serve the product from the INSTALLED wheel.
+    #     This is the container check without a container runtime: the
+    #     README's delivery path is `pip install`, so booting the wheel and
+    #     asking for `/` proves what `docker build` used to be the only
+    #     thing that proved.
+    print("\n=== HTTP: the installed wheel serves the product ===\n")
+    port = _free_port()
+    server = subprocess.Popen(
+        [str(py), "-m", "uvicorn", "silos_mesh.serve:app",
+         "--host", "127.0.0.1", "--port", str(port), "--log-level", "warning"],
+        cwd=str(neutral), env=clean_env,
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+    )
+    try:
+        if check("the ASGI app boots from the installed wheel (uvicorn)",
+                 _wait_ready(port),
+                 "uvicorn never answered /healthz within 60s"):
+            status, body = _http_get(f"http://127.0.0.1:{port}/healthz")
+            check("/healthz -> 200 'ok'", status == 200 and body.strip() == b"ok",
+                  f"status={status} body={body[:80]!r}")
+
+            status, body = _http_get(f"http://127.0.0.1:{port}/version")
+            payload: dict = {}
+            try:
+                parsed = json.loads(body.decode("utf-8", "replace"))
+                if isinstance(parsed, dict):
+                    payload = parsed
+            except Exception:
+                pass
+            check("/version -> 200 and names the declared version",
+                  status == 200 and declared is not None
+                  and payload.get("version") == declared.group(1),
+                  f"status={status} body={body[:160]!r}")
+            check("/version reports the air-gap is enforced",
+                  payload.get("outbound_network_blocked") is True,
+                  f"body={body[:160]!r}")
+
+            status, body = _http_get(f"http://127.0.0.1:{port}/")
+            check("/ serves the UI (200 HTML, not 404)",
+                  status == 200 and b"<" in body and len(body) > 1000,
+                  f"status={status} bytes={len(body)}")
+    finally:
+        server.terminate()
+        try:
+            server.wait(timeout=15)
+        except subprocess.TimeoutExpired:
+            server.kill()
+            server.wait(timeout=5)
 
     # --- air-gap must hold from the installed console script.
     rc, out, err = run([str(console), "check-air-gap"], cwd=str(neutral), env=clean_env)

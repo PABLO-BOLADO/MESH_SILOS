@@ -133,7 +133,7 @@ evidencia adjunta.
 - [ ] Ensayo **TestPyPI** (trusted publishing) → instalación limpia desde ahí → smoke → `uninstall`.
 - [ ] SBOM regenerable (`tools/gen_sbom.py`) y firma (`tools/sign_release.py`) probadas.
 - [ ] Tag `vX.Y.Z` + `RELEASE_NOTES_X.Y.Z.md` + release en GitHub coherentes con el CHANGELOG.
-- [ ] Imagen Docker construida y arrancada una vez (`uvicorn backend.app:app` responde) — o residual escrito si el engine no arranca en este host.
+- [x] **El artefacto instalado sirve el producto**: `tools/_verify_wheel_install.py` construye wheel+sdist, los instala en un venv aislado y arranca el servidor ASGI del wheel (`/`, `/version`, `/healthz`). **Docker es opcional** (construido y arrancado una vez, luego desacoplado): el producto no lo requiere.
 - [ ] **Workflow de GitHub Actions ejecutado al menos una vez en un runner Linux real**.
 
 ### D6 — Optimización con números
