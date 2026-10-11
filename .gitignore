@@ -27,6 +27,10 @@ models/
 *.gguf
 *.bin
 
+# Real-data E2E inputs (public datasets + DB schemas downloaded for
+# tools/verification). Large and non-redistributable — never commit.
+/datasets/
+
 # User data — never commit
 fixtures_local/
 data/

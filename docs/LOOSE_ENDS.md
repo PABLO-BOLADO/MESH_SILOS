@@ -162,6 +162,42 @@ drivers. What remains untested is the part that needs a server — no
 *reads* are untested. See "The cloud connectors are exercised against
 their real drivers" below.
 
+### Real-world identifiers are refused, not quoted — found with public data
+
+A measured end-to-end run over three real sources (the Chinook and
+Northwind SQLite schemas, 1 MB and 24.7 MB, plus a public CSV) completed
+cleanly: `init → silo add ×3 → weave → export --emit all → map`, with the
+air-gap guard installed. The numbers and artefacts are in the CHANGELOG
+under 0.8.40.
+
+It also surfaced a real defect the synthetic fixture never could.
+Northwind ships a table called `Order Details` — a space in the name — and
+the SQLite connector **refuses it**:
+
+    sqlite silo 'northwind': skipping table 'Order Details' — Refusing
+    table name 'Order Details'; must be alphanumeric/_
+
+`silos_mesh/connectors/sqlite_connector.py::_validate_identifier` rejects
+any identifier that is not `[A-Za-z0-9_]`, and its docstring justifies
+that with "a legitimate business table essentially never needs a quote,
+space or punctuation in its name". Northwind is a canonical schema and its
+table is exactly that, so the premise is false — and the effect is the one
+the docstring says must not happen: data the operator connected is
+silently skipped (a line in the log, not an error, and the silo still
+registers its other 12 tables).
+
+The safe fix is to **quote, not refuse**. SQLite cannot bind an identifier
+as a parameter, but it does define identifier quoting — wrap in `"`,
+escape an embedded `"` as `""` — which makes `Order Details`, `inj"` and
+`a; DROP TABLE x` all inert. That is a change to a security control
+(`_validate_identifier`, v0.6.1); it is duplicated in `cloud.py` and
+reached from `sqlalchemy_connector`; and
+`tests/unit/test_connectors.py::test_rejects_sql_injection_in_asset_name`
+asserts the current *mechanism* (`ValueError`) rather than the property
+(the injected `DROP` does not execute). So it is filed here with the repro
+and the plan rather than half-done: a partial fix in SQLite alone would
+leave the connectors disagreeing about the same identifier.
+
 ### Performance
 
 * The LLM tie-breaker costs 3–60 s per inference on CPU with the 1.7B

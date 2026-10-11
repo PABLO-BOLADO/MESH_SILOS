@@ -63,6 +63,20 @@ the fix is confined to the test's *housekeeping*: a retry-on-
 `PermissionError` unlink. No assertion changed, so a real handle leak
 would still fail. `docs/LOOSE_ENDS.md` carries the measurement.
 
+**A real-data end-to-end run passed, and found one limitation.** Three
+real sources — the Chinook (1 MB) and Northwind (24.7 MB) SQLite schemas
+and a public CSV — went through `init → silo add ×3 → weave → export
+--emit all → map` with the air-gap guard installed: **9320 candidate
+pairs, 149 MATCH, 552 promoted** (8768 non-promoted withheld by the
+compliance filter — every row of `id_crosswalk.csv` is MATCH or
+CANDIDATE_LIKELY), with sql/dbt/cypher and `map.html` written and the
+weave taking 4 s. `uninstall --yes` removed the generated `out/`
+(10.2 MB) and left the operator's inputs untouched. The run also surfaced
+that a table whose name contains a space is refused rather than quoted
+(Northwind's `Order Details` is skipped); the safe fix spans three
+connectors and a security control, so it is filed in `docs/LOOSE_ENDS.md`
+with the repro and the plan.
+
 ### 0.8.39
 
 **No tag.** Three findings from an audit-and-development pass: one stale
