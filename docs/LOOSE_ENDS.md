@@ -388,7 +388,23 @@ float rounding in `silos_mesh/core.py` remains as a second line of defence.
   Starting point for the next reader: three explanations already ruled
   out, and the remaining candidate is environmental contention on the
   temp directory rather than a defect in `test_outputs.py`.
+  **Reproduced off 3.11, 2026-10-11 — the reading holds.** It fired on
+  **3.14** while a heavy ``%TEMP%`` workload was in flight (a wheel build
+  and two throwaway virtualenvs), with the same
+  ``PermissionError [WinError 32]`` from the ``finally: out.unlink()``,
+  and passed in isolation immediately after. That is the first time the
+  flake has been seen on an interpreter other than 3.11, and it is
+  consistent with the "machine load / temp-directory contention"
+  candidate rather than with anything about 3.11. The exporter was
+  checked at the same time: ``write_crosswalk_parquet`` hands the path to
+  ``pq.write_table``, which owns and closes the file, so the writer leaks
+  no handle and this is not a product defect.
 
+  The tests' *housekeeping* now retries the unlink on ``PermissionError``
+  (``tests/unit/test_outputs.py::_unlink_with_retry``). No assertion
+  changed: a genuine handle leak would still fail, since 40 tries over
+  ~2 s outlast any antivirus scanner. This is a remedy for the measured
+  cause, not for the refuted mmap theory the section above rejects.
 * **`docker build` has now been executed**, and the first run found two
   defects that reading the Dockerfile could not have found.
   * `backend/` was never copied into the builder stage, so `pip install .`

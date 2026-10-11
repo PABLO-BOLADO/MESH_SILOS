@@ -112,9 +112,14 @@ python tools/_verify_wheel_install.py # the built wheel imports and runs outside
 `frontend/out/`. If you have not run `make frontend` (or the build is older
 than the checked-in hashes) it exits 1 and tells you to regenerate with
 `python tools/csp_hashes.py --out-dir frontend/out --write backend/csp_hashes.json`.
-That is the gate working, not a defect. `_verify_wheel_install.py` needs `pip`
-in the driving interpreter — a `uv`-created `.venv` has none, and it fails
-with `No module named pip`; run it from an interpreter that has pip.
+That is the gate working, not a defect. `_verify_wheel_install.py` drives the
+whole lifecycle — build (wheel **and** sdist) → isolated install → acceptance
+→ `uninstall` → `pip uninstall` — and compares the wheel's UI payload to the
+staged export byte for byte. It builds with `uv build` when `uv` is on
+`PATH` (so it runs happily from a `uv`-created `.venv`, which has no `pip`),
+and falls back to `python -m build` then `pip wheel`, which do need `build`/
+`pip` in the driving interpreter. It is slower than it used to be because it
+now also proves the sdist installs and that removal leaves nothing behind.
 
 `tools/ci.py` runs them in the same order it releases in. If you change the CSP
 policy, the frontend build, the audit format or the packaging, run all four —

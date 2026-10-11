@@ -68,7 +68,7 @@ Todo lo de esta tabla se midió **ejecutando**. Si un número no cuadra en
 esta máquina, primero investiga por qué, después sigue.
 
 | Hecho | Valor / cómo se comprueba |
-|---|---|
+| --- | --- |
 | Repo | `C:\Users\josep\OneDrive\Escritorio\SILOS_MESH` — la raíz **es** el git repo |
 | Remoto / rama | `PABLO-BOLADO/SILOS_MESH` (privado), `main` |
 | Interprete | `.venv\Scripts\python.exe` (uv, Python 3.14.6) |
@@ -101,20 +101,24 @@ bucle termina cuando **todas** estas casillas están en verde, con su
 evidencia adjunta.
 
 ### D1 — Corrección
+
 - [ ] Suite completa verde en **3.11, 3.12, 3.13 y 3.14** (`tools/_verify_all_pythons.py` o equivalente), 0 fallos.
 - [ ] El *flake* de 3.11 (`test_outputs.py::TestParquetExport::test_round_trip`) **cerrado con causa o acotado con repro medible** — no vuelto a archivar como "no reproducido".
 - [ ] `ruff check .` limpio.
 
 ### D2 — Datos reales (no solo el fixture sintético)
+
 - [ ] Un E2E completo contra **≥3 datasets públicos reales** y **≥2 esquemas de BD reales** descargados de fuentes abiertas (ver §5.B), desde `init` hasta `uninstall`.
 - [ ] El run corre con la red **bloqueada** tras la descarga (air-gap ON): `check-air-gap` verde y 0 sockets.
 - [ ] Cada connector de mercado (`csv/tsv/json/sqlite/parquet/xlsx`, SQL, Snowflake, BigQuery, Databricks) **ejercitado contra un origen real o su driver real**, y su modo "driver ausente" degrada con mensaje claro.
 
 ### D3 — Plugins / extras
+
 - [ ] Matriz `dependencies` + `cloud` + `llm` + `train` + `pdf` + `ocr` + `all` + `dev`: **instalada y ejercitada cada una** en un venv limpio, y su degradación sin ella probada (ver §5.C).
 - [ ] `pip install silos-mesh[all]` funciona en limpio y **no promete lo que no puede** (llm, train y ocr fuera de `all`, por motivos escritos).
 
 ### D4 — Ciclo de vida completo (descarga · prueba · desinstalación)
+
 - [ ] Construir wheel **+ sdist**, y probarlo en un entorno que **no vea el árbol** (sin `PYTHONPATH`, sin repo) — `MATCH` exacto con el export *stageado* y **vigencia** comprobada (ver §5.E).
 - [ ] Consola `silos_mesh --version` = versión de `pyproject`.
 - [ ] Flujo completo por consola: `fixtures → inspect → weave → export → map → verify`, todo exit 0.
@@ -122,6 +126,7 @@ evidencia adjunta.
 - [ ] `pip uninstall silos-mesh` tras `silos uninstall` no deja nada relevante.
 
 ### D5 — Publicación
+
 - [ ] `python tools/_verify_publication.py` → **COMPLETE AND COHERENT** (contactos reales en `SECURITY.md` / `CITATION.cff`, sin `example.invalid`).
 - [ ] `python -m build` + `twine check dist/*` limpio; wheel sin fugas (ni `.gguf`, ni `node_modules`, ni `.venv`, ni claves).
 - [ ] Ensayo **TestPyPI** (trusted publishing) → instalación limpia desde ahí → smoke → `uninstall`.
@@ -131,10 +136,12 @@ evidencia adjunta.
 - [ ] **Workflow de GitHub Actions ejecutado al menos una vez en un runner Linux real**.
 
 ### D6 — Optimización con números
+
 - [ ] Perfil de `weave` (tiempo y memoria) con un dataset grande; cuellos identificados y **medidos antes/después** (ver §5.D). Nada "optimizado" sin antes-y-después.
 - [ ] Arranque de la API y tamaño del wheel dentro de presupuestos escritos.
 
 ### D7 — Documentación para público
+
 - [ ] Capa de entrada en el README: qué es, cómo se instala, **qué NO hace**, contacto y licencia arriba.
 - [ ] `docs/LOOSE_ENDS.md` sin afirmaciones falsas (un open-item falso es peor que ninguno).
 - [ ] Los watchdogs de drift en verde: `test_readme_truth.py`, `test_compliance_citations_wide.py`, `test_role_matrix.py`.
@@ -180,6 +187,7 @@ Repite este ciclo. **Una vuelta = un commit verde.**
 **Prioridad entre frentes** (de más a menos urgente): A → E → B → C → D5 → D6 → D7 → G.
 
 **Criterio de parada del bucle:**
+
 - (a) §3 completa en verde con evidencia, **y**
 - (b) **3 vueltas consecutivas sin hallazgos nuevos** en el paso 1, **y**
 - (c) `git status` limpio, `main` == `origin/main` (o divergencia explicada).
@@ -195,7 +203,9 @@ un verde falso la invalida.
 ## 5. Frentes de trabajo (el menú "atacar todo")
 
 ### A. Residuales abiertos (`docs/LOOSE_ENDS.md`)
+
 Cierra o acota con repro medible. Candidatos reales hoy:
+
 - `LateralWorker` **no es un traversal a dos saltos** — o se implementa
   exponiendo el grafo al `evidence()` (cambio de protocolo) o se deja
   escrito por qué no, con el coste de promoción medido.
@@ -214,6 +224,7 @@ Cierra o acota con repro medible. Candidatos reales hoy:
   `test_reproducibility.py`).
 
 ### B. Datos reales (descarga → air-gap → E2E)
+
 1. **Descarga (fuera del air-gap, una vez):** datasets públicos abiertos
    (p. ej. EU open data / data.europa.eu, datos.gob.es, US data.gov,
    `nyc-taxi`/`openflights`/`chinook`) **y** esquemas de BD reales
@@ -229,8 +240,10 @@ Cierra o acota con repro medible. Candidatos reales hoy:
    forma** de datos reales — es útil, pero **no cuenta como dato real**.
 
 ### C. Matriz de plugins / extras
+
 Para **cada** extra, en venv limpio:
 `cloud` · `llm` · `train` · `pdf` · `ocr` · `all` · `dev` (+ `dependencies`).
+
 - Instalar y **ejercitar** el que pueda (p. ej. `pdf`: extraer de un PDF
   real; `cloud`: mapeo DSN→kwargs con driver real; `llm`: inferencia con
   GGUF si hay toolchain).
@@ -240,6 +253,7 @@ Para **cada** extra, en venv limpio:
   sigue siendo verdad (medido, no copiado).
 
 ### D. Optimización (con antes/después)
+
 - `python tools/_profile_weave.py` y `tools/bench_reasoner.py` /
   `tools/bench_slm.py` sobre un dataset **grande**.
 - Presupuestos a batir, escritos de antemano: tiempo de `weave` por 10k
@@ -248,6 +262,7 @@ Para **cada** extra, en venv limpio:
 - Optimizar **solo** lo que el perfil señale, y **medir antes y después**.
 
 ### E. Ciclo de vida end-to-end (descarga · prueba · desinstalación)
+
 1. `python -m build` → wheel + sdist. `twine check`.
 2. **Selector de wheel por vigencia**, no solo por nombre/versión:
    comparar el contenido del wheel contra el export *stageado* (hay un
@@ -262,6 +277,7 @@ Para **cada** extra, en venv limpio:
    más allá de lo que pip registre.
 
 ### F. Publicación
+
 - Metadatos coherentes (`_verify_publication.py`), `LICENSE` con EUPL-1.2
   completo, contactos reales.
 - `python -m build`, `twine check`, ensayo **TestPyPI** end-to-end.
@@ -270,6 +286,7 @@ Para **cada** extra, en venv limpio:
 - Imagen Docker y workflow de Actions **ejecutados de verdad**.
 
 ### G. Frontend / UX / accesibilidad
+
 - `npm ci && npm run build` (fuera de OneDrive) → `python scripts/build_ui.py
   --stage-only` (regenera `backend/csp_hashes.json` — es normal verlo cambiar).
 - `tools/_verify_csp.py` verde en las 10 rutas.
@@ -277,6 +294,7 @@ Para **cada** extra, en venv limpio:
   pantalla disponible, verificarla escuchándola y anotarlo.
 
 ### H. Documentación para público
+
 - README de entrada (qué es / instalar / qué **no** hace / contacto / licencia).
 - `RUNBOOK.md`, `FAQS`, `USER_GUIDE` sin cifras caducas.
 
@@ -356,6 +374,7 @@ git status; git log --oneline -5
 ```
 
 **Trampas conocidas (no las redisputes, resuélvelas):**
+
 - **Citas DPIA `fichero:línea`.** Editar `backend/app.py` o `backend/auth.py`
   **desplaza** las líneas citadas y rompe `test_compliance_claims.py` y
   `test_compliance_citations_wide.py`. Actualiza: (1) el texto en

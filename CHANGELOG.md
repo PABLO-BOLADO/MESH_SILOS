@@ -28,6 +28,41 @@ installed package understated what it contained.
 
 ## [Unreleased]
 
+### 0.8.40
+
+**No tag.** Two verification items closed: the release lifecycle gate now
+proves the whole download → install → accept → uninstall path, and the
+long-standing `test_outputs.py` flake was reproduced off 3.11 and given a
+cause.
+
+**`tools/_verify_wheel_install.py` could not go green.** Its import check
+ran `print(silos.__file__)` after the package was renamed to
+`silos_mesh`; `silos` was never imported, so the check raised `NameError`
+and could only ever be red — a release gate people stop running, which is
+as bad as one that cannot go red. It now drives the full lifecycle:
+build **wheel and sdist**, install into an isolated venv, resolve the
+console script (*after* the install, not before), prove the wheel ships
+the UI (112 files resolved from site-packages), refuse the network
+(`check-air-gap`), run `verify`, then `uninstall --dry-run` (deletes
+nothing) → `uninstall --yes` (residue == 0) → `pip uninstall` (package
+and console script gone), and finally install and `verify` the sdist. It
+also compares the wheel's UI payload to the staged export **byte for
+byte**, not by file count. `uv build` is preferred (it runs from a
+`uv`-created venv, which has no `pip`; `UV_LINK_MODE=copy` survives the
+OneDrive hardlink refusal), so the CONTRIBUTING note that claimed the tool
+fails without `pip` is corrected. Measured green end to end:
+`THE INSTALLED PACKAGE WORKS, SHIPS THE UI, AND REMOVES CLEANLY`.
+
+**The `test_outputs.py` flake is not a 3.11 bug.** It reproduced on
+**3.14** while a heavy `%TEMP%` workload was in flight, with
+`PermissionError [WinError 32]` from the `finally: out.unlink()` — the
+first time it has been seen off 3.11, and it confirms the residual's own
+best-supported reading (temp-directory contention, not a defect in the
+test). The exporter leaks no handle (`pq.write_table` owns the file), so
+the fix is confined to the test's *housekeeping*: a retry-on-
+`PermissionError` unlink. No assertion changed, so a real handle leak
+would still fail. `docs/LOOSE_ENDS.md` carries the measurement.
+
 ### 0.8.39
 
 **No tag.** Three findings from an audit-and-development pass: one stale

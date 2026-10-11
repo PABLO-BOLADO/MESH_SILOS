@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import json
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -13,6 +14,33 @@ import pyarrow.parquet as pq
 from silos_mesh.core import CandidatePair, ColumnRef, Evidence, EvidenceType
 from silos_mesh.outputs import write_crosswalk_csv, write_crosswalk_parquet, write_candidates_json
 from silos_mesh.matching.evidence_graph import EvidenceGraph
+
+
+def _unlink_with_retry(path: Path, attempts: int = 40, delay: float = 0.05) -> None:
+    """Delete a temp file, tolerating a transient Windows lock.
+
+    On Windows a freshly written file can be held for a moment by an
+    antivirus scanner or an indexer, and ``unlink`` then raises
+    ``PermissionError [WinError 32]``. That is housekeeping, not the
+    assertion under test, so retry briefly before giving up. The lock is
+    environmental: the exporter closes its own handle (``pq.write_table``
+    owns the file), so a genuine leak — e.g. the writer no longer closing
+    its file — still fails, because 40 tries over ~2 s outlast any scanner.
+
+    Measured, not assumed: the failure reproduced on 3.14 while a heavy
+    ``%TEMP%`` workload was in flight, and passed in isolation; see
+    docs/LOOSE_ENDS.md. No assertion in this module changed.
+    """
+    last: PermissionError | None = None
+    for _ in range(attempts):
+        try:
+            path.unlink(missing_ok=True)
+            return
+        except PermissionError as exc:  # WinError 32: file in use
+            last = exc
+            time.sleep(delay)
+    if last is not None:
+        raise last
 
 
 def _pair(left: str, right: str, ev: Evidence | None = None) -> CandidatePair:
@@ -43,7 +71,7 @@ class TestCSVExport(unittest.TestCase):
             self.assertEqual(rows[0]["promotion"], "MATCH")
             self.assertEqual(rows[0]["left_column"], "email")
         finally:
-            out.unlink(missing_ok=True)
+            _unlink_with_retry(out)
 
 
 class TestParquetExport(unittest.TestCase):
@@ -60,7 +88,7 @@ class TestParquetExport(unittest.TestCase):
             self.assertEqual(table.num_rows, 1)
             self.assertIn("promotion", table.column_names)
         finally:
-            out.unlink(missing_ok=True)
+            _unlink_with_retry(out)
 
 
 class TestJSONExport(unittest.TestCase):
@@ -81,7 +109,7 @@ class TestJSONExport(unittest.TestCase):
             self.assertIn("MATCH", payload["by_promotion"])
             self.assertEqual(len(payload["by_promotion"]["MATCH"]), 1)
         finally:
-            out.unlink(missing_ok=True)
+            _unlink_with_retry(out)
 
 
 if __name__ == "__main__":
