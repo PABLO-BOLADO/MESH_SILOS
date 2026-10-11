@@ -350,6 +350,13 @@ float rounding in `silos_mesh/core.py` remains as a second line of defence.
 >   run exposed a host fact worth recording: this machine's `%TEMP%` is
 >   cleaned aggressively, which deleted the gate's venv mid-run. The gate
 >   now honours `SILOS_VERIFY_WORKDIR` to pin its scratch dir.
+> * **Concurrency proved, not assumed (v0.8.54).**
+>   `tests/unit/test_concurrency_limits.py` races 32 threads on a barrier
+>   through the rate limiter and the revocation denylist - both in-memory,
+>   single-process by design and documented as such - and asserts the
+>   invariants a lost update would break. The assertion was itself proved
+>   falsifiable: a non-atomic limiter admits 32 where the atomic one admits
+>   5.
 >
 > Still owed, unchanged: the Parquet round-trip `PermissionError` (the
 > refuted-mapping theory stands; still unexplained), MSSQL/Oracle

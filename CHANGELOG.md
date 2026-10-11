@@ -28,6 +28,31 @@ installed package understated what it contained.
 
 ## [Unreleased]
 
+### 0.8.54
+
+**No tag.** §7's concurrency item: the in-memory rate limiter and the
+revocation denylist, raced for real. Both are single-process by design
+(documented on each), and both are guarded by a lock — but "there is a
+lock" is not evidence, because a lock only helps if it covers the *whole*
+read-modify-write.
+
+`tests/unit/test_concurrency_limits.py` starts 32 threads on a `Barrier`
+so they reach the guarded region together, then asserts the invariant a
+lost update would break: the limiter admits **exactly** its limit (5), a
+rejected booking consumes nothing, the FAILURE bucket is spent
+independently of the total bucket, a disabled limiter admits everyone, and
+distinct keys do not bleed into each other. The denylist half asserts the
+*absence* of `RuntimeError: dictionary changed size during iteration`
+while threads revoke and prune concurrently.
+
+Crucially, the assertion was shown to have teeth: a deliberately
+non-atomic limiter (read, yield, write) admits **32** where the atomic one
+admits 5, so the test fails the moment the read-modify-write stops being
+atomic. A gate that cannot go red is a gate people stop running.
+
+Verified: pytest tests -> 1337 + 6 passed, 20 skipped, 2 xfailed (1365
+collected); ruff clean. Version 0.8.53 -> 0.8.54.
+
 ### 0.8.53
 
 **No tag.** §6's frontend item, closed by rebuilding the UI from source

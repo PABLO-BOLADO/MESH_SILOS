@@ -230,8 +230,18 @@ CSP verde; lo demás, residual escrito con el comando que lo cierra.
       sigue siendo *legible*. **CERRADO 2026-10-11.** Descubrió que el
       contrato real es de dos etapas (rechazar vacío/NUL/largo, citar el
       resto); el test ahora lo fija en vez de suponerlo.
-- [ ] **Concurrencia**: el rate-limiter/denylist son in-memory; documentar
-      y probar el comportamiento multi-hilo.
+- [x] **Concurrencia**: `tests/unit/test_concurrency_limits.py` lanza 32
+      hilos en una barrera para que entren juntos a la región protegida y
+      afirma el invariante que rompería un *lost update*: el limiter admite
+      **exactamente** su tope (5), y una reserva rechazada no consume nada.
+      Cubre también el bucket FAILURE independiente, el limiter
+      deshabilitado y que las claves no se contaminen entre sí; y en el
+      denylist, revoke+read concurrentes y *prune* de expirados sin
+      `RuntimeError` (los dos están en estado de proceso único, y
+      documentados como tal en `backend/app.py` y `backend/auth.py`).
+      **CERRADO 2026-10-11.** La aserción tiene dientes, probado: un
+      limiter **no atómico** admite **32** en vez de 5, así que el test
+      falla si el read-modify-write deja de ser atómico.
 - [ ] **Límites de memoria/tiempo** en el weave de un dataset grande (perfil
       ya hecho; formalizar el presupuesto).
 - [x] **Reproducibilidad**: re-verificada tras ocho releases de cambios —
