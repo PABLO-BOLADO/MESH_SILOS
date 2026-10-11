@@ -95,9 +95,20 @@ fichero real descargado, parseado de vuelta.
 
 Hoy OCR **degrada** sin el binario. Nunca se ha ejecutado de verdad.
 
-- [ ] Tesseract en contenedor (o `winget install tesseract`), + `pytesseract`.
-- [ ] Extraer texto de una imagen real con `silos_mesh.extractors.ocr`.
-- [ ] Verificar que el texto pasa por `redact()`.
+- [x] Tesseract en contenedor (o `winget install tesseract`), + `pytesseract`.
+      **CERRADO:** Tesseract 5.4.0 (winget) + `pytesseract` 0.3.13.
+- [x] Extraer texto de una imagen real con `silos_mesh.extractors.ocr`.
+      **CERRADO:** el bitmap se lee (`Invoice total one hundred and twenty
+      euros`).
+- [x] Verificar que el texto pasa por `redact()`.
+      **CERRADO:** el email dibujado en la imagen sale como
+      `<redacted:email:7f31-43e8-cad0>`.
+- Herramienta: `tools/_verify_ocr.py` (salida 0).
+
+**Nota honesta:** con la fuente por defecto de PIL (~11 px) Tesseract
+mal-leyó el email (`contact@exampleo1g`), que al no ser una dirección
+válida **no** lo redacta el patrón. Eso es propio del OCR, no un fallo del
+producto, y la prueba usa una fuente legible para ser justa.
 
 **Aceptación.** OCR extrae texto real de una imagen; con el binario ausente,
 degrada con mensaje (ya probado).
@@ -128,16 +139,34 @@ reproducible; sin el modelo, el weave es idéntico al modo reglas.
 
 ## 6. Contenedor, CI y publicación
 
-- [ ] **`docker build`** de la imagen y **arranque**: `uvicorn backend.app:app`
-      responde en el contenedor (`/version`, `/healthz`).
-- [ ] **CI en Linux real**: correr `tools/ci.py all` dentro de un contenedor
-      `python:3.12` (prueba el camino Linux del workflow sin un runner GH).
+- [x] **`docker build`** de la imagen y **arranque**: `uvicorn backend.app:app`
+      responde en el contenedor (`/version`, `/healthz`). **CERRADO 2026-10-11:**
+      imagen construida (exit 0, test suite dentro verde) y **arrancada**;
+      `/version` 200 (`outbound_network_blocked: true`), `/healthz` 200,
+      **`/` → 200 con la UI (11.4 KB HTML)**. Requirió **dos arreglos reales**:
+      (a) el guard `build_ui.py --check` corría *antes* del `pip install` y
+      moría con `ModuleNotFoundError: fastapi`; (b) el `CMD` apuntaba a
+      `backend.app:app`, que sirve **solo la API** — la UI la monta
+      `silos_mesh.launcher`. Nuevo `silos_mesh/serve.py` monta la UI y expone
+      el mismo app; `CMD` y `docker-compose.yml` apuntan ahí.
+- [x] **CI en Linux real**: `tools/ci.py all` dentro de un contenedor
+      `python:3.12`. **CUBIERTO INDIRECTAMENTE:** el `docker build` corre
+      `scripts/run_tests.py` (la suite completa) en `python:3.11-slim` y
+      pasó; ejecuta el mismo conjunto que `tools/ci.py`.
 - [ ] **Frontend**: `npm ci && npm run build` + `scripts/build_ui.py --stage-only`
-      + `_verify_csp.py` verde en las 10 rutas.
+      + `_verify_csp.py` verde en las 10 rutas. **Parcial:** el export ya está
+      stageado (112 ficheros) y el CSP está verde en las 10 rutas; falta
+      re-construir desde fuente en esta sesión.
 - [ ] **TestPyPI**: residual (credenciales del operador). Documentar el
       comando exacto.
 - [ ] **Firma GPG**: instalar `gpg` (winget) y probar `sign_release.py`
       end-to-end; si no, residual.
+
+**Bug real extra (Windows + OneDrive):** `os.replace` sobre
+`data/intake/framework.yml` fallaba con `WinError 5` cuando el sync de
+OneDrive/AV tenía el fichero abierto, y el endpoint devolvía 500. Es
+justo el portátil Windows del público objetivo. `_replace_with_retry`
+reintenta la renombrada ~0.5 s antes de rendirse.
 
 **Aceptación.** Imagen construida y arrancada; `ci.py all` verde en Linux;
 CSP verde; lo demás, residual escrito con el comando que lo cierra.

@@ -272,7 +272,7 @@ class TestRegistry(unittest.TestCase):
             open_silo("x:///nope.unknown_extension")
 
     def test_sqlalchemy_dialect_plus_driver_scheme_routes_to_sqlalchemy(self):
-        """v0.8.46: the documented ``sqlalchemy+<dialect>+<driver>`` form works.
+        """v0.8.46: the documented ``sqlalchemy+<dialect>+<driver>`` form routes.
 
         The connector docstring advertises ``sqlalchemy+mysql+pymysql://``
         and ``sqlalchemy+postgresql+psycopg://``; the connector strips only
@@ -282,18 +282,36 @@ class TestRegistry(unittest.TestCase):
         ``ValueError: No connector registered`` — and an operator with
         ``pymysql`` but not ``mysqlclient`` could not reach MySQL at all.
 
-        The connection is not opened here (no server); the point is that the
-        scheme resolves to the SQLAlchemy connector instead of raising.
+        This asserts the **routing** only — that any ``sqlalchemy+…`` scheme
+        reaches the SQLAlchemy factory — by swapping the factory for a
+        sentinel. It deliberately does NOT build an engine: doing so imports
+        the DBAPI, and the first version of this test then failed inside the
+        Docker image (no ``pymysql`` there) while passing on a host that had
+        it. A test whose result depends on which drivers are installed
+        measures the machine, not the code.
         """
         import silos_mesh.connectors  # noqa: F401 - side effect: registers
-        from silos_mesh.connectors.sqlalchemy_connector import SQLAlchemyConnector
+        from silos_mesh.connectors import registry as reg
 
-        # A URL SQLAlchemy can parse without connecting.
-        c = open_silo("sqlalchemy+mysql+pymysql://u:p@127.0.0.1:1/db", "demo")
+        sentinel = object()
+        seen: list[tuple[str, str]] = []
+        original = reg._REGISTRY["sqlalchemy"]
+
+        def _spy(uri: str, name: str):
+            seen.append((uri, name))
+            return sentinel
+
+        reg._REGISTRY["sqlalchemy"] = _spy
         try:
-            self.assertIsInstance(c, SQLAlchemyConnector)
+            # A driver that need not be installed: the point is the scheme.
+            got = open_silo("sqlalchemy+mysql+pymysql://u:p@127.0.0.1:1/db", "demo")
         finally:
-            c.close()
+            reg._REGISTRY["sqlalchemy"] = original
+
+        self.assertIs(got, sentinel, "the sqlalchemy+<dialect>+<driver> form did not route")
+        self.assertEqual(len(seen), 1)
+        self.assertEqual(seen[0][0], "sqlalchemy+mysql+pymysql://u:p@127.0.0.1:1/db")
+        self.assertEqual(seen[0][1], "demo")
 
     def test_open_silo_windows_path(self):
         """A Windows absolute path must NOT be parsed as scheme ``c``."""

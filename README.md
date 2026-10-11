@@ -138,7 +138,7 @@ run in a fresh virtualenv with nothing from this repository on the path
 
 | | exit | what you see |
 | --- | --- | --- |
-| CLI importable and versioned | **0** | `silos_mesh 0.8.47` |
+| CLI importable and versioned | **0** | `silos_mesh 0.8.49` |
 | air-gap holds | **0** | `[air-gap] OK — silos refused the network call.` |
 | maps a local silo end to end | **0** | `[verify] promotion counts: {'NO': 335, 'MATCH': 23, 'CANDIDATE_LIKELY': 5}` |
 | Snowflake silo | 1 | `snowflake-connector-python is required … Install with uv pip install snowflake-connector-python.` |
@@ -367,7 +367,7 @@ different questions:
 
 ```bash
 pip install -e .[dev]
-pytest tests               # 1353 tests collected (count it yourself: pytest tests --collect-only -q)
+pytest tests               # 1357 tests collected (count it yourself: pytest tests --collect-only -q)
 ruff check .
 cd frontend && npm install && npm run build
 ```
@@ -382,11 +382,22 @@ python tools/csp_hashes.py --out-dir frontend/out --write backend/csp_hashes.jso
 Release gates worth running before publishing:
 
 ```bash
-python tools/_verify_wheel_install.py  # the installed package works
+python tools/_verify_wheel_install.py  # the installed package works (build→install→uninstall)
 python tools/_verify_readme.py         # every documented command runs
 python tools/_verify_audit_chain.py    # the signed chain is tamper-evident
 python tools/_verify_csp.py            # no inline script is CSP-blocked
+python tools/_verify_all_pythons.py    # the suite passes on 3.11-3.14
+python tools/_verify_extras_matrix.py  # every extra installs or degrades with a message
+python tools/_verify_real_db_engines.py # the connector reads real Postgres/MySQL servers
+python tools/_verify_llm_inference.py  # the local LLM infers, deterministically, audited
+python tools/_verify_ocr.py            # local OCR reads a bitmap and redacts PII
+python tools/gen_sbom.py > sbom.json   # SBOM derived from pyproject (never stale)
 ```
+
+The last five need external resources (Docker for the DB engines, a GGUF
+model + `llama-cpp-python` for the LLM, Tesseract for OCR); each reports
+**MISSING** with the exact hint rather than passing when its resource is
+absent. `make sbom` wraps the SBOM generator.
 
 See [`docs/RUNBOOK.md`](docs/RUNBOOK.md) for deployment and
 diagnostics, [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the

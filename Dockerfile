@@ -100,15 +100,26 @@ COPY MANIFEST.in ./
 # one nobody can execute outside a container, whereas
 # `scripts/build_ui.py --check` runs on any host with Python, is the same
 # check the release process uses, and returns non-zero with a diagnosis.
-RUN python scripts/build_ui.py --check
+#
+# ORDERING (fixed v0.8.48): the dependencies are installed FIRST, below,
+# because `build_ui.py --check` also runs `tools/_verify_csp.py`, which
+# imports `fastapi.testclient` to serve the export. Running the check
+# before the install made `docker build` fail with
+# `ModuleNotFoundError: No module named 'fastapi'` — the gate could not
+# pass, and an image had never actually been built from this file. The
+# check now runs after the install and before the test tooling is removed.
 
 # The dev extra exists for the build-time gate only: `.[all]` does NOT
 # include pytest, so `python scripts/run_tests.py` would fall back to the
 # stdlib subset and verify 650 of the suite while looking thorough.
 # Verified, then removed so the runtime image ships no test tooling.
 RUN pip install --upgrade pip && \
-    pip install ".[all,dev]" && \
-    python scripts/run_tests.py && \
+    pip install ".[all,dev]"
+
+# Now that the app's dependencies exist, the staged-UI + CSP gate can run.
+RUN python scripts/build_ui.py --check
+
+RUN python scripts/run_tests.py && \
     pip uninstall -y pytest coverage httpx ruff pypdf
 
 # The web UI is NOT built here -- Node is absent by design. Run
@@ -149,7 +160,15 @@ WORKDIR /app
 
 EXPOSE 8000
 
-# Default: serve the FastAPI REST surface.
-# Operators who want to run the CLI instead override CMD:
+# Default: serve the product — the REST surface AND the bundled UI at /.
+#
+# ``silos_mesh.serve:app`` mounts the staged Next.js export the same way the
+# desktop launcher does, then exposes the FastAPI app. Pointing CMD at
+# ``backend.app:app`` instead served the API alone: the wheel shipped 112 UI
+# files, the build checked them, and ``/`` returned 404, because the UI is
+# mounted by the launcher and by nothing else. This is the one failure mode
+# the whole staging step exists to prevent, so the container must not have it.
+#
+# Operators who want the CLI instead override CMD:
 #   docker run --rm silos_mesh:local python -m silos_mesh verify --out-dir /app/out
-CMD ["uvicorn", "backend.app:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]
+CMD ["uvicorn", "silos_mesh.serve:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]

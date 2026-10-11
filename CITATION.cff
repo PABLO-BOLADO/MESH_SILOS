@@ -2,7 +2,7 @@ cff-version: 1.2.0
 message: "If you use silos, please cite it as below."
 type: software
 title: "silos"
-version: 0.8.47
+version: 0.8.49
 date-released: 2026-09-16
 license: EUPL-1.2
 authors:

@@ -2345,13 +2345,41 @@ def _write_no_follow(target: Path, payload: str) -> None:
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             handle.write(payload)
-        os.replace(tmp_name, target)
+        _replace_with_retry(tmp_name, target)
     except OSError:
         try:
             os.unlink(tmp_name)
         except OSError:
             pass
         raise
+
+
+def _replace_with_retry(tmp_name: str, target: Path, *, attempts: int = 10,
+                        delay: float = 0.05) -> None:
+    """``os.replace`` the draft into place, tolerating a transient Windows lock.
+
+    On Windows ``os.replace`` is ``MoveFileExW``, which fails with
+    ``PermissionError [WinError 5]`` when *anything* holds the destination
+    open — a virus scanner, a sync client, an indexer. That is not an error
+    the operator caused and not one they can act on; it is contention, and
+    it clears in milliseconds. This endpoint is the one path that rewrites a
+    file in place, and it was the source of the intermittent
+    ``test_intake_save_is_rate_limited`` failure: on a OneDrive-backed
+    checkout the rename raced the sync client and the whole request 500'd.
+
+    Retry briefly, then give up and raise the original error, so a genuine
+    permission problem (a truly read-only directory) still surfaces.
+    """
+    last: PermissionError | None = None
+    for _ in range(max(1, attempts)):
+        try:
+            os.replace(tmp_name, target)
+            return
+        except PermissionError as exc:  # WinError 5: destination in use
+            last = exc
+            time.sleep(delay)
+    if last is not None:
+        raise last
 
 
 @app.post("/api/intake/save", status_code=200)

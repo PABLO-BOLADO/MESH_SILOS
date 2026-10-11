@@ -28,6 +28,59 @@ installed package understated what it contained.
 
 ## [Unreleased]
 
+### 0.8.49
+
+**No tag.** The Docker image finally builds *and* serves the product — and
+getting there found three real defects, two of them in the container.
+
+**The image was API-only.** `docker build`'s `CMD` was `uvicorn
+backend.app:app`, which mounts no interface; the UI is mounted by
+`silos_mesh.launcher`, a desktop entry point. So the wheel shipped 112 UI
+files, the build checked them, and `/` returned **404** — the one failure
+mode the whole staging step exists to prevent. New `silos_mesh/serve.py`
+mounts the staged export and exposes the same app; `CMD` and
+`docker-compose.yml` point at it. Verified in the container: `/version` 200
+(`outbound_network_blocked: true`), `/healthz` 200, `/` → **200, 11.4 KB of
+HTML**.
+
+**The build's own gate could not pass.** `scripts/build_ui.py --check` ran
+*before* `pip install`, and it runs `tools/_verify_csp.py`, which imports
+`fastapi.testclient` — so it died with `ModuleNotFoundError: fastapi` and
+no image had ever been built from this file. The install now runs first.
+
+**A Windows + OneDrive 500.** `os.replace` onto `data/intake/framework.yml`
+failed with `WinError 5` when a sync client or antivirus held the file open,
+and the endpoint returned 500. That is the target user's machine. The
+rename now retries briefly (`_replace_with_retry`) before surfacing the
+error. This was the source of the long-standing intermittent
+`test_intake_save_is_rate_limited` failure.
+
+Also fixed while building: a test that imported `silos_mesh.serve` in-process
+polymerised the shared app and broke three unrelated tests in the container
+(now run in a subprocess, as the container does).
+
+### 0.8.48
+
+**No tag.** Local OCR is exercised for real, and that turned up a
+Dockerfile whose own gate made the image impossible to build.
+
+**`docker build` had never succeeded from this Dockerfile.** Its
+staged-UI + CSP guard (`python scripts/build_ui.py --check`) ran *before*
+`pip install`, and that guard runs `tools/_verify_csp.py`, which imports
+`fastapi.testclient` to serve the export. Without the app's dependencies
+the guard failed with `ModuleNotFoundError: No module named 'fastapi'`,
+so the build died at step 15 every time. The install now runs first and
+the guard runs after it (and before the test tooling is removed). This is
+the same "a check that cannot pass is a check people stop running" shape
+the wheel verifier had.
+
+**OCR extracts real text and redacts PII.** OCR was only ever tested in
+its *absent* state (it degrades with a clear message). New
+`tools/_verify_ocr.py` rasterises a page, runs the real Tesseract engine
+via `silos_mesh.extractors.extract`, and asserts the text comes back and
+an email drawn into the image is redacted (`<redacted:email:...>`) before
+it is returned. Measured green with Tesseract 5.4.0.
+
 ### 0.8.47
 
 **No tag.** The local LLM is finally exercised for real — before this,
