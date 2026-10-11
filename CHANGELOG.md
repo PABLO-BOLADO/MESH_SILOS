@@ -30,7 +30,8 @@ installed package understated what it contained.
 
 ### 0.8.45
 
-**No tag.** The Python support claimed in the classifiers is now swept
+**Tagged `v0.8.45`.** Release notes: [RELEASE_NOTES_0.8.45.md](RELEASE_NOTES_0.8.45.md).
+The Python support claimed in the classifiers is now swept
 locally, and profiling a large weave found and fixed its real hot spot.
 
 **3.11 / 3.12 / 3.13 / 3.14 all pass.** The classifiers and
