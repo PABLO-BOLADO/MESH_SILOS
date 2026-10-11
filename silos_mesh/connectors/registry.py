@@ -45,6 +45,20 @@ def open_silo(uri: str, name: str | None = None) -> Connector:
         scheme = parsed.scheme or _guess_scheme(uri)
 
     if scheme not in _REGISTRY:
+        # v0.8.46: ``sqlalchemy+<dialect>+<driver>`` is the form the
+        # connector docstring documents (``sqlalchemy+mysql+pymysql://``,
+        # ``sqlalchemy+postgresql+psycopg://``), and it was *not*
+        # registered — the exact matcher only knew ``sqlalchemy+<dialect>``
+        # — so following the docstring raised this ValueError. The
+        # connector already strips just the ``sqlalchemy+`` prefix and
+        # hands ``<dialect>+<driver>`` to ``create_engine``, which is
+        # exactly how SQLAlchemy selects a DBAPI, so routing any
+        # ``sqlalchemy+…`` scheme to the generic factory is all that was
+        # missing. Without it, an operator with ``pymysql`` installed but
+        # not ``mysqlclient`` could not reach MySQL at all.
+        base = scheme.split("+", 1)[0]
+        if base == "sqlalchemy" and base in _REGISTRY:
+            return _REGISTRY[base](uri, name or _default_name(uri))
         raise ValueError(
             f"No connector registered for scheme={scheme!r}. "
             f"Known: {sorted(_REGISTRY)}. Did you forget to import "

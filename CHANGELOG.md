@@ -28,6 +28,34 @@ installed package understated what it contained.
 
 ## [Unreleased]
 
+### 0.8.46
+
+**No tag.** The SQL connectors are verified against real Postgres and
+MySQL servers, and that found a documented connection form that did not
+work.
+
+**`sqlalchemy+<dialect>+<driver>` was documented but not registered.**
+The connector docstring advertises `sqlalchemy+mysql+pymysql://` and
+`sqlalchemy+postgresql+psycopg://`, and the connector strips only the
+`sqlalchemy+` prefix before handing the rest to `create_engine` — so the
+form works at the connector. But `registry.open_silo` matched schemes
+exactly and only knew `sqlalchemy+<dialect>`, so the documented form
+raised `ValueError: No connector registered`. An operator with `pymysql`
+installed but not `mysqlclient` therefore could not reach MySQL at all.
+`open_silo` now routes any `sqlalchemy+…` scheme to the generic factory.
+
+**Real servers, not mocks.** New `tools/_verify_real_db_engines.py`
+drives the connector against `postgres:16` and `mysql:8` containers (the
+Chinook schema, 11 tables each): table discovery, column reflection, real
+row counts, value reads, and streaming. It then creates a table whose
+name has a **space** (`Order Details`) and a name carrying a double quote
+with a `; DROP TABLE` payload, reads both through the connector, and
+asserts the data returns and the injected statement never ran — the
+property the v0.8.41/0.8.42 identifier work claims, now checked on two
+real engines. Measured green on both.
+
+Previously only SQLite (stdlib) was exercised against a live database.
+
 ### 0.8.45
 
 **Tagged `v0.8.45`.** Release notes: [RELEASE_NOTES_0.8.45.md](RELEASE_NOTES_0.8.45.md).

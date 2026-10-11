@@ -1,0 +1,157 @@
+# Verification plan — everything that must be true before this is public
+
+> **Qué es.** La lista completa de lo que **aún no está verificado** en
+> SILOS MESH, con el comando exacto que lo cierra y el criterio de
+> aceptación. Cada casilla se marca solo con la salida real pegada al
+> lado. Un residual sin cerrar se queda aquí con su motivo y con "qué
+> haría falta"; nunca se tacha por optimismo.
+>
+> **Regla del producto.** *No miente en sus informes.* Este documento es
+> esa regla aplicada a sí mismo: no puede afirmar "verificado" sin haberlo
+> verificado. La clasificación honesta de hoy es **Alpha**
+> (`Development Status :: 3 - Alpha`); no se sube a "Production/Stable"
+> hasta que **todas** las casillas de §1–§6 estén cerradas con evidencia.
+
+Estado de partida (v0.8.45, 2026-10-11): suite 1329 verde en 3.11–3.14,
+ciclo de vida wheel/sdist/uninstall probado, SQLite real (Chinook,
+Northwind) + 5 datasets reales E2E, extras base/pdf/ocr/dev, SBOM, tag.
+
+---
+
+## 0. Infraestructura disponible (recon, 2026-10-11)
+
+| Recurso | Estado | Habilita |
+|---|---|---|
+| Docker 29.8.2 (WSL2, `desktop-linux`) | **funciona** (`docker run hello-world` OK) | §1, §2, §4, §5 |
+| Red saliente | sí (pypi 200, github 200) | descarga de datos, wheels |
+| `uv`, `git`, `node`, `npm`, `winget` | sí | build, frontend |
+| `psql`, `mysql`, `tesseract`, `gpg` | **no** | se cubren con contenedores (§1, §4) o residual |
+| `pg_ctl` local | no | Postgres se levanta en Docker |
+
+---
+
+## 1. Motores de base de datos reales (no solo SQLite)
+
+Hoy **solo SQLite** se prueba contra una base real. Los conectores
+`sqlalchemy+postgresql|mysql|mssql|oracle` solo se prueban a nivel de
+**mapeo DSN→kwargs**, nunca contra un servidor.
+
+- [x] **Postgres 16 real** en contenedor; conector `sqlalchemy+postgresql`
+      abre, lista tablas, lee columnas y valores reales. **CERCA 2026-10-11:**
+      BD `chinook`, 11 tablas, `customer` leída, filas reales.
+- [x] **MySQL 8 real** en contenedor; igual con `sqlalchemy+mysql`.
+      **CERRADO 2026-10-11:** BD `Chinook`, 11 tablas, `Customer` leída (59
+      filas). Requirió arreglar el registro (ver abajo).
+- [x] **Nombres hostiles en servidor real**: tabla `Order Details` (espacio) y
+      nombre con `"` + `DROP TABLE` leídos en Postgres y MySQL; la inyección
+      no se ejecuta. Todo en `tools/_verify_real_db_engines.py` (salida 0).
+- [ ] **MSSQL**: intentar `mssql-server` en contenedor (imagen grande);
+      si no cabe/arranca, residual con motivo.
+- [ ] **Oracle**: residual (licencia/imagen enorme); documentar.
+
+**Bug real encontrado y arreglado:** el registro no conocía
+`sqlalchemy+<dialecto>+<driver>` (la forma que el propio docstring del
+conector documenta). Con `pymysql` instalado pero sin `mysqlclient`, MySQL
+era **inalcanzable**. `registry.open_silo` enruta ahora cualquier
+`sqlalchemy+…` al factory genérico.
+
+**Cómo.** `docker run -d -e POSTGRES_PASSWORD=... -p 5432:5432 postgres:16`,
+cargar el esquema Chinook/Sakila, y un verificador nuevo
+`tools/_verify_real_db_engines.py` que abre cada URI y afirma filas reales.
+**Aceptación.** El verificador sale 0 con ≥2 motores, cada uno leyendo
+filas reales de un esquema público.
+
+## 2. Contenedores de almacén (cloud) — lo máximo verificable sin warehouse
+
+`cloud.py` no puede probarse sin Snowflake/BigQuery/Databricks. Lo que **sí**
+se puede: probar el **escape de identificadores por dialecto** contra
+motores reales que usan cada convención (MySQL backtick, MSSQL bracket,
+Postgres/SQLite double-quote) — que es exactamente lo que `cloud.py`
+implementa a mano y **no está verificado**.
+
+- [ ] `_safe`/quoting de `cloud.py`: sustituir el rechazo por cita
+      **solo si** se prueba contra motores reales que usan esa convención.
+- [ ] Verificador que demuestre que un nombre con comilla/espacio se lee
+      en Postgres y MySQL vía el patrón de cita elegido.
+
+**Aceptación.** Los identificadores hostiles se leen en ≥2 motores reales y
+la inyección queda inerte; o residual escrito si el dialecto no es
+comprobable.
+
+## 3. Datos reales que faltan
+
+- [ ] **Parquet real** (hoy solo sintético): descargar un Parquet público
+      y pasarlo por el conector.
+- [ ] **JSON/JSONL real** grande: ya probado con `countries.json` (1.4 MB);
+      añadir un JSONL real si aporta.
+- [ ] **PDF real** con `pypdf`: extraer texto de un PDF público y verificar
+      la redacción de PII en el límite.
+- [ ] **XLSX real** multi-hoja.
+
+**Aceptación.** Cada conector con backend instalable tiene un E2E con un
+fichero real descargado, parseado de vuelta.
+
+## 4. OCR real (Tesseract)
+
+Hoy OCR **degrada** sin el binario. Nunca se ha ejecutado de verdad.
+
+- [ ] Tesseract en contenedor (o `winget install tesseract`), + `pytesseract`.
+- [ ] Extraer texto de una imagen real con `silos_mesh.extractors.ocr`.
+- [ ] Verificar que el texto pasa por `redact()`.
+
+**Aceptación.** OCR extrae texto real de una imagen; con el binario ausente,
+degrada con mensaje (ya probado).
+
+## 5. Las IA — inferencia real
+
+Lo único probado es opt-in / determinismo / degradación. **Nunca se ha
+ejecutado una inferencia.**
+
+- [ ] Instalar `llama-cpp-python` (intentar wheel precompilada;
+      `llama-cpp-python` CPU wheels existen en su índice).
+- [ ] Descargar un GGUF pequeño real (EuroLLM-1.7B o Qwen2.5-0.5B).
+- [ ] Correr el reasoner sobre un par real y comprobar: veredicto,
+      confianza, y que la inferencia queda **auditada** (hash + firma).
+- [ ] Confirmar determinismo del tie-breaker y el kill-switch
+      `SILOS_LLM_DISABLED=1`.
+- [ ] Si el toolchain no está disponible: **residual con el error literal**.
+
+**Aceptación.** Una inferencia real produce un veredicto y una entrada de
+log firmada; `silos weave --with-llm` cambia el resultado de forma
+reproducible; sin el modelo, el weave es idéntico al modo reglas.
+
+## 6. Contenedor, CI y publicación
+
+- [ ] **`docker build`** de la imagen y **arranque**: `uvicorn backend.app:app`
+      responde en el contenedor (`/version`, `/healthz`).
+- [ ] **CI en Linux real**: correr `tools/ci.py all` dentro de un contenedor
+      `python:3.12` (prueba el camino Linux del workflow sin un runner GH).
+- [ ] **Frontend**: `npm ci && npm run build` + `scripts/build_ui.py --stage-only`
+      + `_verify_csp.py` verde en las 10 rutas.
+- [ ] **TestPyPI**: residual (credenciales del operador). Documentar el
+      comando exacto.
+- [ ] **Firma GPG**: instalar `gpg` (winget) y probar `sign_release.py`
+      end-to-end; si no, residual.
+
+**Aceptación.** Imagen construida y arrancada; `ci.py all` verde en Linux;
+CSP verde; lo demás, residual escrito con el comando que lo cierra.
+
+## 7. Profundidad de corrección que aún no se ha mirado
+
+- [ ] **Fuzzing de identificadores**: generar nombres hostiles y afirmar que
+      ninguno alcanza SQL (sqlite, sqlalchemy, cloud).
+- [ ] **Concurrencia**: el rate-limiter/denylist son in-memory; documentar
+      y probar el comportamiento multi-hilo.
+- [ ] **Límites de memoria/tiempo** en el weave de un dataset grande (perfil
+      ya hecho; formalizar el presupuesto).
+- [ ] **Reproducibilidad**: re-verificar byte-estabilidad tras todos los
+      cambios (11/12 artefactos).
+
+---
+
+## Criterio de "listo para el público"
+
+Se pasa de **Alpha** a **Beta/Stable** solo cuando §1–§6 estén cerradas con
+evidencia pegada, y §7 acotada. Lo que quede abierto debe estar en
+`docs/LOOSE_ENDS.md` con **qué haría falta para cerrarlo**. Mientras tanto,
+el README y las release notes **dicen "alpha"**, porque es la verdad.

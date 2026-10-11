@@ -271,6 +271,30 @@ class TestRegistry(unittest.TestCase):
         with self.assertRaises(ValueError):
             open_silo("x:///nope.unknown_extension")
 
+    def test_sqlalchemy_dialect_plus_driver_scheme_routes_to_sqlalchemy(self):
+        """v0.8.46: the documented ``sqlalchemy+<dialect>+<driver>`` form works.
+
+        The connector docstring advertises ``sqlalchemy+mysql+pymysql://``
+        and ``sqlalchemy+postgresql+psycopg://``; the connector strips only
+        the ``sqlalchemy+`` prefix, so the form was fine *at the connector*.
+        But ``open_silo`` matched the scheme exactly and only knew
+        ``sqlalchemy+<dialect>``, so following the docstring raised
+        ``ValueError: No connector registered`` — and an operator with
+        ``pymysql`` but not ``mysqlclient`` could not reach MySQL at all.
+
+        The connection is not opened here (no server); the point is that the
+        scheme resolves to the SQLAlchemy connector instead of raising.
+        """
+        import silos_mesh.connectors  # noqa: F401 - side effect: registers
+        from silos_mesh.connectors.sqlalchemy_connector import SQLAlchemyConnector
+
+        # A URL SQLAlchemy can parse without connecting.
+        c = open_silo("sqlalchemy+mysql+pymysql://u:p@127.0.0.1:1/db", "demo")
+        try:
+            self.assertIsInstance(c, SQLAlchemyConnector)
+        finally:
+            c.close()
+
     def test_open_silo_windows_path(self):
         """A Windows absolute path must NOT be parsed as scheme ``c``."""
         p = _write_csv([{"a": "1"}])

@@ -1,6 +1,6 @@
 # SILOS 0.8.45 — production hardening: lifecycle, identifiers, SBOM, profiling
 
-Released: 2026-10-11 · EUPL-1.2 · https://github.com/PABLO-BOLADO/SILOS_MESH
+Released: 2026-10-11 · EUPL-1.2 · <https://github.com/PABLO-BOLADO/SILOS_MESH>
 
 This release is the result of a verification-driven production loop. Every
 change below was driven by a measurement, and each one is pinned by a test
