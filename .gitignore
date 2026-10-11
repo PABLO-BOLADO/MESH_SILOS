@@ -54,3 +54,9 @@ htmlcov/
 # stray agent scratch
 .commit_msg*.txt
 
+
+# OneDrive conflict copies (machine-name suffix). Created when the sync
+# client cannot reconcile a file; they must never reach the repo.
+*-PABLO_BOLADO*
+*-PABLO_BOLADO/
+
