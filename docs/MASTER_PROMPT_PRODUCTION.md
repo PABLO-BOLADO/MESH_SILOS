@@ -87,9 +87,10 @@ esta máquina, primero investiga por qué, después sigue.
 `tools/ci.py`, `tools/audit.py`, `tools/_verify_publication.py`,
 `tools/_verify_wheel_install.py`, `tools/_verify_schemes.py`,
 `tools/_verify_csp.py`, `tools/_verify_audit_chain.py`, `tools/_verify_outdir_pinning.py`,
-`tools/_verify_readme.py`, `tools/sign_release.py`, `tools/gen_sbom.sh`,
+`tools/_verify_readme.py`, `tools/sign_release.py`, `tools/gen_sbom.py`,
 `tools/build_installer.{bat,sh}`, `silos_mesh.spec` (PyInstaller),
 `tools/bench_reasoner.py`, `tools/bench_slm.py`, `tools/_profile_weave.py`,
+`tools/gen_sbom.py`, `tools/_verify_extras_matrix.py`, `tools/_verify_all_pythons.py`,
 `docker-compose.yml`, `Dockerfile`, `frontend/Dockerfile`.
 
 ---
@@ -130,7 +131,7 @@ evidencia adjunta.
 - [ ] `python tools/_verify_publication.py` → **COMPLETE AND COHERENT** (contactos reales en `SECURITY.md` / `CITATION.cff`, sin `example.invalid`).
 - [ ] `python -m build` + `twine check dist/*` limpio; wheel sin fugas (ni `.gguf`, ni `node_modules`, ni `.venv`, ni claves).
 - [ ] Ensayo **TestPyPI** (trusted publishing) → instalación limpia desde ahí → smoke → `uninstall`.
-- [ ] SBOM regenerable (`tools/gen_sbom.sh`) y firma (`tools/sign_release.py`) probadas.
+- [ ] SBOM regenerable (`tools/gen_sbom.py`) y firma (`tools/sign_release.py`) probadas.
 - [ ] Tag `vX.Y.Z` + `RELEASE_NOTES_X.Y.Z.md` + release en GitHub coherentes con el CHANGELOG.
 - [ ] Imagen Docker construida y arrancada una vez (`uvicorn backend.app:app` responde) — o residual escrito si el engine no arranca en este host.
 - [ ] **Workflow de GitHub Actions ejecutado al menos una vez en un runner Linux real**.
@@ -281,7 +282,7 @@ Para **cada** extra, en venv limpio:
 - Metadatos coherentes (`_verify_publication.py`), `LICENSE` con EUPL-1.2
   completo, contactos reales.
 - `python -m build`, `twine check`, ensayo **TestPyPI** end-to-end.
-- SBOM (`gen_sbom.sh`) + firma (`sign_release.py`).
+- SBOM (`gen_sbom.py`) + firma (`sign_release.py`).
 - Tag `vX.Y.Z`, `RELEASE_NOTES`, release en GitHub.
 - Imagen Docker y workflow de Actions **ejecutados de verdad**.
 

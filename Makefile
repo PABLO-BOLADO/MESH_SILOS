@@ -104,7 +104,7 @@ air-gap:
 
 .PHONY: sbom
 sbom:
-	@./tools/gen_sbom.sh > sbom.json
+	@$(PY) tools/gen_sbom.py > sbom.json
 
 .PHONY: sign
 sign:

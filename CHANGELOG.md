@@ -28,6 +28,33 @@ installed package understated what it contained.
 
 ## [Unreleased]
 
+### 0.8.44
+
+**No tag.** Two verification defects of the same shape — a check that
+measured less than it claimed.
+
+**The SBOM understated the dependency closure.** `tools/gen_sbom.sh`
+carried its list of runtime dependencies **by hand**, and it had drifted
+to **three** (pyarrow, PyYAML, SQLAlchemy) while `[project.dependencies]`
+declares **ten** — argon2-cffi, cryptography, openpyxl, fastapi,
+starlette, pydantic and uvicorn were absent, though the server stack is a
+hard requirement (`python -m silos_mesh` boots FastAPI). An SBOM that
+understates the closure is a custody document that is wrong. It is now
+`tools/gen_sbom.py`, which reads `[project.dependencies]` and every
+`[project.optional-dependencies]` extra directly, so a new dependency
+appears in the SBOM automatically and the two cannot disagree. A declared
+dependency that is not importable here is emitted with `"present": false`
+rather than dropped — the SBOM describes the package, not the machine.
+Measured: 10 runtime + 22 optional components, no duplicates. It is
+Python, not `.sh`, because this host has no POSIX shell — which is why the
+old script could never be run here.
+
+**The claimed Python support was never swept locally.** The classifiers
+and `requires-python` claim 3.11 through 3.14, and the CI matrix that is
+meant to prove it has never executed on this host. `tools/_verify_all_pythons.py`
+closes that gap: one venv per interpreter, installed the way CI installs,
+the whole suite run, one summary line each.
+
 ### 0.8.43
 
 **No tag.** Adds a plugin/extras verification tool and records a measured

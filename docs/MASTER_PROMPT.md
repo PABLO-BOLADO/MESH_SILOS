@@ -62,7 +62,7 @@ violates one of them.
 | 7 | **GDPR special categories explicit.** Health, ideology, sexual orientation, biometric, criminal records, racial/ethnic origin — detected by column-name + content and refused or reduced to pseudonymised statistics. |
 | 8 | **EU AI Act transparency.** Every SLM inference is logged: input hash, prompt, output, model version, decision impact. |
 | 9 | **No telemetry.** No analytics, no crash reports, no usage metrics, no auto-update. |
-| 10 | **Verifiable chain of custody.** Every artefact has a SHA-256 of its inputs and outputs. Releases are GPG-signable (`tools/sign_release.py`). Dependencies have a declared **floor** (`>=`, each pinned to the oldest version the repo actually exercises) and the SBOM is regenerable via `tools/gen_sbom.sh`. Note what this is *not*: dependencies are **not** pinned to exact versions, and a custody claim needs an external trust anchor (SILOS_AUDIT_PUBLIC_KEY_HEX); without it the audit log is only internally consistent. |
+| 10 | **Verifiable chain of custody.** Every artefact has a SHA-256 of its inputs and outputs. Releases are GPG-signable (`tools/sign_release.py`). Dependencies have a declared **floor** (`>=`, each pinned to the oldest version the repo actually exercises) and the SBOM is regenerable via `tools/gen_sbom.py`. Note what this is *not*: dependencies are **not** pinned to exact versions, and a custody claim needs an external trust anchor (SILOS_AUDIT_PUBLIC_KEY_HEX); without it the audit log is only internally consistent. |
 | 11 | **Auditor-first.** Every match decision has an explanation a non-technical compliance officer can read. |
 | 12 | **The user owns everything.** Documents uploaded for the SLM-2 intake, the resulting Knowledge Framework, the audit log, the embeddings cache, and the user-trained model are encrypted at rest on the user's machine and can be wiped with one command. |
 
@@ -248,7 +248,7 @@ silomap/
 │   └── quickstart/
 ├── tools/
 │   ├── sign_release.sh
-│   ├── gen_sbom.sh
+│   ├── gen_sbom.py
 │   └── check_air_gap.sh
 ├── scripts/
 │   └── run_tests.py                   # stdlib-only, no pytest required
