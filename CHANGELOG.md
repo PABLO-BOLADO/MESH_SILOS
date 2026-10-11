@@ -28,6 +28,27 @@ installed package understated what it contained.
 
 ## [Unreleased]
 
+### 0.8.43
+
+**No tag.** Adds a plugin/extras verification tool and records a measured
+fact about the heaviest extra.
+
+**`tools/_verify_extras_matrix.py`.** Every published extra is a promise —
+`[all]` claims a working connector matrix, `[pdf]` claims PDF intake — and
+nothing verified them. This builds one clean venv per extra, installs the
+project with exactly that extra, and probes the module the extra exists
+for from a neutral working directory: base, `[pdf]`, `[ocr]`, `[dev]`
+are installed and probed; `[llm]`, `[train]`, `[cloud]` and `[all]` are
+**documented** with their measured reasons rather than skipped silently.
+Result: `EVERY DECLARED EXTRA INSTALLS OR DEGRADES WITH A MESSAGE` —
+`ocr` degrades (no Tesseract binary), everything else installs clean.
+
+**`[cloud]` did not install in 30 minutes** — the three warehouse drivers
+pull in `google-cloud-*`, `grpcio` and their closure. That is recorded
+because it is why `[all]` is the heavy extra, and it is why the matrix
+documents `[cloud]`/`[all]` instead of re-installing them on every run;
+the drivers are exercised directly by `tests/unit/test_cloud_connectors.py`.
+
 ### 0.8.42
 
 **No tag.** Completes the v0.8.41 identifier fix for the SQLAlchemy

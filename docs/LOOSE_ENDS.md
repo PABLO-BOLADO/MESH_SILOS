@@ -210,6 +210,18 @@ warehouse exists to open the output — so it is deliberately not done
 blind. This is the one remaining copy, and it is not a regression: cloud
 connectors keep their pre-v0.8.41 behaviour.
 
+### Installing `[cloud]` is very heavy — measured
+
+`pip install silos-mesh[cloud]` (Snowflake + BigQuery + Databricks) did not
+finish within **30 minutes** on this host: the three drivers pull in
+`google-cloud-*`, `grpcio` and their transitive closure. This is why
+`[all]` — which includes them — is the heavy extra, and why a plugin audit
+that wants to install every extra needs a long window. The drivers
+themselves are exercised directly by `tests/unit/test_cloud_connectors.py`,
+so the connect/DNS-hang risk they carry is covered without a fresh install.
+`tools/_verify_extras_matrix.py` installs and probes base / pdf / ocr / dev
+and documents llm / train / cloud / all with their measured reasons.
+
 ### Performance
 
 * The LLM tie-breaker costs 3–60 s per inference on CPU with the 1.7B
