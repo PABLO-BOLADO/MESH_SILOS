@@ -4,10 +4,13 @@ REM
 REM Usage: from the repo root, run ``SETUP.bat``.
 REM
 REM Steps:
-REM   1. Locate Python 3.11+ on PATH (or use the bundled uv install).
+REM   1. Locate Python 3.11+ on PATH.
 REM   2. Create a venv under .venv\.
-REM   3. Install pyarrow + pyyaml into the venv.
-REM   4. Run ``make verify`` to prove the install is solid.
+REM   3. Install the product AND every dependency it declares (``pip install .``).
+REM   4. Prove it: ``check-air-gap`` then ``verify``.
+REM
+REM Want no Python and no install at all? Build the standalone folder
+REM instead:  python tools\build_standalone.py   ->  dist\silos-standalone\
 
 setlocal EnableDelayedExpansion
 
@@ -43,27 +46,25 @@ if not exist ".venv\Scripts\python.exe" (
     )
 )
 
-echo [SETUP] Installing pyarrow + pyyaml...
-call .venv\Scripts\pip.exe install pyarrow pyyaml
+REM v0.8.56: this used to install only "pyarrow pyyaml", which is not what
+REM the product needs -- the core requires fastapi/uvicorn/starlette/pydantic,
+REM cryptography, argon2-cffi, sqlalchemy and openpyxl too. Following the old
+REM bootstrap produced an install that failed at ``silos verify``. Installing
+REM the package installs exactly its declared dependencies, by construction.
+echo [SETUP] Installing the product and its dependencies...
+call .venv\Scripts\python.exe -m pip install --upgrade pip
+call .venv\Scripts\python.exe -m pip install .
 if errorlevel 1 (
     echo [SETUP] ERROR: pip install failed.
     exit /b 1
 )
 
-echo [SETUP] Running make verify...
-where make >nul 2>nul
-if errorlevel 1 (
-    echo [SETUP] NOTE: GNU make not on PATH. Falling back to direct Python.
-    call .venv\Scripts\python.exe scripts\run_tests.py
-    if errorlevel 1 exit /b 1
-    call .venv\Scripts\python.exe -m silos_mesh check-air-gap
-    if errorlevel 1 exit /b 1
-    call .venv\Scripts\python.exe -m silos_mesh verify --out-dir out
-    if errorlevel 1 exit /b 1
-) else (
-    make verify
-    if errorlevel 1 exit /b 1
-)
+echo [SETUP] Proving the install (air-gap, then verify)...
+call .venv\Scripts\python.exe -m silos_mesh check-air-gap
+if errorlevel 1 exit /b 1
+call .venv\Scripts\python.exe -m silos_mesh verify --out-dir out
+if errorlevel 1 exit /b 1
 
 echo [SETUP] Done. Outputs are under .\out\
+echo [SETUP] Start the UI:  .venv\Scripts\python.exe -m silos_mesh
 endlocal

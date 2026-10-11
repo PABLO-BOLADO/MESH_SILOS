@@ -130,6 +130,34 @@ paragraph goes with it.
 
 Python 3.11+. No database server, no Docker, no cloud account.
 
+### Standalone folder (nothing installed on the machine)
+
+To run SILOS where **no Python, no pip and no Docker exist**, build the
+standalone folder once on a build machine:
+
+```bash
+python tools/build_standalone.py --zip
+```
+
+That produces `dist/silos-standalone/` (and a `.zip`): a relocatable
+CPython carrying every dependency the product needs, the staged UI, and
+launchers. The operator unzips it and double-clicks `Start.bat`
+(`./start.sh`). Nothing installs, nothing reaches the network, and the
+folder can be copied to an air-gapped machine and still run.
+
+**Measured 2026-10-11:** **183 MB** on disk; **77 MB** resident while
+serving the UI. The builder's own self-test checks the version, the
+air-gap, `silos verify` and `/` over HTTP inside the finished folder, so
+"it works" is a result, not a claim. The heaviest member is `pyarrow`
+(84 MB — Parquet is a first-class silo format); SQLAlchemy, cryptography
+and `pydantic-core` follow.
+
+What it deliberately leaves out — cloud warehouse drivers, the local-LLM
+binding, the GPU training path, and OCR (which needs the external
+Tesseract binary a folder cannot carry) — is *enforced*: the builder fails
+if a forbidden package is present. Each missing capability degrades with
+a message naming what to add.
+
 ### What a bare `pip install silos-mesh` gives you, measured
 
 Not a promise — the exit codes and the first real message from the CLI,
@@ -138,7 +166,7 @@ run in a fresh virtualenv with nothing from this repository on the path
 
 | | exit | what you see |
 | --- | --- | --- |
-| CLI importable and versioned | **0** | `silos_mesh 0.8.55` |
+| CLI importable and versioned | **0** | `silos_mesh 0.8.56` |
 | air-gap holds | **0** | `[air-gap] OK — silos refused the network call.` |
 | maps a local silo end to end | **0** | `[verify] promotion counts: {'NO': 335, 'MATCH': 23, 'CANDIDATE_LIKELY': 5}` |
 | Snowflake silo | 1 | `snowflake-connector-python is required … Install with uv pip install snowflake-connector-python.` |
@@ -383,6 +411,7 @@ Release gates worth running before publishing:
 
 ```bash
 python tools/_verify_wheel_install.py  # the installed package works (build→install→uninstall)
+python tools/build_standalone.py       # the standalone folder builds and self-tests (no Python needed to run)
 python tools/_verify_readme.py         # every documented command runs
 python tools/_verify_audit_chain.py    # the signed chain is tamper-evident
 python tools/_verify_csp.py            # no inline script is CSP-blocked

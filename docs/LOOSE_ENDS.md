@@ -362,6 +362,18 @@ float rounding in `silos_mesh/core.py` remains as a second line of defence.
 >   live in `tools/_measure_weave_budget.py`, which exits non-zero when
 >   exceeded. Scaling is sub-linear and the pair count is near-constant
 >   (397 -> 401 for 10x the rows), so the blocking holds.
+> * **Standalone folder (v0.8.56).** `tools/build_standalone.py` builds
+>   `dist/silos-standalone/` — a relocatable CPython plus every dependency
+>   the product needs, with launchers. The operator runs it with no Python,
+>   no pip, no Docker and no network. Measured 183 MB on disk, 77 MB
+>   resident while serving. "Minimal" is enforced (the builder fails if a
+>   forbidden package is present) and its self-test runs inside the folder.
+> * **The bootstraps were wrong (fixed v0.8.56).** `SETUP.bat` and
+>   `setup.sh`, the documented install path, installed only `pyarrow
+>   pyyaml`; the core needs fastapi/uvicorn/starlette/pydantic,
+>   cryptography, argon2-cffi, SQLAlchemy and openpyxl too, so following the
+>   bootstrap produced an install that failed at `silos verify`. Both now
+>   `pip install .` and prove it with air-gap + verify.
 >
 > Still owed, unchanged: the Parquet round-trip `PermissionError` (the
 > refuted-mapping theory stands; still unexplained), MSSQL/Oracle

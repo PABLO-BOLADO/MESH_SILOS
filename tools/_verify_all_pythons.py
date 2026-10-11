@@ -51,6 +51,19 @@ def _summary(stdout: str) -> str:
     return "(no summary line)"
 
 
+def _failures(stdout: str, limit: int = 12) -> list[str]:
+    """The ``FAILED ...`` / ``ERROR ...`` lines pytest prints at the end.
+
+    A sweep that reports only "1 failed" and then passes on re-run leaves
+    the reason lost -- which is exactly how the 2026-10-08 flake became an
+    unanswerable question (see docs/LOOSE_ENDS.md). Capture the name every
+    time; a red run that cannot say *what* is red is not a gate.
+    """
+    out = [ln.strip() for ln in stdout.splitlines()
+           if ln.startswith("FAILED ") or ln.startswith("ERROR ")]
+    return out[:limit]
+
+
 def main() -> int:
     uv = shutil.which("uv")
     if uv is None:
@@ -111,6 +124,9 @@ def main() -> int:
         summary = _summary(out + err)
         ok = rc == 0
         print(f"  [{'OK ' if ok else 'FAIL'}] {summary}  (install {install_s}s, suite {suite_s}s)")
+        if not ok:
+            for line in _failures(out + err):
+                print(f"         {line}")
         results.append((ver, ok, summary))
 
     print("\n" + "=" * 64)

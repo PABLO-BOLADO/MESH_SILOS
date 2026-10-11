@@ -6,8 +6,11 @@
 # Steps:
 #   1. Locate Python 3.11+ on PATH (or use uv).
 #   2. Create a venv under .venv/.
-#   3. Install pyarrow + pyyaml.
-#   4. Run ``make verify`` to prove the install is solid.
+#   3. Install the product AND every dependency it declares (pip install .).
+#   4. Prove it: check-air-gap then verify.
+#
+# Want no Python and no install at all? Build the standalone folder instead:
+#   python tools/build_standalone.py   ->  dist/silos-standalone/
 
 set -euo pipefail
 
@@ -33,18 +36,17 @@ fi
 # shellcheck source=/dev/null
 source .venv/bin/activate
 
-echo "[setup] Installing pyarrow + pyyaml..."
+# v0.8.56: this used to install only "pyarrow pyyaml", which is not what the
+# product needs -- the core requires fastapi/uvicorn/starlette/pydantic,
+# cryptography, argon2-cffi, sqlalchemy and openpyxl too. Installing the
+# package installs exactly its declared dependencies, by construction.
+echo "[setup] Installing the product and its dependencies..."
 pip install --upgrade pip >/dev/null
-pip install pyarrow pyyaml
+pip install .
 
-if command -v make >/dev/null 2>&1; then
-    echo "[setup] Running make verify..."
-    make verify
-else
-    echo "[setup] NOTE: GNU make not on PATH; running steps manually."
-    python scripts/run_tests.py
-    python -m silos_mesh check-air-gap
-    python -m silos_mesh verify --out-dir out
-fi
+echo "[setup] Proving the install (air-gap, then verify)..."
+python -m silos_mesh check-air-gap
+python -m silos_mesh verify --out-dir out
 
 echo "[setup] Done. Outputs are under ./out/"
+echo "[setup] Start the UI:  .venv/bin/python -m silos_mesh"

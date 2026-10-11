@@ -28,6 +28,39 @@ installed package understated what it contained.
 
 ## [Unreleased]
 
+### 0.8.56
+
+**No tag.** Standalone, KISS: the product runs from one folder with
+nothing installed on the machine — no Python, no pip, no Docker, no
+network, no external service.
+
+`tools/build_standalone.py` builds `dist/silos-standalone/`: a relocatable
+CPython (provisioned by uv) plus the wheel's declared dependencies and
+`pypdf`, installed *into* that runtime, with the staged UI and
+`Start.bat` / `start.sh` / `VERIFY.bat` launchers. The operator unzips and
+double-clicks; nothing installs. Measured: **183 MB** on disk, **77 MB**
+resident while serving the UI. `pyarrow` is 84 MB of it — Parquet is a
+first-class silo format, so it stays.
+
+"Minimal" is enforced, not asserted. The builder fails if a forbidden
+package (`torch`, `snowflake`, `google`, `databricks`, `llama_cpp`,
+`bitsandbytes`, `transformers`) is present, probes that every required
+import resolves, and strips the package installer (~10 MB) because nothing
+at runtime imports `pip`. Its self-test runs *inside the finished folder*:
+`--version`, `check-air-gap`, `verify`, and `/` over HTTP.
+
+Also fixed, found while writing it: `SETUP.bat` and `setup.sh` — the
+documented bootstrap — installed only `pyarrow pyyaml`. The core needs
+fastapi/uvicorn/starlette/pydantic, cryptography, argon2-cffi, SQLAlchemy
+and openpyxl too, so following the bootstrap produced an install that
+failed at `silos verify`. Both now `pip install .`, which pulls exactly the
+declared dependencies by construction, and prove it with air-gap+verify.
+
+Verified: `python tools/build_standalone.py` -> wheel built, runtime
+provisioned, deps installed, minimality probe clean, self-test OK (version,
+air-gap, verify, UI over HTTP); `dist/` is gitignored; ruff clean. Version
+0.8.55 -> 0.8.56.
+
 ### 0.8.55
 
 **No tag.** The last item of §7: the weave budget, formalised. A budget
