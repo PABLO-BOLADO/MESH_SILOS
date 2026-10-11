@@ -28,6 +28,31 @@ installed package understated what it contained.
 
 ## [Unreleased]
 
+### 0.8.53
+
+**No tag.** §6's frontend item, closed by rebuilding the UI from source
+rather than trusting the staged export already in the tree.
+
+`npm ci` (Node 24.19.0, npm 11.17.0) and `npm run build` (Next.js 16.3.5,
+`output: "export"`) were run **outside OneDrive** — the sync client locks
+`node_modules`, so the build happens under `%LOCALAPPDATA%` and only the
+resulting export is copied back. The build prerendered all 12 routes to
+112 files; `scripts/build_ui.py --stage-only` staged them (2725.4 KB) into
+`silos_mesh/frontend/out` and regenerated `backend/csp_hashes.json`;
+`tools/_verify_csp.py` is green on all 10 routes with `unsafe-inline`
+absent. The wheel gate passes again against the fresh UI, HTTP block
+included.
+
+That gate then flaked once with `failed to locate pyvenv.cfg`: this host's
+`%TEMP%` is cleaned aggressively — the same thing had already eaten a
+throwaway GPG keyring — and the cleaner removed the gate's venv mid-run.
+It now accepts `SILOS_VERIFY_WORKDIR` to pin its scratch directory; with a
+stable one it is green end to end. The GPG run below was made atomic in
+one command for the same reason.
+
+Still residual in §6: the TestPyPI rehearsal (operator credentials), with
+the exact commands written in docs/VERIFICATION_PLAN.md.
+
 ### 0.8.52
 
 **No tag.** The last executable item of §6: the release signature. GnuPG

@@ -183,7 +183,14 @@ def main() -> int:
             failures.append(label)
         return cond
 
-    td = Path(tempfile.mkdtemp(prefix="silos-wheel-"))
+    # Work in a directory the operator can pin. Windows' Storage Sense (and
+    # some endpoint agents) delete %TEMP% contents mid-run; when it removes
+    # the venv, `pip` fails with "failed to locate pyvenv.cfg" and the gate
+    # looks like a product failure rather than a cleaned-up scratch dir. On
+    # such a host, set SILOS_VERIFY_WORKDIR to a stable path.
+    _workroot = os.environ.get("SILOS_VERIFY_WORKDIR") or None
+    td = Path(tempfile.mkdtemp(prefix="silos-wheel-", dir=_workroot))
+    print(f"  workdir: {td}")
     dist = td / "dist"
     vdir = td / "venv"
 

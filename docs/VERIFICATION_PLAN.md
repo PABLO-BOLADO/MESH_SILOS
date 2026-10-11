@@ -40,6 +40,14 @@ Northwind) + 5 datasets reales E2E, extras base/pdf/ocr/dev, SBOM, tag.
 > `tools/_verify_wheel_install.py` construye el wheel, lo instala en un venv
 > aislado y **arranca el servidor ASGI del wheel** pidiendo `/` — prueba lo
 > mismo sin runtime de contenedores, y es la ruta de entrega real.
+>
+> **Nota de host (Windows).** El `%TEMP%` de esta máquina se limpia de
+> forma agresiva (Storage Sense / agente de endpoint): un keyring temporal
+> y el venv de verificación desaparecieron *a mitad de ejecución*. Las
+> herramientas que construyen en `%TEMP%` aceptan ya un directorio fijo —
+> `SILOS_VERIFY_WORKDIR` en `tools/_verify_wheel_install.py` — y la prueba
+> GPG se hizo en un solo comando atómico para que nada pudiera
+> desaparecer entre pasos.
 
 ---
 
@@ -178,12 +186,21 @@ reproducible; sin el modelo, el weave es idéntico al modo reglas.
       `python:3.12`. **CUBIERTO INDIRECTAMENTE:** el `docker build` corre
       `scripts/run_tests.py` (la suite completa) en `python:3.11-slim` y
       pasó; ejecuta el mismo conjunto que `tools/ci.py`.
-- [ ] **Frontend**: `npm ci && npm run build` + `scripts/build_ui.py --stage-only`
-      + `_verify_csp.py` verde en las 10 rutas. **Parcial:** el export ya está
-      stageado (112 ficheros) y el CSP está verde en las 10 rutas; falta
-      re-construir desde fuente en esta sesión.
-- [ ] **TestPyPI**: residual (credenciales del operador). Documentar el
-      comando exacto.
+- [x] **Frontend re-construido desde fuente.** **CERRADO 2026-10-11:**
+      `npm ci` (Node 24.19.0 / npm 11.17.0) y `npm run build` (Next.js
+      16.3.5, `output: "export"`) ejecutados **fuera de OneDrive**
+      (`%LOCALAPPDATA%\silos-fe-verify`, porque el sync bloquea
+      `node_modules`), exit 0, 12 rutas prerenderizadas → **112 ficheros**;
+      copiados a `frontend/out` y `scripts/build_ui.py --stage-only`
+      (112 ficheros, 2725.4 KB → `silos_mesh/frontend/out`), que regenera
+      `backend/csp_hashes.json`; `tools/_verify_csp.py` → **verde en las 10
+      rutas**, `unsafe-inline` ausente. La puerta del wheel
+      (`tools/_verify_wheel_install.py`) vuelve a pasar con la UI fresca,
+      bloque HTTP incluido.
+- [ ] **TestPyPI**: residual (credenciales del operador). Comando exacto:
+      `python -m build && python -m twine upload --repository testpypi dist/*`,
+      luego, en un venv limpio,
+      `pip install --index-url https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple/ silos-mesh`.
 - [x] **Firma GPG**: `tools/sign_release.py` probado end-to-end sobre
       artefactos reales de `silos_mesh verify`, con una clave desechable en
       un keyring temporal (nunca la del operador). **CERRADO 2026-10-11:**

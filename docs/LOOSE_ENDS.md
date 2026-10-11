@@ -344,6 +344,12 @@ float rounding in `silos_mesh/core.py` remains as a second line of defence.
 >   Good signature (exit 0), manifest-vs-artefact hashes all match, and a
 >   tampered manifest → BAD signature (exit 1). `gpg` needed no install —
 >   GnuPG 2.4.9 ships inside Git for Windows.
+> * **Frontend rebuilt from source (v0.8.53).** `npm ci` + `npm run build`
+>   (Next.js 16.3.5 static export) run outside OneDrive, 112 files staged,
+>   `backend/csp_hashes.json` regenerated, CSP green on 10 routes. The same
+>   run exposed a host fact worth recording: this machine's `%TEMP%` is
+>   cleaned aggressively, which deleted the gate's venv mid-run. The gate
+>   now honours `SILOS_VERIFY_WORKDIR` to pin its scratch dir.
 >
 > Still owed, unchanged: the Parquet round-trip `PermissionError` (the
 > refuted-mapping theory stands; still unexplained), MSSQL/Oracle
