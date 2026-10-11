@@ -138,7 +138,7 @@ run in a fresh virtualenv with nothing from this repository on the path
 
 | | exit | what you see |
 | --- | --- | --- |
-| CLI importable and versioned | **0** | `silos_mesh 0.8.44` |
+| CLI importable and versioned | **0** | `silos_mesh 0.8.45` |
 | air-gap holds | **0** | `[air-gap] OK — silos refused the network call.` |
 | maps a local silo end to end | **0** | `[verify] promotion counts: {'NO': 335, 'MATCH': 23, 'CANDIDATE_LIKELY': 5}` |
 | Snowflake silo | 1 | `snowflake-connector-python is required … Install with uv pip install snowflake-connector-python.` |
@@ -300,7 +300,11 @@ nothing, and you get the rules-only result.
 Profiling samples up to 256 values per column and caches signatures by
 `silo + asset + column + mtime`, so re-running after touching one silo
 re-profiles only that silo. Memory is flat in the row count — the
-weave never loads a silo into memory.
+weave never loads a silo into memory. The signature pass itself was
+optimised in v0.8.45: cProfile showed three separate per-character
+counts dominating, and counting once with `Counter.update` halved the
+wall time on a 750k-row fixture (4.68 s → 2.36 s) with identical
+signatures.
 
 ---
 

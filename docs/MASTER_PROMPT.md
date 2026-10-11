@@ -52,7 +52,7 @@ These are constraints, not aspirations. Reject any feature that
 violates one of them.
 
 | # | Principle |
-|---|---|
+| --- | --- |
 | 1 | **Local-first.** All execution on the user's machine or on-prem. No outbound network calls after install. |
 | 2 | **Read-only on user data.** The tool never writes to user silos. Outputs are *artefacts* the user chooses to deploy. |
 | 3 | **No migration by default.** Logical mappings only. Materialisation is opt-in, per-output. |
@@ -299,6 +299,7 @@ only.
 ## 7. The two SLMs
 
 ### SLM-1 — Interpreter
+
 - **Model**: Mistral-7B-Instruct-v0.3 Q4_K_M (Mistral AI, France).
 - **Licence**: Apache 2.0.
 - **Role**: PII-class triage, ambiguous-pair arbitration, natural-language
@@ -307,6 +308,7 @@ only.
   to decide matches beyond what deterministic rules can decide.
 
 ### SLM-2 — Reasoner
+
 - **Model**: DeepSeek-R1-Distill-Qwen-7B Q4_K_M (or any other EU-friendly
   reasoning model the user prefers; TBD).
 - **Role**: drives the intake interview, ingests uploaded documents,
@@ -413,13 +415,16 @@ Reports:
 ## 10. UI scope
 
 ### Mode A — Simple (steward)
+
 Three screens: **map**, **results**, **review**.
 Zero jerga técnica. Defaults that work. Progressive disclosure to Advanced.
 
 ### Mode B — Advanced (analyst / engineer)
+
 Everything: tables, filters, YAML editor, audit log, API docs, CLI help.
 
 ### Stack
+
 - Frontend: Next.js 15 + TypeScript + Shadcn/ui + Tailwind + Cytoscape.js
   (bundled locally, no CDN).
 - Backend: FastAPI + Uvicorn.
@@ -492,7 +497,7 @@ auditor has actually certified the system.
 ## 14. Release 0.1 sprint plan
 
 | Sprint | Theme | Concrete deliverables |
-|--------|-------|-----------------------|
+| -------- | ------- | ----------------------- |
 | 1 | Skeleton | repo · pyproject · CLI · SQLite/CSV/JSON/Parquet connectors (parquet via pyarrow) · synthetic bank fixture · 1 worker (Identifier) · naive orchestrator · CSV/Parquet exports · static map.html |
 | 2 | Matching | Identifier · Distribution · Temporal · Lateral · Structural workers · evidence graph + promotion rules · demo produces 6 MATCH on the synthetic bank |
 | 3 | Knowledge Framework | intake-form CLI · intake-chat (SLM-2 stub first) · document_loader · FrameworkWorker · SLM-1 Referee Worker · translation tables |
@@ -606,4 +611,3 @@ letting drift accumulate in chat.
 ---
 
 End of master prompt.
-

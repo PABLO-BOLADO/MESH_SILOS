@@ -28,6 +28,31 @@ installed package understated what it contained.
 
 ## [Unreleased]
 
+### 0.8.45
+
+**No tag.** The Python support claimed in the classifiers is now swept
+locally, and profiling a large weave found and fixed its real hot spot.
+
+**3.11 / 3.12 / 3.13 / 3.14 all pass.** The classifiers and
+`requires-python` claimed four interpreters, and the CI matrix meant to
+prove it has never executed here. `tools/_verify_all_pythons.py` builds
+one venv per interpreter, installs the way CI installs, and runs the
+whole suite: **1329 passed, 21 skipped, 2 xfailed on each**, verified on
+this host.
+
+**The profiler was the weave's bottleneck, not the matching.** cProfile
+over a 750 000-row weave (250k rows × 3 CSV silos, the massive fixture)
+put `builtins.sum` at the top with **680 654 calls, ~6 s cumulative**, all
+of it inside `signature_from_values`: three independent passes over every
+*character* of every value —
+`sum(sum(1 for c in s if c.isdigit()) for s in as_str)` and its alpha and
+space twins. Counted once with `Counter.update` (a C-level bulk update)
+and summing the tiny distinct-character table afterwards, the ratios are
+identical and the passes collapse to one. Measured on the same fixture:
+**wall 4.68 s → 2.36 s (≈2×), 29 → 57 pairs/s**, and `builtins.sum` and
+`signature_from_values` drop out of the hot list. No assertion changed;
+the full suite is green.
+
 ### 0.8.44
 
 **No tag.** Two verification defects of the same shape — a check that

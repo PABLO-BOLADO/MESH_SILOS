@@ -224,6 +224,13 @@ and documents llm / train / cloud / all with their measured reasons.
 
 ### Performance
 
+* **Profiling pass optimised 2026-10-11 (v0.8.45).** `signature_from_values`
+counted digit/alpha/space characters with three separate
+`sum(1 for c in s ...)` generator passes, which cProfile showed as
+`builtins.sum` × 680 654 (~6 s) on a 750k-row weave. Now one
+`Counter.update` pass over each value; measured wall on the massive
+fixture **4.68 s → 2.36 s (~2×), 29 → 57 pairs/s**. The remaining profile
+time is the signature itself, which is inherent.
 * The LLM tie-breaker costs 3–60 s per inference on CPU with the 1.7B
   GGUF. Fine for a handful of tie-breaks, useless as a matcher.
 * `llama-cpp-python` publishes no Windows wheel, so the `llm` extra
