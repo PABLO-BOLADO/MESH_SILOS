@@ -240,11 +240,11 @@ float rounding in `silos_mesh/core.py` remains as a second line of defence.
   installed (winget, on explicit approval) and the CLI works
   (`docker --version` -> 29.8.2), but the engine will not start on this
   boot:
-  - `docker info` cannot reach the daemon;
-  - `Docker Desktop.exe.log` launches `com.docker.backend.exe`, which
+  * `docker info` cannot reach the daemon;
+  * `Docker Desktop.exe.log` launches `com.docker.backend.exe`, which
     exits 14 seconds later with **exit 0** — a clean shutdown, not a
     crash, so nothing in the log names a fault;
-  - `Get-WindowsOptionalFeature VirtualMachinePlatform` reports
+  * `Get-WindowsOptionalFeature VirtualMachinePlatform` reports
     **EnablePending**: staged, not active, and it does not activate until
     Windows restarts. WSL2 itself is Enabled, with no distributions.
 
@@ -253,7 +253,7 @@ float rounding in `silos_mesh/core.py` remains as a second line of defence.
   POSIX shell, so nothing in `Dockerfile`/`frontend/Dockerfile` has been
   run at all. What *has* been measured, because both were cheap and both
   were hiding something:
-  - The build context was **5.4 GB** with no `.dockerignore` — a ~1 GB
+  * The build context was **5.4 GB** with no `.dockerignore` — a ~1 GB
     GGUF model, 250 MB of generated fixtures under `out/`, 100 MB of
     `node_modules` and four virtualenvs. The daemon receives all of that
     on every build whether or not it ends up in the image. Now 24.3 MB,
@@ -261,7 +261,7 @@ float rounding in `silos_mesh/core.py` remains as a second line of defence.
     (`out/_measure_docker_context.py` asserts that, since a `.dockerignore`
     that eats a source tree breaks the build in a way that looks like a
     Dockerfile bug).
-  - The build previously shipped an **API-only image without complaining**
+  * The build previously shipped an **API-only image without complaining**
     when the host had not run `scripts/build_ui.py`, because
     `frontend/out/` is gitignored and `COPY silos_mesh/ ./silos_mesh/` therefore
     brought nothing. The silent-failure case `test_ui_packaging.py` was
@@ -314,7 +314,7 @@ float rounding in `silos_mesh/core.py` remains as a second line of defence.
   Measured on the same commit and the same machine, after that:
 
   | attempt | result |
-  |---|---|
+  | --- | --- |
   | the test alone | passed |
   | `tests/unit` alone | 931 passed |
   | the full suite | 1326 passed |
@@ -391,12 +391,12 @@ float rounding in `silos_mesh/core.py` remains as a second line of defence.
 
 * **`docker build` has now been executed**, and the first run found two
   defects that reading the Dockerfile could not have found.
-  - `backend/` was never copied into the builder stage, so `pip install .`
+  * `backend/` was never copied into the builder stage, so `pip install .`
     failed with `package directory 'backend' does not exist`. Fixed. The
     runtime stage does not need it, which is precisely why it looked
     correct on the page: the missing COPY was the one setuptools only
     walks when it actually builds.
-  - `test_remote_dsn_is_not_mistaken_for_a_path[databricks]` **hung for
+  * `test_remote_dsn_is_not_mistaken_for_a_path[databricks]` **hung for
     over ten minutes** inside the image and never returned. Its
     docstring assumed no driver was installed, which is true of CI and of
     the wheel test and false of `.[all,dev]` — what the Dockerfile
@@ -556,6 +556,7 @@ it ran from the repo root (so Python imported the *checkout*, not the
 wheel), it looked for the UI one directory above `site-packages`, and it
 used a flag `inspect` does not have. Each of those would have produced
 a confident, wrong answer.
+
 * **The dependency closure resolves against PyPI.** Resolved in
   v0.8.27, from the built wheel with `--dry-run --ignore-installed`:
   **25 packages** for a bare install, **78** for `silos[all]`, **86** for
