@@ -28,6 +28,63 @@ installed package understated what it contained.
 
 ## [Unreleased]
 
+### 0.8.57
+
+**No tag.** Correctness fixes found by an independent UI/backend audit: five
+defects where the product *looked* right and was not. Every one is now pinned
+by a test, and none of them was hypothetical — each was reproduced in the tree
+before it was changed.
+
+* **The compliance dashboard was a build-time server component.** With
+  `output: "export"`, `app/compliance/page.tsx` was evaluated by `next build`,
+  so it baked the fixture scores straight into
+  `frontend/out/compliance/index.html` (verified: literal `84%`, `92`, `88`,
+  `"Ready for auditor walk-through."`) and the browser never re-fetched them. A
+  deployment with a live backend still showed the demo numbers, with no
+  warning, forever — the exact failure the data-source provenance system exists
+  to prevent. It is now a client component reading through `useResource` and
+  marking fixture data with `<DataSourceCallout>` like every other screen, with
+  a skeleton instead of baked numbers while the read settles. The static
+  DPIA / Annex IV tables no longer claim to be "auto-generated from the run".
+
+* **"Chain integrity: Valid" was hardcoded.** `app/audit/page.tsx` drew a green
+  `ShieldCheck` and the word "Valid" unconditionally, ignoring the
+  `audit_log_chain_intact` and `audit_log_anchored` fields that existed
+  precisely to report it. It now reads them and distinguishes the three real
+  outcomes: anchored custody, internally-consistent-but-unanchored (tamper-
+  *evident*, not custody), and failed verification. The same page rendered
+  `undefined…` for a missing signature (`e.prev.slice`, `e.signature?.replace`);
+  both are gone.
+
+* **"Run weave" reported success when the backend was down.** `startWeave()`
+  fell back to `{ id: "demo-job", status: "queued" }` on any error, and the
+  topbar announced "Weave started — Job demo-job is queued". Starting a run is
+  a mutation, and a mutation that did not happen must reject; the fallback is
+  removed and the toast now reports the real failure.
+
+* **`bootstrap_admin` swallowed every failure.** Setting
+  `$SILOS_BOOTSTRAP_USER` / `_PASSWORD` with a password below the 12-char floor
+  created no admin and returned `None` — the operator was left believing the
+  seed had run because they had configured it. Only the "already exists" case
+  is a quiet no-op now (idempotency); every other failure propagates. A new
+  regression test covers both halves.
+
+* **The audit mirror mixed signed and unsigned entries under one durability
+  claim.** `POST /review` and `user.disable` reach the signed Ed25519 chain via
+  `record_audit`; `silo.register/remove`, `job.start/end` and `intake.*` were
+  written only to the in-memory list. `GET /api/audit` returned that list under
+  a single "signed chain" label, so a reader could not tell a custody-grade
+  decision from a process-memory log line. Each mirror entry now carries
+  `durable` and the `chain_hash` it landed on, the endpoint publishes an honest
+  `scope` string, and `/audit` labels every row `signed` or `memory`.
+
+Also: the DPIA claim register cited `backend/app.py:2386` for `save_intake`;
+this change shifted it, so the citation is updated to `:2393` and
+`tools/_gen_citation_table.py` regenerated clean (29 line citations anchored).
+
+Verified: full suite **1344 passed / 0 failed / 20 skipped / 2 xfailed** (1366
+collected); `ruff check` clean.
+
 ### 0.8.56
 
 **No tag.** Standalone, KISS: the product runs from one folder with

@@ -78,7 +78,16 @@ export interface AuditEntry {
   ts: string;
   kind: string;
   payload: Record<string, unknown>;
-  prev: string;
+  /**
+   * True when this decision was also written to the signed on-disk chain.
+   * The API's audit mirror also carries operational events (`job.start`,
+   * `intake.save`, …) that were never signed, and those report `false`.
+   */
+  durable?: boolean;
+  /** The signed-chain hash this entry landed on; present only when `durable`. */
+  chain_hash?: string | null;
+  /** Present on the demo fixtures; the API mirror does not return a prev. */
+  prev?: string;
   signature?: string;
 }
 

@@ -58,13 +58,32 @@ class ProjectState:
                     counts[k] = counts.get(k, 0) + v
         return counts
 
-    def append_audit(self, kind: str, payload: dict[str, Any]) -> None:
+    def append_audit(
+        self,
+        kind: str,
+        payload: dict[str, Any],
+        *,
+        durable: bool = False,
+        chain_hash: str | None = None,
+    ) -> None:
+        """Append one entry to the in-memory read mirror.
+
+        ``durable`` records whether this decision was *also* written to the
+        signed on-disk chain (i.e. it arrived through
+        :func:`backend.app.record_audit`). It defaults to False because a bare
+        ``append_audit`` call is a mirror-only event such as ``job.start``.
+        Without the flag a reader of ``/api/audit`` could not tell a
+        custody-grade decision from a process-memory log line, and the endpoint
+        used to present both sets under one durable label.
+        """
         self.audit_entries.append(
             {
                 "ts": time.time(),
                 "kind": kind,
                 "payload": payload,
                 "id": uuid.uuid4().hex,
+                "durable": durable,
+                "chain_hash": chain_hash,
             }
         )
 

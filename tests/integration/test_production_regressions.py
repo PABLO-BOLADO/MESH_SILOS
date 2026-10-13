@@ -256,6 +256,44 @@ class TestBootstrapCredentialHandling:
                 else:
                     os.environ[k] = v
 
+    def test_a_failed_explicit_bootstrap_is_not_swallowed(self, tmp_path: Path):
+        """A configured bootstrap that does not take must say so.
+
+        ``bootstrap_admin`` used to wrap ``create_user`` in a bare
+        ``except Exception: return None``. Setting ``$SILOS_BOOTSTRAP_USER`` /
+        ``_PASSWORD`` with a password below the 12-char floor therefore created
+        no admin and reported nothing — the operator was left believing the seed
+        had run because they had configured it. Only the already-exists case may
+        stay a quiet no-op (idempotency); every other failure has to surface.
+        """
+        from backend.auth import UserStore, bootstrap_admin
+        from backend.errors import SilosError
+
+        store = UserStore(path=tmp_path / "auth3.sqlite")
+        old = {k: os.environ.get(k) for k in
+               ("SILOS_BOOTSTRAP_USER", "SILOS_BOOTSTRAP_PASSWORD")}
+        try:
+            # A weak password is a real failure, not an idempotent no-op.
+            os.environ["SILOS_BOOTSTRAP_USER"] = "weak-admin"
+            os.environ["SILOS_BOOTSTRAP_PASSWORD"] = "short"
+            with pytest.raises(SilosError):
+                bootstrap_admin(store)
+            assert not any(
+                r["username"] == "weak-admin" for r in store.list_users()
+            ), "a refused bootstrap still created the account"
+
+            # Re-running for a user that already exists stays a quiet None.
+            store.create_user("quiet-admin", "quiet-pass-123456", "steward")
+            os.environ["SILOS_BOOTSTRAP_USER"] = "quiet-admin"
+            os.environ["SILOS_BOOTSTRAP_PASSWORD"] = "quiet-pass-123456"
+            assert bootstrap_admin(store) is None
+        finally:
+            for k, v in old.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
 
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-v"]))

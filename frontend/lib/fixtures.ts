@@ -115,6 +115,7 @@ export const DEMO_PAIRS: CandidatePair[] = [
 
 const auditEntry = (kind: string, payload: Record<string, unknown>, prev: string): AuditEntry => ({
   ts: now(), kind, payload, prev, signature: `ed25519:${prev.slice(0, 12)}…`,
+  durable: true,
 });
 
 export const DEMO_AUDIT: AuditEntry[] = [

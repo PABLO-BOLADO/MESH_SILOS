@@ -222,22 +222,36 @@ export async function getAirGapState(): Promise<boolean | null> {
   }
 }
 
+/**
+ * Ask the backend to start a weave.
+ *
+ * Deliberately NOT `tryFetch`. A fallback here is worse than no fallback:
+ * it made the topbar announce "Weave started — Job demo-job is queued" when
+ * the backend was unreachable — a fabricated success for a job that does not
+ * exist. Starting a run is a mutation, and a mutation that did not happen
+ * must reject so the caller can say so.
+ */
 export async function startWeave(): Promise<JobSummary> {
+  let r: Response;
   try {
-    const r = await fetch(`${BACKEND_BASE}/jobs/weave`, {
+    r = await fetch(`${BACKEND_BASE}/jobs/weave`, {
       method: "POST",
       headers: authHeaders(),
     });
-    if (r.status === 401) noteUnauthorized();
-    if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    return (await r.json()) as JobSummary;
   } catch {
-    return {
-      id: "demo-job",
-      status: "queued",
-      started_at: new Date().toISOString(),
-    };
+    throw new Error("Could not reach the SILOS backend. Nothing was started.");
   }
+  if (r.status === 401) {
+    noteUnauthorized();
+    throw new Error("Your session is no longer valid. Sign in and try again.");
+  }
+  if (!r.ok) {
+    const payload = await r.json().catch(() => null);
+    throw new Error(
+      extractMessage(payload) ?? `The backend answered HTTP ${r.status}. Nothing was started.`,
+    );
+  }
+  return (await r.json()) as JobSummary;
 }
 
 export async function registerSilo(name: string, uri: string): Promise<unknown> {

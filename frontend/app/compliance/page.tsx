@@ -1,15 +1,56 @@
+"use client";
+
+/**
+ * Compliance dashboard.
+ *
+ * Client component on purpose. As an async server component this page was
+ * evaluated at *build* time (``output: "export"``), so it baked the fixture
+ * scores straight into the static HTML and the browser never re-fetched them:
+ * a deployment with a live backend still showed the demo numbers, with no
+ * warning, forever. It now reads at runtime through ``useResource`` and marks
+ * fixture data with ``<DataSourceCallout>`` like every other data screen.
+ */
+
+import * as React from "react";
 import { Topbar } from "@/components/topbar";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { getCompliance, getOverview } from "@/lib/api";
+import { DataSourceCallout } from "@/components/data-source-notice";
+import { useResource } from "@/components/use-resource";
+import { getCompliance } from "@/lib/api";
+import type { ComplianceReadiness } from "@/lib/types";
 import { CheckCircle2, ShieldAlert } from "lucide-react";
 import { ComplianceDownloadButton } from "@/components/compliance-download-button";
 
-export default async function CompliancePage() {
-  const [compliance] = await Promise.all([getCompliance(), getOverview()]);
+export default function CompliancePage() {
+  const res = useResource<ComplianceReadiness>(() => getCompliance(), []);
+  const compliance = res.data;
+
+  // Until the read settles there is nothing true to show, so show a
+  // placeholder rather than the fixture numbers this page used to bake in.
+  if (!compliance) {
+    return (
+      <>
+        <Topbar
+          title="Compliance dashboard"
+          subtitle="Designed for (not yet certified to) the four EU frameworks."
+          status={{ label: "loading", tone: "neutral" }}
+        />
+        <div className="flex-1 p-6 space-y-6">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+            {[0, 1, 2, 3].map((i) => (
+              <Skeleton key={i} variant="block" className="h-32" />
+            ))}
+          </div>
+        </div>
+      </>
+    );
+  }
+
   const overall = (compliance.rgpd_score + compliance.lopdgdd_score + compliance.eu_ai_act_score + compliance.ens_media_score) / 4;
 
   return (
@@ -20,6 +61,9 @@ export default async function CompliancePage() {
         status={{ label: `${(overall * 100).toFixed(0)}%`, tone: overall >= 0.85 ? "match" : "candidate" }}
       />
       <div className="flex-1 p-6 space-y-6">
+        {/* Provenance first: a compliance score read from a fixture is not a
+            compliance score. */}
+        <DataSourceCallout />
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           <FrameworkCard name="RGPD" score={compliance.rgpd_score} region="EU" />
           <FrameworkCard name="LOPDGDD" score={compliance.lopdgdd_score} region="ES" />
@@ -89,7 +133,7 @@ export default async function CompliancePage() {
               <CardHeader className="flex flex-row items-center justify-between">
                 <div>
                   <CardTitle className="text-base">DPIA / DPA generator</CardTitle>
-                  <CardDescription>Article 35 RGPD · LOPDGDD §77. Pre-filled from the latest run.</CardDescription>
+                  <CardDescription>Article 35 RGPD · LOPDGDD §77. The download below is produced from the latest run; the table maps its sections.</CardDescription>
                 </div>
                 <div className="flex gap-2">
                   <ComplianceDownloadButton kind="dpia" label="DPIA.md" />
@@ -102,7 +146,7 @@ export default async function CompliancePage() {
                     <TableRow>
                       <TableHead>Section</TableHead>
                       <TableHead>Description</TableHead>
-                      <TableHead className="w-32">Status</TableHead>
+                      <TableHead className="w-32">Priority</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -111,8 +155,8 @@ export default async function CompliancePage() {
                         <TableCell className="font-medium text-xs">{s.id}</TableCell>
                         <TableCell className="text-xs text-muted-foreground">{s.desc}</TableCell>
                         <TableCell>
-                          <Badge variant={s.critical ? "excluded" : "match"} className="text-[9px]">
-                            {s.critical ? "critical" : "filled"}
+                          <Badge variant={s.critical ? "excluded" : "neutral"} className="text-[9px]">
+                            {s.critical ? "critical" : "standard"}
                           </Badge>
                         </TableCell>
                       </TableRow>
@@ -127,7 +171,7 @@ export default async function CompliancePage() {
             <Card>
               <CardHeader>
                 <CardTitle className="text-base">EU AI Act · Annex IV technical file</CardTitle>
-                <CardDescription>Auto-generated from the orchestrator&apos;s decision log. Updated after every run.</CardDescription>
+                <CardDescription>Section map of the Annex IV file the run produces. The document itself is generated by the pipeline, not this table.</CardDescription>
               </CardHeader>
               <CardContent>
                 <Table>

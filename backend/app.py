@@ -266,7 +266,11 @@ def record_audit(kind: str, payload: dict[str, Any]) -> dict[str, Any]:
             http_status=503,
         ) from exc
 
-    _state.project.append_audit(kind, payload)
+    # Tag the mirror entry with the custody it actually has: it reached the
+    # signed chain above, so it is durable and carries the hash it landed on.
+    # Mirror-only events (job.start/end, intake.save/document) append with the
+    # default durable=False, so the endpoint can tell the two sets apart.
+    _state.project.append_audit(kind, payload, durable=True, chain_hash=chain_hash)
     evicted = 0
     with _audit_mirror_lock:
         entries = _state.project.audit_entries
@@ -2061,7 +2065,10 @@ def audit(
         "total": total,
         "offset": offset,
         "limit": limit,
-        "scope": "in-memory read cache over the signed chain",
+        # The mirror is not the chain: it also holds operational events that
+        # were never signed. Say so, and let each entry's own `durable` flag
+        # mark which set it belongs to.
+        "scope": "in-memory read mirror; durable=true entries are also in the signed chain",
         **audit_trail_status(),
     }
 

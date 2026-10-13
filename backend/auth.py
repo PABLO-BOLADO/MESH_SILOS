@@ -932,8 +932,14 @@ def bootstrap_admin(store: UserStore) -> str | None:
 
         print(message, file=sys.stderr)
         return user
-    try:
-        store.create_user(user, pw, "steward")
-        return user
-    except Exception:
+    # Idempotent: re-running an explicit bootstrap for a user that already
+    # exists is a no-op, not an error. Every OTHER failure - a password below
+    # the 12-char floor, an unwritable database, a duplicate race - must
+    # surface here rather than be swallowed. The operator sets
+    # $SILOS_BOOTSTRAP_USER to seed a known admin; the previous bare
+    # ``except Exception: return None`` left them believing the account
+    # existed when it did not, and there was nothing to tell them otherwise.
+    if any(r["username"] == user for r in store.list_users()):
         return None
+    store.create_user(user, pw, "steward")
+    return user
