@@ -28,6 +28,27 @@ installed package understated what it contained.
 
 ## [Unreleased]
 
+### Fixed (unreleased)
+
+* **The semantic reasoner could not find the model the repository ships.**
+  `_default_model_path()` checked a fixed list of exact filenames that did not
+  include the `SILOS_`-prefixed one actually shipped
+  (`models/SILOS_EuroLLM-1.7B-Instruct.Q4_K_M.gguf`, 996 MB), so a checkout that
+  plainly had the model reported it as missing — and `silos weave --with-llm`
+  silently fell back to rules-only. The resolver now lists that name first and,
+  failing the exact names, takes any `models/*.gguf` (deterministic order) from
+  `./models` or `$SILOS_DATA_ROOT/models`. Pinned by four tests.
+
+  Also recorded, because it is the question the SLM keeps raising: the reasoner
+  is a **1.7 B EuroLLM, in-process, CPU-only**. It is a tie-breaker over *two
+  columns and 5 sample values each* — it never sees a table or a database, so
+  its prompt is ~1–2 k tokens and it does not need (and is not given) a long
+  context. The shipped GGUF is trained at **8192** tokens (`n_ctx_train`); the
+  runtime default is `SILOS_LLM_CTX=2048`; there is **no YaRN** and none is
+  wanted — scale to billions of rows comes from reservoir-sampled column
+  signatures, not from context length. See the verification note in
+  `docs/PERFORMANCE.md`.
+
 ### 0.8.57
 
 **No tag.** Correctness fixes found by an independent UI/backend audit: five

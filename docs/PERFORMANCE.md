@@ -63,3 +63,38 @@ trips them is a signal to look, not automatically a broken build.
   the tie-breaker's cost is dominated by the local model, not by SILOS.
 * `tools/_profile_weave.py` is the cProfile breakdown of the same weave,
   for when a ceiling is tripped and the question becomes *which stage*.
+
+## The semantic reasoner: what it is, and what it is not
+
+Measured on the maintainer laptop (Intel Core Ultra 7 255H, 64 GB, no GPU
+used), 2026-10-14:
+
+| Fact | Value |
+| --- | --- |
+| Model | EuroLLM-1.7B-Instruct Q4_K_M, GGUF, 996 MB |
+| Backend | `llama-cpp-python`, **in-process**, pure CPU, 6 threads |
+| Load time | ~1.4 s, once per process |
+| Per-call latency | 6–9 s (one column pair) |
+| Prompt size | ~1–2 k tokens (2 columns + 5 samples each) |
+| Model `n_ctx_train` | **8192** |
+| Runtime `n_ctx` | `SILOS_LLM_CTX` (default **2048**) |
+| YaRN / rope scaling | **none** — and none is needed |
+
+The reasoner is a **tie-breaker**, not a data reader. It is shown two
+columns and five sampled values each; it never receives a table, a result
+set or a database, and its prompt is far below even the 2048 default.
+There is therefore no 1 M-token context, no YaRN, and no attempt to fit
+"all internal table contexts" into a model window — nor should there be:
+a long context is the *wrong* instrument and would not fit a 6 GB laptop.
+
+Scale comes from the **profile**, not the prompt. Every column is reduced
+to a fixed-size signature by **reservoir sampling** (never more than the
+sample size in memory — see `silos_mesh/profilers/reservoir.py`), so a
+silo of ten rows and a silo of a billion rows cost the same per column:
+the pipeline streams and samples, it does not materialise. That is why
+"parse millions/billions without crashing" is a property of the profiler
+and the blocking, not of the LLM. See the ceilings above.
+
+The reasoner is **off by default** (`--with-llm` / `SILOS_LLM_ENABLED=1`;
+`SILOS_LLM_DISABLED=1` is the kill-switch). With it off — the default —
+the run is fully deterministic and depends on no model at all.

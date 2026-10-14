@@ -38,6 +38,7 @@ Design choices
 
 from __future__ import annotations
 
+import glob
 import logging
 import os
 import re
@@ -424,18 +425,33 @@ def _default_model_path() -> str:
     1. ``$SILOS_LLM_MODEL_PATH`` (explicit override).
     2. PyInstaller's ``sys._MEIPASS/models/*.gguf`` (the bundled
        single-binary installer places the model here).
-    3. ``./models/EuroLLM-1.7B-Instruct.Q4_K_M.gguf`` (the
-       European model shipped by ``silos model download``).
-    4. ``./models/OpenEuroLLM-1B-Instruct.Q4_K_M.gguf`` (older
-       alias kept for projects that pinned to it).
-    5. ``./models/model.gguf`` (catch-all).
-    6. ``$SILOS_DATA_ROOT/models/...`` (project-scoped).
+    3. The exact filenames below, including the ``SILOS_``-prefixed
+       one the repository actually ships
+       (``models/SILOS_EuroLLM-1.7B-Instruct.Q4_K_M.gguf``).
+    4. **Any** ``*.gguf`` under ``./models`` (or ``$SILOS_DATA_ROOT/models``),
+       chosen deterministically, as a last resort.
+
+    Why step 4 exists
+    -----------------
+    The resolver used to check only a fixed list of exact names, and
+    the shipped file is ``SILOS_EuroLLM-1.7B-Instruct.Q4_K_M.gguf`` —
+    a name that was *not* on that list. So ``silos weave --with-llm``
+    reported the model as missing on a checkout that had it, for a
+    filename the resolver had never learned. A fixed-name match means
+    every future rename silently re-breaks discovery; a glob that is
+    only reached after the exact names fail cannot shadow a pinned
+    choice, and turns "the file is right there but the code cannot see
+    it" into something that cannot recur. ``sorted`` keeps the result
+    deterministic when a models/ directory holds several GGUFs.
     """
     env = os.environ.get("SILOS_LLM_MODEL_PATH", "").strip()
     if env:
         return env
     meipass = getattr(sys, "_MEIPASS", None)
     candidates = [
+        # The name this repository ships. Listed first so a checkout
+        # intended for the shipped model always resolves to it.
+        "./models/SILOS_EuroLLM-1.7B-Instruct.Q4_K_M.gguf",
         "./models/EuroLLM-1.7B-Instruct.Q4_K_M.gguf",
         "./models/eurollm-1.7b-instruct.q4_k_m.gguf",
         "./models/OpenEuroLLM-1B-Instruct.Q4_K_M.gguf",
@@ -448,15 +464,27 @@ def _default_model_path() -> str:
             bundled = os.path.join(meipass, c.lstrip("./"))
             if os.path.isfile(bundled):
                 return bundled
+        # PyInstaller bundle: the model is copied under ``models/`` at
+        # the archive root.
+        bundled_glob = sorted(glob.glob(os.path.join(meipass, "models", "*.gguf")))
+        if bundled_glob:
+            return bundled_glob[0]
     for c in candidates:
         if os.path.isfile(c):
             return c
+    # Last resort: any GGUF in ./models, deterministic order.
+    local_glob = sorted(glob.glob(os.path.join("models", "*.gguf")))
+    if local_glob:
+        return local_glob[0].replace("\\", "/")
     data_root = os.environ.get("SILOS_DATA_ROOT", "")
     if data_root:
         for c in candidates:
             full = os.path.join(data_root, c.lstrip("./"))
             if os.path.isfile(full):
                 return full
+        root_glob = sorted(glob.glob(os.path.join(data_root, "models", "*.gguf")))
+        if root_glob:
+            return root_glob[0]
     return candidates[0]  # first candidate — caller will surface "missing"
 
 

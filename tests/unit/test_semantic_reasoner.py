@@ -327,6 +327,80 @@ class TestDefaultFactory(unittest.TestCase):
         self.assertIsInstance(r, DisabledReasoner)
 
 
+class TestDefaultModelPathResolution(unittest.TestCase):
+    """The resolver must find the model the repository actually ships.
+
+    Measured 2026-10-14: the shipped file is
+    ``models/SILOS_EuroLLM-1.7B-Instruct.Q4_K_M.gguf`` (996 MB), but the
+    resolver only checked exact names that did NOT include the
+    ``SILOS_`` prefix. So ``silos weave --with-llm`` reported the model
+    as missing on a checkout that plainly had it. These tests pin the
+    fix: the exact shipped name resolves, and a GGUF under any other
+    name is still found by the glob fallback.
+    """
+
+    def _resolve_in(self, tmp_root):
+        """Run the resolver with cwd = tmp_root and env cleared."""
+        import os as _os
+
+        from silos_mesh.slm.reasoner import _default_model_path
+        cwd = _os.getcwd()
+        try:
+            _os.chdir(tmp_root)
+            with mock.patch.dict(_os.environ, {}, clear=True):
+                # Clear env, then re-add only what the process needs to
+                # not explode; SILOS_* are what we are testing.
+                return _default_model_path()
+        finally:
+            _os.chdir(cwd)
+
+    def test_exact_shipped_filename_is_found(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as td:
+            models = Path(td) / "models"
+            models.mkdir()
+            (models / "SILOS_EuroLLM-1.7B-Instruct.Q4_K_M.gguf").write_bytes(b"GGUF")
+            got = self._resolve_in(td)
+            self.assertTrue(
+                got.replace("\\", "/").endswith(
+                    "models/SILOS_EuroLLM-1.7B-Instruct.Q4_K_M.gguf"
+                ),
+                msg=f"the shipped filename did not resolve; got {got!r}",
+            )
+
+    def test_any_gguf_is_found_by_the_glob_fallback(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as td:
+            models = Path(td) / "models"
+            models.mkdir()
+            (models / "some-future-rename-Q4.gguf").write_bytes(b"GGUF")
+            got = self._resolve_in(td)
+            self.assertTrue(
+                got.replace("\\", "/").endswith("models/some-future-rename-Q4.gguf"),
+                msg=f"glob fallback did not find an arbitrary GGUF; got {got!r}",
+            )
+
+    def test_env_override_wins(self):
+        from silos_mesh.slm.reasoner import _default_model_path
+        with mock.patch.dict(os.environ, {"SILOS_LLM_MODEL_PATH": "/x/y/custom.gguf"}):
+            self.assertEqual(_default_model_path(), "/x/y/custom.gguf")
+
+    def test_empty_models_dir_falls_through_to_the_default_candidate(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as td:
+            got = self._resolve_in(td)
+            # No crash, no empty string — a concrete candidate the caller
+            # can report as missing.
+            self.assertTrue(got)
+            self.assertTrue(got.endswith(".gguf"))
+
+
+
 class TestReasonerCache(unittest.TestCase):
 
     def _fake_llama_factory(self, response_content: str):
