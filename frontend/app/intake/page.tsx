@@ -151,17 +151,17 @@ ${excludeList.length > 0 ? excludeList.map((x) => `  - "${x}"`).join("\n") : "  
               </CardHeader>
               <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <Field label="Company name" placeholder="e.g. PABLO-BOLADO Holdings"
-                       value={company.name}
-                       onChange={(v) => setCompany((c) => ({ ...c, name: v }))} />
+                  value={company.name}
+                  onChange={(v) => setCompany((c) => ({ ...c, name: v }))} />
                 <Field label="Sectors (comma-separated)" placeholder="commercial-banking, insurance"
-                       value={company.sectors}
-                       onChange={(v) => setCompany((c) => ({ ...c, sectors: v }))} />
+                  value={company.sectors}
+                  onChange={(v) => setCompany((c) => ({ ...c, sectors: v }))} />
                 <Field label="Markets (comma-separated)" placeholder="ES, PT, FR"
-                       value={company.markets}
-                       onChange={(v) => setCompany((c) => ({ ...c, markets: v }))} />
+                  value={company.markets}
+                  onChange={(v) => setCompany((c) => ({ ...c, markets: v }))} />
                 <Field label="Headcount" placeholder="1200" type="number"
-                       value={company.headcount}
-                       onChange={(v) => setCompany((c) => ({ ...c, headcount: v }))} />
+                  value={company.headcount}
+                  onChange={(v) => setCompany((c) => ({ ...c, headcount: v }))} />
               </CardContent>
             </Card>
 
@@ -174,14 +174,14 @@ ${excludeList.length > 0 ? excludeList.map((x) => `  - "${x}"`).join("\n") : "  
                 {processes.map((proc, i) => (
                   <div key={i} className="rounded-md border p-3 grid grid-cols-1 md:grid-cols-4 gap-2 text-xs items-end">
                     <Field label="Process id" defaultValue={proc.id} mono
-                           onChange={(v) => setProcesses((arr) => arr.map((p, j) => j === i ? { ...p, id: v } : p))} />
+                      onChange={(v) => setProcesses((arr) => arr.map((p, j) => j === i ? { ...p, id: v } : p))} />
                     <Field label="Departments" placeholder="sales, compliance" value={proc.departments}
-                           onChange={(v) => setProcesses((arr) => arr.map((p, j) => j === i ? { ...p, departments: v } : p))} />
+                      onChange={(v) => setProcesses((arr) => arr.map((p, j) => j === i ? { ...p, departments: v } : p))} />
                     <Field label="Silos involved" placeholder="crm, core_banking" value={proc.silos}
-                           onChange={(v) => setProcesses((arr) => arr.map((p, j) => j === i ? { ...p, silos: v } : p))} />
+                      onChange={(v) => setProcesses((arr) => arr.map((p, j) => j === i ? { ...p, silos: v } : p))} />
                     <Button variant="ghost" size="sm"
-                            onClick={() => removeProcess(i)}
-                            disabled={processes.length <= 1}>
+                      onClick={() => removeProcess(i)}
+                      disabled={processes.length <= 1}>
                       <Trash2 className="h-3.5 w-3.5" />
                     </Button>
                   </div>
@@ -202,16 +202,16 @@ ${excludeList.length > 0 ? excludeList.map((x) => `  - "${x}"`).join("\n") : "  
                   <div key={i} className="rounded-md border p-3 flex items-center gap-3 text-xs">
                     <div className="flex-1 space-y-1.5">
                       <Field label="Name" defaultValue={ent.name} mono
-                             onChange={(v) => setEntities((arr) => arr.map((e, j) => j === i ? { ...e, name: v } : e))} />
+                        onChange={(v) => setEntities((arr) => arr.map((e, j) => j === i ? { ...e, name: v } : e))} />
                       <Field label="Expected identifiers (comma-separated)"
-                             placeholder="dni, cif, iban, email"
-                             value={ent.expected.join(", ")}
-                             onChange={(v) => setEntities((arr) => arr.map((e, j) =>
-                               j === i ? { ...e, expected: v.split(",").map((s) => s.trim()).filter(Boolean) } : e))} />
+                        placeholder="dni, cif, iban, email"
+                        value={ent.expected.join(", ")}
+                        onChange={(v) => setEntities((arr) => arr.map((e, j) =>
+                          j === i ? { ...e, expected: v.split(",").map((s) => s.trim()).filter(Boolean) } : e))} />
                     </div>
                     <Button variant="ghost" size="sm"
-                            onClick={() => removeEntity(i)}
-                            disabled={entities.length <= 1}>
+                      onClick={() => removeEntity(i)}
+                      disabled={entities.length <= 1}>
                       <Trash2 className="h-3.5 w-3.5" />
                     </Button>
                   </div>
@@ -229,8 +229,8 @@ ${excludeList.length > 0 ? excludeList.map((x) => `  - "${x}"`).join("\n") : "  
               </CardHeader>
               <CardContent>
                 <Field label="Exclude any silo / table / column matching" placeholder="nomina, salario, irpf, …"
-                       value={excluded}
-                       onChange={setExcluded} />
+                  value={excluded}
+                  onChange={setExcluded} />
                 <p className="text-xs text-muted-foreground mt-2">
                   SILOS ships a built-in payroll catalogue (master prompt §2.6). Override it here for
                   organisation-specific exclusions.

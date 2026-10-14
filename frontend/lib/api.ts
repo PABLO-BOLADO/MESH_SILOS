@@ -313,7 +313,7 @@ export async function downloadComplianceDoc(kind: "dpia" | "dpa"): Promise<void>
 }
 
 export async function submitReview(pairKey: string, decision: "accept" | "reject" | "unsure",
-                                    rationale = ""): Promise<void> {
+  rationale = ""): Promise<void> {
   const r = await fetch(`${BACKEND_BASE}/review`, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...authHeaders() },
