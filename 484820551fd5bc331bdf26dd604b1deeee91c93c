@@ -1,0 +1,19 @@
+v0.8.57 — release verification evidence (recorded by the maintainer, 2026-10-14)
+
+Gates run against commit 4848205 (== tag v0.8.57):
+
+  pytest tests -q .................... 1344 passed, 20 skipped, 2 xfailed, 526 subtests (1366 collected)
+  ruff check . ....................... All checks passed
+  tools/_gen_citation_table.py ....... 29 line citations anchored, 5 without a line (exit 0)
+  tools/_verify_csp.py ............... EVERY INLINE SCRIPT IS UNBLOCKED AND THE POLICY STAYS STRICT
+  silos_mesh check-air-gap ........... network call refused as expected (exit 0)
+  silos_mesh verify (x2, seeds 1/2) .. 11 of 12 artefacts byte-identical; only audit.jsonl differs (by design)
+  uv build ........................... silos_mesh-0.8.57-py3-none-any.whl (1.37 MB) + sdist (1.74 MB)
+  tools/_verify_wheel_install.py ..... THE INSTALLED PACKAGE WORKS, SHIPS THE UI, AND REMOVES CLEANLY
+                                        (uninstall --dry-run deletes nothing; --yes leaves residue == 0)
+
+What the release changes: /compliance no longer bakes build-time fixtures into the
+static export; /audit reports measured chain custody instead of a hardcoded
+"Valid"; startWeave no longer fabricates a demo job; bootstrap_admin no longer
+swallows failures; the audit mirror labels each entry's custody (durable/
+chain_hash). See CHANGELOG.md 0.8.57.
