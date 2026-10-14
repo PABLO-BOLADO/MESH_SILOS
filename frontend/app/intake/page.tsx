@@ -73,10 +73,20 @@ ${excludeList.length > 0 ? excludeList.map((x) => `  - "${x}"`).join("\n") : "  
 `;
   }, [company, processes, entities, excluded]);
 
+  // The YAML tab edits a *draft*, saved as-is. It is regenerated whenever the
+  // form view changes, so "the form is a wrapper around this" still holds —
+  // but typing in the editor is no longer discarded. The textarea used to be
+  // uncontrolled and keyed on the generated string's length, so every
+  // keystroke was thrown away and "Save" wrote the form, not the edit.
+  const [yamlDraft, setYamlDraft] = React.useState<string>(() => buildYaml());
+  React.useEffect(() => {
+    setYamlDraft(buildYaml());
+  }, [buildYaml]);
+
   const onSave = React.useCallback(async () => {
     setSaving(true);
     try {
-      await saveIntake(buildYaml());
+      await saveIntake(yamlDraft);
       toast.success("Intake draft saved", { description: "framework.yml written to disk." });
     } catch (e) {
       toast.error("Save failed", {
@@ -85,12 +95,12 @@ ${excludeList.length > 0 ? excludeList.map((x) => `  - "${x}"`).join("\n") : "  
     } finally {
       setSaving(false);
     }
-  }, [buildYaml]);
+  }, [yamlDraft]);
 
   const onRunWithSlm = React.useCallback(async () => {
     setSaving(true);
     try {
-      await saveIntake(buildYaml());
+      await saveIntake(yamlDraft);
       toast.success("Framework saved", {
         description: "SLM-1 arbiter queued (model not bundled in 0.3). Try again when reasoner is loaded.",
       });
@@ -101,7 +111,7 @@ ${excludeList.length > 0 ? excludeList.map((x) => `  - "${x}"`).join("\n") : "  
     } finally {
       setSaving(false);
     }
-  }, [buildYaml]);
+  }, [yamlDraft]);
 
   const addProcess = () => {
     setProcesses((p) => [...p, { id: `proceso_${p.length + 1}`, departments: "", silos: "" }]);
@@ -248,9 +258,12 @@ ${excludeList.length > 0 ? excludeList.map((x) => `  - "${x}"`).join("\n") : "  
               </CardHeader>
               <CardContent>
                 <textarea
+                  id="framework-yaml"
+                  aria-label="Knowledge framework YAML"
+                  spellCheck={false}
                   className="w-full h-[480px] font-mono text-xs rounded-md border bg-background p-4 focus:outline-none focus:ring-1 focus:ring-ring"
-                  defaultValue={buildYaml()}
-                  key={buildYaml().length}
+                  value={yamlDraft}
+                  onChange={(e) => setYamlDraft(e.target.value)}
                 />
                 <div className="flex items-center gap-2 mt-3">
                   <Button size="sm" onClick={onSave} disabled={saving}>
@@ -270,7 +283,8 @@ ${excludeList.length > 0 ? excludeList.map((x) => `  - "${x}"`).join("\n") : "  
                 <CardTitle className="text-base">Upload reference documents</CardTitle>
                 <CardDescription>
                   PDF / Word docs the SLM-2 reasoner ingests to draft the framework.
-                  Documents are stored locally, encrypted, and wiped with one command.
+                  Documents stay local and are redacted at the boundary; SILOS does
+                  not encrypt them at rest, and they are deleted with the run directory.
                 </CardDescription>
               </CardHeader>
               <CardContent>
@@ -299,12 +313,14 @@ function Field({ label, placeholder, defaultValue, mono, type, value, onChange }
   onChange?: (v: string) => void;
 }) {
   const [inner, setInner] = React.useState(value ?? defaultValue ?? "");
+  const id = React.useId();
   const isControlled = value !== undefined;
   const v = isControlled ? value! : inner;
   return (
     <div className="space-y-1.5">
-      <label className="text-xs font-medium">{label}</label>
+      <label htmlFor={id} className="text-xs font-medium">{label}</label>
       <Input
+        id={id}
         placeholder={placeholder}
         value={v}
         onChange={(e) => {

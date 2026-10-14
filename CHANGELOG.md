@@ -28,6 +28,21 @@ installed package understated what it contained.
 
 ## [Unreleased]
 
+### Fixed (unreleased)
+
+* **The intake YAML editor discarded every edit**, and "Save" wrote the form
+  rather than the editor (`saveIntake(buildYaml())`). A user following the
+  card's own instruction ("Direct edit of `framework.yml`") lost their work
+  silently. The editor is now controlled by a draft that is regenerated only
+  when the form view changes, and Save writes the draft.
+* **Every intake field was unlabeled for assistive tech** (`<label>` with no
+  `htmlFor`, `<Input>` with no `id`). `Field` now binds a generated id, and the
+  YAML `<textarea>` has an accessible name.
+* **The intake upload card claimed encryption that does not exist.** It said
+  documents are "stored locally, encrypted, and wiped with one command";
+  encryption at rest is not implemented (see `NOT_IMPLEMENTED` in
+  `silos_mesh/compliance/generators.py`). The card now states what is true.
+
 ### 0.8.57
 
 **No tag.** Correctness fixes found by an independent UI/backend audit: five
