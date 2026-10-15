@@ -28,16 +28,23 @@ installed package understated what it contained.
 
 ## [Unreleased]
 
-### Fixed (unreleased)
+### 0.8.58
+
+**No tag.** The SLM engine becomes something the program can carry inside
+itself, on every platform; `[llm]` is slimmed to the engine; and a pass over the
+repository's own documentation, which had drifted.
+
+#### Fixed
 
 * **The semantic reasoner could not find the model the repository ships.**
   `_default_model_path()` checked a fixed list of exact filenames that did not
   include the `SILOS_`-prefixed one actually shipped
   (`models/SILOS_EuroLLM-1.7B-Instruct.Q4_K_M.gguf`, 996 MB), so a checkout that
-  plainly had the model reported it as missing — and `silos weave --with-llm`
+  plainly had the model reported it as missing — and `silos_mesh weave --with-llm`
   silently fell back to rules-only. The resolver now lists that name first and,
   failing the exact names, takes any `models/*.gguf` (deterministic order) from
-  `./models` or `$SILOS_DATA_ROOT/models`. Pinned by four tests.
+  `./models`, the baked engine's `model/`, or `$SILOS_DATA_ROOT/models`. Pinned
+  by four tests.
 
   Also recorded, because it is the question the SLM keeps raising: the reasoner
   is a **1.7 B EuroLLM, in-process, CPU-only**. It is a tie-breaker over *two
@@ -46,10 +53,9 @@ installed package understated what it contained.
   context. The shipped GGUF is trained at **8192** tokens (`n_ctx_train`); the
   runtime default is `SILOS_LLM_CTX=2048`; there is **no YaRN** and none is
   wanted — scale to billions of rows comes from reservoir-sampled column
-  signatures, not from context length. See the verification note in
-  `docs/PERFORMANCE.md`.
+  signatures, not from context length. See `docs/PERFORMANCE.md`.
 
-### Changed (unreleased) — the SLM engine is now bakeable, and `[llm]` slimmed
+#### Changed
 
 * **The engine can be baked into the program.** `silos_mesh/slm/engine/` is a
   new seam: `tools/vendor_llm_engine.py` copies the `llama_cpp` runtime into
@@ -62,6 +68,12 @@ installed package understated what it contained.
   ~12 MB unpacks, of which ~6 MB is shared libraries; the model is the heavy
   part and is opted in separately. Build the standalone folder with
   `--with-slm [--slm-model <file.gguf>]`.
+* **The baked engine is cross-platform.** The vendored tree is the platform's
+  shared libraries (`*.dll` / `*.so` / `*.dylib`) and the upstream wheel is
+  `py3-none-<platform>`, so one bake per OS/arch. `.github/workflows/ci.yml` now
+  builds and verifies it on **ubuntu + macos + windows**
+  (`tools/_verify_baked_engine.py`), so the claim is checked, not assumed.
+  `docs/ENGINE.md` records the whole mechanism.
 * **`[llm]` is the engine only.** It used to drag in `huggingface-hub`,
   `gguf`, `safetensors` and `sentencepiece` — none of which are used to *run*
   the reasoner. They are download/convert/training tooling and now live in the
@@ -72,8 +84,32 @@ installed package understated what it contained.
   ctypes wheels (verified: the installed 0.3.36 is `Tag: py3-none-win_amd64`,
   no `.pyd`, no compiler). `pip install "silos-mesh[all]"` now yields a working
   local engine; the ~1 GB model is still a separate download.
-* Docs corrected wherever they repeated the stale "needs CMake / no Windows
-  wheel" claim (`README`, `CONTRIBUTING`, `ARCHITECTURE`, `FAQ`, `RUNBOOK`).
+
+#### Documentation
+
+* The README repeated one paragraph **four** times and the FAQ **three**; each
+  is stated once now.
+* The repository was renamed to `SILOS_MESH` but the install/clone URL, the
+  CONTRIBUTING install line, `CITATION.cff` and the RUNBOOK still pointed at
+  `PABLO-BOLADO/SILOS`. Corrected; `tools/_verify_publication.py` checks the new name.
+* The CLI told users to run `silos …` (its help epilog and four error messages)
+  when the console script is `silos_mesh`. Fixed — the product no longer names
+  an unrelated PyPI package in its own instructions.
+* **`uninstall` is documented** (it existed and was tested but appeared in no
+  running doc, and one doc denied it): a README section with `--dry-run`,
+  `--yes`, `--include-models`, and the release gate that asserts residue 0.
+* **Getting the crosswalk into Power BI (and Tableau / Looker / …) is
+  documented**: the CLI flags, the programmatic `run_exporter` path, a table of
+  what each exporter emits and what opens it, and the honest note that the CLI
+  writes an empty `translation_tables/` (values need a provider).
+* The README worker table listed the inert `EmbeddingWorker` beside the eight
+  real ones; the row now says it is not in `DEFAULT_WORKERS`.
+* `frontend/README.md` was untouched `create-next-app` boilerplate; replaced
+  with the real build/staging steps and the server-vs-client-component trap.
+* `docs/GOAL_PROMPT_FINAL.md` (a frozen 0.8.38 brief that self-contradicted on
+  `uninstall`) is header-flagged as a historical snapshot.
+* The stale "needs CMake / no Windows wheel" claim was corrected in `README`,
+  `CONTRIBUTING`, `ARCHITECTURE`, `FAQ` and `RUNBOOK`.
 
 ### 0.8.57
 
