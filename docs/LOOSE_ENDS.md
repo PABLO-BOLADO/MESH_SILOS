@@ -37,6 +37,17 @@ Everything here was verified in the working tree:
 
 ## Not done
 
+> **See also [`UPGRADE_AUDIT.md`](UPGRADE_AUDIT.md)**, written at v0.8.63. That
+> audit covers four gaps this file did not: the identity model has **no schema
+> level** (so `ventas.orders` and `staging.orders` collide); the pipeline has
+> **no ceiling** on tables, columns or pairs (a 5,000-table warehouse is
+> expected to blow up, not truncate); the Silos screen renders **one DOM row per
+> column of every table** with no pager; and the product has **no transitive /
+> bridge relationship** — a table that links two silos is not shown, and the
+> only union-find that could (`fabric/route_model.py`) is export-only. It also
+> records that the documented `sqlalchemy+<dialect>+<driver>` form is rejected
+> by `POST /api/silos` while the CLI accepts it.
+
 ### Route exporters — resolved in v0.8.1
 
 An earlier version of this file claimed the `routes_to_*.py` modules were

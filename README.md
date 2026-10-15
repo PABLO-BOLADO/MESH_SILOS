@@ -51,6 +51,7 @@ reader at them and nothing noticed when they went stale.
 | [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md) | Measured throughput, and the machine those numbers came from |
 | [`docs/ROADMAP.md`](docs/ROADMAP.md) | What is next, ordered by what breaks the product, with a check named for each item |
 | [`docs/LOOSE_ENDS.md`](docs/LOOSE_ENDS.md) | The maintained list of everything knowingly not done |
+| [`docs/UPGRADE_AUDIT.md`](docs/UPGRADE_AUDIT.md) | The debt audit: what is still green, measured — data model, connectors, scale, interface — with a prioritised plan |
 | [`docs/FAQ.md`](docs/FAQ.md) | The questions that keep coming back |
 | [`docs/DESIGN.md`](docs/DESIGN.md) | Why the interface and the artefacts look the way they do |
 | [`docs/FINE_TUNE.md`](docs/FINE_TUNE.md) | The QLoRA path for the optional local model |

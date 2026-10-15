@@ -55,6 +55,12 @@ mesh_silos.json
 .cache/
 .coverage
 htmlcov/
+# Editor config is per-developer, not a project artefact. Left untracked
+# on purpose: committing `.vscode/` makes every contributor's machine
+# fight the file. Delete these two lines if the team ever wants a shared,
+# committed workspace config.
+.vscode/
+*.code-workspace
 # stray agent scratch
 .commit_msg*.txt
 
