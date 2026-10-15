@@ -88,6 +88,39 @@ cloud = [
 mongo = [
     "pymongo>=4.0",
 ]
+# Database drivers for the SQLAlchemy connector, one extra per dialect.
+#
+# These do not add a connector: `mesh_silos/connectors/sqlalchemy_connector.py`
+# already reflects any SQLAlchemy-supported database, reads every schema and
+# view, and reaches Redshift/CockroachDB through the Postgres row (they speak
+# the same wire protocol). What is missing on a fresh install is only the
+# DBAPI, and the connector names the exact extra when it is absent — see
+# `_missing_driver_hint`. `dialect_support()` reports which of these are
+# actually importable, per dialect, without importing them.
+#
+# `trino` is here because Trino/Presto is the federated-query engine a
+# warehouse silo most often *is*; `duckdb` because a single-file DuckDB is a
+# perfectly ordinary silo with many tables and needs no server at all.
+postgres = [
+    "psycopg[binary]>=3.1",
+]
+mysql = [
+    "PyMySQL>=1.1",
+]
+mssql = [
+    "pyodbc>=5.0",
+]
+oracle = [
+    "oracledb>=2.0",
+]
+trino = [
+    "trino>=0.330",
+    "sqlalchemy-trino>=0.5",
+]
+duckdb = [
+    "duckdb>=1.0",
+    "duckdb-engine>=0.13",
+]
 # Local LLM inference (`mesh_silos reasoner`) - the ENGINE only.
 #
 # Correction (2026-10-15): this extra used to carry huggingface-hub / gguf /
@@ -205,6 +238,10 @@ all = [
     "google-cloud-bigquery>=3.0",
     "databricks-sql-connector>=3.0",
     "pymongo>=4.0",              # MongoDB source
+    "psycopg[binary]>=3.1",    # SQLAlchemy: postgresql (also Redshift, CockroachDB)
+    "PyMySQL>=1.1",            # SQLAlchemy: mysql (pure Python, so it is safe here)
+    "duckdb>=1.0",             # SQLAlchemy: duckdb (single-file, no server)
+    "duckdb-engine>=0.13",
     "llama-cpp-python>=0.3",   # the engine: wheel-based, no compiler (0.3.x)
     "huggingface-hub>=0.20",   # `mesh_silos model download`
     "gguf>=0.6",               # GGUF merge/convert

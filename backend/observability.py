@@ -249,6 +249,29 @@ def healthcheck_deep() -> dict:
     except Exception as e:  # noqa: BLE001 - health must not raise
         checks["connectors"] = {"ok": False, "error": f"{type(e).__name__}: {e}"}
 
+    # ---- SQL dialects ---------------------------------------------------
+    #
+    # A registered scheme and a *usable* dialect are different things.
+    # ``sqlalchemy`` is always in ``schemes`` above; whether
+    # ``sqlalchemy+trino://`` opens depends on two packages that may not be
+    # installed, and before this the operator's only way to find out was to try
+    # and read a bare ``NoSuchModuleError``. Reported here so the answer is one
+    # request away, and reported as data rather than a failure: a missing driver
+    # is a deployment choice, not an unhealthy process.
+    try:
+        from mesh_silos.connectors.sqlalchemy_connector import (
+            dialect_support,
+            unavailable_dialects,
+        )
+
+        checks["sql_dialects"] = {
+            "ok": True,
+            "available": sorted(d for d, i in dialect_support().items() if i["available"]),
+            "unavailable": unavailable_dialects(),
+        }
+    except Exception as e:  # noqa: BLE001 - health must not raise
+        checks["sql_dialects"] = {"ok": False, "error": f"{type(e).__name__}: {e}"}
+
     # ---- semantic reasoner ---------------------------------------------
     try:
         from mesh_silos.slm.reasoner import SemanticReasoner

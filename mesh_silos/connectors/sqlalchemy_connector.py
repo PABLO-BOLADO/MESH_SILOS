@@ -1,9 +1,17 @@
-"""SQLAlchemy-based connector — read-only, multi-table, multi-dialect.
+"""SQLAlchemy-based connector — read-only, multi-table, multi-schema.
 
-Works with Postgres, MySQL, SQL Server, Oracle, SQLite (via URI).
-The DSN is supplied as a SQLAlchemy URL and is prefixed with
-``sqlalchemy+``: ``sqlalchemy+postgresql+psycopg://...``,
-``sqlalchemy+mysql+pymysql://...``, and so on.
+One connector, every database SQLAlchemy can speak to: PostgreSQL, MySQL and
+MariaDB, SQL Server, Oracle, SQLite, Trino and Presto, and DuckDB. Redshift,
+CockroachDB, MemSQL and TiDB need no row of their own — they speak one of those
+wire protocols, so ``sqlalchemy+postgresql+psycopg://…`` reaches Redshift and
+``sqlalchemy+mysql+pymysql://…`` reaches MariaDB. The full list with the driver
+each dialect needs, and whether it is installed *here*, is
+:func:`dialect_support`; it is reported by ``GET /healthz/deep`` under
+``sql_dialects``.
+
+The DSN is a SQLAlchemy URL prefixed with ``sqlalchemy+``:
+``sqlalchemy+postgresql+psycopg://…``, ``sqlalchemy+mysql+pymysql://…``,
+``sqlalchemy+trino://…``, ``sqlalchemy+duckdb:///file.duckdb``.
 
 **The ``sqlalchemy+`` prefix is not optional.** ``postgresql+psycopg://``
 and ``mysql+pymysql://`` on their own raise ``ValueError: No connector
@@ -11,6 +19,21 @@ registered``, as does ``mssql+pyodbc://?driver=...``. That was not
 obvious: this docstring used to advertise exactly those spellings, and a
 reader following it got a ValueError instead of a connection. The
 registered schemes are ``sqlalchemy`` and ``sqlalchemy+<dialect>``.
+
+Making that failure legible is deliberate work, because a dialect needs **two**
+separate packages and the raw errors name neither:
+
+* ``NoSuchModuleError: Can't load plugin: sqlalchemy.dialects:trino`` means the
+  *dialect* is missing — ``uv pip install sqlalchemy-trino``;
+* ``ModuleNotFoundError: No module named 'pyodbc'`` means the *driver* is
+  missing — ``uv pip install pyodbc``.
+
+Both are rewritten into a sentence naming the package, the
+``mesh-silos[…]`` extra that installs it, and the fact that the connector
+itself is fine. The translation is deliberately narrow: only those two
+"something is not installed" failures are touched, so a malformed URL or an
+unreachable host keeps its own error. See :func:`_missing_driver_hint` and
+:func:`_missing_dialect_hint`.
 
 Streaming is supported via ``iter_rows(chunk_size=...)``. ``values``
 streams too, and takes an optional ``limit`` that is pushed into the SQL as
@@ -53,6 +76,7 @@ introspection queries reach the allow-list.
 
 from __future__ import annotations
 
+import importlib.util
 import logging
 from typing import Any, Iterator
 
@@ -67,6 +91,366 @@ except ImportError as exc:  # pragma: no cover - guarded by import side-effect
     raise SystemExit("SQLAlchemy is required for the SQL connector. Install with `uv pip install sqlalchemy`.") from exc
 
 from .registry import register
+
+# ---------------------------------------------------------------------------
+# Which dialects this connector claims, and what each one needs installed.
+#
+# This table is a *claim about the product*, not a copy of SQLAlchemy's
+# dialect->DBAPI defaults, and the distinction matters. It exists to answer two
+# questions SQLAlchemy cannot answer well:
+#
+#   1. "Trino is not working" — the failure is one of two bare messages that name
+#      nothing installable:
+#          NoSuchModuleError: Can't load plugin: sqlalchemy.dialects:trino
+#          ModuleNotFoundError: No module named 'pyodbc'
+#      Neither says which package to install, which extra installs it, or that
+#      the connector itself is fine. An operator at 3 a.m. gets a bare name and
+#      no next step.
+#   2. "Which warehouses can this installation actually reach *right now*?" —
+#      a question with no answer at all before this table, because both the
+#      dialect plugin and the DBAPI are chosen at ``create_engine`` time.
+#
+# Two things must be present for a dialect to work, and they are **separate
+# packages**:
+#
+#   * the **dialect**, which either ships with SQLAlchemy core (postgresql,
+#     mysql, mssql, oracle, sqlite) or comes from a plugin distribution
+#     (``trino`` -> ``sqlalchemy-trino``, ``duckdb`` -> ``duckdb-engine``); its
+#     absence raises ``NoSuchModuleError``;
+#   * the **DBAPI** (``psycopg``, ``pymysql``, ``pyodbc``, ``trino`` …); its
+#     absence raises ``ModuleNotFoundError``.
+#
+# **Which dialects are listed, and why the cloud ones are not.** Only the seven
+# whose plugin package is a fact rather than a recollection. ``snowflake``,
+# ``bigquery`` and ``databricks`` would each need a plugin name asserted from
+# memory (``sqlalchemy-bigquery``? the dialect inside
+# ``databricks-sql-connector``?), and neither could be checked on this host
+# because none is installed. Naming a package you have not verified is how an
+# error message turns into a wrong instruction, so they are absent from this
+# table and are answered generically instead — see
+# :func:`_missing_dialect_hint`, which points at the dedicated
+# ``snowflake://`` / ``bigquery://`` / ``databricks://`` connectors that
+# ``cloud.py`` registers and that *are* verifiable here.
+#
+# Keyed by **dialect**, because the registered scheme is either ``sqlalchemy``
+# or ``sqlalchemy+<anything>`` and the dialect is what ``create_engine`` acts
+# on. ``drivers`` lists the DBAPI modules SQLAlchemy may pick for that dialect,
+# in its own preference order; a dialect is usable when the plugin loads and at
+# least one driver imports. A dialect is never *refused* on the strength of this
+# table — SQLAlchemy still resolves the driver and this table only explains the
+# failure — so a driver added to SQLAlchemy after this table was written still
+# works.
+#
+# The extra names must exist in ``pyproject.toml``, and the plugin packages must
+# be the ones those extras install; tests assert both, so a message cannot tell
+# an operator to install something that is not published.
+# ---------------------------------------------------------------------------
+
+_DIALECTS: dict[str, dict[str, Any]] = {
+    "postgresql": {
+        "dialect_package": "",  # ships with SQLAlchemy core
+        "drivers": ("psycopg", "psycopg2", "pg8000", "asyncpg"),
+        # Redshift speaks the Postgres wire protocol, so it is reached here and
+        # has no scheme of its own. Recorded because the docstring once showed
+        # ``redshift://`` as copyable and it raised "No connector registered".
+        "also_reaches": ("redshift", "cockroachdb"),
+        "extra": "postgres",
+    },
+    "mysql": {
+        "dialect_package": "",  # core
+        "drivers": ("MySQLdb", "pymysql", "mysqlconnector", "mariadb"),
+        "also_reaches": ("mariadb", "memsql", "tidb"),
+        "extra": "mysql",
+    },
+    "mssql": {
+        "dialect_package": "",  # core
+        "drivers": ("pyodbc", "pymssql"),
+        "also_reaches": ("azure-synapse",),
+        "extra": "mssql",
+    },
+    "oracle": {
+        "dialect_package": "",  # core
+        "drivers": ("oracledb", "cx_Oracle"),
+        "also_reaches": (),
+        "extra": "oracle",
+    },
+    "sqlite": {
+        "dialect_package": "",  # core
+        # stdlib, so always present; listed so the report has no hole in it.
+        "drivers": ("sqlite3",),
+        "also_reaches": (),
+        "extra": "",
+    },
+    "trino": {
+        "dialect_package": "sqlalchemy-trino",
+        "drivers": ("trino",),
+        "also_reaches": ("presto",),
+        "extra": "trino",
+    },
+    "duckdb": {
+        "dialect_package": "duckdb-engine",
+        # DuckDB is a file engine, so unlike the rest it needs no server — but
+        # it still needs the packages, and ``duckdb:///analytics.duckdb`` is a
+        # perfectly ordinary single-file silo with many tables.
+        "drivers": ("duckdb",),
+        "also_reaches": ("motherduck",),
+        "extra": "duckdb",
+    },
+}
+
+#: Import module name -> the distribution that provides it. Only the ones whose
+#: module name is not the install name need an entry; everything else installs
+#: under its own name, which is what the message falls back to.
+_MODULE_PACKAGES: dict[str, str] = {
+    "MySQLdb": "mysqlclient",
+    "mysqlconnector": "mysql-connector-python",
+    "cx_Oracle": "cx-oracle",
+}
+
+#: Import module name -> dialect, for the reverse lookup the error needs.
+_MODULE_DIALECTS: dict[str, str] = {
+    module: dialect
+    for dialect, spec in _DIALECTS.items()
+    for module in spec["drivers"]
+}
+
+
+def driver_is_available(module: str) -> bool:
+    """Whether ``module`` can be imported, without importing it.
+
+    ``find_spec`` rather than ``import_module``: importing a DBAPI is not free
+    (``cx_Oracle`` and ``snowflake.connector`` both do real work at import
+    time) and this is called for a report, where a side effect would be a
+    surprise.
+    """
+    try:
+        return importlib.util.find_spec(module) is not None
+    except (ImportError, ValueError):
+        # A dotted name whose parent is absent raises rather than returning
+        # None; both mean "not importable".
+        return False
+
+
+def _dialect_plugin_installed(dialect: str) -> bool:
+    """Whether the *SQLAlchemy dialect* for ``dialect`` can be loaded.
+
+    A core dialect needs no plugin; a plugin dialect needs its distribution
+    installed, and the only honest way to ask is to let SQLAlchemy resolve it.
+    Failure is not an exception out of here — this is a report.
+    """
+    from sqlalchemy.dialects import registry as _registry
+
+    try:
+        _registry.load(dialect)
+        return True
+    except Exception:  # noqa: BLE001 - any failure means "cannot load it"
+        return False
+
+
+def dialect_support() -> dict[str, dict[str, Any]]:
+    """Per dialect: is it usable here, and what would make it so.
+
+    Returns a dict keyed by dialect with ``available`` (bool), ``dialect``
+    (installed / missing), ``drivers``, ``installed``, ``missing``, ``package``
+    (the DBAPI to install when none is present), ``plugin_package`` (the
+    SQLAlchemy dialect distribution when it is not core), ``extra`` (the
+    ``mesh-silos[...]`` extra) and ``also_reaches``.
+
+    This is a *report*: it decides nothing, and a dialect marked unavailable is
+    still handed to SQLAlchemy, so a driver this table does not know about still
+    works.
+    """
+    report: dict[str, dict[str, Any]] = {}
+    for dialect, spec in sorted(_DIALECTS.items()):
+        installed = [m for m in spec["drivers"] if driver_is_available(m)]
+        missing = [m for m in spec["drivers"] if m not in installed]
+        plugin = spec["dialect_package"]
+        plugin_ok = _dialect_plugin_installed(dialect)
+        report[dialect] = {
+            "available": plugin_ok and bool(installed),
+            "dialect": "core" if not plugin else ("installed" if plugin_ok else "missing"),
+            "plugin_package": plugin,
+            "drivers": list(spec["drivers"]),
+            "installed": installed,
+            "missing": missing,
+            "package": _MODULE_PACKAGES.get(spec["drivers"][0], spec["drivers"][0]),
+            "extra": spec["extra"],
+            "also_reaches": list(spec["also_reaches"]),
+        }
+    return report
+
+
+def unavailable_dialects() -> dict[str, str]:
+    """Dialects that cannot be used on this installation, and why.
+
+    The shape of :func:`~mesh_silos.connectors.unavailable_schemes` so both can
+    be reported side by side: keys are dialects, values are one-line reasons
+    naming the package that would fix it.
+    """
+    reasons: dict[str, str] = {}
+    for dialect, info in dialect_support().items():
+        if info["available"]:
+            continue
+        if info["dialect"] == "missing":
+            reasons[dialect] = (
+                f"missing the SQLAlchemy dialect distribution "
+                f"{info['plugin_package']!r}"
+            )
+        else:
+            reasons[dialect] = (
+                f"missing a database driver (tried {', '.join(info['drivers'])}; "
+                f"install {info['package']!r})"
+            )
+    return reasons
+
+
+def _installation_hint(dialect: str, *, drivers: bool = True) -> str:
+    """What must be installed for ``dialect``, as complete sentences.
+
+    ``drivers=False`` omits the *list of acceptable drivers*, for the caller that
+    is already reporting a missing one — the first draft stated the driver
+    requirement twice, and a message that repeats itself reads as two problems.
+    The ``mesh-silos[…]`` extra is still named either way, because it is the one
+    instruction that works without knowing which driver to pick.
+    """
+    spec = _DIALECTS.get(dialect)
+    if spec is None:
+        return ""
+    extra = spec["extra"]
+    extra_install = f'`uv pip install "mesh-silos[{extra}]"`' if extra else ""
+
+    lines = []
+    if spec["dialect_package"]:
+        lines.append(
+            f"Install the dialect with `uv pip install {spec['dialect_package']}`"
+            + (f" or {extra_install}" if extra_install else "")
+            + "."
+        )
+    if drivers:
+        lines.append(
+            f"It also needs a database driver; install any of {', '.join(spec['drivers'])}."
+        )
+        if extra_install:
+            lines.append(f"{extra_install} brings one.")
+    elif extra_install:
+        lines.append(
+            f"The quickest fix is {extra_install}, which installs a suitable driver"
+            + (" and the dialect together." if spec["dialect_package"] else ".")
+        )
+    if spec["also_reaches"]:
+        lines.append(
+            f"{dialect} also reaches {', '.join(spec['also_reaches'])}, which speak "
+            f"the same protocol and need no connector of their own."
+        )
+    return " ".join(lines)
+
+
+def _missing_driver_hint(exc: BaseException) -> str | None:
+    """Turn a missing **DBAPI** into the sentence an operator needs.
+
+    SQLAlchemy raises the DBAPI's own import error, so the only machine-readable
+    thing in it is ``exc.name`` — the module that could not be found. Everything
+    else in the message is the interpreter's. This maps that module back to the
+    dialect, the distribution and the extra, and returns ``None`` when the
+    failure is not a known driver, so the caller re-raises rather than disguising
+    a real error.
+
+    ``exc.name`` can be ``None`` (a bare ``ImportError``) or a *parent* package
+    (``google.cloud`` rather than ``google.cloud.bigquery``), so the lookup walks
+    both directions; a parent that is absent means the child is too.
+    """
+    name = getattr(exc, "name", None)
+    if not isinstance(name, str) or not name:
+        return None
+
+    dialect = _MODULE_DIALECTS.get(name)
+    if dialect is None:
+        for known, known_dialect in _MODULE_DIALECTS.items():
+            if known.startswith(f"{name}.") or name.startswith(f"{known}."):
+                dialect, name = known_dialect, known
+                break
+    if dialect is None:
+        return None
+
+    package = _MODULE_PACKAGES.get(name, name)
+    return (
+        f"The {dialect!r} dialect needs a database driver that is not installed "
+        f"(no module named {name!r}). Install it with `uv pip install {package}`. "
+        f"{_installation_hint(dialect, drivers=False)} "
+        f"The connector itself is installed and working; only the driver is missing."
+    )
+
+
+def _missing_dialect_hint(exc: BaseException) -> str | None:
+    """Turn SQLAlchemy's "can't load plugin" into an actionable sentence.
+
+    Raised when the **dialect** is absent, which is a different failure from a
+    missing DBAPI and a different fix: ``sqlalchemy+trino://`` needs
+    ``sqlalchemy-trino`` installed even when ``trino`` itself is present.
+
+    ``NoSuchModuleError``'s message is ``Can't load plugin:
+    sqlalchemy.dialects:trino`` and the dialect is its last segment, so it is
+    parsed rather than pattern-matched per dialect. When the dialect is not one
+    this table claims, but a **dedicated connector** is registered for the same
+    name, the message says so: ``sqlalchemy+snowflake://`` fails here while
+    ``snowflake://`` works, and that is the useful thing to be told.
+    """
+    message = str(exc)
+    if "sqlalchemy.dialects:" not in message:
+        return None
+    dialect = message.rsplit(":", 1)[-1].strip()
+    if not dialect:
+        return None
+
+    if dialect in _DIALECTS:
+        return (
+            f"The {dialect!r} dialect is not installed as a SQLAlchemy plugin "
+            f"(SQLAlchemy answered {message!r}). {_installation_hint(dialect)}"
+        )
+
+    from .registry import registered_schemes
+
+    if dialect in registered_schemes():
+        return (
+            f"SQLAlchemy has no {dialect!r} dialect on this installation "
+            f"({message!r}), but MESH_SILOS does have a dedicated {dialect!r} "
+            f"connector — register the silo as `{dialect}://…` instead of "
+            f"`sqlalchemy+{dialect}://…`, and no SQLAlchemy plugin is needed."
+        )
+    return None
+
+
+def _create_engine_or_explain(uri: str) -> Engine:
+    """``create_engine``, with a missing dialect or driver explained.
+
+    Deliberately narrow. Only the two "something is not installed" failures are
+    translated, and the second only when the dialect maps to something this
+    module can name. Every other failure — a malformed URL, an unreachable host,
+    bad credentials — keeps its own exception, because rewriting an error you do
+    not understand into an error you do is how a message becomes a lie.
+
+    The original exception is preserved as ``__cause__`` either way.
+    """
+    from sqlalchemy.exc import NoSuchModuleError
+
+    try:
+        return create_engine(
+            _force_readonly_sqlite(uri),
+            future=True,
+            echo=False,
+            execution_options=_READ_ONLY_OPTIONS,
+        )
+    except NoSuchModuleError as exc:
+        hint = _missing_dialect_hint(exc)
+        if hint is None:
+            raise
+        raise NoSuchModuleError(hint) from exc
+    except ImportError as exc:
+        hint = _missing_driver_hint(exc)
+        if hint is None:
+            raise
+        raise ImportError(hint) from exc
+
 
 #: The classifier, the error and the allow-list live in
 #: ``sqlite_connector`` so both handles share one implementation;
@@ -362,12 +746,13 @@ class SQLAlchemyConnector:
         # DSN is overridden, not honoured — see
         # :func:`_force_readonly_sqlite`, which is the whole of the
         # second layer for SQLite.
-        self._engine: Engine = create_engine(
-            _force_readonly_sqlite(uri),
-            future=True,
-            echo=False,
-            execution_options=_READ_ONLY_OPTIONS,
-        )
+        #
+        # v0.8.64: a missing DBAPI is explained instead of dumped. This is
+        # where an operator's "Trino is broken" actually lands, and the raw
+        # failure is ``ModuleNotFoundError: No module named 'trino'`` — which
+        # does not say that the fix is to install ``trino``, nor that the
+        # connector is fine. See :func:`_missing_driver_hint`.
+        self._engine: Engine = _create_engine_or_explain(uri)
         event.listen(self._engine, "before_cursor_execute", _refuse_write)
 
         self._silo = silo_name

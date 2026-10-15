@@ -326,7 +326,7 @@ class TestCitationAnchors(unittest.TestCase):
         ("rbac_on_cli", "backend/auth.py", 94, "VALID_ROLES"),
         ("read_only_silos", "mesh_silos/connectors/base.py", 74, "Connector"),
         ("read_only_silos", "mesh_silos/connectors/base.py", 9, "ReadOnlyError"),
-        ("read_only_silos", "mesh_silos/connectors/sqlalchemy_connector.py", 204, "ReadOnlyViolationError"),
+        ("read_only_silos", "mesh_silos/connectors/sqlalchemy_connector.py", 588, "ReadOnlyViolationError"),
         ("read_only_silos", "mesh_silos/connectors/sqlite_connector.py", 42, "mode=ro"),
         ("signed_audit_log", "mesh_silos/compliance/signed_audit_log.py", 128, "payload"),
         ("signed_audit_log", "mesh_silos/compliance/signed_audit_log.py", 61, "MESH_AUDIT_PRIVATE_KEY_PEM"),
