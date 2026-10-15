@@ -106,6 +106,8 @@ if os.environ.get("MESH_ALLOW_NETWORK") != "1":
 from mesh_silos import __version__
 from mesh_silos.compliance.signed_audit_log import SignedAuditLog
 from mesh_silos.connectors import open_silo
+from mesh_silos.core import CandidatePair
+from mesh_silos.matching.relationship_graph import build_relationship_graph
 
 from .auth import (
     Principal,
@@ -2255,6 +2257,74 @@ def pairs(
             "silo": dict(sorted(facet_silo.items())),
         },
     }
+
+
+@app.get("/api/graph")
+def graph(
+    max_edges: int = 5000,
+    _: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    """The crosswalk as a **table-level** graph, plus the bridges.
+
+    The Crosswalk lists columns and the evidence map draws columns; neither
+    answers the question a steward actually asks of a multi-source run —
+    *"is there a table that links two silos?"* This endpoint answers it.
+
+    A node is a **table** (``silo[.schema].asset``), an edge is an
+    **identifier concept** that contains a column from each of two tables, and
+    a **bridge** is a table that reaches two or more *other* silos. Bridging
+    is the transitory-node case: a table holding a key from one silo and a key
+    from another is precisely how two systems that share no column at all turn
+    out to be joinable.
+
+    The graph is built from the promoted pairs of the **served run** — the same
+    ``weave.json`` the Crosswalk reads — through the same
+    :func:`~mesh_silos.fabric.route_model.build_route_model` the SQL/dbt/Cypher
+    exporters use, so a screen and an artefact cannot disagree about what the
+    crosswalk says. ``held_back`` carries the ``CANDIDATE_LIKELY`` edges that
+    would merge two strong concepts: reported, never joined, for a human to
+    rule on.
+
+    ``max_edges`` bounds the edge list (default 5000). The nodes and the
+    **bridge list are always complete** — a bridge that fell off a page would
+    be a wrong answer, not a truncated one — and when the edges are cut the
+    payload says so in ``edges_truncated``.
+    """
+    max_edges = max(0, int(max_edges))
+    path = _state.project.candidates_json_path
+    empty = {
+        "nodes": [],
+        "edges": [],
+        "bridges": [],
+        "edges_truncated": False,
+        "summary": {
+            "tables": 0,
+            "silos": 0,
+            "edges": 0,
+            "bridges": 0,
+            "concepts": 0,
+            "held_back": 0,
+        },
+    }
+    if not path or not path.exists():
+        return empty
+
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    pairs: list[CandidatePair] = []
+    for promo_pairs in payload.get("by_promotion", {}).values():
+        for raw in promo_pairs:
+            pairs.append(CandidatePair.from_dict(raw))
+
+    row_counts: dict[str, int] = {}
+    for silo in _state.project.silos:
+        for asset in silo.get("assets", []):
+            tid = ".".join(
+                p for p in (silo.get("name", ""), asset.get("schema", ""), asset.get("name", "")) if p
+            )
+            row_counts[tid] = int(asset.get("row_count", -1))
+
+    built = build_relationship_graph(pairs, row_counts=row_counts)
+    return built.to_dict(max_edges=max_edges)
 
 
 @app.get("/api/audit")

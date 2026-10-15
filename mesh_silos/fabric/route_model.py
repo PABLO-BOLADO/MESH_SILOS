@@ -55,9 +55,11 @@ __all__ = [
 PROMOTED: tuple[str, ...] = ("MATCH", "CANDIDATE_LIKELY")
 
 #: Sorting key for a column reference. Total, so every ordering in this
-#: module is deterministic for a given input set.
-def _ref_key(ref: ColumnRef) -> tuple[str, str, str]:
-    return (ref.silo, ref.asset, ref.column)
+#: module is deterministic for a given input set. ``schema``/``catalog`` are
+#: part of it: two ``orders`` tables in different schemas of one database are
+#: different columns, and a key that dropped the namespace would fuse them.
+def _ref_key(ref: ColumnRef) -> tuple[str, str, str, str, str]:
+    return (ref.silo, ref.catalog, ref.schema, ref.asset, ref.column)
 
 
 @dataclass(frozen=True)
@@ -156,7 +158,7 @@ class RouteModel:
 
     @property
     def columns(self) -> tuple[ColumnRef, ...]:
-        seen: dict[tuple[str, str, str], ColumnRef] = {}
+        seen: dict[tuple[str, str, str, str, str], ColumnRef] = {}
         for c in self.concepts:
             for ref in c.columns:
                 seen.setdefault(_ref_key(ref), ref)
@@ -185,14 +187,16 @@ class RouteModel:
 
 class _DisjointSet:
     def __init__(self) -> None:
-        self._parent: dict[tuple[str, str, str], tuple[str, str, str]] = {}
+        self._parent: dict[
+            tuple[str, str, str, str, str], tuple[str, str, str, str, str]
+        ] = {}
 
-    def add(self, ref: ColumnRef) -> tuple[str, str, str]:
+    def add(self, ref: ColumnRef) -> tuple[str, str, str, str, str]:
         key = _ref_key(ref)
         self._parent.setdefault(key, key)
         return key
 
-    def find(self, ref: ColumnRef) -> tuple[str, str, str]:
+    def find(self, ref: ColumnRef) -> tuple[str, str, str, str, str]:
         key = self.add(ref)
         root = key
         while self._parent[root] != root:
@@ -263,22 +267,22 @@ def build_route_model(
     for e in strong:
         dsu.union(e.left, e.right)
 
-    groups: dict[tuple[str, str, str], set[ColumnRef]] = defaultdict(set)
+    groups: dict[tuple[str, str, str, str, str], set[ColumnRef]] = defaultdict(set)
     for e in strong:
         for ref in (e.left, e.right):
             groups[dsu.find(ref)].add(ref)
-    strong_edges: dict[tuple[str, str, str], list[RouteEdge]] = defaultdict(list)
+    strong_edges: dict[tuple[str, str, str, str, str], list[RouteEdge]] = defaultdict(list)
     for e in strong:
         strong_edges[dsu.find(e.left)].append(e)
 
-    strong_of: dict[tuple[str, str, str], tuple[str, str, str]] = {}
+    strong_of: dict[tuple[str, str, str, str, str], tuple[str, str, str, str, str]] = {}
     for root, members in groups.items():
         for ref in members:
             strong_of[_ref_key(ref)] = root
 
     # 2. Soft edges inside one strong concept just reinforce it; soft
     #    edges that reach out of a concept are held back in step 3.
-    reinforcing: dict[tuple[str, str, str], list[RouteEdge]] = defaultdict(list)
+    reinforcing: dict[tuple[str, str, str, str, str], list[RouteEdge]] = defaultdict(list)
     for e in soft:
         left_root = strong_of.get(_ref_key(e.left))
         right_root = strong_of.get(_ref_key(e.right))
@@ -309,8 +313,8 @@ def build_route_model(
     for e in free_edges_list:
         free_dsu.union(e.left, e.right)
 
-    free_edges: dict[tuple[str, str, str], list[RouteEdge]] = defaultdict(list)
-    free_columns: dict[tuple[str, str, str], set[ColumnRef]] = defaultdict(set)
+    free_edges: dict[tuple[str, str, str, str, str], list[RouteEdge]] = defaultdict(list)
+    free_columns: dict[tuple[str, str, str, str, str], set[ColumnRef]] = defaultdict(set)
     for e in free_edges_list:
         root = free_dsu.find(e.left)
         free_edges[root].append(e)

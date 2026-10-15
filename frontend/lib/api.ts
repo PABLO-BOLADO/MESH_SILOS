@@ -6,7 +6,8 @@
 
 import type {
   AuditEntry, CandidatePair, ComplianceReadiness, Direction, JobSummary,
-  ProjectOverview, Promotion, PromotionCounts, SiloAsset, SiloSummary,
+  ProjectOverview, Promotion, PromotionCounts, RelationshipGraph, SiloAsset,
+  SiloSummary,
 } from "./types";
 export type { SiloAsset, SiloSummary };
 import { DEMO_OVERVIEW, DEMO_PAIRS, DEMO_AUDIT, DEMO_MESH_SILOS, DEMO_JOBS } from "./fixtures";
@@ -231,6 +232,41 @@ export async function getPairs(opts?: {
       silo: Object.fromEntries(uniqueSilosFromPairs(DEMO_PAIRS).map((s) => [s, 0])),
     },
   });
+}
+
+/**
+ * The table-level relationship graph, as `GET /api/graph` returns it.
+ *
+ * **No fixture fallback, deliberately.** Every other read in this file falls
+ * back to an in-memory demo so a screen still renders with the backend down; a
+ * graph is different, because the whole value of this endpoint is the claim
+ * "these specific tables link these specific silos". Inventing that claim is
+ * exactly the failure `tests/integration/test_backend_e2e.py::
+ * TestNoFixtureLeakage` exists to prevent, and a bridge table that does not
+ * exist is worse than an empty panel. So an unreachable backend resolves to
+ * `null` and the caller says so.
+ */
+export async function getRelationshipGraph(opts?: {
+  /** Largest edge list to accept. Nodes and bridges are always complete. */
+  maxEdges?: number;
+}): Promise<RelationshipGraph | null> {
+  const params = new URLSearchParams();
+  if (opts?.maxEdges !== undefined) params.set("max_edges", String(opts.maxEdges));
+  const qs = params.toString();
+  try {
+    const r = await fetch(`${BACKEND_BASE}/graph${qs ? `?${qs}` : ""}`, {
+      cache: "no-store",
+      headers: authHeaders(),
+    });
+    if (r.status === 401) {
+      noteUnauthorized();
+      return null;
+    }
+    if (!r.ok) return null;
+    return (await r.json()) as RelationshipGraph;
+  } catch {
+    return null;
+  }
 }
 
 /**

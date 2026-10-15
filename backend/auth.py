@@ -44,6 +44,7 @@ The authoritative roles x endpoints matrix is :data:`ROLE_MATRIX`
 | GET /overview                     | yes     | yes      | yes      | yes     | Dashboard counters. |
 | GET /silos                        | yes     | yes      | yes      | yes     | List registered silos. |
 | GET /pairs                        | yes     | yes      | yes      | yes     | Paged candidate pairs. |
+| GET /graph                        | yes     | yes      | yes      | yes     | The table-level relationship graph and the bridges between silos. |
 | GET /audit                        | yes     | yes      | yes      | yes     | Paged audit log. |
 | GET /jobs                         | yes     | yes      | yes      | yes     | List weave jobs. |
 | GET /jobs/{job_id}                | yes     | yes      | yes      | yes     | One weave job. |
@@ -591,6 +592,13 @@ _POLICIES: tuple[EndpointPolicy, ...] = (
     EndpointPolicy("GET /overview", "GET", "/api/overview", _AUTHENTICATED, "Dashboard counters."),
     EndpointPolicy("GET /silos", "GET", "/api/silos", _AUTHENTICATED, "List registered silos."),
     EndpointPolicy("GET /pairs", "GET", "/api/pairs", _AUTHENTICATED, "Paged candidate pairs."),
+    EndpointPolicy(
+        "GET /graph",
+        "GET",
+        "/api/graph",
+        _AUTHENTICATED,
+        "The table-level relationship graph and the bridges between silos.",
+    ),
     EndpointPolicy("GET /audit", "GET", "/api/audit", _AUTHENTICATED, "Paged audit log."),
     EndpointPolicy("GET /jobs", "GET", "/api/jobs", _AUTHENTICATED, "List weave jobs."),
     EndpointPolicy("GET /jobs/{job_id}", "GET", "/api/jobs/{job_id}", _AUTHENTICATED, "One weave job."),

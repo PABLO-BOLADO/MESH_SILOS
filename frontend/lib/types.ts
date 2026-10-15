@@ -95,6 +95,73 @@ export interface SiloSummary {
   assets: SiloAsset[];
 }
 
+/**
+ * One **table** in the relationship graph, as `GET /api/graph` reports it.
+ *
+ * The Crosswalk and the evidence map work at column level, which cannot answer
+ * "is there a table that links two silos?". This node can: `silos_reached` is
+ * every silo this table is tied to through a shared identifier, so
+ * `is_bridge === true` means the table stands *between* silos — the transitory
+ * node a multi-source join is usually built on.
+ */
+export interface GraphNode {
+  /** ``silo[.schema].asset`` — the display id. */
+  id: string;
+  silo: string;
+  schema: string;
+  asset: string;
+  /** How many of this table's columns take part in an identifier concept. */
+  columns: number;
+  /** Concept keys this table contributes a column to. */
+  concepts: string[];
+  /** Silos reachable through those concepts, this table's own included. */
+  silos_reached: string[];
+  /** True when it reaches **two or more silos other than its own**. */
+  is_bridge: boolean;
+  /** Rows, or `-1` when the silo never reported a count. */
+  row_count: number;
+}
+
+/** A table-to-table link produced by one identifier concept. */
+export interface GraphEdge {
+  left: string;
+  right: string;
+  concept: string;
+  promotion: Promotion;
+  score: number;
+  evidence: string[];
+}
+
+/** A `CANDIDATE_LIKELY` edge that would merge two strong concepts. */
+export interface GraphHeldBack {
+  left: ColumnRef;
+  right: ColumnRef;
+  promotion: Promotion;
+  score: number;
+  /** Why it was not joined. Always present; the wording is the backend's. */
+  why: string;
+}
+
+export interface RelationshipGraph {
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+  /**
+   * Always **complete**, even when `edges` is cut: a bridge missing from the
+   * list would be a wrong answer rather than a short one.
+   */
+  bridges: GraphNode[];
+  edges_truncated: boolean;
+  summary: {
+    tables: number;
+    silos: number;
+    edges: number;
+    bridges: number;
+    concepts: number;
+    held_back: number;
+  };
+  held_back?: GraphHeldBack[];
+}
+
 export interface PromotionCounts {
   MATCH: number;
   CANDIDATE_LIKELY: number;

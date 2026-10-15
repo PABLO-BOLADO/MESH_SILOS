@@ -76,6 +76,8 @@ def probe(key: str, token: str, sandbox: dict) -> tuple[str, str, dict]:
         return "GET", "/api/compliance/DPIA.md", {}
     if key == "GET /artifacts/{name}":
         return "GET", "/api/artifacts/no-such-artefact.csv", {}
+    if key == "GET /graph":
+        return "GET", "/api/graph", {}
     if key.startswith("GET /"):
         # The key is the human-readable label ("GET /overview"); the
         # path the request must actually hit is the matrix row's

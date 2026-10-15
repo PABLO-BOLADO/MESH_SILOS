@@ -417,6 +417,132 @@ class TestWeavePipeline:
         ), "the endpoint no longer names the scope of its headline figure"
 
 
+class TestRelationshipGraph:
+    """``GET /api/graph`` — the crosswalk seen as tables, with the bridges.
+
+    The column views answer "which columns look the same". This endpoint
+    answers the question a steward asks instead: "which **tables** join these
+    silos, and is any of them standing between two silos?" Both must be true
+    of the same weave, so the assertions below cross-check the graph against
+    ``/api/pairs`` rather than against a second computation.
+    """
+
+    def test_graph_is_served_and_shape_is_stable(self, woven: TestClient):
+        r = woven.get("/api/graph")
+        assert r.status_code == 200, r.text
+        body = r.json()
+        for key in ("nodes", "edges", "bridges", "edges_truncated", "summary"):
+            assert key in body, f"GET /api/graph stopped reporting {key}"
+        assert body["summary"]["tables"] > 0, "the weave produced no tables"
+
+    def test_every_graph_node_is_one_of_our_two_silos(self, woven: TestClient):
+        body = woven.get("/api/graph").json()
+        silos = {n["silo"] for n in body["nodes"]}
+        assert silos <= {"bank_a", "crm"}, f"unexpected silos in the graph: {silos}"
+
+    def test_node_ids_carry_the_schema_when_there_is_one(self, woven: TestClient):
+        # A node id is ``silo[.schema].asset``; the same value must be
+        # reproducible from the node's own fields, or the id is decoration.
+        for node in woven.get("/api/graph").json()["nodes"]:
+            expected = ".".join(p for p in (node["silo"], node["schema"], node["asset"]) if p)
+            assert node["id"] == expected, f"{node['id']} != {expected}"
+
+    def test_edges_agree_with_the_promoted_pairs(self, woven: TestClient):
+        """An edge exists only where a promoted pair joins the two tables.
+
+        This is the assertion that keeps the two views honest: if the graph
+        invented an edge, it would claim a relationship the crosswalk does not
+        have.
+        """
+        graph = woven.get("/api/graph").json()
+        pairs = woven.get("/api/pairs?limit=1000&promotion=MATCH,CANDIDATE_LIKELY").json()
+
+        def table_of(ref: dict) -> str:
+            return ".".join(p for p in (ref["silo"], ref.get("schema", ""), ref["asset"]) if p)
+
+        real = {
+            tuple(sorted((table_of(p["left"]), table_of(p["right"]))))
+            for p in pairs["items"]
+        }
+        for edge in graph["edges"]:
+            key = tuple(sorted((edge["left"], edge["right"])))
+            if key[0] != key[1]:
+                assert key in real, f"graph edge {key} has no promoted pair behind it"
+
+    def test_bridge_tables_are_the_ones_reaching_two_silos(self, woven: TestClient):
+        """A bridge must reach ≥2 silos other than its own — no more, no less.
+
+        Recomputing the rule from the payload is what makes this a check on
+        the endpoint rather than a restatement of it.
+        """
+        body = woven.get("/api/graph").json()
+        edges = body["edges"]
+        if body["edges_truncated"]:
+            pytest.skip("edges truncated, so reachability cannot be recomputed")
+        silo_of = {n["id"]: n["silo"] for n in body["nodes"]}
+        reached: dict[str, set[str]] = {n["id"]: set() for n in body["nodes"]}
+        for e in edges:
+            reached[e["left"]].add(silo_of[e["right"]])
+            reached[e["right"]].add(silo_of[e["left"]])
+        expected = {
+            tid
+            for tid, others in reached.items()
+            if len(others - {silo_of[tid]}) >= 2
+        }
+        assert {b["id"] for b in body["bridges"]} == expected
+
+    def test_two_silos_cannot_produce_a_bridge(self, woven: TestClient):
+        """Structural truth, asserted rather than assumed.
+
+        This world has exactly two silos, and a bridge is a table reaching two
+        silos *other than its own* — which two silos cannot supply. So the
+        bridge list here must be empty, and the bridge tests in this class are
+        verifying agreement and shape, not a bridge. The positive cases live in
+        ``tests/unit/test_relationship_graph.py``, where a third silo can be
+        built.
+        """
+        body = woven.get("/api/graph").json()
+        assert {n["silo"] for n in body["nodes"]} == {"bank_a", "crm"}
+        assert body["bridges"] == []
+
+    def test_bridges_are_never_truncated_even_when_edges_are(self, woven: TestClient):
+        """The bridge list is the answer; it may not fall off a page."""
+        full = woven.get("/api/graph?max_edges=1000000").json()
+        cut = woven.get("/api/graph?max_edges=0").json()
+        assert cut["edges"] == []
+        assert cut["edges_truncated"] is True
+        assert [b["id"] for b in cut["bridges"]] == [b["id"] for b in full["bridges"]]
+
+    def test_every_bridge_is_marked_as_one_in_the_node_list(self, woven: TestClient):
+        body = woven.get("/api/graph").json()
+        bridge_ids = {b["id"] for b in body["bridges"]}
+        flagged = {n["id"] for n in body["nodes"] if n["is_bridge"]}
+        assert flagged == bridge_ids, "is_bridge and the bridge list disagree"
+
+    def test_graph_without_a_run_is_empty_not_an_error(self, client: TestClient):
+        """The honest empty state: no weave yet is a payload, not a 500.
+
+        The state object is a process-wide singleton, so the original project
+        is put back before returning — a test that leaked a wiped state into
+        its neighbours would be the very defect this module's fixtures exist
+        to prevent.
+        """
+        import backend.app as app_mod
+
+        original = app_mod._state._project
+        app_mod._state.reset()
+        try:
+            r = client.get("/api/graph")
+        finally:
+            app_mod._state._project = original
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert body["summary"]["tables"] == 0
+        assert body["nodes"] == []
+        assert body["bridges"] == []
+        assert body["edges_truncated"] is False
+
+
 class TestNoFixtureLeakage:
     """The API must never serve demo data pretending to be real."""
 
