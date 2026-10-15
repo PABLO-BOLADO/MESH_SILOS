@@ -436,6 +436,40 @@ def cmd_silo_add(args: argparse.Namespace) -> int:
     return 0
 
 
+def _load_declared_keys(candidates_path: Path) -> dict | None:
+    """The declared-keys sidecar beside a run, or ``None`` if there is none.
+
+    Returns ``None`` — not an empty payload — when the file is absent, and the
+    two are different answers:
+
+      * ``None`` means "nobody read this run's catalogue", so the FK artefact
+        cannot label a row `declared` *or* `inferred` and must not pretend to.
+        It keeps its previous columns, which is also what a run woven before
+        this existed gets.
+      * an empty payload means "the catalogue was read and declares no keys",
+        which is a fact about the sources and is worth writing down.
+
+    A malformed file is treated as absent rather than fatal: it is a sidecar, and
+    losing an export because a helper file was truncated would be the wrong
+    trade. It is reported, so it is not silent either.
+    """
+    sidecar = Path(candidates_path).parent / "declared_keys.json"
+    if not sidecar.exists():
+        return None
+    try:
+        payload = json.loads(sidecar.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        print(
+            f"[export] ignoring unreadable {sidecar.name} ({exc}); FK candidates "
+            f"will be reported as inferred-only.",
+            file=sys.stderr,
+        )
+        return None
+    if not isinstance(payload, dict) or "rows" not in payload:
+        return None
+    return payload
+
+
 def cmd_inspect(args: argparse.Namespace) -> int:
     from .connectors import open_silo
 
@@ -471,9 +505,17 @@ def cmd_weave(args: argparse.Namespace) -> int:
         return 2
 
     connectors = []
+    assets: list = []
     try:
         for s in cfg["silos"]:
             connectors.append(open_silo(s["uri"], name=s["name"]))
+        # Enumerated here, while the connections are open, because the declared
+        # primary and foreign keys are a property of the *source catalogue* and
+        # cannot be recovered from the pairs afterwards. `export` reads them
+        # back from the sidecar below, which is what lets it say whether an FK
+        # candidate is declared or merely inferred.
+        for c in connectors:
+            assets.extend(c.assets())
         graph = weave(connectors,
                       with_llm=getattr(args, "with_llm", False),
                       on_progress=lambda msg: print(f"[weave] {msg}"))
@@ -483,6 +525,25 @@ def cmd_weave(args: argparse.Namespace) -> int:
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
     write_candidates_json(graph, args.out)
+
+    # The declared keys travel beside the run, because they cannot be
+    # re-derived from it. Awaited: an artefact that claims a *declared* foreign
+    # key must be able to point at the catalogue it read it from.
+    from .outputs.real_artefacts import (
+        write_declared_keys_csv,
+        write_declared_keys_json,
+    )
+
+    write_declared_keys_json(
+        assets, args.out.parent / "declared_keys.json"
+    )
+    write_declared_keys_csv(assets, args.out.parent / "declared_keys.csv")
+    n_keys = sum(
+        1 for a in assets if getattr(a, "primary_key", ()) or getattr(a, "foreign_keys", ())
+    )
+    if n_keys:
+        print(f"[weave] declared keys read from {n_keys} asset(s) (declared_keys.csv).")
+
     n_match = len(graph.pairs_with_promotion("MATCH"))
     n_semantic = sum(
         1 for e in graph.audit_log() if e.evidence_type.value == "SEMANTIC"
@@ -695,6 +756,7 @@ def cmd_export(args: argparse.Namespace) -> int:
     from .outputs import write_crosswalk_csv, write_crosswalk_parquet
     from .outputs.real_artefacts import (
         write_compliance_readiness_html,
+        write_declared_key_rows,
         write_executive_summary_html,
         write_fk_candidates_csv,
         write_golden_records_csv,
@@ -722,7 +784,17 @@ def cmd_export(args: argparse.Namespace) -> int:
 
     write_golden_records_csv(promoted, out_dir)
     write_validation_rules_yaml(promoted, out_dir)
-    write_fk_candidates_csv(promoted, out_dir)
+    # The declared keys travelled with the run: `weave` left a sidecar beside
+    # the candidates file, because a foreign key is a property of the source
+    # catalogue and cannot be recovered from the pairs. Reading it here is what
+    # lets the FK file label a row `declared` — a constraint the database
+    # states — instead of presenting every row as an equal-weight guess.
+    # ``None`` for a run whose silos are files, or one woven before this
+    # existed; the writer then reproduces its previous output exactly.
+    declared_keys = _load_declared_keys(args.src)
+    write_fk_candidates_csv(promoted, out_dir, declared_keys=declared_keys)
+    if declared_keys is not None:
+        write_declared_key_rows(declared_keys.get("rows") or [], out_dir)
     write_temporal_windows_csv(promoted, out_dir)
     write_translation_tables(promoted, out_dir)
     write_executive_summary_html(promoted, out_dir)
@@ -990,7 +1062,10 @@ def cmd_verify(args: argparse.Namespace) -> int:
     from .matching import weave
     from .outputs import write_candidates_json, write_crosswalk_csv, write_crosswalk_parquet
     from .outputs.real_artefacts import (
+        DECLARED_KEY_COLUMNS,
+        declared_keys_rows,
         write_compliance_readiness_html,
+        write_declared_keys_csv,
         write_executive_summary_html,
         write_fk_candidates_csv,
         write_golden_records_csv,
@@ -1016,7 +1091,10 @@ def cmd_verify(args: argparse.Namespace) -> int:
         ("branches", str(fx_dir / "branches.csv")),
     ]
     connectors = [open_silo(uri, name=name) for name, uri in silos]
+    assets: list = []
     try:
+        for c in connectors:
+            assets.extend(c.assets())
         graph = weave(connectors, with_llm=getattr(args, "with_llm", False))
     finally:
         for c in connectors:
@@ -1046,7 +1124,20 @@ def cmd_verify(args: argparse.Namespace) -> int:
     # Real artefact generators (master prompt §9).
     write_golden_records_csv(promoted, out_dir)
     write_validation_rules_yaml(promoted, out_dir)
-    write_fk_candidates_csv(promoted, out_dir)
+    # `verify` holds the connectors open already, so unlike `export` it needs no
+    # sidecar: the declared keys are read from the live catalogue. On the
+    # synthetic bank only the two SQLite silos declare anything, and the CSV /
+    # JSON / Parquet ones correctly report nothing — which is the distinction
+    # `has_declared_keys` exists to keep.
+    write_fk_candidates_csv(
+        promoted,
+        out_dir,
+        declared_keys={
+            "columns": list(DECLARED_KEY_COLUMNS),
+            "rows": declared_keys_rows(assets),
+        },
+    )
+    write_declared_keys_csv(assets, out_dir)
     write_temporal_windows_csv(promoted, out_dir)
     write_translation_tables(promoted, out_dir)
     write_executive_summary_html(promoted, out_dir)

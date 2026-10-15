@@ -47,6 +47,29 @@ class SiloAsset:
     #: Outer namespace above ``schema`` (Snowflake database, BigQuery project,
     #: MSSQL catalog). Empty when the source has no catalog level.
     catalog: str = ""
+    #: Columns the *source itself* declares as this table's primary key.
+    #:
+    #: Empty means "not declared, or not readable through the connector" — never
+    #: "there is no primary key". A CSV has no constraints to read and a view
+    #: usually has none; both are indistinguishable from a table that genuinely
+    #: has none, so a consumer must not treat emptiness as a finding. Use
+    #: :attr:`has_declared_keys` when the distinction matters.
+    primary_key: tuple[str, ...] = ()
+    #: Foreign keys the source declares: ``(columns, ref_schema, ref_table,
+    #: ref_columns)``. Same caveat as :attr:`primary_key` — an empty tuple is
+    #: absence of *information*, not information of absence.
+    foreign_keys: tuple[tuple[tuple[str, ...], str, str, tuple[str, ...]], ...] = ()
+
+    @property
+    def has_declared_keys(self) -> bool:
+        """Whether the source told us anything about keys at all.
+
+        The honest discriminator between "no keys" and "no way to know". A file
+        silo answers ``False``; a relational table that was reflected answers
+        ``True`` even when it turned out to have no primary key, because the
+        source *was* asked and answered.
+        """
+        return bool(self.extras.get("keys_reflected"))
 
     @property
     def qualified_name(self) -> str:
@@ -68,6 +91,16 @@ class SiloAsset:
             "location": self.location,
             "row_count": self.row_count,
             "extras": dict(self.extras),
+            "primary_key": list(self.primary_key),
+            "foreign_keys": [
+                {
+                    "columns": list(cols),
+                    "ref_schema": ref_schema,
+                    "ref_table": ref_table,
+                    "ref_columns": list(ref_cols),
+                }
+                for cols, ref_schema, ref_table, ref_cols in self.foreign_keys
+            ],
         }
 
 

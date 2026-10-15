@@ -55,7 +55,7 @@ MANUAL: dict[tuple[str, str, int], str] = {
     # ReadOnlyError on any write call."), which meant needing a prose
     # exception in two places that then had to agree. The claim is about
     # the Protocol itself, so it cites the Protocol.
-    ("read_only_silos", "mesh_silos/connectors/base.py", 74): "Connector",
+    ("read_only_silos", "mesh_silos/connectors/base.py", 107): "Connector",
     # `mode=ro` is the whole mechanism the claim names -- the SQLite URI
     # flag that makes a write fail inside SQLite. The auto-picker would
     # take "file" out of the f-string, which says nothing.

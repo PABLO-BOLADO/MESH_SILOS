@@ -15,6 +15,7 @@ These complement the basic CSV / Parquet / JSON crosswalk shipped in
 from __future__ import annotations
 
 import csv
+import json
 import re
 from collections import Counter, defaultdict
 from html import escape
@@ -247,42 +248,206 @@ def _regex_for(column: str) -> str:
     return ".*"
 
 
-def write_fk_candidates_csv(pairs: Sequence[CandidatePair], out_dir: Path) -> Path:
-    """Structural foreign-key candidates."""
+def declared_keys_rows(assets: Sequence[Any]) -> list[list[str]]:
+    """The primary and foreign keys the *sources themselves* declare.
+
+    One row per key. Empty for a silo whose format has no constraints (CSV,
+    JSON, Parquet, XLSX) and for one that was never asked — which is why the
+    function is fed ``SiloAsset`` objects rather than file names: an asset
+    carries :attr:`~mesh_silos.connectors.base.SiloAsset.has_declared_keys`, the
+    flag that separates "no keys" from "no way to know".
+
+    This is the counterpart to ``fk_candidates.csv``, and the two must not be
+    confused. That file lists pairs the *profiler* thinks may be a foreign key;
+    this one lists keys the *database* says are one. Where a source declares its
+    constraints, this is a fact and the other is a hypothesis — and
+    :func:`write_fk_candidates_csv` will say which of its rows is which when it
+    is given these keys.
+    """
+    rows: list[list[str]] = []
+    for asset in assets:
+        silo = getattr(asset, "silo", "")
+        schema = getattr(asset, "schema", "")
+        name = getattr(asset, "name", "")
+        kind = getattr(asset, "kind", "")
+        primary = tuple(getattr(asset, "primary_key", ()) or ())
+        if primary:
+            rows.append(
+                [silo, schema, name, kind, "primary", ", ".join(primary), "", "", ""]
+            )
+        for cols, ref_schema, ref_table, ref_cols in getattr(asset, "foreign_keys", ()) or ():
+            rows.append(
+                [
+                    silo,
+                    schema,
+                    name,
+                    kind,
+                    "foreign",
+                    ", ".join(cols),
+                    ref_schema,
+                    ref_table,
+                    ", ".join(ref_cols),
+                ]
+            )
+    return rows
+
+
+DECLARED_KEY_COLUMNS = (
+    "silo",
+    "schema",
+    "asset",
+    "kind",
+    "key_type",
+    "columns",
+    "ref_schema",
+    "ref_table",
+    "ref_columns",
+)
+
+
+def write_declared_key_rows(rows: Sequence[Sequence[str]], out_dir: Path) -> Path:
+    """Write pre-computed declared-key rows as ``declared_keys.csv``.
+
+    ``export`` runs without connections, so it reads the rows from the
+    ``declared_keys.json`` sidecar :func:`write_declared_keys_json` left beside
+    the run rather than re-deriving them. One writer for both paths, so the file
+    a ``weave`` writes and the file an ``export`` writes are the same file.
+    """
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out = out_dir / "declared_keys.csv"
+    with out.open("w", encoding="utf-8", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(DECLARED_KEY_COLUMNS)
+        w.writerows(rows)
+    return out
+
+
+def write_declared_keys_csv(assets: Sequence[Any], out_dir: Path) -> Path:
+    """``declared_keys.csv`` — the constraints the sources state about themselves."""
+    return write_declared_key_rows(declared_keys_rows(assets), out_dir)
+
+
+def write_declared_keys_json(assets: Sequence[Any], path: Path) -> Path:
+    """The same keys as JSON, as a sidecar for a run.
+
+    Written next to ``weave.json`` so that a later ``export`` — which has the
+    pairs but no connections — can still tell a *declared* foreign key from a
+    profiled guess. Without this the export could only report hypotheses, which
+    is what it did before.
+    """
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "columns": list(DECLARED_KEY_COLUMNS),
+        "rows": declared_keys_rows(assets),
+    }
+    path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    return path
+
+
+def declared_fk_set(declared_keys: dict | None) -> set[tuple[str, str, str, str, str, str]]:
+    """Index a declared-keys payload for lookup while writing the candidates.
+
+    The key is ``(silo, asset, column, ref_table, ref_column, ref_schema)``.
+    Deliberately **not** including a referred *silo*: a foreign key names a
+    table in this database, so it is an intra-silo fact by definition. A pair
+    that spans two silos can never be "declared", however well it scores, and
+    saying otherwise would dress a guess up as a constraint.
+    """
+    if not declared_keys:
+        return set()
+    index: set[tuple[str, str, str, str, str, str]] = set()
+    columns = list(declared_keys.get("columns") or [])
+    rows = declared_keys.get("rows") or []
+    if not columns:
+        return set()
+    pos = {name: i for i, name in enumerate(columns)}
+    for row in rows:
+        if row[pos.get("key_type", 4)] != "foreign":
+            continue
+        silo = row[pos["silo"]]
+        asset = row[pos["asset"]]
+        ref_schema = row[pos.get("ref_schema", 6)]
+        ref_table = row[pos.get("ref_table", 7)]
+        local = [c.strip() for c in row[pos["columns"]].split(",") if c.strip()]
+        referred = [c.strip() for c in row[pos["ref_columns"]].split(",") if c.strip()]
+        for lc in local:
+            for rc in referred:
+                index.add((silo, asset, lc, ref_table, rc, ref_schema))
+    return index
+
+
+def write_fk_candidates_csv(
+    pairs: Sequence[CandidatePair],
+    out_dir: Path,
+    *,
+    declared_keys: dict | None = None,
+) -> Path:
+    """Structural foreign-key candidates.
+
+    ``declared_keys is None`` reproduces the previous output **exactly** — same
+    columns, same rows — so a caller that has no key information cannot
+    accidentally relabel anything.
+
+    When the declared keys of the run are passed, one column is added and each
+    row is marked:
+
+      * ``declared`` — this pair *is* a foreign key the source states. The
+        database says so; the profiler merely agrees.
+      * ``inferred`` — the profiler's hypothesis, which is every row before.
+
+    Which of the two a reader is looking at changes what they should do with it,
+    so the file has to say. A "declared" row can be deployed; an "inferred" row
+    needs a human.
+    """
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     out = out_dir / "fk_candidates.csv"
+    declared = declared_fk_set(declared_keys)
+    header = [
+        "evidence_type",
+        "score",
+        "left_silo",
+        "left_asset",
+        "left_column",
+        "right_silo",
+        "right_asset",
+        "right_column",
+    ]
+    if declared_keys is not None:
+        header.append("declared")
     with out.open("w", encoding="utf-8", newline="") as f:
         w = csv.writer(f)
-        w.writerow(
-            [
-                "evidence_type",
-                "score",
-                "left_silo",
-                "left_asset",
-                "left_column",
-                "right_silo",
-                "right_asset",
-                "right_column",
-            ]
-        )
+        w.writerow(header)
         for p in pairs:
             types = {e.evidence_type for e in p.evidence}
             if EvidenceType.FK_STRUCTURAL not in types and EvidenceType.IDENTIFIER not in types:
                 continue
-            w.writerow(
-                [
-                    "|".join(sorted(t.value for t in types)),
-                    f"{p.best_score:.3f}",
+            row = [
+                "|".join(sorted(t.value for t in types)),
+                f"{p.best_score:.3f}",
+                p.left.silo,
+                p.left.asset,
+                p.left.column,
+                p.right.silo,
+                p.right.asset,
+                p.right.column,
+            ]
+            if declared_keys is not None:
+                # Same silo on both sides, or it cannot be a declared key.
+                is_declared = p.left.silo == p.right.silo and (
                     p.left.silo,
                     p.left.asset,
                     p.left.column,
-                    p.right.silo,
                     p.right.asset,
                     p.right.column,
-                ]
-            )
+                    p.right.schema,
+                ) in declared
+                row.append("declared" if is_declared else "inferred")
+            w.writerow(row)
     return out
+
 
 
 def write_temporal_windows_csv(pairs: Sequence[CandidatePair], out_dir: Path) -> Path:

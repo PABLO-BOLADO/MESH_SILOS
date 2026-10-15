@@ -87,6 +87,22 @@ export interface SiloAsset {
   columns: string[];
   location: string;
   row_count: number;
+  /**
+   * Columns the source **declares** as the primary key.
+   *
+   * Empty means "not declared, or not readable through this connector" — never
+   * "there is no primary key". A CSV has no constraints to read and a view
+   * usually has none; use `extras.keys_reflected` to tell the two apart.
+   */
+  primary_key?: string[];
+  /** Foreign keys the source declares, one entry per key. */
+  foreign_keys?: {
+    columns: string[];
+    ref_schema: string;
+    ref_table: string;
+    ref_columns: string[];
+  }[];
+  extras?: Record<string, unknown>;
 }
 
 export interface SiloSummary {

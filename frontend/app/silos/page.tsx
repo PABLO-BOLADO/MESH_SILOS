@@ -18,6 +18,7 @@ import {
   FileCode2,
   FileJson,
   FileSpreadsheet,
+  KeyRound,
   Plus,
   RefreshCw,
   Search,
@@ -287,6 +288,38 @@ export default function SilosPage() {
                           {a.columns.length === 1 ? "" : "s"} ·{" "}
                           {a.row_count < 0 ? "row count unavailable" : `${a.row_count.toLocaleString()} rows`}
                         </p>
+                        {/*
+                          The keys the *source* declares, when it declares any.
+                          Reported only when reflecting the catalogue actually
+                          happened (`keys_reflected`): a CSV and an unkeyed table
+                          both have an empty key list, and printing "no keys" for
+                          a file that has no constraints to declare would be a
+                          finding the connector never made.
+                        */}
+                        {(a.primary_key?.length || a.foreign_keys?.length) ? (
+                          <p className="t-meta mt-1 flex flex-wrap items-center gap-1">
+                            <KeyRound
+                              aria-hidden
+                              className="h-3 w-3 shrink-0 text-muted-foreground"
+                            />
+                            {a.primary_key?.length ? (
+                              <span className="t-mono">
+                                PK {a.primary_key.join(", ")}
+                              </span>
+                            ) : null}
+                            {a.foreign_keys?.length ? (
+                              <span className="t-mono text-muted-foreground">
+                                {a.primary_key?.length ? "· " : ""}
+                                {a.foreign_keys.length} declared FK
+                                {a.foreign_keys.length === 1 ? "" : "s"}
+                              </span>
+                            ) : null}
+                          </p>
+                        ) : a.extras?.keys_reflected ? (
+                          <p className="t-meta mt-1 text-muted-foreground/70">
+                            no keys declared
+                          </p>
+                        ) : null}
                         <div className="mt-2 flex flex-wrap gap-1">
                           {a.columns.slice(0, 12).map((c) => (
                             <code

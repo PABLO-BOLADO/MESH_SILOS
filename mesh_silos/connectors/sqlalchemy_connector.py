@@ -839,6 +839,7 @@ class SQLAlchemyConnector:
                     except Exception:
                         continue
                     col_names = tuple(c["name"] for c in cols)
+                    pk, fks = self._declared_keys(insp, t, schema or None)
                     count = -1
                     try:
                         with self._engine.connect() as conn:
@@ -862,9 +863,69 @@ class SQLAlchemyConnector:
                             location=self._uri,
                             row_count=count,
                             schema=schema,
+                            primary_key=pk,
+                            foreign_keys=fks,
+                            # "keys_reflected" is the flag that makes an empty
+                            # primary_key mean something: the source *was*
+                            # asked. Without it, a CSV's empty key list and an
+                            # unkeyed table's would be indistinguishable, and a
+                            # consumer would report "no primary key declared"
+                            # for a source that has no constraints to declare.
+                            extras={"keys_reflected": True},
                         )
                     )
         return out
+
+    @staticmethod
+    def _declared_keys(
+        insp, table: str, schema: str | None
+    ) -> tuple[tuple[str, ...], tuple[tuple[tuple[str, ...], str, str, tuple[str, ...]], ...]]:
+        """The primary and foreign keys the source declares for one table.
+
+        v0.8.64. ``fk_candidates.csv`` was derived entirely from *evidence* —
+        profile similarity, bloom overlap — while the database next to the
+        profiler had the constraints written down in its own catalogue. Reading
+        them costs two reflection calls per table and turns a guess into a
+        fact where the fact exists.
+
+        Both calls are wrapped individually: a view has no constraints and some
+        dialects raise rather than returning empty (SQLite's ``get_foreign_keys``
+        needs the table to exist and is fine, but a dialect that cannot reflect
+        constraints must not cost the operator the ``assets()`` call).
+
+        The reference is kept as ``(columns, ref_schema, ref_table,
+        ref_columns)`` and the referenced *silo* is deliberately **not**
+        resolved here. A foreign key names a table in this database; whether that
+        table belongs to this silo is a question only the project knows, and
+        guessing it in the connector would put a cross-silo claim in a metadata
+        field. ``ref_schema`` is what the source wrote, which may be empty.
+        """
+        primary: tuple[str, ...] = ()
+        try:
+            constraint = insp.get_pk_constraint(table, schema=schema) or {}
+            names = constraint.get("constrained_columns") or []
+            primary = tuple(str(c) for c in names)
+        except Exception:
+            primary = ()
+
+        foreign: list[tuple[tuple[str, ...], str, str, tuple[str, ...]]] = []
+        try:
+            for fk in insp.get_foreign_keys(table, schema=schema) or []:
+                local = tuple(str(c) for c in (fk.get("constrained_columns") or []))
+                referred = tuple(str(c) for c in (fk.get("referred_columns") or []))
+                if not local or not referred:
+                    continue
+                foreign.append(
+                    (
+                        local,
+                        str(fk.get("referred_schema") or ""),
+                        str(fk.get("referred_table") or ""),
+                        referred,
+                    )
+                )
+        except Exception:
+            foreign = []
+        return primary, tuple(foreign)
 
     def iter_rows(
         self,

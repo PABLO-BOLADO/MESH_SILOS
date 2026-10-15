@@ -82,7 +82,7 @@ VERIFIED_CONTROLS: dict[str, str] = {
         "(CSV / JSON / Parquet) have no write path to guard at all. "
         "`ReadOnlyError` (`mesh_silos/connectors/base.py:9`) is the *declared* "
         "contract every connector must honour "
-        "(`mesh_silos/connectors/base.py:74`) — no connector in the tree "
+        "(`mesh_silos/connectors/base.py:107`) — no connector in the tree "
         "currently raises it, because each one is closed by a stronger "
         "mechanism instead. CLI commands open silos read-only and write "
         "only under `--out-dir`."
@@ -109,8 +109,8 @@ VERIFIED_CONTROLS: dict[str, str] = {
         "printed in the record."
     ),
     "artefact_manifest": (
-        "`mesh_silos/cli.py:966` writes `artefacts.sha256` over the artefact list "
-        "declared at `mesh_silos/cli.py:939`. The compliance bundle itself is *not* "
+        "`mesh_silos/cli.py:1038` writes `artefacts.sha256` over the artefact list "
+        "declared at `mesh_silos/cli.py:1011`. The compliance bundle itself is *not* "
         "in that list, so these documents are not covered by it."
     ),
     "signature_cache": (
@@ -138,7 +138,7 @@ VERIFIED_CONTROLS: dict[str, str] = {
         "`SPECIAL_PATTERNS` (`mesh_silos/core.py:116`) → `PII.SPECIAL` "
         "(`mesh_silos/profilers/pii.py:36`) → promotion `REDUCED` "
         "(`mesh_silos/core.py:400`). The exporters only ever receive the promoted "
-        "subset (`mesh_silos/cli.py:698`), so `REDUCED` pairs never reach an "
+        "subset (`mesh_silos/cli.py:760`), so `REDUCED` pairs never reach an "
         "artefact. They are blocked, *not* pseudonymised."
     ),
     "promotion_rules": (
@@ -642,7 +642,7 @@ its own when one algorithmic medium corroborates it
   re-profiled;
 * Ed25519-signed, hash-chained audit log written per promoted pair;
 * `artefacts.sha256` manifest over the artefact list declared in
-  `mesh_silos/cli.py:939` — the compliance bundle is **not** in that list;
+  `mesh_silos/cli.py:1011` — the compliance bundle is **not** in that list;
 * role-based access control in the HTTP backend (not in the CLI);
 * the analyst's Knowledge Framework draft is consumed by
   `FrameworkWorker` as `FRAMEWORK_GUIDED` strong evidence — but only when
@@ -775,7 +775,7 @@ Implemented — evidence in `DPIA.md` §6:
   at generation time (result above);
 * Ed25519-signed, hash-chained audit log, one entry per promoted pair;
 * SHA-256 chain-of-custody manifest over the artefacts listed in
-  `mesh_silos/cli.py:939`.
+  `mesh_silos/cli.py:1011`.
 
 **Required by Art. 32 / Art. 28 but NOT implemented** — the Processor
 makes no representation on these, and the Controller must cover them
@@ -970,7 +970,7 @@ def write_eu_ai_act_annex_iv(
                     {
                         "risk": "Art. 9 leakage into artefacts",
                         "mitigation": "SPECIAL evidence forces promotion REDUCED; the exporters "
-                                      "only receive the promoted subset (mesh_silos/cli.py:698).",
+                                      "only receive the promoted subset (mesh_silos/cli.py:760).",
                     },
                 ],
             },
@@ -999,7 +999,7 @@ def write_eu_ai_act_annex_iv(
                     "mesh_silos check-air-gap, mesh_silos/security/air_gap.py:486) — not "
                     "on every request, as this file previously claimed.",
                     "Chain-of-custody SHA-256 manifest per `mesh_silos verify` run "
-                    "(mesh_silos/cli.py:966), not per release.",
+                    "(mesh_silos/cli.py:1038), not per release.",
                 ],
             },
         ],
