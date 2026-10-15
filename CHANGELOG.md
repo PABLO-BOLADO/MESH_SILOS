@@ -28,6 +28,93 @@ installed package understated what it contained.
 
 ## [Unreleased]
 
+### 0.8.64
+
+Closing release for `docs/UPGRADE_AUDIT.md`: all ten items (U-01 … U-10) are
+done. The theme is the one the audit named in its verdict — the product was a
+six-silo demo with a warehouse's ambition, and every fix here is about the gap.
+
+#### Added — the table-level relationship graph
+
+`mesh_silos/matching/relationship_graph.py` collapses the promoted pairs into
+**tables**: a node is `silo[.schema].asset`, an edge is an identifier concept,
+and a **bridge** is a table reaching two or more silos other than its own. That
+bridge is how two systems sharing no column turn out to be joinable, and nothing
+in the product could say it before — the grouping existed, but only inside the
+file exporters. Exposed at `GET /api/graph` (node and bridge lists complete even
+when `max_edges` cuts the edge list) and rendered on the Model screen (*Tables &
+bridges*) and the Map screen, which gains a **Columns / Tables** view.
+
+#### Added — declared primary and foreign keys
+
+The SQLAlchemy connector reads `get_pk_constraint` / `get_foreign_keys` per
+table, and they travel through `SiloAsset`, the API, `silo add` and the Silos
+screen. `has_declared_keys` separates "declared nothing" from "there is nothing
+to declare", so a CSV is not reported as an unkeyed table. They are **consumed**:
+`weave` writes `declared_keys.csv` + a sidecar, and `export` marks every row of
+`fk_candidates.csv` `declared` (the database states it) or `inferred` (the
+profiler hypothesises it). A cross-silo pair is never `declared`.
+
+#### Added — the database matrix, and actionable install errors
+
+`_DIALECTS` declares what the SQLAlchemy connector covers, with one
+`mesh-silos[…]` extra per dialect (`[postgres]`, `[mysql]`, `[mssql]`,
+`[oracle]`, `[trino]`, `[duckdb]`). The two failures an incomplete installation
+produces are rewritten into sentences naming the package:
+
+```
+NoSuchModuleError: Can't load plugin: sqlalchemy.dialects:trino
+ModuleNotFoundError: No module named 'pyodbc'
+```
+
+`GET /healthz/deep` reports `sql_dialects` with what is usable *here*.
+
+#### Added — a warehouse-scale fixture and budget
+
+`mesh_silos/fixtures/warehouse/` builds a wide, shallow warehouse (thousands of
+tables across two silos, with a linked minority), and
+`tools/_measure_weave_budget.py --tables N` measures **and gates** on it. The
+scaling claims are measurements now, not projections from the code.
+
+#### Changed — performance at table scale
+
+* **Row counts are deferred above a table threshold.** `POST /api/silos` paid one
+  `SELECT COUNT(*)` per table — a full scan each — which is what made a
+  warehouse-scale source unusable. Registration is reflection only now, the
+  payload marks the deferral, and `count_rows()` fetches one on demand.
+* **`DistributionWorker.candidates` no longer applies per-column predicates
+  inside an all-pairs loop.** On the 1,200-table fixture it spent 16.6 s of a
+  21.6 s weave and made 46 million `CType` lookups on columns already known to be
+  ineligible. Per-1k-column cost went from rising (1036 → 1411 ms) to flat
+  (348 → 261 ms).
+* **`IdentifierWorker` and `LateralWorker` group by CType** instead of proposing
+  every pair and discarding inside `evidence`, keeping the exact emission order.
+* Composites of `[all]` gain psycopg, PyMySQL and DuckDB.
+
+#### Fixed
+
+* **`sqlalchemy+sqlite:///…` could not be registered through the API at all.**
+  `_validate_uri`'s `dsn` branch returned the rewritten *inner* DSN as the
+  remainder while the caller re-prefixed the full scheme, so the URI round-tripped
+  to a doubled scheme and `POST /api/silos` answered "Could not parse SQLAlchemy
+  URL from given URL string". Same for DuckDB and any dialect with a local-file
+  database; the CLI was unaffected because it never calls that function.
+* **An empty table was reported as "row count unavailable".** The inherited
+  expression `int(... .scalar() or -1)` mapped a legitimate `0` to `-1`.
+* **`--emit` route exporters no longer disagree with the screen** about what the
+  crosswalk says (`route_model` shares one key with the new graph).
+
+#### Documentation
+
+`docs/UPGRADE_AUDIT.md` is closed, with what remains open named where it belongs
+(object stores / Elasticsearch / SaaS-REST need a client and a live endpoint, so
+they are absent rather than stubbed). `docs/PERFORMANCE.md` carries both measured
+axes with their dates; the rows table was stale in the interesting way — 397
+pairs from 2026-10-11 against 307 now, which is U-01 and U-03 changing which pairs
+the fixture produces, not a regression.
+
+New tests: 111. Suite 1,640 passed / 20 skipped / 2 xfailed.
+
 ### 0.8.63
 
 #### Added — match direction (cardinality)

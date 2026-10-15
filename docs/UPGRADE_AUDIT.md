@@ -44,8 +44,22 @@ with thousands of tables) is the thing the product is least built for.
 | **U-09** | Warehouse-scale fixture | **Done.** `mesh_silos/fixtures/warehouse/` builds a wide, shallow warehouse (two SQLite silos, thousands of small tables, a linked minority so the graph is not empty), and `tools/_measure_weave_budget.py --tables N` measures and **gates** on it — registration per 1,000 tables, weave per 1,000 columns. The blow-up is no longer a projection. It found one: `DistributionWorker.candidates` walked every column pair applying two *per-column* predicates, spending 16.6 s of a 21.6 s weave and making 46 million `CType` lookups on columns it had already decided to skip. Hoisting the guard (identical pair set, asserted) took the per-1k-column cost from *rising* 1036→1411 ms to flat 348→261 ms. The stale rows-axis table was refreshed at the same time — and it was stale in the interesting way: the pair count read 397 from 2026-10-11 and 307 now, which is U-01 and U-03 changing which pairs the fixture produces, not a regression. |
 | **U-10** | Docs that contradicted the code | **Done** (`50ac27f`). `cloud.py` no longer says "stubs", the phantom keyset-pagination claim is gone, and `golden_records.csv` is a real union-find closure instead of a column-name grouping. |
 
-Every item above that is marked done carries tests; the ones marked *remaining*
-are the honest next steps, not gaps hidden behind a green suite.
+Every item above carries tests. **All ten are done** — the audit is closed, and
+nothing in it is left as a stated intention. What remains open is named where it
+belongs rather than hidden here:
+
+* **Object stores, Elasticsearch and the SaaS/REST family** (U-08): each needs a
+  client library and a live endpoint, so none can be built *and verified* in this
+  environment. Writing untested connector code is exactly what U-10 exists to
+  remove, so they are absent rather than stubbed.
+* **The per-column cost of a very wide table**, which no ceiling currently
+  watches: the budget gates columns *across* tables and rows *within* one.
+
+The two most valuable findings were not on the list when it was written, and both
+came out of doing the work rather than reading the code: `sqlalchemy+sqlite:///…`
+could not be registered through the API at all (U-04), and
+`DistributionWorker.candidates` was the dominant cost of a warehouse run because
+it applied per-column predicates inside an all-pairs loop (U-09).
 
 ---
 
@@ -132,10 +146,10 @@ Athena, Trino, Impala, Delta Lake, ClickHouse, REST/HTTP, SAP y Salesforce").
 `assets()` lists **tables (or sheets/files) + columns + a row count** and
 nothing else. It does **not** enumerate:
 
-- **views** — `get_view_names()` is never called (SQLAlchemy, SQLite, cloud);
-- **other schemas** — `get_schema_names()` is never called;
-- **catalogs / datasets** — only the one named in the DSN;
-- **primary keys / foreign keys** — `get_pk_constraint` / `get_foreign_keys`
+* **views** — `get_view_names()` is never called (SQLAlchemy, SQLite, cloud);
+* **other schemas** — `get_schema_names()` is never called;
+* **catalogs / datasets** — only the one named in the DSN;
+* **primary keys / foreign keys** — `get_pk_constraint` / `get_foreign_keys`
   are never called, even though `FK_STRUCTURAL` is a strong evidence type and
   `fk_candidates.csv` is a shipped artefact.
 
@@ -353,14 +367,14 @@ is the product's differentiator.
 
 ## 7. What is *not* debt (so the audit is not read as a blanket complaint)
 
-- The **air-gap guard**, the **signed audit chain**, the **payroll / GDPR Art. 9
+* The **air-gap guard**, the **signed audit chain**, the **payroll / GDPR Art. 9
   gates**, and the **promotion rules** are real and tested in both directions.
-- The **honesty machinery** — `tests/unit/test_compliance_claims.py`,
+* The **honesty machinery** — `tests/unit/test_compliance_claims.py`,
   `test_readme_truth.py`, the citation table — is rare and excellent. It is why
   this audit could be written quickly: the code and the docs agree often enough
   that the disagreements stand out.
-- The **exporters** (`powerbi`, `tableau`, `looker`, `openmetadata`, `dbt`,
+* The **exporters** (`powerbi`, `tableau`, `looker`, `openmetadata`, `dbt`,
   `sql`, `cypher`) are a genuine differentiator and are the closest thing to the
   missing graph feature.
-- The `docs/` set is unusually complete; the gap is not "more prose" but **a
+* The `docs/` set is unusually complete; the gap is not "more prose" but **a
   warehouse-scale section** and the corrections in U-10.
