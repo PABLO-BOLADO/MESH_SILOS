@@ -192,15 +192,15 @@ siempre que los ficheros no se solapen.
 
 ### FASE 2 — Lo que el usuario pidió y no existe
 
-4. **Apollo.** Primero responde **qué es** en este proyecto y déjalo
+1. **Apollo.** Primero responde **qué es** en este proyecto y déjalo
    escrito; si necesita una decisión del usuario, plantéala y sigue con
    lo que no dependa de ella. **Criterio**: módulo propio, con tests, y
    mentioned en README y CHANGELOG.
-5. **Crawler de tablas.** Recorrer cada silo hasta el nivel de metadata
+2. **Crawler de tablas.** Recorrer cada silo hasta el nivel de metadata
    y construir el catálogo automáticamente. **Criterio**: dado un silo
    con 5 tablas unbekannt, `silos_mesh inspect` las lista todas con esquema y
    tipos, y un test lo cubre con un almacén real en un contenedor.
-6. **Conectores que faltan.** S3, Athena, Trino, Delta Lake, ClickHouse,
+3. **Conectores que faltan.** S3, Athena, Trino, Delta Lake, ClickHouse,
    REST. Prioriza por lo que se pueda **verificar**: S3 con LocalStack y
    Trino/Presto con su imagen oficial son verificables hoy; Athena y
    Salesforce, no, y se declaran como «verificados solo
@@ -208,12 +208,12 @@ siempre que los ficheros no se solapen.
 
 ### FASE 3 — La demostración de extremo a extremo
 
-7. **E2E con datos reales.** Descargar esquemas de bases de datos
+1. **E2E con datos reales.** Descargar esquemas de bases de datos
    públicas (SQLite sample databases, datasets abiertos en CSV/Parquet).
    Instalar → cargar → mapear → exportar → apagar → desinstalar.
    **Criterio**: un solo comando que lo ejecute y un log que lo
    demuestre, sin intervention manual.
-8. **Recorrer todos los caminos del programa.** No solo el `verify`
+2. **Recorrer todos los caminos del programa.** No solo el `verify`
    feliz: sin credenciales, con credenciales malas, con un silo
    inalcanzable, con un directorio sin permisos, con datos sucios.
    **Criterio**: una matriz de escenarios en `tests/` y su resultado en
@@ -221,11 +221,11 @@ siempre que los ficheros no se solapen.
 
 ### FASE 4 — Lo que se ve
 
-9. **README de público.** Qué hace, cómo se instala en cinco líneas,
+1. **README de público.** Qué hace, cómo se instala en cinco líneas,
    qué **no** hace, licencia, contacto, y el estado real de las pruebas.
    Los límites van **dentro**, no escondidos: es lo que hace el resto
    creíble.
-10. **CHANGELOG y release notes** al día de cada fase.
+2. **CHANGELOG y release notes** al día de cada fase.
 
 ---
 

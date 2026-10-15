@@ -29,4 +29,3 @@ Architecture notes for contributors:
 
 Build it **outside OneDrive/network-synced folders** if `node_modules` locks:
 copy `frontend/` elsewhere, `npm ci && npm run build`, then copy `out/` back.
-
