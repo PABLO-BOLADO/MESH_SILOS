@@ -12,12 +12,15 @@
 import * as React from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
+  ChevronLeft,
+  ChevronRight,
   Database,
   FileCode2,
   FileJson,
   FileSpreadsheet,
   Plus,
   RefreshCw,
+  Search,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -28,7 +31,7 @@ import { AlertBanner } from "@/components/ui/alert-banner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { EmptyState } from "@/components/ui/empty-state";
+import { EmptyState, EmptyRow } from "@/components/ui/empty-state";
 import { ErrorState } from "@/components/ui/error-state";
 import { Input } from "@/components/ui/input";
 import { Metric, MetricGrid } from "@/components/ui/metric";
@@ -58,6 +61,30 @@ const ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
 
 const SCHEMES = ["csv:", "tsv:", "json:", "parquet:", "xlsx:", "excel:", "sqlite:"];
 
+/**
+ * Assets shown on a silo card before a "show all" toggle.
+ *
+ * A warehouse holds thousands of tables; rendering every one turns one card
+ * into a page nobody can read. The count and the toggle keep the shape of the
+ * silo visible without the wall.
+ */
+const ASSETS_PER_CARD = 8;
+
+/**
+ * Rows per page of the column catalogue.
+ *
+ * The whole catalogue is already in memory (one `/api/silos` response), so
+ * this is not a fetch window — it is a *render* window. Unpaged, the table
+ * drew one `<tr>` per column of every silo: 5 000 tables × 30 columns is
+ * 150 000 rows and a DOM no browser enjoys.
+ */
+const CATALOGUE_PAGE = 50;
+
+/** ``schema.name`` when the asset has a namespace, else just ``name``. */
+function assetLabel(a: SiloSummary["assets"][number]): string {
+  return [a.schema, a.name].filter(Boolean).join(".");
+}
+
 export default function SilosPage() {
   const silos = useResource<SiloSummary[]>(() => getSilos(), []);
 
@@ -65,6 +92,11 @@ export default function SilosPage() {
   const [name, setName] = React.useState("");
   const [uri, setUri] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
+
+  // Per-silo "show all assets" toggle, and the catalogue's own pager/filter.
+  const [expandedSilos, setExpandedSilos] = React.useState<Record<string, boolean>>({});
+  const [catalogueFilter, setCatalogueFilter] = React.useState("");
+  const [cataloguePage, setCataloguePage] = React.useState(0);
 
   const list = React.useMemo(() => silos.data ?? [], [silos.data]);
 
@@ -81,6 +113,34 @@ export default function SilosPage() {
     }
     return { assets, columns, rows };
   }, [list]);
+
+  // The catalogue is flattened once and filtered in the browser. Filtering is
+  // what makes paging usable: a reader who wants one column does not page to
+  // it, they type it.
+  const catalogueRows = React.useMemo(() => {
+    const f = catalogueFilter.trim().toLowerCase();
+    const rows: { silo: string; asset: string; column: string; rowCount: number }[] = [];
+    for (const s of list) {
+      for (const a of s.assets) {
+        const label = assetLabel(a);
+        for (const c of a.columns) {
+          if (f && !`${s.name} ${label} ${c}`.toLowerCase().includes(f)) continue;
+          rows.push({ silo: s.name, asset: label, column: c, rowCount: a.row_count });
+        }
+      }
+    }
+    return rows;
+  }, [list, catalogueFilter]);
+
+  const cataloguePages = Math.max(1, Math.ceil(catalogueRows.length / CATALOGUE_PAGE));
+  // Clamp: a reload that shrinks the catalogue must not leave the reader on a
+  // page that no longer exists (the old table had no page at all, so nobody
+  // notices a stale index — this one would render an empty table).
+  const safePage = Math.min(cataloguePage, cataloguePages - 1);
+  const catalogueSlice = catalogueRows.slice(
+    safePage * CATALOGUE_PAGE,
+    (safePage + 1) * CATALOGUE_PAGE,
+  );
 
   const onSubmit = React.useCallback(
     async (e: React.FormEvent) => {
@@ -208,22 +268,25 @@ export default function SilosPage() {
                   </div>
                 </CardHeader>
                 <CardContent className="flex-1 space-y-2.5">
-                  {s.assets.map((a) => {
+                  {(expandedSilos[s.name] ? s.assets : s.assets.slice(0, ASSETS_PER_CARD)).map((a) => {
                     const Icon = ICONS[a.kind] ?? Database;
+                    const label = assetLabel(a);
                     return (
-                      <div key={a.name} className="rounded-md bg-surface-1 p-2.5">
+                      <div key={label} className="rounded-md bg-surface-1 p-2.5">
                         <div className="flex items-center gap-2">
                           <Icon aria-hidden className="h-3 w-3 shrink-0 text-muted-foreground" />
-                          <code className="t-mono min-w-0 flex-1 truncate font-medium">
-                            {a.name}
+                          <code className="t-mono min-w-0 flex-1 truncate font-medium" title={label}>
+                            {label}
                           </code>
                           <Badge size="sm" variant="soft">
                             {a.kind}
                           </Badge>
-                          <span className="t-mono shrink-0 text-muted-foreground">
-                            {a.row_count.toLocaleString()}
-                          </span>
                         </div>
+                        <p className="t-meta mt-1 text-muted-foreground">
+                          {a.columns.length.toLocaleString()} column
+                          {a.columns.length === 1 ? "" : "s"} ·{" "}
+                          {a.row_count < 0 ? "row count unavailable" : `${a.row_count.toLocaleString()} rows`}
+                        </p>
                         <div className="mt-2 flex flex-wrap gap-1">
                           {a.columns.slice(0, 12).map((c) => (
                             <code
@@ -235,13 +298,26 @@ export default function SilosPage() {
                           ))}
                           {a.columns.length > 12 && (
                             <span className="t-mono self-center text-muted-foreground/70">
-                              +{a.columns.length - 12}
+                              +{a.columns.length - 12} more
                             </span>
                           )}
                         </div>
                       </div>
                     );
                   })}
+                  {s.assets.length > ASSETS_PER_CARD && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExpandedSilos((m) => ({ ...m, [s.name]: !m[s.name] }))
+                      }
+                      className="t-meta w-full rounded-md border border-hairline px-2 py-1 text-muted-foreground transition-colors hover:text-foreground"
+                    >
+                      {expandedSilos[s.name]
+                        ? "Show fewer"
+                        : `Show all ${s.assets.length.toLocaleString()} assets`}
+                    </button>
+                  )}
                 </CardContent>
               </Card>
             </motion.div>
@@ -260,46 +336,105 @@ export default function SilosPage() {
 
           <Card>
             <CardHeader>
-              <CardTitle>Column catalogue</CardTitle>
-              <p className="t-meta text-muted-foreground">
-                Every column across every silo — the raw material the evidence
-                map is built from.
-              </p>
+              <div className="flex flex-wrap items-end justify-between gap-3">
+                <div>
+                  <CardTitle>Column catalogue</CardTitle>
+                  <p className="t-meta text-muted-foreground">
+                    Every column across every silo — the raw material the
+                    evidence map is built from. Paged and filterable, so a
+                    warehouse reads as a catalogue rather than a wall of rows.
+                  </p>
+                </div>
+                <div className="relative">
+                  <Search
+                    aria-hidden
+                    className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
+                  />
+                  <Input
+                    value={catalogueFilter}
+                    onChange={(e) => {
+                      setCatalogueFilter(e.target.value);
+                      setCataloguePage(0);
+                    }}
+                    placeholder="Filter silo, asset or column…"
+                    aria-label="Filter the column catalogue"
+                    className="h-8 w-64 pl-7"
+                  />
+                </div>
+              </div>
             </CardHeader>
             <CardContent className="px-0 pb-0 pt-0">
               {silos.loading ? (
                 <div className="px-5 pb-5">
                   <SkeletonTable rows={6} cols={4} />
                 </div>
+              ) : catalogueRows.length === 0 ? (
+                <EmptyRow
+                  colSpan={4}
+                  title="No column matches the filter"
+                  description="Clear the filter to see the whole catalogue."
+                />
               ) : (
-                <Table density="compact">
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead className="pl-5">Silo</TableHead>
-                      <TableHead>Asset</TableHead>
-                      <TableHead>Column</TableHead>
-                      <TableHead className="text-right">Rows</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {list.flatMap((s) =>
-                      s.assets.flatMap((a) =>
-                        a.columns.map((c) => (
-                          <TableRow key={`${s.name}.${a.name}.${c}`}>
-                            <TableCell className="t-mono pl-5">{s.name}</TableCell>
-                            <TableCell className="t-mono text-muted-foreground">
-                              {a.name}
-                            </TableCell>
-                            <TableCell className="t-mono">{c}</TableCell>
-                            <TableCell className="t-mono pr-5 text-right">
-                              {a.row_count.toLocaleString()}
-                            </TableCell>
-                          </TableRow>
-                        )),
-                      ),
-                    )}
-                  </TableBody>
-                </Table>
+                <>
+                  <Table density="compact">
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead className="pl-5">Silo</TableHead>
+                        <TableHead>Asset</TableHead>
+                        <TableHead>Column</TableHead>
+                        <TableHead className="text-right">Rows</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {catalogueSlice.map((r) => (
+                        <TableRow key={`${r.silo}.${r.asset}.${r.column}`}>
+                          <TableCell className="t-mono pl-5">{r.silo}</TableCell>
+                          <TableCell className="t-mono text-muted-foreground">
+                            {r.asset}
+                          </TableCell>
+                          <TableCell className="t-mono">{r.column}</TableCell>
+                          <TableCell className="t-mono pr-5 text-right">
+                            {r.rowCount < 0 ? "—" : r.rowCount.toLocaleString()}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-hairline px-5 py-3">
+                    <span className="t-meta text-muted-foreground">
+                      {safePage * CATALOGUE_PAGE + 1}–
+                      {Math.min((safePage + 1) * CATALOGUE_PAGE, catalogueRows.length)} of{" "}
+                      {catalogueRows.length.toLocaleString()} column
+                      {catalogueRows.length === 1 ? "" : "s"}
+                      {catalogueFilter ? " (filtered)" : ""}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={safePage === 0}
+                        onClick={() => setCataloguePage((p) => Math.max(0, p - 1))}
+                      >
+                        <ChevronLeft className="h-3.5 w-3.5" />
+                        Previous
+                      </Button>
+                      <span className="t-mono text-muted-foreground">
+                        {safePage + 1} / {cataloguePages}
+                      </span>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={safePage >= cataloguePages - 1}
+                        onClick={() =>
+                          setCataloguePage((p) => Math.min(cataloguePages - 1, p + 1))
+                        }
+                      >
+                        Next
+                        <ChevronRight className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
+                  </div>
+                </>
               )}
             </CardContent>
           </Card>

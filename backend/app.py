@@ -73,6 +73,7 @@ from urllib.parse import parse_qs, parse_qsl, unquote, urlencode, urlsplit
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field, field_validator
 
@@ -933,6 +934,12 @@ app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(CSRFMiddleware, allowed_origins=cors_origins)
 app.add_middleware(RequestSizeLimitMiddleware)
 app.add_middleware(RequestTrackerMiddleware)
+# Outermost, so it compresses whatever the chain above produced. `/api/silos`
+# and `/api/overview` return the whole column catalogue, which is megabytes of
+# highly repetitive JSON — a 5 000-table silo is ~2.5 MB uncompressed and a
+# small fraction of that gzipped. `minimum_size` leaves tiny responses (health,
+# metrics, a single pair) alone, where the header would cost more than it saves.
+app.add_middleware(GZipMiddleware, minimum_size=1024)
 
 
 @app.exception_handler(413)
