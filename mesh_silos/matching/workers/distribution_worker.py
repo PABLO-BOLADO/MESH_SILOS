@@ -154,16 +154,33 @@ class DistributionWorker:
         # The cost that *is* safe to remove is per-pair work, and that lives in
         # ``evidence`` (see ``_histogram``): recomputing a column's histogram
         # once per pair is O(pairs x samples) of pure waste.
-        for i, a in enumerate(metas):
-            if a.signature.ctype.value in _EVIDENCE_CTYPES:
-                continue
-            for j in range(i + 1, len(metas)):
-                b = metas[j]
-                if b.signature.ctype.value in _EVIDENCE_CTYPES:
-                    continue
-                if a.signature.n < _MIN_ROWS or b.signature.n < _MIN_ROWS:
-                    continue
-                yield i, j
+        # The cost that was left, and it was the dominant one at warehouse scale.
+        #
+        # The predicates above are properties of a **single column**, and the old
+        # loop applied them inside an ``n²`` walk over every column in the silo:
+        # profiled on a 1,200-table warehouse, this method spent 16.6 s of a
+        # 21.6 s weave and made **46 million** ``CType.__get__`` calls testing
+        # columns it had already decided to skip. On a warehouse most columns are
+        # ineligible — empty, or a strong identifier — so almost every one of
+        # those iterations was a lookup whose answer was known.
+        #
+        # Hoisting the guard is sound for the reason the base protocol gives: no
+        # pair is dropped that the old loop would have yielded, because the old
+        # loop applied exactly these two predicates to both sides before yielding.
+        # It is the *same* predicate, evaluated once per column instead of once
+        # per pair — which is rule 1 in ``base.py``: a filter may encode a
+        # property of one column that the gate requires, never a property of the
+        # pair. The pair-derived parts of the gate (the two divergences) stay in
+        # ``evidence``, where they are computed once.
+        eligible = [
+            i
+            for i, m in enumerate(metas)
+            if m.signature.ctype.value not in _EVIDENCE_CTYPES
+            and m.signature.n >= _MIN_ROWS
+        ]
+        for a in range(len(eligible)):
+            for b in range(a + 1, len(eligible)):
+                yield eligible[a], eligible[b]
 
     def evidence(self, left: ColumnMeta, right: ColumnMeta) -> Iterable[Evidence]:
         # First-letter histograms, computed once per column and cached on the

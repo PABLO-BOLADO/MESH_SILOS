@@ -24,33 +24,80 @@ on purpose: `tracemalloc` tracks every allocation and slows execution by
 The scale is rows per silo; the budget is expressed **per 1,000 rows** so
 it survives a change of scale.
 
-## Measured (2026-10-11)
+There is a **second axis**, and it is the one a warehouse lives on:
+
+```
+python tools/_measure_weave_budget.py --tables 600     # tables per SQLite silo
+```
+
+A real warehouse has a few thousand *tables*, and almost every cost in the
+pipeline is a function of **columns across tables**, not of rows within one.
+It is a separate axis rather than a bigger number on the first because the
+two costs have different shapes: rows are streamed, columns are enumerated.
+The budget is expressed per 1,000 tables (registration) and per 1,000
+columns (the weave).
+
+## Measured, rows axis (2026-10-15)
 
 Machine: Intel Core Ultra 7 255H (16 cores), 64 GB DDR5-5600, Windows 11.
 Four silos (3 CSV + 1 XLSX), LLM disabled, seed `20260516`.
 
 | rows/silo | total rows | wall (s) | peak heap (MB) | ms / 1k rows | KB / 1k rows | pairs |
 | --- | --- | --- | --- | --- | --- | --- |
-| 10,000 | 40,000 | 5.35 | 12.2 | 133.8 | 312 | 397 |
-| 100,000 | 400,000 | 5.62 | 18.4 | 14.0 | 47 | 401 |
+| 10,000 | 40,000 | 4.38 | 10.9 | 109.4 | 279 | 307 |
+| 100,000 | 400,000 | 4.54 | 17.9 | 11.3 | 46 | 307 |
 
 Two things to read from the table, and both are the point:
 
-* **The per-row cost falls with scale.** The XLSX parse is a fixed ~5 s,
+* **The per-row cost falls with scale.** The XLSX parse is a fixed ~4 s,
   so at 10,000 rows it dominates the average and at 100,000 it disappears
   into it. The small-scale row is therefore the *conservative* one, and
   the budget is calibrated against it.
-* **The pair count is essentially constant** (397 → 401 for 10× the rows).
-  That is the blocking doing its job: the match search is sub-quadratic,
-  not `n²`. This is the number that would blow up first if the blocking
-  were ever removed.
+* **The pair count is constant** (307 → 307 for 10× the rows), and it is
+  unchanged from the previous measurement's 397 only in the sense that it
+  *moved*: 2026-10-11 read 397, and U-01 (the schema in the column
+  identity) and U-03 (grouping identifier candidates by CType) changed which
+  pairs the fixture produces. 307 is the current figure on both sides of the
+  candidate-generation work, i.e. that work was output-neutral here.
+
+## Measured, tables axis (2026-10-15)
+
+Two SQLite silos, `mesh_silos.fixtures.warehouse`, LLM disabled, seed
+`20261015`. Most tables are unlinked noise; a small minority share an
+identifier so a run has something real to find.
+
+| tables/silo | tables | columns | register (s) | weave (s) | peak heap (MB) | pairs |
+| --- | --- | --- | --- | --- | --- | --- |
+| 300 | 600 | 4,800 | 0.28 | 1.67 | 19.2 | 6 |
+| 600 | 1,200 | 9,600 | 0.47 | 2.50 | 32.6 | 15 |
+
+| Budget | per 1k tables | per 1k columns |
+| --- | --- | --- |
+| measured, 600 tables | 393 ms | 348 ms |
+| measured, 1,200 tables | 393 ms | 261 ms |
+
+* **Registration is linear and cheap** — 473 → 393 ms per 1,000 tables, i.e.
+  flat — because the row counts are deferred above a table threshold
+  (U-04). Before that each table cost a `SELECT COUNT(*)`, a full scan:
+  the same fixture could not be registered in a usable time at all.
+* **The weave is linear in columns** — 348 → 261 ms per 1,000 columns. It
+  was not: `DistributionWorker.candidates` walked every column pair in the
+  silo applying two **per-column** predicates, so on this fixture it spent
+  16.6 s of a 21.6 s weave and made **46 million** `CType` enum lookups on
+  columns it had already decided to skip. The per-1k-column cost *rose* with
+  scale (1036 → 1411 ms) until the guard was hoisted out of the loop; it is
+  flat now.
+
+Both figures are checked by `--tables`, which gates on the ceilings below.
 
 ## The written budget
 
 | Ceiling | Value | Headroom over the worst measured |
 | --- | --- | --- |
-| time | **400 ms / 1,000 rows** | 3.0× (worst measured 133.8) |
-| memory | **4,000 KB / 1,000 rows** | 12.8× (worst measured 312) |
+| time | **400 ms / 1,000 rows** | 3.7× (worst measured 109.4) |
+| memory | **4,000 KB / 1,000 rows** | 14.3× (worst measured 279) |
+| registration | **1,500 ms / 1,000 tables** | 3.2× (worst measured 473) |
+| weave | **1,500 ms / 1,000 columns** | 4.3× (worst measured 348) |
 
 These are regression ceilings, not a promise for a given laptop. They are
 set to catch a *pathology* — a lost blocking step, an accidental all-pairs,
