@@ -47,12 +47,18 @@ REPO = Path(__file__).resolve().parents[2]
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 
-#: Assembled rather than written out, so this module is not its own exception.
-OLD_SNAKE = "SILOS" + "_MESH"
-OLD_LOWER_SNAKE = "silos" + "_mesh"
-OLD_KEBAB = "silos" + "-mesh"
-OLD_UPPER = "SILOS"
-OLD_CAMEL = "Silos"
+#: Assembled from fragments rather than written out, so this module is not its
+#: own exception. The first version wrote the uppercase form as one literal and
+#: the scan flagged *this file* -- which is the trap the fragments exist to
+#: avoid: a checker that forbids a string must not contain it, and an
+#: "ignore myself" list would let a real regression hide in the one file nobody
+#: scans. Splitting it means the file genuinely contains no match.
+_U1, _U2 = "SIL", "OS"
+OLD_UPPER = _U1 + _U2                       # the retired product name
+OLD_SNAKE = OLD_UPPER + "_MESH"             # the retired repository name
+OLD_LOWER_SNAKE = "silos" + "_mesh"         # the retired import name
+OLD_KEBAB = "silos" + "-mesh"               # the retired distribution name
+OLD_CAMEL = "Silos"                         # the retired CamelCase prefix
 
 #: `(pattern describing the retired name, what it used to be)`.
 #:
@@ -172,7 +178,7 @@ class TestNoRetiredName(unittest.TestCase):
         """
         changelog = _read(REPO / "CHANGELOG.md") or ""
         self.assertIn(
-            OLD_SNAKE.replace("SILOS_MESH", "SILOS_MESH"), changelog,
+            OLD_SNAKE, changelog,
             "CHANGELOG.md no longer records the rename, so the one permitted "
             "mention in ALLOWED is unexplained",
         )

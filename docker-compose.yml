@@ -31,9 +31,9 @@ services:
   postgres:
     image: postgres:16-alpine
     environment:
-      POSTGRES_DB: mesh_mesh_silos_demo
+      POSTGRES_DB: mesh_silos_demo
       POSTGRES_USER: mesh_silos
-      POSTGRES_PASSWORD: mesh_mesh_silos_demo
+      POSTGRES_PASSWORD: mesh_silos_demo
     volumes:
       - postgres_data:/var/lib/postgresql/data
     # Not started by `docker compose up`: nothing registers a silo
