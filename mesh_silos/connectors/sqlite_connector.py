@@ -141,7 +141,13 @@ class SQLiteConnector:
             yield dict(zip(cols, row))
 
     def values(
-        self, asset: str, column: str, *, schema: str = "", catalog: str = ""
+        self,
+        asset: str,
+        column: str,
+        *,
+        schema: str = "",
+        catalog: str = "",
+        limit: int | None = None,
     ) -> Iterator[Any]:
         quoted_asset = quote_identifier(asset, kind="asset")
         quoted_column = quote_identifier(column, kind="column")
@@ -150,12 +156,21 @@ class SQLiteConnector:
         # every other thread for the entire scan; one fetchall() keeps
         # the critical section short. Profiler only ever samples the
         # first ``max_rows_per_column`` values anyway.
+        #
+        # U-03: ``limit`` is pushed into the SQL, so a 50M-row table is read
+        # as the 10 000 rows the profiler will actually use rather than
+        # streamed and abandoned. SQLite takes a trailing ``LIMIT n`` and the
+        # value is coerced with ``int()``, so it cannot reach the text as
+        # anything but a number.
+        limit_sql = f" LIMIT {int(limit)}" if limit is not None else ""
         with self._lock:
             # Schema check — at most one cheap PRAGMA query up front.
             cols = [r[1] for r in self._conn.execute(f"PRAGMA table_info({quoted_asset})")]
             validate_columns(asset, cols, [column])
             cur = self._conn.execute(
-                f"SELECT {quoted_column} FROM {quoted_asset}" + self._natural_order(asset)
+                f"SELECT {quoted_column} FROM {quoted_asset}"
+                + self._natural_order(asset)
+                + limit_sql
             )
             values = cur.fetchall()
         for (val,) in values:

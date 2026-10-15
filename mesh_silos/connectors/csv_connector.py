@@ -57,7 +57,13 @@ class CSVConnector:
                 yield {k: row.get(k) for k in reader.fieldnames or []}
 
     def values(
-        self, asset: str, column: str, *, schema: str = "", catalog: str = ""
+        self,
+        asset: str,
+        column: str,
+        *,
+        schema: str = "",
+        catalog: str = "",
+        limit: int | None = None,
     ) -> Iterator[Any]:
         with self._path.open("r", encoding=self._encoding, newline="") as f:
             reader = csv.DictReader(f, dialect=self._dialect)

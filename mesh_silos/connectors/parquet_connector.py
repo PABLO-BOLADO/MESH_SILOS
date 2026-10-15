@@ -49,7 +49,13 @@ class ParquetConnector:
                 yield {names[j]: cols[j][i].as_py() for j in range(len(names))}
 
     def values(
-        self, asset: str, column: str, *, schema: str = "", catalog: str = ""
+        self,
+        asset: str,
+        column: str,
+        *,
+        schema: str = "",
+        catalog: str = "",
+        limit: int | None = None,
     ) -> Iterator[Any]:
         col = self._table.column(column)
         for v in col:

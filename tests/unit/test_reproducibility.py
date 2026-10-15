@@ -132,7 +132,13 @@ class _MemConnector:
             yield {c: (v[i] if i < len(v) else None) for c, v in cols.items()}
 
     def values(
-        self, asset: str, column: str, *, schema: str = "", catalog: str = ""
+        self,
+        asset: str,
+        column: str,
+        *,
+        schema: str = "",
+        catalog: str = "",
+        limit: int | None = None,
     ) -> Iterator:
         yield from self._tables[asset][column]
 

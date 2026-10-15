@@ -186,34 +186,26 @@ def weave(
     for w in cfg.workers:
         if on_progress:
             on_progress(f"worker {w.worker_id} generating candidates")
-        try:
-            pairs = list(w.candidates(metas))
-        except Exception:
-            pairs = []
-        if not pairs:
-            continue
+        scored = 0
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            # Candidates are generated **lazily** and consumed in bounded
+            # batches. ``list(w.candidates(metas))`` materialised every pair
+            # before scoring any of them, which is O(columns²) in memory —
+            # on a 50 000-column warehouse that is ~1.25e9 tuples and the
+            # process never survives it, whatever the scoring does. The
+            # batches preserve the emission order exactly (generation order
+            # within a batch, batch order across batches), so the determinism
+            # v0.8.22 pinned is unchanged.
+            batch: list[tuple[int, int]] = []
+            for ij in w.candidates(metas):
+                batch.append(ij)
+                if len(batch) >= _CANDIDATE_BATCH:
+                    scored += _score_batch(pool, w, metas, batch, graph)
+                    batch = []
+            if batch:
+                scored += _score_batch(pool, w, metas, batch, graph)
         if on_progress:
-            on_progress(f"worker {w.worker_id} scoring {len(pairs)} pairs")
-        with ThreadPoolExecutor(max_workers=min(4, max(1, len(pairs)))) as pool:
-            futures = [pool.submit(_score_all, w, metas[i], metas[j]) for i, j in pairs]
-            # v0.8.22: consume results in SUBMISSION order, not in
-            # completion order. ``as_completed`` yields whichever pair
-            # happened to finish first, and ``EvidenceGraph`` preserves
-            # insertion order in ``_pairs`` — so the emission order, the
-            # ``_audit`` order, and therefore every downstream artefact
-            # (weave.json, audit.jsonl, the compliance bundle) changed from
-            # run to run while holding exactly the same 363 pairs. The pair
-            # SET was stable; only the bytes were not.
-            #
-            # This does NOT serialise the pool. Every future is still
-            # submitted up front, so the 4 workers still overlap; only the
-            # *consumption* of their results is reordered. ``fut.result()``
-            # blocks on that one future, and by the time the last one is
-            # reached every worker is long since done.
-            for fut in futures:
-                lr, rr, evs = fut.result()
-                for ev in evs:
-                    graph.add(lr, rr, ev)
+            on_progress(f"worker {w.worker_id} scored {scored} candidate pair(s)")
 
     # ---- 6. column-level Art. 9 / payroll guard -----------------------
     # Runs after the workers, so it sees every pair any worker proposed.
@@ -287,7 +279,13 @@ def _profile_meta(
             _note_cache_failure(cache, "lookup", exc)
 
     values: list[object] = []
-    for v in c.values(asset.name, column, schema=asset.schema, catalog=asset.catalog):
+    for v in c.values(
+        asset.name,
+        column,
+        schema=asset.schema,
+        catalog=asset.catalog,
+        limit=cfg.max_rows_per_column,
+    ):
         values.append(v)
         if len(values) >= cfg.max_rows_per_column:
             break
@@ -528,3 +526,38 @@ def _score_all(worker: Worker, left: ColumnMeta, right: ColumnMeta):
     lr = _ref(left)
     rr = _ref(right)
     return lr, rr, list(worker.evidence(left, right))
+
+
+#: How many candidate pairs a worker may hold in flight at once. Bounds the
+#: memory of the candidate stream without changing which pairs are scored or
+#: the order they are scored in.
+_CANDIDATE_BATCH = 20_000
+
+
+def _score_batch(
+    pool: ThreadPoolExecutor,
+    worker: Worker,
+    metas: Sequence[ColumnMeta],
+    batch: Sequence[tuple[int, int]],
+    graph: EvidenceGraph,
+) -> int:
+    """Score one batch of ``(i, j)`` index pairs and fold them into ``graph``.
+
+    Results are consumed in **submission order**, not completion order.
+    ``as_completed`` yields whichever pair happened to finish first, and
+    ``EvidenceGraph`` preserves insertion order in ``_pairs`` — so the
+    emission order, the ``_audit`` order, and therefore every downstream
+    artefact (``weave.json``, ``audit.jsonl``, the compliance bundle) changed
+    from run to run while holding exactly the same pairs (v0.8.22). Consuming
+    a batch in order — and the batches themselves in generation order — keeps
+    that fixed.
+
+    It does not serialise the pool: every future in the batch is submitted
+    before any is consumed, so the workers still overlap.
+    """
+    futures = [pool.submit(_score_all, worker, metas[i], metas[j]) for i, j in batch]
+    for fut in futures:
+        lr, rr, evs = fut.result()
+        for ev in evs:
+            graph.add(lr, rr, ev)
+    return len(batch)

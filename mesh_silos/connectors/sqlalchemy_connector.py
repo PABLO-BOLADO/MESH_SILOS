@@ -12,9 +12,12 @@ obvious: this docstring used to advertise exactly those spellings, and a
 reader following it got a ValueError instead of a connection. The
 registered schemes are ``sqlalchemy`` and ``sqlalchemy+<dialect>``.
 
-Streaming is supported via ``iter_rows(chunk_size=...)`` and the
-``values`` generator paginates server-side with ``LIMIT/OFFSET`` or
-``KEYSET`` cursors when the dialect supports it.
+Streaming is supported via ``iter_rows(chunk_size=...)``. ``values``
+streams too, and takes an optional ``limit`` that is pushed into the SQL as
+a trailing ``LIMIT n`` for the dialects that accept one (see
+``_LIMIT_DIALECTS``); elsewhere the caller stops early, which is what the
+profiler would have done anyway. The docstring used to claim "server-side
+``LIMIT/OFFSET`` or ``KEYSET``" pagination, which the code never had.
 
 Requires the optional dependency ``sqlalchemy`` (>= 1.4). The
 connector is *not* imported at package load time; it registers itself
@@ -499,6 +502,14 @@ class SQLAlchemyConnector:
                 for row in rows:
                     yield dict(zip(keys, row))
 
+    #: Dialects whose SQL takes a trailing ``LIMIT n``. Anything not listed
+    #: is read un-limited and the caller stops early: a wrong limit clause is
+    #: a broken query, and a broken query is worse than a slow one. Extend
+    #: this only with a dialect whose ``LIMIT`` you have actually run.
+    _LIMIT_DIALECTS: frozenset[str] = frozenset(
+        {"postgresql", "mysql", "mariadb", "sqlite", "duckdb", "snowflake", "redshift"}
+    )
+
     def values(
         self,
         asset: str,
@@ -507,14 +518,18 @@ class SQLAlchemyConnector:
         schema: str = "",
         catalog: str = "",
         chunk_size: int = 10_000,
+        limit: int | None = None,
     ) -> Iterator[Any]:
         with self._engine.connect() as conn:
             preparer = conn.dialect.identifier_preparer
             target = self._qualify(preparer, asset, schema, catalog)
             quoted_column = preparer.quote(column)
-            result = conn.execution_options(stream_results=True).execute(
-                text(f"SELECT {quoted_column} FROM {target}")
-            )
+            sql = f"SELECT {quoted_column} FROM {target}"
+            if limit is not None and conn.dialect.name in self._LIMIT_DIALECTS:
+                # ``int()`` coerces, so the value cannot reach the text as
+                # anything but a number.
+                sql += f" LIMIT {int(limit)}"
+            result = conn.execution_options(stream_results=True).execute(text(sql))
             while True:
                 rows = result.fetchmany(chunk_size)
                 if not rows:

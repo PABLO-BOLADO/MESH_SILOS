@@ -123,7 +123,13 @@ class XlsxConnector:
             yield dict(zip(columns, (_cell_to_str(c) for c in row)))
 
     def values(
-        self, asset: str, column: str, *, schema: str = "", catalog: str = ""
+        self,
+        asset: str,
+        column: str,
+        *,
+        schema: str = "",
+        catalog: str = "",
+        limit: int | None = None,
     ) -> Iterator[Any]:
         """Protocol-compatible: yield one value per row for ``column``."""
         for row in self.iter_rows(asset):

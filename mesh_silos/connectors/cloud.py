@@ -1,4 +1,10 @@
-"""Cloud warehouse connector stubs — Snowflake, BigQuery, Databricks, Redshift.
+"""Cloud warehouse connectors — Snowflake, BigQuery, Databricks, Redshift.
+
+**Implemented, not verified.** Each connector opens a real connection
+through the vendor SDK and reflects real tables; none of them is a stub.
+What they have *not* had is a run against a live warehouse — their tests
+drive them with a fake cursor — so treat a first real read as unproven.
+`docs/ARCHITECTURE.md` §8.11 and `docs/USER_GUIDE.md` say the same.
 
 Each connector is **lazily imported** — only the packages the user
 explicitly installs are required. The connector class is only loaded
@@ -238,7 +244,13 @@ class CloudConnectorBase:
             yield dict(zip(cols, row))
 
     def values(
-        self, asset: str, column: str, *, schema: str = "", catalog: str = ""
+        self,
+        asset: str,
+        column: str,
+        *,
+        schema: str = "",
+        catalog: str = "",
+        limit: int | None = None,
     ) -> Iterator[Any]:
         if not _safe(asset) or not _safe(column):
             raise ValueError((asset, column))

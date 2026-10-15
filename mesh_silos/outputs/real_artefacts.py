@@ -43,23 +43,84 @@ def write_golden_records_csv(
 ) -> Path:
     """One row per promoted entity concept with multi-silo provenance.
 
-    Each row groups every column that ended up matching the same
-    identifier concept. The clustering is naive (transitive closure
-    over MATCH pairs); a richer implementation would use a label
-    propagation step in the orchestrator.
+    Each row is a **connected component** of the promoted pairs: every column
+    reachable from another by a chain of promotions ends up in the same
+    concept. This is a real union-find closure. The earlier version keyed on
+    ``f"{left.column}|{right.column}"`` and its docstring called that a
+    transitive closure, which it was not — ``a.email ~ b.email ~ c.email``
+    landed in one bucket only because the *names* happened to line up, and a
+    chain through differently named columns did not connect at all.
+
+    The component key is the full column identity, ``schema`` included, so
+    ``ventas.orders.id`` and ``staging.orders.id`` are two members and never
+    fuse by sharing a bare name.
+
+    The closure runs over ``MATCH`` and ``CANDIDATE_LIKELY`` — the same
+    subset ``id_crosswalk.csv`` carries. It is deliberately *not* the
+    soft-edge-aware model the BI exporters build (``fabric/route_model.py``):
+    a golden record says "these columns are the same thing", and a
+    ``CANDIDATE_LIKELY`` edge is a real, if weaker, assertion of exactly that.
     """
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     out = out_dir / "golden_records.csv"
 
-    # Cluster columns by their first promotion tier.
-    by_id: dict[str, set[tuple[str, str, str]]] = defaultdict(set)
-    for p in pairs:
-        if p.promotion not in ("MATCH", "CANDIDATE_LIKELY"):
-            continue
-        cluster_key = f"{p.left.column}|{p.right.column}"
-        by_id[cluster_key].add((p.left.silo, p.left.asset, p.left.column))
-        by_id[cluster_key].add((p.right.silo, p.right.asset, p.right.column))
+    kept = [p for p in pairs if p.promotion in ("MATCH", "CANDIDATE_LIKELY")]
+
+    parent: dict[tuple[str, str, str, str], tuple[str, str, str, str]] = {}
+
+    def find(x: tuple[str, str, str, str]) -> tuple[str, str, str, str]:
+        parent.setdefault(x, x)
+        root = x
+        while parent[root] != root:
+            root = parent[root]
+        while parent[x] != root:  # path compression
+            parent[x], x = root, parent[x]
+        return root
+
+    def union(a: tuple[str, str, str, str], b: tuple[str, str, str, str]) -> None:
+        ra, rb = find(a), find(b)
+        if ra != rb:
+            parent[rb] = ra
+
+    def key(ref: ColumnRef) -> tuple[str, str, str, str]:
+        return (ref.silo, ref.schema, ref.asset, ref.column)
+
+    for p in kept:
+        union(key(p.left), key(p.right))
+
+    members: dict[tuple[str, str, str, str], set[tuple[str, str, str, str]]] = defaultdict(set)
+    for node in list(parent):
+        members[find(node)].add(node)
+
+    best: dict[tuple[str, str, str, str], tuple[str, float]] = {}
+    for p in kept:
+        root = find(key(p.left))
+        promo, score = best.get(root, ("MATCH", 0.0))
+        if p.best_score > score or root not in best:
+            best[root] = (p.promotion, p.best_score)
+
+    def render(node: tuple[str, str, str, str]) -> str:
+        silo, schema, asset, column = node
+        return ".".join(part for part in (silo, schema, asset, column) if part)
+
+    rows = []
+    for root, cols in members.items():
+        promo, score = best.get(root, ("MATCH", 0.0))
+        # The smallest member is the concept id: stable across runs, and
+        # readable without a lookup table.
+        concept_id = min(render(c) for c in cols)
+        silos = sorted({silo for silo, _s, _a, _c in cols})
+        rows.append(
+            [
+                concept_id,
+                promo,
+                f"{score:.3f}",
+                len(cols),
+                len(silos),
+                "|".join(silos),
+            ]
+        )
 
     with out.open("w", encoding="utf-8", newline="") as f:
         w = csv.writer(f)
@@ -68,36 +129,13 @@ def write_golden_records_csv(
                 "concept_id",
                 "best_promotion",
                 "best_score",
-                "silhouette",
-                "n_sources",
+                "n_columns",
+                "n_silos",
                 "silos",
             ]
         )
-        for concept_id, cols in sorted(by_id.items()):
-            best_score = 0.0
-            best_promo = "MATCH"
-            for p in pairs:
-                if p.promotion not in ("MATCH", "CANDIDATE_LIKELY"):
-                    continue
-                if (p.left.silo, p.left.asset, p.left.column) in cols and (
-                    p.right.silo,
-                    p.right.asset,
-                    p.right.column,
-                ) in cols:
-                    if p.best_score > best_score:
-                        best_score = p.best_score
-                        best_promo = p.promotion
-            silos = sorted({s for s, _, _ in cols})
-            w.writerow(
-                [
-                    concept_id,
-                    best_promo,
-                    f"{best_score:.3f}",
-                    f"{len(cols)}/{len(cols)}",
-                    len(cols),
-                    "|".join(silos),
-                ]
-            )
+        for row in sorted(rows):
+            w.writerow(row)
     return out
 
 

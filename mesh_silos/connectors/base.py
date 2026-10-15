@@ -91,7 +91,13 @@ class Connector(Protocol):
     ) -> Iterator[dict[str, Any]]: ...
 
     def values(
-        self, asset: str, column: str, *, schema: str = "", catalog: str = ""
+        self,
+        asset: str,
+        column: str,
+        *,
+        schema: str = "",
+        catalog: str = "",
+        limit: int | None = None,
     ) -> Iterator[Any]: ...
 
     def close(self) -> None: ...
@@ -119,7 +125,7 @@ def take_values(
     bounded. Profilers are designed to work on samples anyway.
     """
     out: list[Any] = []
-    for i, v in enumerate(c.values(asset, column, schema=schema, catalog=catalog)):
+    for i, v in enumerate(c.values(asset, column, schema=schema, catalog=catalog, limit=limit)):
         if i >= limit:
             break
         out.append(v)

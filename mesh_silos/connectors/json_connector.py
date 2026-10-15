@@ -82,7 +82,13 @@ class JSONConnector:
             yield dict(row)
 
     def values(
-        self, asset: str, column: str, *, schema: str = "", catalog: str = ""
+        self,
+        asset: str,
+        column: str,
+        *,
+        schema: str = "",
+        catalog: str = "",
+        limit: int | None = None,
     ) -> Iterator[Any]:
         for row in self._records():
             if isinstance(row, dict):

@@ -151,6 +151,14 @@ class TestTheConnectorReflectsMoreThanTheDefaultSchema(unittest.TestCase):
         finally:
             c.close()
 
+    def test_a_limit_is_pushed_into_the_read(self):
+        """U-03: the profiler's cap reaches the database, not just the client."""
+        c = SQLAlchemyConnector(f"sqlalchemy+sqlite:///{self.path}", "shop")
+        try:
+            self.assertEqual(list(c.values("orders", "total", limit=1)), [1.0])
+        finally:
+            c.close()
+
 
 if __name__ == "__main__":
     unittest.main()
