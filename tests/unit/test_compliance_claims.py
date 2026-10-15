@@ -305,7 +305,7 @@ class TestCitationAnchors(unittest.TestCase):
         ("air_gap", "mesh_silos/security/air_gap.py", 486, "AirGapReport"),
         ("art9_blocking", "mesh_silos/cli.py", 760, "write_executive_summary_html"),
         ("art9_blocking", "mesh_silos/core.py", 116, "SPECIAL_PATTERNS"),
-        ("art9_blocking", "mesh_silos/core.py", 400, "SPECIAL"),
+        ("art9_blocking", "mesh_silos/core.py", 431, "SPECIAL"),
         ("art9_blocking", "mesh_silos/profilers/pii.py", 36, "SPECIAL"),
         ("artefact_manifest", "mesh_silos/cli.py", 1011, "total"),
         ("artefact_manifest", "mesh_silos/cli.py", 1038, "present"),
@@ -317,12 +317,12 @@ class TestCitationAnchors(unittest.TestCase):
         ("knowledge_framework", "mesh_silos/matching/workers/framework_worker.py", 264, "FRAMEWORK_GUIDED"),
         ("knowledge_framework", "mesh_silos/matching/workers/framework_worker.py", 42, "FrameworkWorker"),
         ("knowledge_framework", "mesh_silos/matching/workers/pipeline.py", 54, "FrameworkWorker"),
-        ("payroll_exclusion", "mesh_silos/core.py", 398, "EXCLUSION"),
+        ("payroll_exclusion", "mesh_silos/core.py", 429, "EXCLUSION"),
         ("payroll_exclusion", "mesh_silos/core.py", 84, "EXCLUDED_PATTERNS"),
         ("payroll_exclusion", "mesh_silos/profilers/pii.py", 31, "PAYROLL"),
-        ("promotion_rules", "mesh_silos/core.py", 175, "STRONG_EVIDENCE"),
-        ("promotion_rules", "mesh_silos/core.py", 384, "promotion"),
-        ("promotion_rules", "mesh_silos/core.py", 430, "_semantic_promotion"),
+        ("promotion_rules", "mesh_silos/core.py", 193, "STRONG_EVIDENCE"),
+        ("promotion_rules", "mesh_silos/core.py", 415, "promotion"),
+        ("promotion_rules", "mesh_silos/core.py", 461, "_semantic_promotion"),
         ("rbac_on_cli", "backend/auth.py", 94, "VALID_ROLES"),
         ("read_only_silos", "mesh_silos/connectors/base.py", 107, "Connector"),
         ("read_only_silos", "mesh_silos/connectors/base.py", 9, "ReadOnlyError"),
@@ -349,7 +349,7 @@ class TestCitationAnchors(unittest.TestCase):
         """(control, path, line) for every citation; line is None if absent.
 
         Also matches the ``file:NN-MM`` range form, which the previous
-        regex skipped entirely -- ``core.py:175-193`` was cited and never
+        regex skipped entirely -- ``core.py:193-225`` was cited and never
         checked by anything.
         """
         pat = re.compile(r"`([\w./\\-]+\.(?:py|json|toml|md|ya?ml)|LICENSE)"

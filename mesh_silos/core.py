@@ -155,11 +155,24 @@ class EvidenceType(str, Enum):
     traversal (A~B, B~C, therefore A~C), which ``LateralWorker`` does
     not do — it compares a pair directly and emits PATTERN. Adding the
     enum back would reinstate the exact defect it was removed for.
+
+    v0.8.65 fixed ``EMBEDDING``, which carried that defect in reverse.
+    It was declared here *and* grouped into :data:`MEDIUM_EVIDENCE`, but
+    the worker behind it gated on ``_embed_backend()`` returning a
+    hard-coded ``False``, so the type was unreachable by construction —
+    while the only code that could have emitted it was a SHA-256
+    value-set fingerprint dressed up as a model. It stays declared now
+    because the path is reachable and tested: install a backend via
+    :func:`mesh_silos.embeddings.set_backend` and
+    :class:`~mesh_silos.matching.workers.embedding_worker.EmbeddingWorker`
+    emits it with the backend's own name and model on the record.
+    ``tests/unit/test_embedding_worker.py`` asserts both halves, so the
+    declaration cannot go stale again without a test failing.
     """
 
     IDENTIFIER = "IDENTIFIER"
     DISTRIBUTION = "DISTRIBUTION"
-    EMBEDDING = "EMBEDDING"  # inert: no worker emits this; see embedding_worker.py
+    EMBEDDING = "EMBEDDING"  # only from EmbeddingWorker, which needs an installed backend
     TEMPORAL = "TEMPORAL"
     FK_STRUCTURAL = "FK_STRUCTURAL"
     FRAMEWORK_GUIDED = "FRAMEWORK_GUIDED"  # the Knowledge Framework pairs them
@@ -172,6 +185,11 @@ class EvidenceType(str, Enum):
 
 
 #: Per the matching algorithm in MASTER_PROMPT §6.
+#:
+#: A type here promotes a pair on its own, so a type in this set that cannot fire
+#: makes a run understate its own support. v0.7.4 fixed that for
+#: ``FK_STRUCTURAL`` (the Bloom sketches it reads were never pre-computed) and
+#: v0.8.65 for ``EMBEDDING``.
 STRONG_EVIDENCE: frozenset[EvidenceType] = frozenset(
     {
         EvidenceType.IDENTIFIER,
@@ -181,6 +199,19 @@ STRONG_EVIDENCE: frozenset[EvidenceType] = frozenset(
     }
 )
 
+#: The middle tier, consumed by :meth:`CandidatePair.promotion` two ways:
+#: ``medium_count >= 2`` yields ``CANDIDATE_LIKELY``, and
+#: :meth:`CandidatePair._semantic_promotion` requires at least one algorithmic
+#: medium before a high-confidence LLM verdict may promote a pair by itself.
+#:
+#: **``medium_count`` counts evidence *records*, not distinct types.** Two
+#: records of one type reach the threshold of two. That matters before adding a
+#: medium worker: one that emits twice for a pair, or that re-reports a finding
+#: another worker already made, moves pairs to ``CANDIDATE_LIKELY`` without
+#: adding independent support. It is why ``EmbeddingWorker``'s SHA-256
+#: implementation was deleted in v0.8.65 rather than relabelled — 23 of its 24
+#: records were ``VALUE_OVERLAP`` under a second name, i.e. a second medium
+#: record for a fact already established exactly.
 MEDIUM_EVIDENCE: frozenset[EvidenceType] = frozenset(
     {
         EvidenceType.DISTRIBUTION,

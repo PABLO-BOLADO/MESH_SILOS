@@ -65,8 +65,8 @@ MANUAL: dict[tuple[str, str, int], str] = {
     # pointing at the wrong one of the pair. Auto-picking gives both the
     # same generic token, so swapping the two anchors would still pass.
     # The enum member each line tests is what distinguishes them.
-    ("payroll_exclusion", "mesh_silos/core.py", 398): "EXCLUSION",
-    ("art9_blocking", "mesh_silos/core.py", 400): "SPECIAL",
+    ("payroll_exclusion", "mesh_silos/core.py", 429): "EXCLUSION",
+    ("art9_blocking", "mesh_silos/core.py", 431): "SPECIAL",
     # The claim names ROLE_MATRIX; `EndpointPolicy` is only its type.
     ("backend_rbac", "backend/auth.py", 656): "ROLE_MATRIX",
     # `payload` is a common word on a `def append` line; the method name

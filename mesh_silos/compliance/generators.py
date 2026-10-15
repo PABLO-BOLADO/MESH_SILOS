@@ -130,24 +130,24 @@ VERIFIED_CONTROLS: dict[str, str] = {
         "`EXCLUDED_PATTERNS` (`mesh_silos/core.py:84`) flags a payroll-class header; "
         "`mesh_silos/profilers/pii.py:31` maps the match to `PII.PAYROLL`; "
         "`CandidatePair.promotion` short-circuits to `EXCLUDED` "
-        "(`mesh_silos/core.py:398`) whatever the other evidence says. Detection is "
+        "(`mesh_silos/core.py:429`) whatever the other evidence says. Detection is "
         "**header-based**: a payroll column with an uninformative header is "
         "not detected."
     ),
     "art9_blocking": (
         "`SPECIAL_PATTERNS` (`mesh_silos/core.py:116`) → `PII.SPECIAL` "
         "(`mesh_silos/profilers/pii.py:36`) → promotion `REDUCED` "
-        "(`mesh_silos/core.py:400`). The exporters only ever receive the promoted "
+        "(`mesh_silos/core.py:431`). The exporters only ever receive the promoted "
         "subset (`mesh_silos/cli.py:760`), so `REDUCED` pairs never reach an "
         "artefact. They are blocked, *not* pseudonymised."
     ),
     "promotion_rules": (
         "`STRONG_EVIDENCE` / `MEDIUM_EVIDENCE` / `NEGATIVE_EVIDENCE` are declared "
-        "at `mesh_silos/core.py:175-193` and applied in `CandidatePair.promotion` "
-        "(`mesh_silos/core.py:384`). MATCH requires strong evidence "
+        "at `mesh_silos/core.py:193-225` and applied in `CandidatePair.promotion` "
+        "(`mesh_silos/core.py:415`). MATCH requires strong evidence "
         "(IDENTIFIER, FK_STRUCTURAL, VALUE_OVERLAP) or a local-LLM SEMANTIC "
         "verdict corroborated by at least one algorithmic medium "
-        "(`mesh_silos/core.py:430`)."
+        "(`mesh_silos/core.py:461`)."
     ),
     "backend_rbac": (
         "`VALID_ROLES = (steward, engineer, reviewer, auditor)` "
@@ -629,7 +629,7 @@ Status is derived from this run, not asserted:
 
 Not covered by this table: an LLM SEMANTIC verdict can promote a pair on
 its own when one algorithmic medium corroborates it
-(`mesh_silos/core.py:430`). That is a real re-identification path and it is
+(`mesh_silos/core.py:461`). That is a real re-identification path and it is
 **not** measured here.
 
 ## 4. Measures envisaged
@@ -853,7 +853,7 @@ def write_eu_ai_act_annex_iv(
                     "rule-based. An optional local LLM reasoner can act as a "
                     "tie-breaker: a SEMANTIC verdict promotes a pair only "
                     "when at least one algorithmic medium corroborates it "
-                    "(mesh_silos/core.py:430). No model is loaded unless the "
+                    "(mesh_silos/core.py:461). No model is loaded unless the "
                     "operator supplies one locally."
                 ),
                 "stakeholders": ["Data Architects", "BI Leads", "Compliance Officers"],
@@ -891,7 +891,7 @@ def write_eu_ai_act_annex_iv(
                     "All data stays on the Controller's infrastructure. "
                     "Payroll columns and Art. 9 special categories are blocked "
                     "from promotion before any artefact is emitted "
-                    "(mesh_silos/core.py:398, mesh_silos/core.py:400). Art. 9 columns are "
+                    "(mesh_silos/core.py:429, mesh_silos/core.py:431). Art. 9 columns are "
                     "excluded, not pseudonymised."
                 ),
             },
@@ -954,7 +954,7 @@ def write_eu_ai_act_annex_iv(
                     {
                         "risk": "LLM tie-breaker promotes a pair",
                         "mitigation": "A SEMANTIC verdict alone cannot promote: at least one "
-                                      "algorithmic medium must corroborate (mesh_silos/core.py:430). "
+                                      "algorithmic medium must corroborate (mesh_silos/core.py:461). "
                                       "Not separately measured in this file.",
                     },
                     {

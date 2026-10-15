@@ -41,22 +41,26 @@ class TestSinglePipelineDefinition(unittest.TestCase):
                          "LateralWorker", "StructuralWorker",
                          "SemanticWorker"):
             self.assertIn(required, names)
-        # v0.8.36: EmbeddingWorker is deliberately NOT in the default set.
-        # It hashes strings with sha256 -- no embedding model ships, and
-        # none can be installed without leaving the air gap -- and on a real
-        # weave it returned cosine exactly 1.000 for 22 of 24 pairs, all of
-        # which held identical value sets. That is ValueOverlapWorker's job
-        # computed worse, at 84% of the run time. Removing it: 0.574 s ->
-        # 0.203 s, zero verdict changes.
+        # EmbeddingWorker is deliberately NOT in the default set. Its old
+        # content hashed strings with sha256 and called the result semantic
+        # similarity -- on a real weave cosine was exactly 1.000 for 22 of 24
+        # pairs, all of which held identical value sets. That is
+        # ValueOverlapWorker's job computed worse, at 84% of the run time.
+        # Removing it: 0.574 s -> 0.203 s, zero verdict changes.
         #
-        # If you wire a real model into `_embed_backend()`, put it back and
-        # delete this assertion.
+        # v0.8.65 deleted that implementation and replaced it with a worker
+        # that consumes vectors from a caller-installed backend. It still does
+        # not go in this tuple, for a different reason: with a backend it scores
+        # *every* pair, and spending model time on all of them is the
+        # operator's choice, not a default. Wire it as
+        # `DEFAULT_WORKERS + (EmbeddingWorker,)` and delete this assertion.
         self.assertNotIn(
             "EmbeddingWorker",
             names,
             msg=(
-                "EmbeddingWorker is inert without a real model; listing it "
-                "makes the worker table claim a signal that is not produced"
+                "EmbeddingWorker is opt-in: it is inert without a backend and "
+                "expensive with one. Listing it here would make the worker "
+                "table claim a signal the default run does not produce."
             ),
         )
         self.assertEqual(

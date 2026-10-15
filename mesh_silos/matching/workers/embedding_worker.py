@@ -1,6 +1,11 @@
-"""EmbeddingWorker — **suppressed**. It was never an embedding model.
+"""EmbeddingWorker — inert without a backend, real with one.
 
-## What this used to claim
+This module scores two columns by the cosine of their centroid embeddings. It
+does not embed anything itself: it consumes vectors from the backend installed
+through :func:`mesh_silos.embeddings.set_backend`, and with none installed it
+emits nothing and proposes nothing.
+
+## What it used to claim
 
 The module docstring said "BGE-M3 semantic similarity" and every
 rationale it emitted promised that BGE-M3 would arrive in the 0.2
@@ -45,82 +50,70 @@ established exactly, and it cost the most of any worker.
 ## Why it is off rather than relabelled
 
 Keeping it with an honest rationale was the alternative, and it is
-worse. ``EvidenceType.EMBEDDING`` is in ``MEDIUM_EVIDENCE``: a pair's
-promotion counts distinct medium types, so a record that re-reports
-``VALUE_OVERLAP`` under a second name inflates apparent agreement.
-Twenty-four records saying "medium corroboration" for twenty-three pairs
-that already matched on shared values is how an audit trail starts
-looking better than the evidence warrants. This project's premise is
-that its claims are true; a signal that cannot discriminate must not
-sit in the evidence graph pretending to.
+worse. ``EvidenceType.EMBEDDING`` is in ``MEDIUM_EVIDENCE``, and
+:meth:`CandidatePair.promotion` treats ``medium_count >= 2`` as
+``CANDIDATE_LIKELY`` — counting **records**, not distinct types. A record
+that re-reports ``VALUE_OVERLAP`` under a second name is therefore a
+second medium record for a fact already established, and it moves pairs
+across a threshold. Twenty-three of the old worker's twenty-four records
+were exactly that. An audit trail that shows more agreement than the
+evidence contains is the one failure this project cannot ship.
 
-Hence: **off by default, and cheap when off.** ``candidates()`` yields
-nothing, so the orchestrator never scores a pair and the worker costs
-~0. Removing it from :data:`DEFAULT_WORKERS` is the remaining half of
-this fix (see ``mesh_silos/matching/workers/pipeline.py``).
+So the decision was to stop producing it: **off by default.**
+``candidates()`` yields nothing without a backend, so the orchestrator
+never scores a pair and the worker costs ~0.
 
 ## Restoring it honestly
 
-Only when a real embedding model is actually installed and loaded.
-:func:`_embed_backend` is the seam: return real vectors there and the
-scoring below becomes meaningful. Do not re-enable the hash path as
-"semantic" — it is a value-set fingerprint, and
-``ValueOverlapWorker`` already reports that fact properly and with a
-stronger evidence type.
+Only when a real embedding model is actually installed and loaded, which means
+the caller installs one through :func:`mesh_silos.embeddings.set_backend`. This
+module no longer contains a scoring path of its own: it consumes vectors and
+nothing else, so there is no fake left to mistake for a model. The SHA-256
+"backend" that used to live here is deleted rather than gated, because a
+plausible-looking implementation behind a `return False` is one edit away from
+being believed again.
+
+## The declared evidence type, and why it is allowed to stay
+
+``EvidenceType.EMBEDDING`` is declared in ``core.py``, grouped into
+``MEDIUM_EVIDENCE``, and ``medium_count`` counts records in that set toward the
+``CANDIDATE_LIKELY`` threshold — so a type that is declared but cannot fire is
+the defect those two lines are supposed to prevent, not a harmless decoration.
+Until v0.8.65 the opposite of the declaration was true: the old
+``_embed_backend()`` returned ``False`` unconditionally, so the type was
+unreachable by construction and the only code that could have emitted it was the
+deleted SHA-256 fingerprint. ``LATERAL_2HOP`` was removed in v0.7.5 for exactly
+this — a declared signal that can never fire is worse than an absent one.
+
+The type stays because the path is **reachable and tested**: install a backend
+and this worker emits it, with the backend's own ``name`` and ``model`` on the
+record. ``tests/unit/test_embedding_worker.py`` asserts both halves — nothing
+without a backend, a real record with one — so the declaration cannot go stale
+again silently. If that test is ever deleted, the type has to go with it.
 """
 
 from __future__ import annotations
 
-import hashlib
 import math
 from typing import Iterable
 
 from ...core import Evidence, EvidenceType
+from ...embeddings import get_backend
 from .base import ColumnMeta
 
-_EMBED_DIM = 64  # digest width; BGE-M3 would be 1024.
-
-
-def _hash_embed(s: str, dim: int = _EMBED_DIM) -> tuple[float, ...]:
-    """SHA-256 pseudo-embedding: a *string* fingerprint, not meaning.
-
-    Folds each byte of the digest into the output vector, L2-normalised.
-    Two strings share a high cosine only if they are the same string (or
-    their column centroids happen to coincide), so this measures value-set
-    identity. ``ValueOverlapWorker`` does that exactly and more cheaply.
-    """
-    if not s:
-        return tuple(0.0 for _ in range(dim))
-    raw = hashlib.sha256(s.encode("utf-8")).digest()
-    out = [0.0] * dim
-    for i in range(dim):
-        byte = raw[i % len(raw)]
-        out[i] = (byte - 128) / 128.0
-    norm = math.sqrt(sum(x * x for x in out)) or 1.0
-    return tuple(x / norm for x in out)
-
-
-def _embed_backend() -> bool:
-    """Whether a real embedding model is available to score with.
-
-    ``False`` everywhere in 0.8: no embedding runtime is installed and no
-    embedding model ships with MESH_SILOS. Kept as the single seam to wire a
-    genuine backend into, so the day one exists this module has exactly
-    one honest place to change.
-    """
-    return False
+#: How many sampled values per column go into the centroid. The profiler keeps at
+#: most 256; 32 is enough for a stable centroid and bounds the model's cost, which
+#: is the dominant one once a real backend is installed.
+_CENTROID_SAMPLES = 32
 
 
 class EmbeddingWorker:
-    """Inert by default. ``evidence()`` emits nothing; ``candidates()`` yields nothing.
+    """Inert while no backend is installed. Real when one is.
 
-    Set ``enabled=True`` **only** alongside a real backend in
-    :func:`_embed_backend`; see the module docstring for the measurement
-    that justifies the default.
+    ``candidates()`` yields nothing without a backend, so the worker costs
+    nothing in the default configuration — no pair is submitted, and the
+    orchestrator never schedules a scoring task for it.
     """
-
-    def __init__(self, *, enabled: bool = False) -> None:
-        self._enabled = bool(enabled) and _embed_backend()
 
     @property
     def worker_id(self) -> str:
@@ -128,68 +121,117 @@ class EmbeddingWorker:
 
     @property
     def enabled(self) -> bool:
-        return self._enabled
+        """Whether a backend is installed *right now*.
+
+        Read live from the seam rather than captured at construction: a backend
+        installed after the pipeline was built is a legitimate ordering (a
+        launcher may wire it in an application startup hook), and a cached answer
+        would make the worker's behaviour depend on import order.
+        """
+        return get_backend() is not None
 
     def candidates(self, metas: list[ColumnMeta]) -> Iterable[tuple[int, int]]:
-        """No candidates while inert, so the worker costs nothing."""
-        if not self._enabled:
+        """Every pair, but only when there is something to score with.
+
+        All-pairs is honest here in a way it is not for the other workers: cosine
+        similarity is not gated by CType, type or shape, so there is no
+        single-column property to invert on. The cost is why the worker is
+        opt-in and why ``_CENTROID_SAMPLES`` is bounded.
+        """
+        if not self.enabled:
             return
         for i in range(len(metas)):
             for j in range(i + 1, len(metas)):
                 yield i, j
 
     def evidence(self, left: ColumnMeta, right: ColumnMeta) -> Iterable[Evidence]:
-        if not self._enabled:
-            return
-        if not left.signature.sample_values or not right.signature.sample_values:
-            return
-
-        # Centroid embedding per column, over the profiled samples.
-        l_centroid: list[float] | None = None
-        for s in left.signature.sample_values[:32]:
-            e = _hash_embed(str(s))
-            if l_centroid is None:
-                l_centroid = list(e)
-            else:
-                l_centroid = [a + b for a, b in zip(l_centroid, e)]
-        r_centroid: list[float] | None = None
-        for s in right.signature.sample_values[:32]:
-            e = _hash_embed(str(s))
-            if r_centroid is None:
-                r_centroid = list(e)
-            else:
-                r_centroid = [a + b for a, b in zip(r_centroid, e)]
-        if l_centroid is None or r_centroid is None:
+        backend = get_backend()
+        if backend is None:
             return
 
-        def _norm(v: list[float]) -> tuple[float, ...]:
-            n = math.sqrt(sum(x * x for x in v)) or 1.0
-            return tuple(x / n for x in v)
+        l_vec = self._centroid(backend, left)
+        r_vec = self._centroid(backend, right)
+        if l_vec is None or r_vec is None:
+            return
+        if len(l_vec) != len(r_vec):
+            raise ValueError(
+                f"Embedding backend {backend.name!r} returned {len(l_vec)} dimensions "
+                f"for {self._ref(left)} and {len(r_vec)} for {self._ref(right)}. "
+                f"Similarity is only defined between vectors of one width; a backend "
+                f"that varies its width would have its output silently truncated."
+            )
 
-        cos = sum(x * y for x, y in zip(_norm(l_centroid), _norm(r_centroid)))
+        cos = sum(x * y for x, y in zip(self._norm(l_vec), self._norm(r_vec)))
         if cos < 0.5:
             return
 
-        # Names the only thing that produced the number. The old text
-        # promised a model that does not exist; this states what ran.
         yield Evidence(
             worker_id=self.worker_id,
             score=float(cos),
+            # Names the weights that produced the number, because a similarity
+            # nobody can attribute to a model is not evidence.
             rationale=(
-                f"Structural fingerprint cosine {cos:.2f} over SHA-256 "
-                "digests of sampled values. This is string/value-set "
-                "identity, NOT semantic similarity — no embedding model "
-                "is loaded, and none ships with MESH_SILOS. For shared values "
-                "prefer VALUE_OVERLAP, which computes Jaccard exactly."
+                f"Cosine similarity {cos:.3f} between column centroids from "
+                f"{backend.name!r} ({backend.model!r}), over "
+                f"{_CENTROID_SAMPLES} sampled values per column. This measures "
+                f"what the named model encodes, which is not the same claim as "
+                f"shared values — prefer VALUE_OVERLAP where values actually "
+                f"overlap, and read this as corroboration only."
             ),
             evidence_type=EvidenceType.EMBEDDING,
             extras={
                 "cos": cos,
-                "model": "none",
-                "scored_by": "sha256-value-set-fingerprint",
-                "semantic": False,
+                "backend": backend.name,
+                "model": backend.model,
+                "samples_per_column": _CENTROID_SAMPLES,
             },
         )
+
+    # ------------------------------------------------------------------
+    # Internals.
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _ref(m: ColumnMeta) -> str:
+        return f"{m.asset.silo}.{m.asset.name}.{m.column}"
+
+    @staticmethod
+    def _samples(meta: ColumnMeta) -> list[str]:
+        return [str(s) for s in meta.signature.sample_values[:_CENTROID_SAMPLES] if s]
+
+    @classmethod
+    def _centroid(cls, backend, meta: ColumnMeta) -> tuple[float, ...] | None:
+        """The mean vector of one column's sampled values.
+
+        ``None`` when the column has nothing to embed, so the caller skips the
+        pair instead of comparing a zero vector against a real one — which would
+        score 0.0 and look like a considered verdict.
+        """
+        samples = cls._samples(meta)
+        if not samples:
+            return None
+        vectors = backend.embed(samples)
+        if not vectors:
+            return None
+        width = len(vectors[0])
+        if width == 0:
+            return None
+        total = [0.0] * width
+        for v in vectors:
+            if len(v) != width:
+                raise ValueError(
+                    f"Embedding backend returned vectors of differing width "
+                    f"({width} then {len(v)}) within one call."
+                )
+            for i, x in enumerate(v):
+                total[i] += float(x)
+        n = float(len(vectors))
+        return tuple(x / n for x in total)
+
+    @staticmethod
+    def _norm(v: tuple[float, ...]) -> tuple[float, ...]:
+        n = math.sqrt(sum(x * x for x in v)) or 1.0
+        return tuple(x / n for x in v)
 
 
 __all__ = ["EmbeddingWorker"]

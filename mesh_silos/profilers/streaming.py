@@ -76,12 +76,13 @@ def signature_from_iterable(
         # Augment with Welford stats in extras.
         pass
 
-    # Sample kept for UI display (first N).
-    # P0 (2026-10): ``sample_values`` is MISNAMED — these are verbatim
-    # column values, not redacted ones. See the full note at the same
-    # assignment in :mod:`mesh_silos.profilers.stats`; do not pseudonymise the
-    # reservoir, it silently destroys the overlap, histogram, month-
-    # bucket and Bloom workers while still reporting a healthy Jaccard.
+    # Verbatim column values (first N).
+    # P0 (2026-10): these are real row content — emails, NIFs, IBANs — not
+    # a redacted preview, and they are not kept "for the UI": four workers
+    # compute over them. See the full note at the same assignment in
+    # :mod:`mesh_silos.profilers.stats`; do not pseudonymise the reservoir, it
+    # silently destroys the overlap, histogram, month-bucket and Bloom workers
+    # while still reporting a healthy Jaccard.
     sample = tuple(reservoir.samples)[:256]
 
     return DistSignature(

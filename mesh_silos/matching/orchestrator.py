@@ -506,22 +506,19 @@ def _protected_names(
     return ", ".join(repr(c) for c in hits)
 
 
-def _score_pair(worker: Worker, left: ColumnMeta, right: ColumnMeta):
-    lr = _ref(left)
-    rr = _ref(right)
-    for ev in worker.evidence(left, right):
-        return lr, rr, ev
-    return lr, rr, None
-
-
 def _score_all(worker: Worker, left: ColumnMeta, right: ColumnMeta):
     """Every evidence record a worker produces for one pair.
 
-    v0.7.5. This replaces a `_score_pair` that returned on the *first*
+    v0.7.5. This replaced a ``_score_pair`` that returned on the *first*
     yielded evidence, so a worker emitting two records lost the second
     silently — the graph held one entry per (worker, pair) whatever the
     worker actually said. The tuple return keeps the thread pool shape
     unchanged.
+
+    v0.8.65 deleted that old function. It survived the fix by four versions as
+    dead code — defined, never called — and ARCHITECTURE.md §8.8 was still
+    listed as open because of it. Reachability is the point: a helper that
+    answers a question nobody asks reads like the implementation.
     """
     lr = _ref(left)
     rr = _ref(right)

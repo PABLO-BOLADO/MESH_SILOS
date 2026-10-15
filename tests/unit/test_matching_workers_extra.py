@@ -77,18 +77,33 @@ class TestTemporal(unittest.TestCase):
 
 class TestEmbedding(unittest.TestCase):
 
+    def setUp(self):
+        # Explicit, because the backend is process-wide state: this test is
+        # about the *uninstalled* case and must not depend on what another
+        # module left behind.
+        from mesh_silos.embeddings import get_backend, set_backend
+
+        self._previous = get_backend()
+        set_backend(None)
+
+    def tearDown(self):
+        from mesh_silos.embeddings import set_backend
+
+        set_backend(self._previous)
+
     def test_emits_nothing_even_on_an_exact_value_match(self):
-        """Inert by default, v0.8.36.
+        """Inert while no backend is installed, v0.8.65.
 
         This asserted the opposite for years, and it was the clearest
         evidence that the worker was not doing what its name said: a
-        sha256 fold returns cosine exactly 1.000 for two columns holding
+        sha256 fold returned cosine exactly 1.000 for two columns holding
         the *same strings*, which is `ValueOverlapWorker`'s job done
         badly. Measured on a real weave, 22 of 24 emitting pairs had
         literally identical sampled value sets.
 
-        So the honest test is the one below: the worker emits nothing,
-        even when the inputs would have made it emit something.
+        So the honest test is the one below: with nothing installed the
+        worker emits nothing, even when the inputs would have made the
+        old one emit.
         """
         w = EmbeddingWorker()
         a = _meta("a", "t", "x", CType.FREE_TEXT,
@@ -99,9 +114,11 @@ class TestEmbedding(unittest.TestCase):
         self.assertFalse(
             any(e.evidence_type.value == "EMBEDDING" for e in evs),
             msg=(
-                "EmbeddingWorker is inert unless a real model is wired into "
-                "_embed_backend(). If you just gave it one, delete this test "
-                "and add one that asserts the model is used."
+                "EmbeddingWorker must emit nothing while no backend is "
+                "installed. If this failed, something installed one globally "
+                "and did not uninstall it — see mesh_silos.embeddings."
+                "set_backend. The reachable path is covered in "
+                "tests/unit/test_embedding_worker.py::TestReachableWithABackend."
             ),
         )
 

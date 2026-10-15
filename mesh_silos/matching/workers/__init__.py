@@ -11,12 +11,14 @@ and yield ``Evidence`` records. They never write to user data.
 their own module.** :class:`~mesh_silos.matching.workers.semantic_worker.SemanticWorker`
 resolves :func:`mesh_silos.slm.reasoner.llm_opted_in` and emits nothing unless
 the operator opted in. :class:`~mesh_silos.matching.workers.embedding_worker.EmbeddingWorker`
-emits nothing, ever, as shipped: it has no embedding model and no embedding
-runtime is installed, and measurement showed its SHA-256 value-set fingerprint
-changed no verdict in any run while costing most of the run time — see its
-module docstring. A worker that fires and says nothing is worse than no
-worker, so listing it in ``DEFAULT_WORKERS`` declares a capability the code
-does not have.
+emits nothing while no embedding backend is installed, which is every
+configuration that ships: no embedding runtime is in any extra. It is real code
+behind that condition, not a promise — installing a backend through
+:func:`mesh_silos.embeddings.set_backend` makes it emit, and
+``tests/unit/test_embedding_worker.py`` exercises that path. Both stay out of
+:data:`DEFAULT_WORKERS`: a worker that is wired in but silent declares a
+capability the default run does not have, and a worker that is wired in *and*
+fires changes every verdict in the product.
 """
 
 from .base import Worker

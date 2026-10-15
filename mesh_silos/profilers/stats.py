@@ -37,11 +37,18 @@ def signature_from_values(
 ) -> DistSignature:
     """Compute a content fingerprint.
 
-    Nulls and empties are counted but never profiled. The signature
-    stores at most ``sample_size`` redacted samples (the values
-    themselves — ``email``-class columns are *not* redacted here
-    because the orchestrator never sees the values downstream; the
-    samples are only used in the UI).
+    Nulls and empties are counted but never profiled.
+
+    The returned signature carries at most ``sample_size`` **verbatim**
+    column values in ``DistSignature.sample_values``, and that is load-bearing,
+    not a leak of convenience. Four workers compute over those values — exact
+    Jaccard, first-letter histograms, month buckets, Bloom sketches — and
+    pseudonymising them would break all four *silently*: the digests still
+    overlap and the Jaccard is unchanged, while the histogram becomes hex noise
+    and the month buckets empty out. So the values are in the signature by
+    design, they are in-process only, and no artefact may serialise them — every
+    output publishes digests and shape. See the ``P0`` note below for the last
+    artefact that got this wrong.
     """
     seq = list(values)
     n = len(seq)
@@ -114,13 +121,11 @@ def signature_from_values(
     # become empty. The reasoner prompt would likewise receive digests
     # instead of the values it is asked to compare.
     #
-    # The correct fix is a RENAME to ``sample_values``, which lives on
-    # ``mesh_silos.core.DistSignature`` and therefore spans ``mesh_silos/core.py``
-    # and ``mesh_silos/matching/orchestrator.py`` — outside the ownership of
-    # the fix that closed the artefact leak. Until that rename lands,
-    # treat this attribute as raw personal data: in-process only, never
-    # serialise it into an artefact. The one worker that used to do
-    # exactly that (IdentifierWorker) no longer does.
+    # The rename this note used to ask for **has landed**: the attribute is
+    # ``DistSignature.sample_values`` on both ``DistSignature`` and the cache
+    # format. Treat it as raw personal data anyway — in-process only, never
+    # serialise it into an artefact. The one worker that used to do exactly
+    # that (IdentifierWorker) no longer does.
     sample = tuple(as_str[:sample_size])
 
     # ---- uniqueness ----------------------------------------------------

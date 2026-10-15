@@ -21,7 +21,7 @@ from typing import Optional
 
 from .base import Worker
 from .distribution_worker import DistributionWorker
-from .embedding_worker import EmbeddingWorker  # noqa: F401 - kept importable, see below
+from .embedding_worker import EmbeddingWorker  # noqa: F401 - re-exported for the opt-in wiring below
 from .framework_worker import FrameworkWorker
 from .identifier_worker import IdentifierWorker
 from .lateral_worker import LateralWorker
@@ -56,17 +56,28 @@ DEFAULT_WORKERS: tuple[type[Worker], ...] = (
     TemporalWorker,
     LateralWorker,
     StructuralWorker,
-    # EmbeddingWorker is NOT here, deliberately. It hashes each string
-    # with sha256 -- no embedding model ships with MESH_SILOS and none can be
-    # installed without leaving the air gap -- so on a real weave it
-    # returned cosine exactly 1.000 for 22 of 24 pairs, all of which held
-    # *identical value sets*. That is ValueOverlapWorker's job computed
-    # worse, at 84% of the run time. Measured cost of removing it:
-    # 0.574 s -> 0.203 s median, and zero verdict changes.
+    # EmbeddingWorker is NOT here, deliberately, for two reasons that
+    # survive v0.8.65.
     #
-    # It stays importable and wired to a single seam (``_embed_backend``)
-    # so that adding a real model is one function, not a redesign. The
-    # test suite pins the inert behaviour so a relabel cannot sneak back in.
+    # Its old content was a fake: it hashed each string with sha256 and
+    # called the cosine "semantic similarity", so on a real weave 22 of
+    # 24 records were pairs holding *identical value sets* — a strict
+    # duplicate of ValueOverlapWorker, computed worse, at 84% of the
+    # run. Measured cost of removing it: 0.574 s -> 0.203 s median, and
+    # zero verdict changes. That implementation is deleted, not gated.
+    #
+    # What replaces it is a worker that embeds nothing itself and reads
+    # vectors from a backend the caller installs. With no backend — every
+    # shipped configuration, since no embedding runtime is in any extra
+    # — candidates() yields nothing and the cost is zero. With one, the
+    # decision to spend model time on *every* pair is the operator's, so
+    # it stays opt-in by construction rather than by a flag that could
+    # default to on. Wire it explicitly:
+    #
+    #     workers=DEFAULT_WORKERS + (EmbeddingWorker,)
+    #
+    # The import is live (not `noqa: F401` decoration) because the test
+    # suite exercises the reachable path through it.
     SemanticWorker,
 )
 

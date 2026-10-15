@@ -20,14 +20,21 @@ This module provides:
    report precision / recall / F1 per promotion class.
 3. CLI: score an existing ``weave.json`` against a golden set.
 
-## The golden set is derived, not hand-written
+## Two sources of truth, and only one of them is circular
 
-Hand-writing ground truth for 8 000+ column pairs is not maintainable
-and invites the author to encode their own biases. Instead we read the
-fixture's own identifier columns (the columns whose *values* overlap
-across silos) and treat that as truth. If two columns share real
-values, they model the same entity — that is a fact about the data,
-not an opinion.
+**Derived** (:func:`derive_truth_from_evidence`, :func:`build_golden_set`) reads
+the fixture's own identifier columns — the columns whose *values* overlap across
+silos — and treats that as truth. If two columns share real values, they model
+the same entity: that is a fact about the data, not an opinion. But the overlap
+it reads is ``ValueOverlapWorker``'s output, so the reference moves with the
+prediction, and both functions say so at length.
+
+**Declared** (:func:`truth_from_ground_truth`) reads a
+:class:`mesh_silos.fixtures.ground_truth.GroundTruth` that the fixture's own
+*generator* wrote down — the list of strings it copied into which columns. No
+matcher is consulted, so a broken matcher produces a low score rather than a
+missing reference. That is the fix for the circularity; the derived path stays
+for datasets that ship no declaration, and prints why in its own docstring.
 """
 
 from __future__ import annotations
@@ -37,6 +44,8 @@ import json
 import sys
 from dataclasses import asdict, dataclass
 from pathlib import Path
+
+from mesh_silos.fixtures.ground_truth import GroundTruth
 
 
 @dataclass(frozen=True)
@@ -154,6 +163,67 @@ def derive_truth_from_evidence(pairs: list[dict]) -> list[GoldenPair]:
                         left, right, "non_match", f"disjoint categorical sets ({lc} vs {rc} values, Jaccard={j:.1%})"
                     )
                 )
+
+    return golden
+
+
+def _weave_ref(entry: dict, side: str) -> tuple[str, str, str]:
+    node = entry[side]
+    return (str(node["silo"]), str(node["asset"]), str(node["column"]))
+
+
+def _dotted(key: tuple[str, str, str]) -> str:
+    return f"{key[0]}.{key[1]}.{key[2]}"
+
+
+def weave_column_keys(pairs: list[dict]) -> list[tuple[tuple[str, str, str], tuple[str, str, str]]]:
+    """Both sides of every pair as ``(silo, asset, column)``.
+
+    Public because the caller needs the same keys
+    :func:`truth_from_ground_truth` resolves, in order to run
+    :func:`mesh_silos.fixtures.ground_truth.resolve` over them first and refuse
+    to report a score computed against an empty reference.
+    """
+    return [(_weave_ref(p, "left"), _weave_ref(p, "right")) for p in pairs]
+
+
+def truth_from_ground_truth(pairs: list[dict], truth: GroundTruth) -> list[GoldenPair]:
+    """Label weave pairs from a declared :class:`GroundTruth`. **Not circular.**
+
+    This is the non-circular half of this module: the reference is what the
+    fixture's generator recorded about the strings it wrote, so nothing here
+    reads a worker's verdict. A matcher that breaks scores badly instead of
+    losing its reference — the failure mode measured in
+    :func:`derive_truth_from_evidence`, where suppressing ``ValueOverlapWorker``
+    collapsed the labelled set and turned F1 into ``None``.
+
+    Only pairs the declaration has an opinion about are labelled. Two columns
+    the generator never related produce no label, which is the honest outcome:
+    they are not evidence for either class, and counting them as ``non_match``
+    would inflate precision with pairs nobody disputes.
+
+    Call :func:`mesh_silos.fixtures.ground_truth.resolve` first and refuse to
+    report a score when ``columns_declared`` is 0 — that means the silos were
+    named such that nothing was recognised, and an empty reference scores
+    nothing while looking like it scored something.
+    """
+    golden: list[GoldenPair] = []
+    seen: set[frozenset[str]] = set()
+
+    for entry in pairs:
+        left_key = _weave_ref(entry, "left")
+        right_key = _weave_ref(entry, "right")
+        left = _dotted(left_key)
+        right = _dotted(right_key)
+        k = frozenset({_qkey(left), _qkey(right)})
+        if k in seen:
+            continue
+        verdict = truth.label(left_key, right_key)
+        if verdict is None:
+            continue
+        label, basis = verdict
+        seen.add(k)
+        golden.append(GoldenPair(left, right, label, basis))
 
     return golden
 
