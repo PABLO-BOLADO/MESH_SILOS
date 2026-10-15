@@ -108,7 +108,9 @@ class XlsxConnector:
             if limit is not None and n >= limit:
                 break
 
-    def iter_rows(self, asset: str) -> Iterator[dict[str, Any]]:
+    def iter_rows(
+        self, asset: str, *, schema: str = "", catalog: str = ""
+    ) -> Iterator[dict[str, Any]]:
         """Protocol-compatible: yield one dict per row keyed by column."""
         ws = self._wb[asset]
         columns: list[str] = []
@@ -120,7 +122,9 @@ class XlsxConnector:
                 continue
             yield dict(zip(columns, (_cell_to_str(c) for c in row)))
 
-    def values(self, asset: str, column: str) -> Iterator[Any]:
+    def values(
+        self, asset: str, column: str, *, schema: str = "", catalog: str = ""
+    ) -> Iterator[Any]:
         """Protocol-compatible: yield one value per row for ``column``."""
         for row in self.iter_rows(asset):
             yield row.get(column, "")

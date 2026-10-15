@@ -32,6 +32,15 @@ export interface ColumnRef {
   silo: string;
   asset: string;
   column: string;
+  /**
+   * Physical namespace of the asset. Part of the *identity*, not decoration:
+   * a warehouse holds ``ventas.orders`` and ``staging.orders`` as two tables,
+   * and without the schema their columns would be one node. Empty for a
+   * source with no namespace (CSV, SQLite, XLSX).
+   */
+  schema?: string;
+  /** Outer namespace above ``schema`` (Snowflake database, BigQuery project). */
+  catalog?: string;
 }
 
 export interface EvidenceRecord {
@@ -72,7 +81,9 @@ export type Direction = "1:1" | "1:X" | "X:1" | "X:X" | "?";
 export interface SiloAsset {
   silo: string;
   name: string;
-  kind: "table" | "csv" | "parquet" | "json_records" | "json_wrapped";
+  schema?: string;
+  catalog?: string;
+  kind: "table" | "view" | "csv" | "parquet" | "json_records" | "json_wrapped";
   columns: string[];
   location: string;
   row_count: number;

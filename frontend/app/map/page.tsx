@@ -37,6 +37,12 @@ interface NodeKey {
   silo: string;
   asset: string;
   column: string;
+  schema?: string;
+}
+
+/** ``silo[.schema].asset.column`` — the pair key both sides build. */
+function endpoint(ref: NodeKey): string {
+  return [ref.silo, ref.schema, ref.asset, ref.column].filter(Boolean).join(".");
 }
 
 /** The largest page `/api/pairs` will serve; it caps `limit` at 1000. */
@@ -84,15 +90,12 @@ export default function MapPage() {
 
   const relatedPairs = React.useMemo(() => {
     if (!selected) return [];
-    return pairs.filter(
-      (p) =>
-        (p.left.silo === selected.silo &&
-          p.left.asset === selected.asset &&
-          p.left.column === selected.column) ||
-        (p.right.silo === selected.silo &&
-          p.right.asset === selected.asset &&
-          p.right.column === selected.column),
-    );
+    const same = (r: { silo: string; asset: string; column: string; schema?: string }) =>
+      r.silo === selected.silo &&
+      (r.schema ?? "") === (selected.schema ?? "") &&
+      r.asset === selected.asset &&
+      r.column === selected.column;
+    return pairs.filter((p) => same(p.left) || same(p.right));
   }, [pairs, selected]);
 
   const runSearch = React.useCallback(() => {
@@ -111,7 +114,7 @@ export default function MapPage() {
       if (!p) return;
       try {
         await submitReview(
-          `${p.left.silo}.${p.left.asset}.${p.left.column}<->${p.right.silo}.${p.right.asset}.${p.right.column}`,
+          `${endpoint(p.left)}<->${endpoint(p.right)}`,
           decision,
         );
         toast.success(`Pair ${decision === "accept" ? "accepted" : decision === "reject" ? "rejected" : "flagged"}`, {

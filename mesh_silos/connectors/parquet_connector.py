@@ -39,14 +39,18 @@ class ParquetConnector:
             )
         ]
 
-    def iter_rows(self, asset: str) -> Iterator[dict[str, Any]]:
+    def iter_rows(
+        self, asset: str, *, schema: str = "", catalog: str = ""
+    ) -> Iterator[dict[str, Any]]:
         for batch in self._table.to_batches():
             cols = batch.columns
             names = batch.column_names
             for i in range(batch.num_rows):
                 yield {names[j]: cols[j][i].as_py() for j in range(len(names))}
 
-    def values(self, asset: str, column: str) -> Iterator[Any]:
+    def values(
+        self, asset: str, column: str, *, schema: str = "", catalog: str = ""
+    ) -> Iterator[Any]:
         col = self._table.column(column)
         for v in col:
             yield v.as_py()

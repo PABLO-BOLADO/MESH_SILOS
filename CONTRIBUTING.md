@@ -234,6 +234,14 @@ The contract every connector honours:
 - **Hostile tables are skipped, not fatal.** One table that does not exist
   should be logged and skipped so the other tables still get profiled. There is
   a test for exactly this (`tests/unit/test_cloud_connectors.py:306`).
+- **Namespace is part of identity.** Every asset carries `schema` and
+  `catalog` (empty strings when the source has none — CSV, SQLite, XLSX), and
+  `iter_rows`/`values` take `*, schema="", catalog=""`. This is not optional
+  decoration: a warehouse holds `ventas.orders` and `staging.orders` as two
+  different tables, and a connector that flattens them merges their columns
+  into one node in the evidence graph. A connector that reflects only its
+  default schema is incomplete — enumerate every schema and every view
+  (`SQLAlchemyConnector.assets()` is the reference).
 
 A new connector ships with at least one synthetic test that emits real evidence
 against the synthetic-bank fixture. A connector whose tests only mock the

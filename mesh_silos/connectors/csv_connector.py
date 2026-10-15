@@ -48,13 +48,17 @@ class CSVConnector:
             )
         ]
 
-    def iter_rows(self, asset: str) -> Iterator[dict[str, Any]]:
+    def iter_rows(
+        self, asset: str, *, schema: str = "", catalog: str = ""
+    ) -> Iterator[dict[str, Any]]:
         with self._path.open("r", encoding=self._encoding, newline="") as f:
             reader = csv.DictReader(f, dialect=self._dialect)
             for row in reader:
                 yield {k: row.get(k) for k in reader.fieldnames or []}
 
-    def values(self, asset: str, column: str) -> Iterator[Any]:
+    def values(
+        self, asset: str, column: str, *, schema: str = "", catalog: str = ""
+    ) -> Iterator[Any]:
         with self._path.open("r", encoding=self._encoding, newline="") as f:
             reader = csv.DictReader(f, dialect=self._dialect)
             for row in reader:

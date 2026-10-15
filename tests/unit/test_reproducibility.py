@@ -123,13 +123,17 @@ class _MemConnector:
             for name, cols in self._tables.items()
         ]
 
-    def iter_rows(self, asset: str) -> Iterator[dict]:
+    def iter_rows(
+        self, asset: str, *, schema: str = "", catalog: str = ""
+    ) -> Iterator[dict]:
         cols = self._tables[asset]
         n = max(len(v) for v in cols.values())
         for i in range(n):
             yield {c: (v[i] if i < len(v) else None) for c, v in cols.items()}
 
-    def values(self, asset: str, column: str) -> Iterator:
+    def values(
+        self, asset: str, column: str, *, schema: str = "", catalog: str = ""
+    ) -> Iterator:
         yield from self._tables[asset][column]
 
     def close(self) -> None:

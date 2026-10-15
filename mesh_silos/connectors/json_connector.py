@@ -75,11 +75,15 @@ class JSONConnector:
             )
         ]
 
-    def iter_rows(self, asset: str) -> Iterator[dict[str, Any]]:
+    def iter_rows(
+        self, asset: str, *, schema: str = "", catalog: str = ""
+    ) -> Iterator[dict[str, Any]]:
         for row in self._records():
             yield dict(row)
 
-    def values(self, asset: str, column: str) -> Iterator[Any]:
+    def values(
+        self, asset: str, column: str, *, schema: str = "", catalog: str = ""
+    ) -> Iterator[Any]:
         for row in self._records():
             if isinstance(row, dict):
                 yield row.get(column)

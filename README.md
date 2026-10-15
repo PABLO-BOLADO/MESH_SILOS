@@ -501,7 +501,7 @@ different questions:
 
 ```bash
 pip install -e .[dev]
-pytest tests               # 1503 tests collected (count it yourself: pytest tests --collect-only -q)
+pytest tests               # 1514 tests collected (count it yourself: pytest tests --collect-only -q)
 ruff check .
 cd frontend && npm install && npm run build
 ```

@@ -142,8 +142,16 @@ class TestCacheFailureIsNotSilent(unittest.TestCase):
             # make this test pass without the cache being called once.
             target = Path(td) / "x.csv"
             target.write_text("c\n1\n2\n", encoding="utf-8")
-            asset = type("A", (), {"location": str(target), "name": "a"})()
-            con = type("C", (), {"silo_name": "s", "values": lambda self, a, c: iter(["v1", "v2"])})()
+            # A real SiloAsset, not a duck-typed stand-in: ``_profile_meta``
+            # reads ``asset.qualified_name`` (schema-aware cache key), and a
+            # fake that omits it turns a protocol change into a mystery here
+            # instead of a clear failure in the connector.
+            from mesh_silos.connectors.base import SiloAsset
+
+            asset = SiloAsset(
+                silo="s", name="a", kind="csv", columns=("c",), location=str(target)
+            )
+            con = type("C", (), {"silo_name": "s", "values": lambda self, a, c, **kw: iter(["v1", "v2"])})()
 
             meta = orchestrator._profile_meta(con, asset, "c", cache, cfg)
 

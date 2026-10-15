@@ -2020,14 +2020,27 @@ def remove_silo(name: str, _: Principal = Depends(get_principal)) -> None:
 def _pair_key_of(raw: dict[str, Any]) -> str:
     """The crosswalk's stable identity for a pair, in the frontend's format.
 
-    ``silo.asset.column<->silo.asset.column`` — the same string the review
-    queue and the evidence map build client-side and post back. Written out
-    here rather than shared, because this is the wire contract between two
-    languages and a helper neither side owns would hide it.
+    ``silo[.schema].asset.column<->…`` — the same string the review queue and
+    the evidence map build client-side and post back. Written out here rather
+    than shared, because this is the wire contract between two languages and a
+    helper neither side owns would hide it.
+
+    ``schema`` is included only when the pair has one, so the key for a
+    namespace-less source (CSV, SQLite) is byte-identical to before this
+    change and existing overrides keep matching.
     """
 
     def side(ref: dict[str, Any]) -> str:
-        return f"{ref.get('silo', '')}.{ref.get('asset', '')}.{ref.get('column', '')}"
+        return ".".join(
+            part
+            for part in (
+                ref.get("silo", ""),
+                ref.get("schema", ""),
+                ref.get("asset", ""),
+                ref.get("column", ""),
+            )
+            if part
+        )
 
     return f"{side(raw.get('left') or {})}<->{side(raw.get('right') or {})}"
 

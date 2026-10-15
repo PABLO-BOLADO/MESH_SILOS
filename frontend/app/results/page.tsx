@@ -83,7 +83,9 @@ const PAGE_SIZE = 50;
 
 /** Every pair is the same two column references in a canonical order. */
 function pairKey(p: CandidatePair): string {
-  return `${p.left.silo}.${p.left.asset}.${p.left.column}~${p.right.silo}.${p.right.asset}.${p.right.column}`;
+  const side = (r: CandidatePair["left"]) =>
+    [r.silo, r.schema, r.asset, r.column].filter(Boolean).join(".");
+  return `${side(p.left)}~${side(p.right)}`;
 }
 
 /**

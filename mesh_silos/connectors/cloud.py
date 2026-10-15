@@ -171,12 +171,22 @@ class CloudConnectorBase:
     def _count_of(self, table: str) -> int:
         return -1
 
+    def _namespace(self) -> tuple[str, str]:
+        """``(catalog, schema)`` this connection is scoped to.
+
+        Overridden per vendor. Empty strings mean "no catalog / schema",
+        which is what a source with no namespace reports; the base never
+        guesses one.
+        """
+        return "", ""
+
     def _execute(self, sql: str) -> Iterator[tuple]:
         raise NotImplementedError
 
     # ---- generic surface -----------------------------------------------
 
     def assets(self) -> list[SiloAsset]:
+        catalog, schema = self._namespace()
         out: list[SiloAsset] = []
         for t in self._list_tables():
             # v0.6.1 security: one unreadable table must not cost the
@@ -199,11 +209,20 @@ class CloudConnectorBase:
                     columns=cols,
                     location=self._uri,
                     row_count=count,
+                    schema=schema,
+                    catalog=catalog,
                 )
             )
         return out
 
-    def iter_rows(self, asset: str, *, chunk_size: int = 10_000) -> Iterator[dict[str, Any]]:
+    def iter_rows(
+        self,
+        asset: str,
+        *,
+        schema: str = "",
+        catalog: str = "",
+        chunk_size: int = 10_000,
+    ) -> Iterator[dict[str, Any]]:
         if not _safe(asset):
             raise ValueError(asset)
         # v0.6.1 bug fix, two defects in one method:
@@ -218,7 +237,9 @@ class CloudConnectorBase:
         for row in self._execute(f'SELECT * FROM "{asset}"'):
             yield dict(zip(cols, row))
 
-    def values(self, asset: str, column: str) -> Iterator[Any]:
+    def values(
+        self, asset: str, column: str, *, schema: str = "", catalog: str = ""
+    ) -> Iterator[Any]:
         if not _safe(asset) or not _safe(column):
             raise ValueError((asset, column))
         for row in self._execute(f'SELECT "{column}" FROM "{asset}"'):
@@ -354,6 +375,9 @@ class SnowflakeConnector(CloudConnectorBase):
         cur.execute("SHOW TABLES IN SCHEMA IDENTIFIER(?)", (f"{self._conn.database}.{self._conn.schema}",))
         return [r[1] for r in cur.fetchall()]
 
+    def _namespace(self) -> tuple[str, str]:
+        return getattr(self._conn, "database", "") or "", getattr(self._conn, "schema", "") or ""
+
     def _columns_of(self, table: str) -> list[str]:
         # v0.6.1 security: the table name comes from SHOW TABLES on a
         # warehouse we do not control, so it is untrusted input and the
@@ -419,6 +443,9 @@ class BigQueryConnector(CloudConnectorBase):
     def _list_tables(self) -> list[str]:
         return [t.table_id for t in self._conn.list_tables(self._dataset)]
 
+    def _namespace(self) -> tuple[str, str]:
+        return getattr(self._parsed, "hostname", "") or "", self._dataset
+
     def _columns_of(self, table: str) -> list[str]:
         t = self._conn.get_table(f"{self._dataset}.{table}")
         return [s.name for s in t.schema]
@@ -482,6 +509,9 @@ class DatabricksConnector(CloudConnectorBase):
         cur = self._conn.cursor()
         cur.tables(schema_name="default")
         return [r.TABLE_NAME for r in cur.fetchall()]
+
+    def _namespace(self) -> tuple[str, str]:
+        return "", "default"
 
     def _columns_of(self, table: str) -> list[str]:
         cur = self._conn.cursor()

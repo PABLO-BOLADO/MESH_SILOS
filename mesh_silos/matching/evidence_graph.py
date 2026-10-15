@@ -106,8 +106,20 @@ class EvidenceGraph:
         g = cls()
         for promo_pairs in data.get("by_promotion", {}).values():
             for raw in promo_pairs:
-                left = ColumnRef(silo=raw["left"]["silo"], asset=raw["left"]["asset"], column=raw["left"]["column"])
-                right = ColumnRef(silo=raw["right"]["silo"], asset=raw["right"]["asset"], column=raw["right"]["column"])
+                left = ColumnRef(
+                    silo=raw["left"]["silo"],
+                    asset=raw["left"]["asset"],
+                    column=raw["left"]["column"],
+                    schema=raw["left"].get("schema", ""),
+                    catalog=raw["left"].get("catalog", ""),
+                )
+                right = ColumnRef(
+                    silo=raw["right"]["silo"],
+                    asset=raw["right"]["asset"],
+                    column=raw["right"]["column"],
+                    schema=raw["right"].get("schema", ""),
+                    catalog=raw["right"].get("catalog", ""),
+                )
                 # We re-emit a synthetic "rehydrate" evidence per pair so
                 # ``graph.all_pairs()`` returns the promoted pairs even
                 # though we lost the original evidence list.

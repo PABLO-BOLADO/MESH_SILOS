@@ -57,11 +57,13 @@ const MODEL_LIMIT = 1000;
 const PROMOTED = ["MATCH", "CANDIDATE_LIKELY"] as const;
 
 function pairKey(p: CandidatePair): string {
-    return `${p.left.silo}.${p.left.asset}.${p.left.column}<->${p.right.silo}.${p.right.asset}.${p.right.column}`;
+    const side = (r: CandidatePair["left"]) =>
+        [r.silo, r.schema, r.asset, r.column].filter(Boolean).join(".");
+    return `${side(p.left)}<->${side(p.right)}`;
 }
 
 function endpoint(ref: CandidatePair["left"]): string {
-    return `${ref.silo}.${ref.asset}.${ref.column}`;
+    return [ref.silo, ref.schema, ref.asset, ref.column].filter(Boolean).join(".");
 }
 
 export default function ModelPage() {

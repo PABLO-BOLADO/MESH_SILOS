@@ -131,7 +131,7 @@ function edgeColor(p: Palette, promotion: string): string {
 interface EvidenceMapProps {
   pairs: CandidatePair[];
   highlightSilo?: string;
-  onSelect?: (key: { silo: string; asset: string; column: string } | null) => void;
+  onSelect?: (key: { silo: string; asset: string; column: string; schema?: string } | null) => void;
   height?: number | string;
 }
 
@@ -146,10 +146,12 @@ interface NodeKey {
   silo: string;
   asset: string;
   column: string;
+  /** Physical namespace, so ``ventas.orders`` and ``staging.orders`` are two nodes. */
+  schema?: string;
 }
 
 function nodeId(k: NodeKey): string {
-  return `${k.silo}::${k.asset}::${k.column}`;
+  return `${k.silo}::${k.schema ?? ""}::${k.asset}::${k.column}`;
 }
 
 export const EvidenceMap = React.forwardRef<EvidenceMapHandle, EvidenceMapProps>(
@@ -318,6 +320,7 @@ export const EvidenceMap = React.forwardRef<EvidenceMapHandle, EvidenceMapProps>
               label: p.left.column,
               kind: "column",
               silo: p.left.silo,
+              schema: p.left.schema,
               asset: p.left.asset,
               column: p.left.column,
             },
@@ -332,6 +335,7 @@ export const EvidenceMap = React.forwardRef<EvidenceMapHandle, EvidenceMapProps>
               label: p.right.column,
               kind: "column",
               silo: p.right.silo,
+              schema: p.right.schema,
               asset: p.right.asset,
               column: p.right.column,
             },
@@ -414,6 +418,7 @@ export const EvidenceMap = React.forwardRef<EvidenceMapHandle, EvidenceMapProps>
         if (d.kind === "silo") return;
         onSelect({
           silo: d.silo,
+          schema: d.schema,
           asset: d.asset,
           column: d.column,
         });

@@ -21,9 +21,11 @@ def write_crosswalk_parquet(pairs: list[CandidatePair], out_path: Path) -> Path:
     direction = [p.direction or "" for p in pairs]
     best = [float(p.best_score) for p in pairs]
     left_silo = [p.left.silo for p in pairs]
+    left_schema = [p.left.schema for p in pairs]
     left_asset = [p.left.asset for p in pairs]
     left_col = [p.left.column for p in pairs]
     right_silo = [p.right.silo for p in pairs]
+    right_schema = [p.right.schema for p in pairs]
     right_asset = [p.right.asset for p in pairs]
     right_col = [p.right.column for p in pairs]
     ev_count = [len(p.evidence) for p in pairs]
@@ -35,9 +37,11 @@ def write_crosswalk_parquet(pairs: list[CandidatePair], out_path: Path) -> Path:
             "direction": pa.array(direction, type=pa.string()),
             "best_score": pa.array(best, type=pa.float64()),
             "left_silo": pa.array(left_silo, type=pa.string()),
+            "left_schema": pa.array(left_schema, type=pa.string()),
             "left_asset": pa.array(left_asset, type=pa.string()),
             "left_column": pa.array(left_col, type=pa.string()),
             "right_silo": pa.array(right_silo, type=pa.string()),
+            "right_schema": pa.array(right_schema, type=pa.string()),
             "right_asset": pa.array(right_asset, type=pa.string()),
             "right_column": pa.array(right_col, type=pa.string()),
             "evidence_count": pa.array(ev_count, type=pa.int64()),

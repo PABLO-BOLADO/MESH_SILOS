@@ -370,6 +370,40 @@ class SQLAlchemyConnector:
         self._silo = silo_name
         self._uri = uri
 
+    #: Schemas every dialect keeps for itself. Enumerating them would list
+    #: ``pg_catalog`` next to the operator's tables — noise an auditor has to
+    #: be told to ignore. Their contents are never a business silo.
+    #: ``main``/``temp`` are SQLite's; excluding them keeps a
+    #: ``sqlalchemy+sqlite://`` silo reporting the same namespace-free assets
+    #: as the dedicated ``sqlite:`` connector, rather than tagging everything
+    #: ``main``.
+    _SYSTEM_SCHEMAS: frozenset[str] = frozenset(
+        {
+            "information_schema",
+            "pg_catalog",
+            "pg_toast",
+            "mysql",
+            "performance_schema",
+            "sys",
+            "main",
+            "temp",
+        }
+    )
+
+    @staticmethod
+    def _qualify(
+        preparer: Any, asset: str, schema: str = "", catalog: str = ""
+    ) -> str:
+        """Quote ``[catalog.]schema.asset`` part by part via the dialect.
+
+        Each part is quoted by the engine's own ``identifier_preparer``
+        (Postgres/SQLite double quotes, MySQL backticks, MSSQL brackets), so a
+        name a real schema uses is read rather than skipped, and the dotted
+        join cannot be smuggled into a single unquoted identifier.
+        """
+        parts = [p for p in (catalog, schema, asset) if p]
+        return ".".join(preparer.quote(p) for p in parts)
+
     def assets(self) -> list[SiloAsset]:
         # v0.6.1 bug fix: this used ``self._engine.dialect.inspector``,
         # which does not exist on a SQLAlchemy 2.x dialect, and passed
@@ -378,47 +412,85 @@ class SQLAlchemyConnector:
         # result was an ``AttributeError`` on every database, so
         # ``assets()`` had never worked: the quote guard below was
         # unreachable code. Reflect through the engine-level inspector.
+        #
+        # v0.8.64: enumerate **every schema and every view**, not just the
+        # connection's default schema. A warehouse routinely holds
+        # ``ventas.orders`` and ``staging.orders``; the old single call to
+        # ``get_table_names()`` returned neither distinctly — it returned the
+        # default schema's tables (so the second was invisible) with no schema
+        # on the asset, so even the tables it did return lost their namespace.
         insp = inspect(self._engine)
-        tables = insp.get_table_names()
+        try:
+            named = [
+                s
+                for s in insp.get_schema_names()
+                if s and s not in self._SYSTEM_SCHEMAS
+            ]
+        except Exception:
+            # A dialect with no schema concept (SQLite via SQLAlchemy) raises
+            # or returns []; the default schema alone is the whole database.
+            named = []
+        schemas: list[str] = named or [""]
+
         out: list[SiloAsset] = []
-        for t in tables:
-            with self._engine.connect() as conn:
-                cols = insp.get_columns(t)
-                col_names = tuple(c["name"] for c in cols)
-                # v0.8.42: the table name comes from a remote database we
-                # do not control, so it is untrusted input. SQLAlchemy's
-                # text() binds values, not identifiers, so the name is
-                # quoted by the *dialect itself*: identifier_preparer
-                # knows each engine's rule (Postgres/SQLite double quotes,
-                # MySQL backticks, MSSQL brackets), so a name a real schema
-                # uses is read rather than skipped. This replaces the
-                # v0.6.1 reject-list, which silently dropped any table
-                # whose name was outside [A-Za-z0-9_].
-                count = -1
+        seen: set[tuple[str, str]] = set()
+        for schema in schemas:
+            for kind, getter in (("table", insp.get_table_names), ("view", insp.get_view_names)):
                 try:
-                    quoted = conn.dialect.identifier_preparer.quote(t)
-                    count = int(
-                        conn.execute(text(f"SELECT COUNT(*) FROM {quoted}")).scalar()
-                        or -1
-                    )
+                    names = getter(schema=schema or None)
                 except Exception:
+                    # A dialect that cannot reflect one namespace must not cost
+                    # the operator the rest of the database.
+                    continue
+                for t in names:
+                    if (schema, t) in seen:
+                        continue
+                    seen.add((schema, t))
+                    try:
+                        cols = insp.get_columns(t, schema=schema or None)
+                    except Exception:
+                        continue
+                    col_names = tuple(c["name"] for c in cols)
                     count = -1
-            out.append(
-                SiloAsset(
-                    silo=self._silo,
-                    name=t,
-                    kind="table",
-                    columns=col_names,
-                    location=self._uri,
-                    row_count=count,
-                )
-            )
+                    try:
+                        with self._engine.connect() as conn:
+                            target = self._qualify(
+                                conn.dialect.identifier_preparer, t, schema
+                            )
+                            count = int(
+                                conn.execute(
+                                    text(f"SELECT COUNT(*) FROM {target}")
+                                ).scalar()
+                                or -1
+                            )
+                    except Exception:
+                        count = -1
+                    out.append(
+                        SiloAsset(
+                            silo=self._silo,
+                            name=t,
+                            kind=kind,
+                            columns=col_names,
+                            location=self._uri,
+                            row_count=count,
+                            schema=schema,
+                        )
+                    )
         return out
 
-    def iter_rows(self, asset: str, *, chunk_size: int = 10_000) -> Iterator[dict[str, Any]]:
+    def iter_rows(
+        self,
+        asset: str,
+        *,
+        schema: str = "",
+        catalog: str = "",
+        chunk_size: int = 10_000,
+    ) -> Iterator[dict[str, Any]]:
         with self._engine.connect() as conn:
-            quoted = conn.dialect.identifier_preparer.quote(asset)
-            result = conn.execution_options(stream_results=True).execute(text(f"SELECT * FROM {quoted}"))
+            target = self._qualify(conn.dialect.identifier_preparer, asset, schema, catalog)
+            result = conn.execution_options(stream_results=True).execute(
+                text(f"SELECT * FROM {target}")
+            )
             while True:
                 rows = result.fetchmany(chunk_size)
                 if not rows:
@@ -427,13 +499,21 @@ class SQLAlchemyConnector:
                 for row in rows:
                     yield dict(zip(keys, row))
 
-    def values(self, asset: str, column: str, *, chunk_size: int = 10_000) -> Iterator[Any]:
+    def values(
+        self,
+        asset: str,
+        column: str,
+        *,
+        schema: str = "",
+        catalog: str = "",
+        chunk_size: int = 10_000,
+    ) -> Iterator[Any]:
         with self._engine.connect() as conn:
             preparer = conn.dialect.identifier_preparer
-            quoted_asset = preparer.quote(asset)
+            target = self._qualify(preparer, asset, schema, catalog)
             quoted_column = preparer.quote(column)
             result = conn.execution_options(stream_results=True).execute(
-                text(f"SELECT {quoted_column} FROM {quoted_asset}")
+                text(f"SELECT {quoted_column} FROM {target}")
             )
             while True:
                 rows = result.fetchmany(chunk_size)

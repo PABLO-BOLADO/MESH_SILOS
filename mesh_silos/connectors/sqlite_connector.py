@@ -124,7 +124,11 @@ class SQLiteConnector:
             )
         return out
 
-    def iter_rows(self, asset: str) -> Iterator[dict[str, Any]]:
+    def iter_rows(
+        self, asset: str, *, schema: str = "", catalog: str = ""
+    ) -> Iterator[dict[str, Any]]:
+        # ``schema``/``catalog`` are accepted for protocol parity and ignored:
+        # SQLite addresses tables by bare name (the ``main`` database).
         # The name comes from the third-party file, not the caller, so it
         # is quoted rather than trusted: a hostile name becomes one inert
         # identifier instead of reaching the SQL text raw.
@@ -136,7 +140,9 @@ class SQLiteConnector:
         for row in rows:
             yield dict(zip(cols, row))
 
-    def values(self, asset: str, column: str) -> Iterator[Any]:
+    def values(
+        self, asset: str, column: str, *, schema: str = "", catalog: str = ""
+    ) -> Iterator[Any]:
         quoted_asset = quote_identifier(asset, kind="asset")
         quoted_column = quote_identifier(column, kind="column")
         # v0.6.0: fetch the whole column in ONE locked transaction.

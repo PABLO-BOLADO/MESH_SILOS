@@ -262,7 +262,11 @@ def _profile_meta(
     c: Connector, asset: SiloAsset, column: str, cache: SignatureCache | None, cfg: OrchestratorConfig
 ) -> ColumnMeta:
     """Profile a column. Uses the cache when available."""
-    cache_key = (c.silo_name, asset.name, column)
+    # The cache key is the *qualified* name, so a cached signature for
+    # ``ventas.orders.id`` is never served for ``staging.orders.id``. For a
+    # source with no namespace the qualified name equals the bare name, so
+    # existing cache rows keep matching.
+    cache_key = (c.silo_name, asset.qualified_name, column)
     if cache is not None and asset.location:
         try:
             from pathlib import Path
@@ -283,7 +287,7 @@ def _profile_meta(
             _note_cache_failure(cache, "lookup", exc)
 
     values: list[object] = []
-    for v in c.values(asset.name, column):
+    for v in c.values(asset.name, column, schema=asset.schema, catalog=asset.catalog):
         values.append(v)
         if len(values) >= cfg.max_rows_per_column:
             break
@@ -395,7 +399,15 @@ def _attach_bloom_sketch(meta: ColumnMeta) -> None:
 
 
 def _ref(m: ColumnMeta) -> ColumnRef:
-    return ColumnRef(silo=m.asset.silo, asset=m.asset.name, column=m.column)
+    # ``schema``/``catalog`` are carried so two ``orders`` tables in different
+    # schemas of the same database stay distinct nodes in the graph.
+    return ColumnRef(
+        silo=m.asset.silo,
+        asset=m.asset.name,
+        column=m.column,
+        schema=m.asset.schema,
+        catalog=m.asset.catalog,
+    )
 
 
 #: ``worker_id`` -> ``EvidenceType`` for the two column-level guards. Shared

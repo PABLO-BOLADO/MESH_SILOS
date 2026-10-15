@@ -306,11 +306,11 @@ that already model joins) — but they stop at the artefact and never reach the
 screen.
 
 **Fix direction.** Promote `fabric/route_model.py`'s concept model to a shared
-library the API can serve; add a `GET /api/graph` (concepts + the tables in each
-+ the held-back soft edges); add a table-level node layer to the map; and add a
-"bridge" view that lists tables joining more than one silo. The held-back-edge
-design is genuinely good — surfacing it (rather than hiding it) is the product's
-differentiator.
+library the API can serve; add a `GET /api/graph` (the concepts, the tables in
+each, and the held-back soft edges); add a table-level node layer to the map; and
+add a "bridge" view that lists tables joining more than one silo. The
+held-back-edge design is genuinely good ÔÇö surfacing it (rather than hiding it)
+is the product's differentiator.
 
 ---
 

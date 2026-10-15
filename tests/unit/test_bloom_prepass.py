@@ -60,10 +60,10 @@ class _ReadsAreCounted(Connector):
     def assets(self):
         return [self._asset]
 
-    def iter_rows(self, asset):
+    def iter_rows(self, asset, *, schema="", catalog=""):
         return iter([{"col": v} for v in self.rows])
 
-    def values(self, asset, column):
+    def values(self, asset, column, *, schema="", catalog=""):
         self.reads += 1
         return iter(self.rows)
 

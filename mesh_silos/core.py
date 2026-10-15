@@ -308,14 +308,34 @@ class Evidence:
 
 @dataclass(frozen=True)
 class ColumnRef:
-    """Pointer to a column inside an asset inside a silo."""
+    """Pointer to a column inside an asset inside a silo.
+
+    ``schema`` and ``catalog`` are part of the identity, not decoration. A
+    warehouse routinely holds ``ventas.orders`` and ``staging.orders``; two
+    columns addressed only by ``(silo, asset, column)`` would be the same
+    node in the evidence graph and their pairs would merge. They default to
+    ``""`` so a source with no namespace (CSV, SQLite, XLSX) is unchanged.
+    """
 
     silo: str
     asset: str
     column: str
+    schema: str = ""
+    catalog: str = ""
+
+    @property
+    def qualified_asset(self) -> str:
+        """``catalog.schema.asset``, dropping the empty parts."""
+        return ".".join(p for p in (self.catalog, self.schema, self.asset) if p)
 
     def to_dict(self) -> dict[str, str]:
-        return {"silo": self.silo, "asset": self.asset, "column": self.column}
+        return {
+            "silo": self.silo,
+            "asset": self.asset,
+            "column": self.column,
+            "schema": self.schema,
+            "catalog": self.catalog,
+        }
 
     @classmethod
     def from_dict(cls, payload: dict[str, str]) -> "ColumnRef":
@@ -323,6 +343,8 @@ class ColumnRef:
             silo=payload["silo"],
             asset=payload["asset"],
             column=payload["column"],
+            schema=payload.get("schema", ""),
+            catalog=payload.get("catalog", ""),
         )
 
 

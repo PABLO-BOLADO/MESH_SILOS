@@ -166,15 +166,23 @@ class ColumnSpec:
     promotion: str = "NO"
     best_score: float = 0.0
     pair_count: int = 0
+    #: Physical namespace of the asset. Part of the identity, so a warehouse
+    #: holding ``ventas.orders`` and ``staging.orders`` models them as two
+    #: tables in the BI tool rather than one. Empty when the source has none.
+    schema: str = ""
 
     @property
     def table(self) -> str:
-        """Stable key for the ``(silo, asset)`` relation this column lives in."""
-        return f"{self.silo}/{self.asset}"
+        """Stable key for the ``(silo[, schema], asset)`` relation.
+
+        Drops the empty parts, so a source with no namespace keeps the
+        pre-v0.8.64 key ``silo/asset`` byte for byte.
+        """
+        return "/".join(p for p in (self.silo, self.schema, self.asset) if p)
 
     @property
     def fqn(self) -> str:
-        return f"{self.silo}.{self.asset}.{self.column}"
+        return ".".join(p for p in (self.silo, self.schema, self.asset, self.column) if p)
 
     @property
     def is_identifier(self) -> bool:
@@ -198,19 +206,20 @@ class Relation:
     silo: str
     asset: str
     columns: tuple[ColumnSpec, ...] = ()
+    schema: str = ""
 
     @property
     def key(self) -> str:
-        return f"{self.silo}/{self.asset}"
+        return "/".join(p for p in (self.silo, self.schema, self.asset) if p)
 
     @property
     def name(self) -> str:
         """Tool-neutral identifier (``customers_es/customers_es``)."""
-        return slug(f"{self.silo}_{self.asset}")
+        return slug("_".join(p for p in (self.silo, self.schema, self.asset) if p))
 
     @property
     def qualified(self) -> str:
-        return f"{self.silo}.{self.asset}"
+        return ".".join(p for p in (self.silo, self.schema, self.asset) if p)
 
     def column(self, name: str) -> ColumnSpec | None:
         for c in self.columns:
@@ -343,17 +352,18 @@ def build_crosswalk(
     wanted = set(include)
     kept = tuple(p for p in pairs if p.promotion in wanted)
 
-    columns: dict[tuple[str, str, str], ColumnSpec] = {}
+    columns: dict[tuple[str, str, str, str], ColumnSpec] = {}
     edges: list[JoinEdge] = []
 
     def touch(ref, attrs: dict[str, str], pair: CandidatePair) -> ColumnSpec:
-        key = (ref.silo, ref.asset, ref.column)
+        key = (ref.silo, ref.schema, ref.asset, ref.column)
         prev = columns.get(key)
         if prev is None:
             columns[key] = ColumnSpec(
                 silo=ref.silo,
                 asset=ref.asset,
                 column=ref.column,
+                schema=ref.schema,
                 ctype=attrs.get("ctype"),
                 pii=attrs.get("pii"),
                 promotion=pair.promotion,
@@ -365,6 +375,7 @@ def build_crosswalk(
                 silo=prev.silo,
                 asset=prev.asset,
                 column=prev.column,
+                schema=prev.schema,
                 ctype=prev.ctype or attrs.get("ctype"),
                 pii=prev.pii or attrs.get("pii"),
                 promotion=_strongest(prev.promotion, pair.promotion),
@@ -389,15 +400,16 @@ def build_crosswalk(
 
     grouped: dict[str, list[ColumnSpec]] = {}
     for col in columns.values():
-        grouped.setdefault(f"{col.silo}/{col.asset}", []).append(col)
+        grouped.setdefault(col.table, []).append(col)
 
     relations = tuple(
         Relation(
-            silo=key.split("/", 1)[0],
-            asset=key.split("/", 1)[1],
+            silo=cols[0].silo,
+            schema=cols[0].schema,
+            asset=cols[0].asset,
             columns=tuple(sorted(cols, key=lambda c: c.column)),
         )
-        for key, cols in sorted(grouped.items())
+        for _key, cols in sorted(grouped.items())
     )
     return Crosswalk(pairs=kept, relations=relations, edges=tuple(edges))
 
@@ -417,15 +429,17 @@ CROSSWALK_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("evidence_summary", "string", "Evidence types joined by +"),
     ("evidence_count", "int64", "Number of evidence records behind the promotion"),
     ("left_silo", "string", "Silo of the left column"),
+    ("left_schema", "string", "Schema of the left column ('' when the source has none)"),
     ("left_asset", "string", "Asset (table/file) of the left column"),
     ("left_column", "string", "Left column name"),
-    ("left_column_fqn", "string", "Left column as silo/asset/column"),
+    ("left_column_fqn", "string", "Left column as silo[/schema]/asset/column"),
     ("left_ctype", "string", "Content-detected type of the left column"),
     ("left_pii", "string", "PII level of the left column"),
     ("right_silo", "string", "Silo of the right column"),
+    ("right_schema", "string", "Schema of the right column ('' when the source has none)"),
     ("right_asset", "string", "Asset (table/file) of the right column"),
     ("right_column", "string", "Right column name"),
-    ("right_column_fqn", "string", "Right column as silo/asset/column"),
+    ("right_column_fqn", "string", "Right column as silo[/schema]/asset/column"),
     ("right_ctype", "string", "Content-detected type of the right column"),
     ("right_pii", "string", "PII level of the right column"),
 )
@@ -441,12 +455,14 @@ def crosswalk_rows(cw: Crosswalk) -> list[dict[str, object]]:
     rows: list[dict[str, object]] = []
     for pair in sorted(
         cw.pairs,
-        key=lambda p: (p.left.silo, p.left.asset, p.left.column,
-                        p.right.silo, p.right.asset, p.right.column),
+        key=lambda p: (p.left.silo, p.left.schema, p.left.asset, p.left.column,
+                        p.right.silo, p.right.schema, p.right.asset, p.right.column),
     ):
         left_attrs, right_attrs = _column_attributes(pair)
-        left = f"{pair.left.silo}.{pair.left.asset}.{pair.left.column}"
-        right = f"{pair.right.silo}.{pair.right.asset}.{pair.right.column}"
+        left = ".".join(p for p in (pair.left.silo, pair.left.schema, pair.left.asset, pair.left.column) if p)
+        right = ".".join(p for p in (pair.right.silo, pair.right.schema, pair.right.asset, pair.right.column) if p)
+        left_fqn = "/".join(p for p in (pair.left.silo, pair.left.schema, pair.left.asset, pair.left.column) if p)
+        right_fqn = "/".join(p for p in (pair.right.silo, pair.right.schema, pair.right.asset, pair.right.column) if p)
         types = [e.evidence_type.value for e in pair.evidence]
         rows.append(
             {
@@ -456,15 +472,17 @@ def crosswalk_rows(cw: Crosswalk) -> list[dict[str, object]]:
                 "evidence_summary": "+".join(types) if types else "",
                 "evidence_count": len(pair.evidence),
                 "left_silo": pair.left.silo,
+                "left_schema": pair.left.schema,
                 "left_asset": pair.left.asset,
                 "left_column": pair.left.column,
-                "left_column_fqn": f"{pair.left.silo}/{pair.left.asset}/{pair.left.column}",
+                "left_column_fqn": left_fqn,
                 "left_ctype": left_attrs.get("ctype") or "",
                 "left_pii": left_attrs.get("pii") or "",
                 "right_silo": pair.right.silo,
+                "right_schema": pair.right.schema,
                 "right_asset": pair.right.asset,
                 "right_column": pair.right.column,
-                "right_column_fqn": f"{pair.right.silo}/{pair.right.asset}/{pair.right.column}",
+                "right_column_fqn": right_fqn,
                 "right_ctype": right_attrs.get("ctype") or "",
                 "right_pii": right_attrs.get("pii") or "",
             }
@@ -488,8 +506,9 @@ def crosswalk_rows(cw: Crosswalk) -> list[dict[str, object]]:
 #: that do not exist in those tables, because a catalogue has one row per
 #: column rather than one column per silo column.
 RELATION_COLUMNS: tuple[tuple[str, str, str], ...] = (
-    ("column_fqn", "string", "Primary key: silo/asset/column"),
+    ("column_fqn", "string", "Primary key: silo[/schema]/asset/column"),
     ("silo", "string", "Silo this row belongs to"),
+    ("schema", "string", "Schema (empty when the source has none)"),
     ("asset", "string", "Asset (table/file) inside the silo"),
     ("column_name", "string", "Column name inside the silo asset"),
     ("column_key", "string", "slug of the column name"),
@@ -511,8 +530,11 @@ def relation_rows(rel: Relation) -> list[dict[str, object]]:
     for c in rel.columns:
         rows.append(
             {
-                "column_fqn": f"{c.silo}/{c.asset}/{c.column}",
+                "column_fqn": "/".join(
+                    p for p in (c.silo, c.schema, c.asset, c.column) if p
+                ),
                 "silo": c.silo,
+                "schema": c.schema,
                 "asset": c.asset,
                 "column_name": c.column,
                 "column_key": slug(c.column),

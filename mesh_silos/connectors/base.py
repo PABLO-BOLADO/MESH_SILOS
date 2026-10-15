@@ -33,16 +33,36 @@ class SiloAsset:
 
     silo: str
     name: str
-    kind: str  # "table" | "csv" | "json_array" | "json_records" | "parquet"
+    kind: str  # "table" | "view" | "csv" | "json_array" | "json_records" | "parquet"
     columns: tuple[str, ...]
     location: str = ""  # origin identifier for traceability
     row_count: int = -1  # -1 = unknown
     extras: dict[str, Any] = field(default_factory=dict)
+    #: Physical namespace the asset lives in. Empty for a source with no
+    #: schemas (CSV, SQLite, XLSX). This is part of the asset's *identity*,
+    #: not decoration: a warehouse with ``ventas.orders`` and
+    #: ``staging.orders`` has two different tables, and without this they
+    #: collapse into one node in the evidence graph.
+    schema: str = ""
+    #: Outer namespace above ``schema`` (Snowflake database, BigQuery project,
+    #: MSSQL catalog). Empty when the source has no catalog level.
+    catalog: str = ""
+
+    @property
+    def qualified_name(self) -> str:
+        """``catalog.schema.name``, dropping the empty parts.
+
+        Equals :attr:`name` for a source with no namespace, so it is a safe
+        drop-in for the bare name wherever a stable per-silo key is needed.
+        """
+        return ".".join(p for p in (self.catalog, self.schema, self.name) if p)
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "silo": self.silo,
             "name": self.name,
+            "schema": self.schema,
+            "catalog": self.catalog,
             "kind": self.kind,
             "columns": list(self.columns),
             "location": self.location,
@@ -66,26 +86,40 @@ class Connector(Protocol):
 
     def assets(self) -> list[SiloAsset]: ...
 
-    def iter_rows(self, asset: str) -> Iterator[dict[str, Any]]: ...
+    def iter_rows(
+        self, asset: str, *, schema: str = "", catalog: str = ""
+    ) -> Iterator[dict[str, Any]]: ...
 
-    def values(self, asset: str, column: str) -> Iterator[Any]: ...
+    def values(
+        self, asset: str, column: str, *, schema: str = "", catalog: str = ""
+    ) -> Iterator[Any]: ...
 
     def close(self) -> None: ...
 
 
-def list_rows(c: Connector, asset: str) -> list[dict[str, Any]]:
+def list_rows(
+    c: Connector, asset: str, *, schema: str = "", catalog: str = ""
+) -> list[dict[str, Any]]:
     """Materialise a row iterator. Convenience, not magic."""
-    return list(c.iter_rows(asset))
+    return list(c.iter_rows(asset, schema=schema, catalog=catalog))
 
 
-def take_values(c: Connector, asset: str, column: str, limit: int = 1_000_000) -> list[Any]:
+def take_values(
+    c: Connector,
+    asset: str,
+    column: str,
+    limit: int = 1_000_000,
+    *,
+    schema: str = "",
+    catalog: str = "",
+) -> list[Any]:
     """Read up to ``limit`` values for ``column`` in ``asset``.
 
     The default limit keeps accidental materialisation of huge columns
     bounded. Profilers are designed to work on samples anyway.
     """
     out: list[Any] = []
-    for i, v in enumerate(c.values(asset, column)):
+    for i, v in enumerate(c.values(asset, column, schema=schema, catalog=catalog)):
         if i >= limit:
             break
         out.append(v)

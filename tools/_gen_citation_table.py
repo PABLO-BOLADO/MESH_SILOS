@@ -55,7 +55,7 @@ MANUAL: dict[tuple[str, str, int], str] = {
     # ReadOnlyError on any write call."), which meant needing a prose
     # exception in two places that then had to agree. The claim is about
     # the Protocol itself, so it cites the Protocol.
-    ("read_only_silos", "mesh_silos/connectors/base.py", 54): "Connector",
+    ("read_only_silos", "mesh_silos/connectors/base.py", 74): "Connector",
     # `mode=ro` is the whole mechanism the claim names -- the SQLite URI
     # flag that makes a write fail inside SQLite. The auto-picker would
     # take "file" out of the f-string, which says nothing.
@@ -65,8 +65,8 @@ MANUAL: dict[tuple[str, str, int], str] = {
     # pointing at the wrong one of the pair. Auto-picking gives both the
     # same generic token, so swapping the two anchors would still pass.
     # The enum member each line tests is what distinguishes them.
-    ("payroll_exclusion", "mesh_silos/core.py", 376): "EXCLUSION",
-    ("art9_blocking", "mesh_silos/core.py", 378): "SPECIAL",
+    ("payroll_exclusion", "mesh_silos/core.py", 398): "EXCLUSION",
+    ("art9_blocking", "mesh_silos/core.py", 400): "SPECIAL",
     # The claim names ROLE_MATRIX; `EndpointPolicy` is only its type.
     ("backend_rbac", "backend/auth.py", 648): "ROLE_MATRIX",
     # `payload` is a common word on a `def append` line; the method name
