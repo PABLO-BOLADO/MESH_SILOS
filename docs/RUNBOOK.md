@@ -6,9 +6,11 @@ this repository before being written down. Where something is *not*
 verified, it is labelled **[unverified]** rather than asserted.
 
 - Version of the tree this was written against: `pyproject.toml` and
-  `silos_mesh.__version__` **agree** — both read `0.8.37` when re-measured. The
+  `silos_mesh.__version__` **agree** — both read `0.8.60` when re-measured. The
   number moves with every release bump; the *agreement* is the durable fact,
   and this document used to be wrong about it (it claimed `0.6.0` vs `0.1.0`).
+  Read the live value rather than trusting this line:
+  `python -c "import silos_mesh; print(silos_mesh.__version__)"`.
   For the live value, run
   `python -c "import silos_mesh; print(silos_mesh.__version__)"` and diff it against
   `pyproject.toml` yourself.
@@ -370,7 +372,7 @@ the process is serving; it proves nothing about dependencies.
 ### 4.2 `GET /version` — build + posture, no auth
 
 ```json
-{"version":"0.8.37","outbound_network_blocked":true}
+{"version":"0.8.60","outbound_network_blocked":true}
 ```
 
 Two fields, deliberately. This used to publish `python` (an exact patch
@@ -391,7 +393,7 @@ token is a real one from `POST /api/auth/token`, and paths are elided:
 ```json
 {
   "status": "ok",
-  "version": "0.8.37",
+  "version": "0.8.60",
   "checks": {
     "connectors": {
       "ok": true,

@@ -35,6 +35,41 @@ and refuses outbound connections and DNS resolution.
 
 ---
 
+## Documentation
+
+Every document below is linked from here, which is not decoration: five of them
+were written, committed and then linked from nowhere, so nothing pointed a
+reader at them and nothing noticed when they went stale.
+
+| Read this | For |
+| --- | --- |
+| [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md) | Doing the work: point it at data, run the weave, read the artefacts, answer the auditor |
+| [`docs/RUNBOOK.md`](docs/RUNBOOK.md) | Deploying it, the full environment-variable table, diagnosing it when it breaks |
+| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | How it is built: connectors, evidence graph, workers, promotion rules |
+| [`SECURITY.md`](SECURITY.md) | The threat model, the data-root boundary, the air-gap guard, the automated gates, and the two known dependency gaps |
+| [`docs/ENGINE.md`](docs/ENGINE.md) | The SLM that is carried inside the program on every platform |
+| [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md) | Measured throughput, and the machine those numbers came from |
+| [`docs/ROADMAP.md`](docs/ROADMAP.md) | What is next, ordered by what breaks the product, with a check named for each item |
+| [`docs/LOOSE_ENDS.md`](docs/LOOSE_ENDS.md) | The maintained list of everything knowingly not done |
+| [`docs/FAQ.md`](docs/FAQ.md) | The questions that keep coming back |
+| [`docs/DESIGN.md`](docs/DESIGN.md) | Why the interface and the artefacts look the way they do |
+| [`docs/FINE_TUNE.md`](docs/FINE_TUNE.md) | The QLoRA path for the optional local model |
+| [`docs/ANTI_SLOP.md`](docs/ANTI_SLOP.md) | The rules a PR has to satisfy, including "a user-visible defect gets a check at the layer that can see it" |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md) | Getting a checkout running and getting a change accepted |
+| [`CHANGELOG.md`](CHANGELOG.md) | What changed, release by release |
+
+`docs/VERIFICATION_PLAN.md` and `docs/AUDIT.md` are the verification design and
+the audit record. `docs/MASTER_PROMPT.md` and
+[`docs/MASTER_PROMPT_PRODUCTION.md`](docs/MASTER_PROMPT_PRODUCTION.md) are the
+original requirements, and
+[`docs/GOAL_PROMPT_FINAL.md`](docs/GOAL_PROMPT_FINAL.md),
+[`docs/CONVERSATION_LOG.md`](docs/CONVERSATION_LOG.md) and
+[`docs/ITINERARY.md`](docs/ITINERARY.md) are the project's own working history.
+They are kept because the record is worth having, and they are **not** a
+description of the current build — the code is.
+
+---
+
 ## What it produces
 
 | Artefact | What it is |
@@ -191,7 +226,7 @@ run in a fresh virtualenv with nothing from this repository on the path
 
 | | exit | what you see |
 | --- | --- | --- |
-| CLI importable and versioned | **0** | `silos_mesh 0.8.59` |
+| CLI importable and versioned | **0** | `silos_mesh 0.8.60` |
 | air-gap holds | **0** | `[air-gap] OK — silos refused the network call.` |
 | maps a local silo end to end | **0** | `[verify] promotion counts: {'NO': 335, 'MATCH': 23, 'CANDIDATE_LIKELY': 5}` |
 | Snowflake silo | 1 | `snowflake-connector-python is required … Install with uv pip install snowflake-connector-python.` |
@@ -447,7 +482,7 @@ different questions:
 
 ```bash
 pip install -e .[dev]
-pytest tests               # 1393 tests collected (count it yourself: pytest tests --collect-only -q)
+pytest tests               # 1413 tests collected (count it yourself: pytest tests --collect-only -q)
 ruff check .
 cd frontend && npm install && npm run build
 ```
@@ -474,7 +509,30 @@ python tools/_verify_llm_inference.py  # the local LLM infers, deterministically
 python tools/_verify_ocr.py            # local OCR reads a bitmap and redacts PII
 python tools/_measure_weave_budget.py  # the weave stays within its written time/memory budget
 python tools/gen_sbom.py > sbom.json   # SBOM derived from pyproject (never stale)
+python tools/_smoke_ui.py              # a real browser renders every route; it hydrates; no clock says 1970
+python tools/_scan_secrets.py          # no credential-shaped text in the tracked tree
+bandit -c .bandit -r backend silos_mesh -q -ll   # no medium+ static-analysis finding
+pip-audit --strict                     # no known CVE in the installed dependency set
+python tools/ci.py frontend            # lint + typecheck + build + the two frontend harnesses
 ```
+
+`tools/_smoke_ui.py` is the one that is worth understanding. It renders the
+real interface in a real browser, because three defects shipped in 0.8.58 that
+1393 Python tests passed through — a stale CSP hash file that stopped the app
+hydrating, a paged response typed as an array, and epoch seconds read as
+milliseconds. None of those is visible without a browser. It skips (with a
+loud message) when no Chrome or Chromium is present, and states in its own
+output which layers assert what.
+
+A pre-commit hook runs the secret scanner and `ruff` on staged files:
+
+```bash
+pip install -e .[security] && pre-commit install
+```
+
+The hooks are all `language: system` — never a cloned hook repository — so
+`pre-commit install` works on a machine with no network, which is the point of
+the product.
 
 Some of these need external resources (a reachable Postgres/MySQL server —
 any server works, a container is only one way to get one; a GGUF model +

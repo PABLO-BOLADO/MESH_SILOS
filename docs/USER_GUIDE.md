@@ -1,63 +1,208 @@
-# silos — User Guide (Sprint 1)
+# SILOS — User Guide
 
-## What `silos_mesh` does
+For the person who has to answer *"why did you decide these two columns are the
+same customer?"* in front of an auditor.
 
-It reads your silos (read-only), decides which columns mean the
-same thing across silos (by content, not by header), and produces a
-*virtual* mapping plus code-table crosswalks.
+This guide is written against **0.8.60**. It replaced a "Sprint 1" stub that had
+been describing a 0.8.37 build for sixteen releases, which is the kind of drift
+`docs/ANTI_SLOP.md` rule 1 exists to prevent — and which that stub was breaking.
 
-It never writes to your data. It never moves it. It never executes
-anything in your infrastructure.
+- *What it does and does not do* → this page
+- *Deploying and diagnosing it* → [`RUNBOOK.md`](RUNBOOK.md)
+- *How it is built* → [`ARCHITECTURE.md`](ARCHITECTURE.md)
+- *Why it is safe to run near real data* → [`../SECURITY.md`](../SECURITY.md)
+- *The engine that is carried inside it* → [`ENGINE.md`](ENGINE.md)
+- *What is planned and what is known-broken* → [`ROADMAP.md`](ROADMAP.md), [`LOOSE_ENDS.md`](LOOSE_ENDS.md)
 
-## Quickstart
+---
+
+## In one paragraph
+
+SILOS reads your data silos **in place** — files and database connections, never
+a copy — works out which columns across them mean the same thing, and writes
+the mapping down as artefacts: a crosswalk, an evidence graph, SQL for a
+federated view, and models for the BI tools you already use. It decides by what
+the **values are**, not by what the column is called, and it keeps the evidence
+for every decision so the decision can be defended. It runs offline. It never
+writes to your data.
+
+## In one command
 
 ```bash
-make verify     # canonical: tests + demo + air-gap check
+make verify
 ```
 
-This builds the synthetic bank's six silos, runs the orchestrator,
-writes the artefacts under `out/`, and verifies the chain of
-custody. Measured on 0.8.37: **363 candidate pairs, 23 promoted to
-`MATCH`, 517 evidence records, and 10 artefacts plus `artefacts.sha256`**
-(and `audit.jsonl`, which is not byte-reproducible between runs).
+That builds the synthetic bank fixture (six silos, every connector type: SQLite,
+CSV, JSON, Parquet), runs the orchestrator, writes the artefacts into `out/`,
+and verifies the chain of custody. If you are on Windows and have no `make`:
 
-## CLI
-
-```
-silos_mesh init                    # create a project (silos_mesh/silos.json)
-silos_mesh silo add <uri>         # register a silo (path or URI)
-silos_mesh inspect <uri>          # show assets + columns of a silo
-silos_mesh weave                  # run the orchestrator
-silos_mesh export                 # CSV + Parquet + JSON from weave.json
-silos_mesh map                    # render map.html
-silos_mesh fixtures               # build the synthetic bank fixture
-silos_mesh check-air-gap          # verify outbound sockets are blocked
-silos_mesh verify                 # end-to-end check
+```powershell
+.venv\Scripts\python.exe -m silos_mesh verify
 ```
 
-`silos_mesh` refuses outbound network connections by default.
-Set `SILOS_ALLOW_NETWORK=1` in your own tooling (not in silos)
-if you really need to disable the guard for testing. The casing is
-exact — the guard reads `SILOS_ALLOW_NETWORK` and nothing else.
+## The five things you will actually do
 
-## Outputs
+### 1. Point it at your data
 
-* `out/id_crosswalk.csv` — promoted match pairs
-* `out/id_crosswalk.parquet` — same, in Parquet
-* `out/weave.json` — the evidence graph (promotion counts, `pair_count`)
-* `out/golden_records.csv`, `out/fk_candidates.csv`, `out/temporal_windows.csv`
-* `out/validation_rules.yaml`
-* `out/map.html`, `out/executive_summary.html`, `out/compliance_readiness.html`
-* `out/artefacts.sha256` — the chain-of-custody manifest
+```bash
+silos_mesh init                     # creates the project (silos.json)
+silos_mesh silo add csv:D:/data/clientes.csv
+silos_mesh silo add sqlite:D:/data/crm.sqlite
+silos_mesh inspect sqlite:D:/data/crm.sqlite   # see assets + signatures first
+```
 
-There is no `out/candidates.json`: the evidence graph is `weave.json`.
+A URI is `<scheme>:<target>`. The scheme picks the connector:
 
-## Payroll / GDPR Art. 9
+| Scheme | For |
+| --- | --- |
+| `csv` `tsv` `json` `jsonl` `ndjson` `parquet` `xlsx` | files on this machine |
+| `sqlite` | a `.sqlite` / `.db` file |
+| `sqlalchemy+postgresql` `sqlalchemy+mysql` `sqlalchemy+mssql` `sqlalchemy+oracle` | a database server |
+| `snowflake` `bigquery` `databricks` | a warehouse (see the caveat below) |
 
-`silos_mesh` refuses payroll data. If a column header matches the
-`EXCLUDED_PATTERNS` catalogue, the orchestrator emits an `EXCLUSION`
-evidence and the pair is `EXCLUDED`. GDPR Art. 9 columns are reduced
-to pseudonymised statistics.
+Local paths must sit inside `$SILOS_DATA_ROOT` (or `$SILOS_DATA_ROOTS`,
+`pathsep`-separated). That is a boundary, not a suggestion: a URI naming a file
+outside it is refused with `SILOS_E001`, and so is a local path smuggled into a
+warehouse DSN's query string. `docs/RUNBOOK.md` has the full table.
 
-The `--allow-payroll` switch does **not** exist yet — adding it is
-a 0.2 task that ships with the audit-log signer.
+### 2. Run the orchestrator
+
+```bash
+silos_mesh weave
+```
+
+Silos are profiled by **content signature** — format, entropy, length
+distribution, value patterns — and then compared. Each comparison produces
+evidence, and the evidence is what promotes a pair:
+
+| Verdict | Meaning |
+| --- | --- |
+| `MATCH` | The values overlap and the evidence corroborates it. |
+| `CANDIDATE_LIKELY` | Strong but not conclusive → goes to human review. |
+| `REDUCED` | Matches, but touches special-category data (GDPR Art. 9) → deliberately degraded, cannot reach an artefact. |
+| `EXCLUDED` | Matches, but is a column that must never be joined (payroll, health). |
+| `NO` | Compared, no evidence. The majority, and correctly so. |
+
+**If a pair cannot be justified by its evidence, it is not promoted.** A false
+negative costs you a review; a silent false positive costs you an audit finding.
+
+### 3. Read the artefacts
+
+```bash
+silos_mesh export --emit all
+```
+
+Writes into `out/`:
+
+| Artefact | For |
+| --- | --- |
+| `id_crosswalk.csv` / `.parquet` | one row per unified identity, with the evidence |
+| `golden_records.csv` | the surviving values chosen per entity |
+| `fk_candidates.csv` | column pairs that look like a foreign key |
+| `temporal_windows.csv` | when each source's data is valid |
+| `validation_rules.yaml` | the assumptions as machine-checkable rules |
+| `federated_<dialect>.sql` | a view per identifier concept (`sqlite`, `postgresql`, `duckdb`) |
+| `dbt/` | a dbt project: sources, staging, `{{ ref() }}` models, crosswalk as tests |
+| `neo4j.cypher` | a node per column, a `[:SAME_ENTITY]` edge per promoted pair |
+| `map.html` | the evidence graph, self-contained — opens with no server |
+| `executive_summary.html` | the one-page read-out |
+| `compliance_readiness.html` | the self-assessment (see §5) |
+| `artefacts.sha256` | the chain-of-custody manifest over all of the above |
+
+The BI-tool models (`powerbi`, `tableau`, `looker`, `openmetadata`,
+`great_expectations`, `soda`) come from the same registry — see the table in the
+[README](../README.md#from-crosswalk-to-bi-tools).
+
+### 4. Answer the auditor
+
+Every decision is on a **signed, hash-chained log**. Each entry carries its own
+custody:
+
+* `signed` — reached the Ed25519-signed, hash-chained file on disk.
+* `memory` — an operational event that only ever lived in the API's read mirror.
+
+The chain verifies against a **public key you hold**, and the interface says
+which of three states it is in rather than showing a green tick: *valid and
+anchored* (a key you hold signed it), *consistent but unanchored*
+(tamper-**evident**: whoever can write the file can re-sign it), or *not
+verified*. A control that cannot report failure is not a control.
+
+### 5. Know what the compliance screen is not
+
+`silos_mesh` generates DPIA, DPA, EU AI Act Annex IV and ENS-media material.
+It also **marks itself**, and on 0.8.59 it scores 67 % — with "material gaps; do
+not claim certification" written next to three of the four frameworks.
+
+It is **designed for** the RGPD, LOPDGDD, EU AI Act and ENS-media. It is **not
+certified** against any of them, and the generated documents say so in the
+document itself.
+
+---
+
+## Running the interface
+
+```bash
+python -m silos_mesh            # launcher: starts the server, opens a browser
+uvicorn silos_mesh.serve:app    # container shape: fixed host/port, UI at /
+```
+
+Both mount the same prebuilt UI at `/` and the API under `/api`. On first run
+the launcher seeds an admin from `$SILOS_BOOTSTRAP_USER` /
+`$SILOS_BOOTSTRAP_PASSWORD` and writes the generated password to
+`bootstrap-credentials.txt` beside `auth.sqlite`, with an owner-only ACL.
+
+Five roles, and the separation is enforced rather than decorative — an
+`engineer` builds candidate pairs and **cannot** grade them; a `reviewer` (or
+`steward`) decides. The full matrix is `backend/auth.py::ROLE_MATRIX`.
+
+> **If the interface loads and sits on "Checking your session…" forever**, the
+> Content-Security-Policy does not cover the UI that is being served. Run
+> `python scripts/build_ui.py --stage-only`. Since 0.8.59 the launcher prints
+> this as an `ERROR` with that exact command instead of failing silently.
+
+---
+
+## Verifying it yourself, at each layer
+
+Nothing below needs the network.
+
+| Command | What it proves |
+| --- | --- |
+| `silos_mesh check-air-gap` | the process refuses an outbound call |
+| `silos_mesh verify` | fixtures → weave → export → map, end to end |
+| `pytest tests -q` | the Python suite (1413 tests collected) |
+| `ruff check .` | the lint policy |
+| `bandit -c .bandit -r backend silos_mesh -q -ll` | no medium+ static-analysis finding |
+| `python tools/_scan_secrets.py` | no credential-shaped text in the tree |
+| `pip-audit --strict` | no known CVE in the installed dependency set |
+| `python tools/_smoke_ui.py` | a real browser renders every route, it hydrates, no clock says 1970 |
+| `python tools/ci.py frontend` | lint + typecheck + build + the two frontend harnesses |
+
+`silos_mesh uninstall` removes what SILOS created — artefacts, secrets, the
+audit log — and reports a count of anything left behind. `--dry-run` lists
+without deleting.
+
+---
+
+## What it does not do
+
+Stated because a governance tool that overstates itself is worse than one that
+does less.
+
+1. **It does not encrypt data at rest.** That is the volume's job, and the
+   generated compliance documents say so.
+2. **The cloud connectors (Snowflake, BigQuery, Databricks) have never been run
+   against a real warehouse.** They are written and covered by tests with fake
+   cursors; the real read is unverified.
+3. **The BI-tool files have not been opened in their tools.** They are generated
+   and parsed back in tests; no Power BI Desktop / Tableau / Looker confirmed
+   they load without complaint.
+4. **`translation_tables/` comes out empty from the CLI** — the logic works, the
+   CLI does not pass a value provider. Known gap.
+5. **The SLM is a 1.7 B model.** It arbitrates ambiguous cases only when
+   algorithmic evidence corroborates it, and it makes mistakes.
+6. **The network guard is at the Python level, not the kernel.** A native binary
+   could bypass it. It covers the use case; it is not a cage.
+7. **It is not certified** against any framework, and does not claim to be.
+
+`docs/LOOSE_ENDS.md` is the complete, maintained list.
