@@ -290,11 +290,27 @@ check(
 browser.reset();
 browser.store.set("silos_token", TOKEN);
 browser.stub(() => json(401, SILOS_ERROR_401));
-await api.startWeave();
+// `startWeave` is the one call that deliberately does NOT fall back to a
+// fixture: a mutation that did not happen must reject so the caller can say
+// so. It therefore also THROWS here, and the rejection has to be caught —
+// an unawaited rejection is what made this harness fail from the day the
+// no-fallback contract landed, unnoticed because nothing ran it. Caught and
+// asserted, the throw is not noise: it is half of the contract.
+let weaveRejected = false;
+try {
+  await api.startWeave();
+} catch {
+  weaveRejected = true;
+}
 check(
   "a 401 on a mutating call ends the session too",
   auth.readToken() === null &&
     browser.navigations.at(-1) === "/login/?reason=expired",
+  JSON.stringify(browser.navigations),
+);
+check(
+  "and the mutation rejects rather than reporting a success that did not happen",
+  weaveRejected,
 );
 
 // A 401 with NO token must not bounce the browser: that would loop on /login.
