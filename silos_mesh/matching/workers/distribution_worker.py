@@ -14,6 +14,7 @@ from collections import Counter
 from typing import Iterable
 
 from ...core import Evidence, EvidenceType
+from ..divergence import jensen_shannon
 from .base import ColumnMeta
 
 
@@ -35,38 +36,24 @@ def _normalised_entropy(samples: Iterable[str]) -> float:
 
 
 def _jensen_shannon(p: Counter[str], q: Counter[str]) -> float:
-    """Symmetric divergence in [0, 1] — 0 means same distribution.
+    """Kept as a module-level name for its callers and its tests.
 
-    v0.8.24: ``vocab`` is a ``set`` of strings, and CPython randomises
-    ``str.__hash__`` per process, so it iterated in a different order in
-    every run. Float addition is not associative, so the same terms summed
-    in a different sequence gave a different last bit — measured at ~3 ULP
-    on the synthetic bank, which is enough to make ``artefacts.sha256``
-    differ between two runs of identical input.
+    v0.8.61: the implementation moved to
+    :mod:`silos_mesh.matching.divergence` and this re-export remains so
+    ``from ...distribution_worker import _jensen_shannon`` keeps working —
+    ``tests/unit/test_hash_seed_independence.py`` does exactly that.
 
-    ``sorted`` fixes it at the source rather than rounding the output:
-    the terms are the same ones, just added in a defined order, so the
-    result is bit-identical rather than merely close.
+    The local version it replaced was wrong, and wrong in both directions:
+    its inner KL closed over the outer totals, so ``kl(q, p)`` divided each
+    side by the other side's total. Measured: two *identical* distributions
+    scored 33.2193 (and -0.3322 for the mirrored call), and two distributions
+    with **no shared symbols** scored 0.0 — indistinguishable from equal —
+    because the ``if pa > 0 and pb > 0`` guard skipped every term when the
+    vocabularies did not overlap. The negative half then reached
+    ``score = 1 - (jsd + ljsd) / 2``, which is where the out-of-contract
+    ``Evidence.score = 1.439`` came from.
     """
-    vocab = sorted(set(p) | set(q))
-    sp = sum(p.values())
-    sq = sum(q.values())
-    if sp == 0 or sq == 0:
-        return 1.0
-    m: Counter[str] = Counter()
-    for v in vocab:
-        m[v] = 0.5 * (p.get(v, 0) / sp + q.get(v, 0) / sq)
-
-    def kl(a: Counter[str], b: Counter[str]) -> float:
-        out = 0.0
-        for v in vocab:
-            pa = a.get(v, 0) / sp
-            pb = b.get(v, 0) / sq
-            if pa > 0 and pb > 0:
-                out += pa * math.log2(pa / pb)
-        return out
-
-    return 0.5 * (kl(p, q) + kl(q, p))
+    return jensen_shannon(p, q)
 
 
 class DistributionWorker:
