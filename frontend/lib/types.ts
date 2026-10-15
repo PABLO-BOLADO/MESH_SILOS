@@ -13,9 +13,19 @@ export type PIILevel = "none" | "low" | "medium" | "high" | "special" | "payroll
 
 export type Promotion = "MATCH" | "CANDIDATE_LIKELY" | "NO" | "EXCLUDED" | "REDUCED";
 
+/**
+ * Mirrors `silos_mesh/core.py::EvidenceType`.
+ *
+ * `FRAMEWORK_GUIDED` was missing here while the backend emitted it — a
+ * 12-member enum typed as 11, which is the kind of drift that only shows up as
+ * an unhandled case in the interface. `frontend/lib/evidence.ts` has a
+ * presentation entry for every member, and `scripts/verify-evidence.mjs`
+ * asserts that the two stay in step in both directions.
+ */
 export type EvidenceType =
   | "IDENTIFIER" | "DISTRIBUTION" | "EMBEDDING" | "TEMPORAL"
-  | "FK_STRUCTURAL" | "PATTERN" | "VALUE_OVERLAP" | "VALUE_DISJOINT"
+  | "FK_STRUCTURAL" | "FRAMEWORK_GUIDED" | "PATTERN"
+  | "VALUE_OVERLAP" | "VALUE_DISJOINT"
   | "SPECIAL" | "EXCLUSION" | "SEMANTIC";
 
 export interface ColumnRef {
@@ -118,7 +128,25 @@ export interface ProjectOverview {
   total_columns: number;
   total_rows: number;
   last_run_at: string | null;
+  /**
+   * Verdict counts for the **latest run** — the same crosswalk `/api/pairs`
+   * serves, so these agree with the Crosswalk, the review queue and the map.
+   */
   promotion_counts: PromotionCounts;
+  /** What the server says that figure means, verbatim. */
+  promotion_counts_scope?: string;
+  /**
+   * Verdict counts summed over **every** run in this process.
+   *
+   * Higher than `promotion_counts` whenever the project has been woven more
+   * than once, and by design: each run re-scores the same columns, so a pair
+   * compared three times is counted three times. It is a measure of work done,
+   * not of pairs found. The two were once the same field, which made the
+   * Overview disagree with every other screen.
+   */
+  promotion_counts_cumulative?: PromotionCounts;
+  /** How many runs contributed to the cumulative figure. */
+  runs_counted?: number;
   compliance: ComplianceReadiness;
   version: string;
 }

@@ -44,21 +44,21 @@ import { DataSourceCallout } from "@/components/data-source-notice";
 import { useResource } from "@/components/use-resource";
 import { CountUp } from "@/components/count-up";
 import { getJobs, getOverview } from "@/lib/api";
+import { PROMO_TONE, type VerdictTone } from "@/lib/evidence";
 import { formatDateTime, formatDuration } from "@/lib/time";
 import type { JobSummary, PromotionCounts } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
+/**
+ * Display order for the breakdown: the classes that need a decision first.
+ *
+ * The *order* is this page's choice, so it lives here. The badge *tone* per
+ * verdict does not — it is imported above, because it is a shared label and
+ * a verdict must not be green on one screen and grey on another.
+ */
 const PROMOTIONS = ["MATCH", "CANDIDATE_LIKELY", "REDUCED", "NO", "EXCLUDED"] as const;
 
-type PromoVariant = "match" | "candidate" | "reduced" | "neutral" | "excluded";
-
-const PROMO_TONE: Record<(typeof PROMOTIONS)[number], PromoVariant> = {
-  MATCH: "match",
-  CANDIDATE_LIKELY: "candidate",
-  REDUCED: "reduced",
-  NO: "neutral",
-  EXCLUDED: "excluded",
-};
+type PromoVariant = VerdictTone;
 
 export default function OverviewPage() {
   const overview = useResource<Awaited<ReturnType<typeof getOverview>>>(
@@ -83,6 +83,14 @@ export default function OverviewPage() {
   const pairTotal = totals
     ? totals.MATCH + totals.CANDIDATE_LIKELY + totals.NO + totals.EXCLUDED + totals.REDUCED
     : 0;
+
+  // Lifetime figures, kept visibly separate from the bars above. `undefined`
+  // on a backend too old to send them, in which case the note is simply not
+  // rendered rather than being filled in with a guess.
+  const runsCounted = o?.runs_counted ?? 1;
+  const cumulativeTotal = o?.promotion_counts_cumulative
+    ? Object.values(o.promotion_counts_cumulative).reduce((a, b) => a + b, 0)
+    : null;
 
   const lastJob = jobList[0];
   const statusTone: PromoVariant =
@@ -151,7 +159,7 @@ export default function OverviewPage() {
               value={<CountUp value={o.promotion_counts.MATCH} />}
               hint={
                 pairTotal
-                  ? `${((o.promotion_counts.MATCH / pairTotal) * 100).toFixed(1)}% of ${pairTotal.toLocaleString()} pairs`
+                  ? `${((o.promotion_counts.MATCH / pairTotal) * 100).toFixed(1)}% of ${pairTotal.toLocaleString()} pairs, last run`
                   : "no pairs yet"
               }
               icon={GitMerge}
@@ -177,8 +185,9 @@ export default function OverviewPage() {
                 <CardHeader>
                   <CardTitle>Promotion breakdown</CardTitle>
                   <p className="t-meta text-muted-foreground">
-                    How every candidate pair the orchestrator scored ended up
-                    classified.
+                    How the last run&rsquo;s candidate pairs ended up
+                    classified — the same pair set the Crosswalk and the review
+                    queue show.
                   </p>
                 </CardHeader>
                 <CardContent className="space-y-3.5">
@@ -209,6 +218,27 @@ export default function OverviewPage() {
                       </motion.div>
                     );
                   })}
+
+                  {/*
+                    The cumulative figure is deliberately shown here rather
+                    than merged into the bars. Each run re-scores the same
+                    columns, so it is larger than the crosswalk by design, and
+                    printing it unlabelled is how this page used to contradict
+                    every other screen.
+                  */}
+                  {runsCounted > 1 && cumulativeTotal !== null && (
+                    <p className="t-meta border-t border-[var(--hairline)] pt-3 text-muted-foreground">
+                      The bars are the last run. Across all{" "}
+                      {runsCounted.toLocaleString()} runs this process has made,
+                      the orchestrator scored{" "}
+                      <span className="t-mono">
+                        {cumulativeTotal.toLocaleString()}
+                      </span>{" "}
+                      pair-verdicts in total — a larger number on purpose, since
+                      every run re-scores the same columns. It counts work
+                      done, not pairs found.
+                    </p>
+                  )}
                 </CardContent>
               </Card>
             </motion.div>

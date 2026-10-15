@@ -29,6 +29,9 @@ import {
   navItemForPath,
 } from "@/components/nav-config";
 
+/** Entries the notification drawer asks for. It says so on screen. */
+const DRAWER_LIMIT = 15;
+
 interface TopbarProps {
   title: string;
   subtitle?: string;
@@ -58,6 +61,8 @@ export function Topbar({
     Array<{ ts: string; kind: string; summary: string }>
   >([]);
   const [loadingNotif, setLoadingNotif] = React.useState(false);
+  /** Entries in the mirror, so the drawer can say whether it is showing all. */
+  const [notifTotal, setNotifTotal] = React.useState<number | null>(null);
   const notifPanelRef = React.useRef<HTMLDivElement>(null);
   const notifButtonRef = React.useRef<HTMLButtonElement>(null);
 
@@ -87,25 +92,32 @@ export function Topbar({
     setNotifOpen(true);
     setLoadingNotif(true);
     try {
-      // `/api/audit` is paged — take its `items`, not the page object.
-      const entries = (await getAuditLog()).items ?? [];
-      const recent = entries
-        .slice(-15)
-        .reverse()
-        .map((e) => {
-          const p = e.payload as Record<string, unknown> | undefined;
-          const summary = p
-            ? Object.entries(p)
-              .slice(0, 2)
-              .map(
-                ([k, v]) =>
-                  `${k}=${typeof v === "string" ? v.slice(0, 24) : JSON.stringify(v)}`,
-              )
-              .join(", ")
-            : "";
-          return { ts: e.ts, kind: e.kind, summary };
-        });
+      // Newest first, and ask for exactly what the panel shows.
+      //
+      // This used to be `getAuditLog()` with no arguments — the mirror
+      // evicts from the front, so the endpoint's default `order=oldest`
+      // returns the OLDEST surviving entries, and `.slice(-15)` then took
+      // insertion positions 85–99 of that page. The panel was captioned "The
+      // last 15 orchestrator decisions" while showing a contiguous block from
+      // the middle of the retained window. It looked right for exactly as long
+      // as the mirror held fewer than 100 entries.
+      const page = await getAuditLog({ order: "newest", limit: DRAWER_LIMIT });
+      const entries = page.items ?? [];
+      const recent = entries.map((e) => {
+        const p = e.payload as Record<string, unknown> | undefined;
+        const summary = p
+          ? Object.entries(p)
+            .slice(0, 2)
+            .map(
+              ([k, v]) =>
+                `${k}=${typeof v === "string" ? v.slice(0, 24) : JSON.stringify(v)}`,
+            )
+            .join(", ")
+          : "";
+        return { ts: e.ts, kind: e.kind, summary };
+      });
       setNotifEntries(recent);
+      setNotifTotal(page.total);
     } catch (e) {
       toast.error("Audit log fetch failed", {
         description: e instanceof Error ? e.message : String(e),
@@ -262,8 +274,9 @@ export function Topbar({
               </Button>
             </div>
             <p className="t-meta mb-3 text-muted-foreground">
-              The last 15 orchestrator decisions. Full chain lives in the Audit
-              page.
+              {notifTotal !== null && notifTotal > notifEntries.length
+                ? `The ${notifEntries.length} most recent of ${notifTotal.toLocaleString()} entries. Full chain lives in the Audit page.`
+                : `The ${notifEntries.length} most recent entries — that is the whole log.`}
             </p>
 
             {loadingNotif ? (

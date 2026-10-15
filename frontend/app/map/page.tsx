@@ -39,9 +39,18 @@ interface NodeKey {
   column: string;
 }
 
+/** The largest page `/api/pairs` will serve; it caps `limit` at 1000. */
+const MAP_LIMIT = 1000;
+
 export default function MapPage() {
+  // The endpoint defaults to `limit=100`, and this page used to call it with no
+  // arguments — so the graph headed "Every match decision the orchestrator
+  // produced" was drawing the first 100 of 335 pairs and labelling the count as
+  // if it were the whole set. `MAP_LIMIT` asks for the largest page the API
+  // allows (it caps at 1000) and `truncated` below says so when a project is
+  // bigger than one page, rather than quietly showing a fraction.
   const res = useResource<Awaited<ReturnType<typeof getPairs>>>(
-    () => getPairs(),
+    () => getPairs({ limit: MAP_LIMIT }),
     [],
   );
   const [silo, setSilo] = React.useState("__all__");
@@ -51,6 +60,10 @@ export default function MapPage() {
   const mapRef = React.useRef<EvidenceMapHandle>(null);
 
   const pairs = React.useMemo(() => res.data?.items ?? [], [res.data]);
+
+  // How many pairs exist in total, versus how many this page could hold.
+  const totalPairs = res.data?.total ?? 0;
+  const truncated = totalPairs > pairs.length;
 
   const silos = React.useMemo(() => {
     const set = new Set<string>();
@@ -118,14 +131,29 @@ export default function MapPage() {
   return (
     <PageShell
       title="Evidence map"
-      subtitle="Every match decision the orchestrator produced, as a graph you can interrogate."
+      subtitle={
+        truncated
+          ? `The first ${pairs.length.toLocaleString()} of ${totalPairs.toLocaleString()} classified pairs — the graph is capped at ${MAP_LIMIT.toLocaleString()} nodes' worth of edges.`
+          : "Every pair the orchestrator classified, as a graph you can interrogate."
+      }
       status={
         res.loading
           ? { label: "loading", tone: "neutral" }
           : {
-              label: `${visiblePairs.length} edges`,
-              tone: visiblePairs.length ? "match" : "neutral",
-            }
+            // The badge must name the set it counted. With a silo selected and
+            // a project larger than one page, "12 of 1500 edges" was the
+            // silo-filtered count inside the loaded page over the *unfiltered*
+            // total — two different scopes in one sentence.
+            label:
+              silo === "__all__"
+                ? truncated
+                  ? `${visiblePairs.length} of ${totalPairs.toLocaleString()} edges`
+                  : `${visiblePairs.length} edges`
+                : truncated
+                  ? `${visiblePairs.length} edges in ${silo}`
+                  : `${visiblePairs.length} of ${totalPairs.toLocaleString()} edges in ${silo}`,
+            tone: visiblePairs.length ? "match" : "neutral",
+          }
       }
       eyebrow="Evidence"
       padded={false}
@@ -247,7 +275,7 @@ export default function MapPage() {
                           {relatedPairs.map((p, i) => {
                             const other =
                               p.left.silo === selected.silo &&
-                              p.left.column === selected.column
+                                p.left.column === selected.column
                                 ? p.right
                                 : p.left;
                             return (
@@ -325,7 +353,11 @@ export default function MapPage() {
 
             <p className="flex items-start gap-1.5 text-[11px] text-muted-foreground">
               <Waypoints aria-hidden className="mt-0.5 h-3 w-3 shrink-0" />
-              Edge thickness encodes score; the legend is drawn on the canvas.
+              Edge thickness and colour encode the verdict, not the score:
+              the width comes from a fixed table per verdict class, so a thick
+              edge means &ldquo;promoted&rdquo;, never &ldquo;more
+              confident&rdquo;. Scores are on the Crosswalk, where they can be
+              read and compared.
             </p>
           </aside>
         </div>

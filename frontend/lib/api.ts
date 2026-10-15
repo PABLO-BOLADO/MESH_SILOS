@@ -6,7 +6,7 @@
 
 import type {
   AuditEntry, CandidatePair, ComplianceReadiness, JobSummary,
-  ProjectOverview, PromotionCounts, SiloAsset, SiloSummary,
+  ProjectOverview, Promotion, PromotionCounts, SiloAsset, SiloSummary,
 } from "./types";
 export type { SiloAsset, SiloSummary };
 import { DEMO_OVERVIEW, DEMO_PAIRS, DEMO_AUDIT, DEMO_SILOS, DEMO_JOBS } from "./fixtures";
@@ -161,14 +161,55 @@ export async function getSilos(): Promise<SiloSummary[]> {
   return tryFetch<SiloSummary[]>("/silos", DEMO_SILOS);
 }
 
+/**
+ * One page of candidate pairs, with the facets needed to read it honestly.
+ *
+ * `facets` are computed server-side over the set narrowed only by `search` —
+ * not by `promotion` or `silo` — so a chip can show what is available *behind*
+ * the current filter. That is the whole point of a facet: a count that drops to
+ * zero the moment you select it tells you nothing.
+ *
+ * `total` is the count after every filter (drives the pager); `matched` is the
+ * count after `search` alone (drives "showing 20 of 361").
+ */
+export type PagedPairs = {
+  items: CandidatePair[];
+  total: number;
+  matched: number;
+  offset: number;
+  limit: number;
+  facets: {
+    promotion: Partial<Record<Promotion, number>>;
+    silo: Record<string, number>;
+  };
+};
+
 export async function getPairs(opts?: {
-  promotion?: string;
+  /**
+   * One promotion, or several.
+   *
+   * A single value stays a single value on the wire. An array is joined with
+   * commas because the endpoint reads a comma-separated set — the review
+   * queue's unit of work is "everything still needing a human", which is three
+   * promotions, and asking for them one at a time would put the caller back to
+   * concatenating pages by hand.
+   */
+  promotion?: Promotion | "__all__" | (Promotion | "__all__")[];
+  silo?: string;
   search?: string;
   offset?: number;
   limit?: number;
-}): Promise<{ items: CandidatePair[]; total: number; offset: number; limit: number }> {
+}): Promise<PagedPairs> {
   const params = new URLSearchParams();
-  if (opts?.promotion && opts.promotion !== "__all__") params.set("promotion", opts.promotion);
+  const promotions = (
+    Array.isArray(opts?.promotion)
+      ? opts.promotion
+      : opts?.promotion
+        ? [opts.promotion]
+        : []
+  ).filter((p) => p !== "__all__");
+  if (promotions.length) params.set("promotion", promotions.join(","));
+  if (opts?.silo && opts.silo !== "__all__") params.set("silo", opts.silo);
   if (opts?.search) params.set("search", opts.search);
   if (opts?.offset) params.set("offset", String(opts.offset));
   if (opts?.limit) params.set("limit", String(opts.limit));
@@ -176,10 +217,20 @@ export async function getPairs(opts?: {
   const url = `/pairs${qs ? `?${qs}` : ""}`;
   // Back-compat: when /pairs is paged, fall back to the demo fixture
   // so the empty-state UI keeps working without a running backend.
-  return tryFetch<{ items: CandidatePair[]; total: number; offset: number; limit: number }>(
-    url,
-    { items: DEMO_PAIRS, total: DEMO_PAIRS.length, offset: 0, limit: DEMO_PAIRS.length },
-  );
+  return tryFetch<PagedPairs>(url, {
+    items: DEMO_PAIRS,
+    total: DEMO_PAIRS.length,
+    matched: DEMO_PAIRS.length,
+    offset: 0,
+    limit: DEMO_PAIRS.length,
+    facets: {
+      // Spread rather than passed through: `PromotionCounts` is a closed
+      // interface and the facet map is an open `Partial<Record<...>>`, so the
+      // two are structurally close and nominally different.
+      promotion: { ...aggregateByPromotion(DEMO_PAIRS) },
+      silo: Object.fromEntries(uniqueSilosFromPairs(DEMO_PAIRS).map((s) => [s, 0])),
+    },
+  });
 }
 
 /**
@@ -198,6 +249,8 @@ export type AuditPage = {
   total: number;
   offset: number;
   limit: number;
+  /** Which end of the retained window these items came from. */
+  order?: "oldest" | "newest";
   scope?: string;
   durable?: number;
   path?: string;
@@ -210,17 +263,26 @@ export async function getAuditLog(opts?: {
   offset?: number;
   limit?: number;
   kind?: string;
+  /**
+   * Defaults to `"oldest"` on the wire, so omitting it keeps the previous
+   * behaviour. The audit screen asks for `"newest"`: the mirror evicts from
+   * the front, so the default order hands back the oldest surviving events and
+   * the entry an operator just signed is on the last page.
+   */
+  order?: "oldest" | "newest";
 }): Promise<AuditPage> {
   const params = new URLSearchParams();
   if (opts?.kind) params.set("kind", opts.kind);
   if (opts?.offset) params.set("offset", String(opts.offset));
   if (opts?.limit) params.set("limit", String(opts.limit));
+  if (opts?.order) params.set("order", opts.order);
   const qs = params.toString();
   return tryFetch<AuditPage>(`/audit${qs ? `?${qs}` : ""}`, {
     items: DEMO_AUDIT,
     total: DEMO_AUDIT.length,
     offset: 0,
     limit: DEMO_AUDIT.length,
+    order: "oldest",
   });
 }
 

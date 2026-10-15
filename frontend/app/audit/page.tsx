@@ -14,9 +14,11 @@
 
 import * as React from "react";
 import { Topbar } from "@/components/topbar";
+import { AlertBanner } from "@/components/ui/alert-banner";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SkeletonTable } from "@/components/ui/skeleton";
 import { DataSourceCallout } from "@/components/data-source-notice";
@@ -26,8 +28,24 @@ import { formatDateTime } from "@/lib/time";
 import type { AuditEntry, ComplianceReadiness } from "@/lib/types";
 import { Search, ShieldAlert, ShieldCheck } from "lucide-react";
 
+/** Rows per request. The endpoint caps at 1000; this is a reading page. */
+const PAGE_SIZE = 50;
+
 export default function AuditPage() {
-  const entriesRes = useResource<AuditPage>(() => getAuditLog(), []);
+  // Newest first, and paged for real.
+  //
+  // The mirror evicts from the front, so `/api/audit` with its default order
+  // returns the *oldest surviving* events. This screen used to call it with no
+  // arguments at all — one page of 100, from the wrong end — and then label the
+  // count "N entries". An operator who had just accepted a pair in the review
+  // queue could not find that entry here: it was on the last page of a log the
+  // screen never paged past. The chain is read from its tail now, which is the
+  // end a person actually looks at.
+  const [page, setPage] = React.useState(0);
+  const entriesRes = useResource<AuditPage>(
+    () => getAuditLog({ order: "newest", offset: page * PAGE_SIZE, limit: PAGE_SIZE }),
+    [page],
+  );
   const complianceRes = useResource<ComplianceReadiness>(() => getCompliance(), []);
   const [search, setSearch] = React.useState("");
 
@@ -39,6 +57,10 @@ export default function AuditPage() {
   );
   const compliance = complianceRes.data;
 
+  /** Entries in the mirror, not entries on this page. */
+  const total = entriesRes.data?.total ?? entries.length;
+  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
+
   const filtered = React.useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return entries;
@@ -49,39 +71,72 @@ export default function AuditPage() {
     );
   }, [entries, search]);
 
-  const durableCount = React.useMemo(
+  const durableOnPage = React.useMemo(
     () => entries.filter((e) => e.durable).length,
     [entries],
   );
+
+  // The mirror is bounded and drops the oldest entries. The endpoint publishes
+  // the cap and how many went over it precisely so a reader is not misled by
+  // a headline count that stops growing; this screen used to drop the
+  // disclosure on the floor.
+  const mirrorCap = entriesRes.data?.mirror_cap;
+  const evicted = entriesRes.data?.evicted_from_mirror ?? 0;
+
+  // The newest entry in the whole mirror: `order=newest` puts it first.
+  const newest = entries[0];
 
   return (
     <>
       <Topbar
         title="Audit log"
-        subtitle="Decisions on the signed, hash-chained trail. Entries marked 'memory' are operational events that were never signed."
-        status={{ label: `${entries.length} entries`, tone: "match" }}
+        subtitle="Decisions on the signed, hash-chained trail, newest first. Entries marked 'memory' are operational events that were never signed."
+        status={{
+          label:
+            entriesRes.loading || total <= entries.length
+              ? `${total} entries`
+              : `${entries.length} of ${total} entries`,
+          tone: "match",
+        }}
       />
       <div className="flex-1 p-6 space-y-6">
         <DataSourceCallout />
+
+        {evicted > 0 && (
+          <AlertBanner tone="attention" title="This view is a window, not the record">
+            The read mirror keeps the most recent{" "}
+            {mirrorCap?.toLocaleString() ?? "—"} entries and has already dropped{" "}
+            {evicted.toLocaleString()} older ones. The counts on this page
+            describe that window. Nothing is lost from the trail itself: the
+            signed file on disk is the record, and its path is published by
+            <span className="t-mono"> /api/compliance</span>.
+          </AlertBanner>
+        )}
+
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <ChainIntegrityCard compliance={compliance} loading={complianceRes.loading} />
-          <Card><CardHeader className="pb-2"><CardDescription className="text-xs uppercase tracking-wider">Last entry</CardDescription></CardHeader><CardContent className="pt-0"><span className="text-sm font-mono">{entries.length > 0 ? formatDateTime(entries[entries.length - 1].ts) : "—"}</span></CardContent></Card>
-          <Card><CardHeader className="pb-2"><CardDescription className="text-xs uppercase tracking-wider">On the signed chain</CardDescription></CardHeader><CardContent className="pt-0"><span className="text-sm font-mono">{entriesRes.loading ? "…" : `${durableCount} / ${entries.length}`}</span><p className="t-meta mt-1 text-muted-foreground">The rest are mirror-only events.</p></CardContent></Card>
+          <Card><CardHeader className="pb-2"><CardDescription className="text-xs uppercase tracking-wider">Newest entry</CardDescription></CardHeader><CardContent className="pt-0"><span className="text-sm font-mono">{entriesRes.loading ? "…" : newest ? formatDateTime(newest.ts) : "—"}</span></CardContent></Card>
+          <Card><CardHeader className="pb-2"><CardDescription className="text-xs uppercase tracking-wider">Signed, on this page</CardDescription></CardHeader><CardContent className="pt-0"><span className="text-sm font-mono">{entriesRes.loading ? "…" : `${durableOnPage} / ${entries.length}`}</span><p className="t-meta mt-1 text-muted-foreground">The rest of this page is mirror-only. The signed chain itself is the file on disk, not this view.</p></CardContent></Card>
         </div>
 
         <Card>
           <CardHeader className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
             <div>
               <CardTitle className="text-base">Entries</CardTitle>
-              <CardDescription>Every audit entry references the previous hash. Tampering breaks the chain.</CardDescription>
+              <CardDescription>
+                A signed entry carries the hash of the one before it, so
+                tampering breaks the chain. Entries badged{" "}
+                <span className="t-mono">memory</span> are not on it at all —
+                they are process events from this view&rsquo;s read mirror.
+              </CardDescription>
             </div>
             <div className="relative">
               <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
               <Input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Filter by kind or payload…"
-                aria-label="Filter audit entries by kind or payload"
+                placeholder="Filter this page…"
+                aria-label="Filter the loaded audit entries by kind or payload"
                 className="pl-8 w-[280px]"
               />
             </div>
@@ -122,6 +177,39 @@ export default function AuditPage() {
               </TableBody>
             </Table>
           </CardContent>
+
+          {!entriesRes.loading && pageCount > 1 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--hairline)] px-5 py-3">
+              <p className="t-meta text-muted-foreground">
+                Newest first — showing{" "}
+                <span className="t-mono">
+                  {page * PAGE_SIZE + 1}–{page * PAGE_SIZE + entries.length}
+                </span>{" "}
+                of <span className="t-mono">{total.toLocaleString()}</span>
+              </p>
+              <div className="flex items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={page === 0}
+                  onClick={() => setPage((p) => Math.max(0, p - 1))}
+                >
+                  Newer
+                </Button>
+                <span className="t-meta t-mono text-muted-foreground">
+                  {page + 1} / {pageCount}
+                </span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={page >= pageCount - 1}
+                  onClick={() => setPage((p) => Math.min(pageCount - 1, p + 1))}
+                >
+                  Older
+                </Button>
+              </div>
+            </div>
+          )}
         </Card>
       </div>
     </>

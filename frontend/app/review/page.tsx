@@ -38,10 +38,41 @@ import {
 import { DataSourceCallout } from "@/components/data-source-notice";
 import { useResource } from "@/components/use-resource";
 import { getPairs, submitReview } from "@/lib/api";
-import type { CandidatePair } from "@/lib/types";
+import {
+  EVIDENCE_PRESENTATION,
+  PROMO_GLOSS,
+  PROMO_TONE,
+  explainPair,
+} from "@/lib/evidence";
+import type { CandidatePair, Promotion } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 type Decision = "accept" | "reject" | "unsure";
+
+/**
+ * The verdicts a human still has to look at.
+ *
+ * Sent to the API as one filter rather than filtered in the browser. This page
+ * used to call `getPairs()` with no arguments, which takes the endpoint's
+ * default page of 100 rows and then dropped EXCLUDED/REDUCED from it — so the
+ * "Pending" metric and the queue itself described "the first 100 pairs, minus
+ * two verdicts", on a run with 335. The numbers were plausible, wrong, and
+ * next to a badge reading the true total.
+ */
+const REVIEWABLE: Promotion[] = ["MATCH", "CANDIDATE_LIKELY", "NO"];
+
+/** Largest page the endpoint will serve; it caps `limit` at 1000. */
+const QUEUE_LIMIT = 1000;
+
+/**
+ * Rows rendered at a time.
+ *
+ * The whole reviewable set is fetched (so the counts are true), but only a
+ * slice is *rendered*. Unpaged, this table drew ~335 rows × 3 buttons — a
+ * 4.7 MB full-page capture and a thousand live handlers, which is unusable
+ * however correct the numbers are.
+ */
+const PAGE_SIZE = 25;
 
 /** Uncertain first, then by ascending score — cheapest to settle wins. */
 const ORDER: Record<CandidatePair["promotion"], number> = {
@@ -58,11 +89,12 @@ function pairKey(p: CandidatePair): string {
 
 export default function ReviewPage() {
   const res = useResource<Awaited<ReturnType<typeof getPairs>>>(
-    () => getPairs(),
+    () => getPairs({ promotion: REVIEWABLE, limit: QUEUE_LIMIT }),
     [],
   );
-  const [reviewed, setReviewed] = React.useState<Record<number, Decision>>({});
-  const [submitting, setSubmitting] = React.useState<number | null>(null);
+  const [reviewed, setReviewed] = React.useState<Record<string, Decision>>({});
+  const [submitting, setSubmitting] = React.useState<string | null>(null);
+  const [page, setPage] = React.useState(0);
 
   const queue = React.useMemo(() => {
     const items = res.data?.items ?? [];
@@ -74,26 +106,42 @@ export default function ReviewPage() {
       });
   }, [res.data]);
 
+  // `res.total` is the count *after* the filter, so the header can say what
+  // fraction of the work this page is holding. Before, there was nothing to
+  // compare the queue against and no way to tell it had been truncated.
+  const totalReviewable = res.data?.total ?? queue.length;
+  const truncated = totalReviewable > queue.length;
+
   const decided = Object.values(reviewed);
-  const pending = queue.filter((_, i) => !reviewed[i]).length;
   const accepted = decided.filter((v) => v === "accept").length;
   const rejected = decided.filter((v) => v === "reject").length;
 
+  // A decision is recorded against the *pair*, not against its row number.
+  // The old code keyed `reviewed` by array index, which is only stable while
+  // the whole list is rendered at once — it would have silently re-pointed
+  // every decision the moment a page boundary moved.
+  const pending = queue.filter((p) => !reviewed[pairKey(p)]).length;
+
+  const pageCount = Math.max(1, Math.ceil(queue.length / PAGE_SIZE));
+  const safePage = Math.min(page, pageCount - 1);
+  const rows = queue.slice(safePage * PAGE_SIZE, safePage * PAGE_SIZE + PAGE_SIZE);
+
   const decide = React.useCallback(
-    async (i: number, pair: CandidatePair, decision: Decision) => {
-      setSubmitting(i);
+    async (target: CandidatePair, decision: Decision) => {
+      const key = pairKey(target);
+      setSubmitting(key);
       // Optimistic: the operator's click must feel immediate. A failed submit
       // reverts the row rather than leaving a phantom decision behind.
-      setReviewed((r) => ({ ...r, [i]: decision }));
+      setReviewed((r) => ({ ...r, [key]: decision }));
       try {
-        await submitReview(pairKey(pair), decision);
+        await submitReview(key, decision);
         toast.success(`Pair ${decision === "accept" ? "accepted" : decision === "reject" ? "rejected" : "flagged"}`, {
-          description: `${pair.left.column} ↔ ${pair.right.column} — written to the audit log.`,
+          description: `${target.left.column} ↔ ${target.right.column} — written to the audit log.`,
         });
       } catch (e) {
         setReviewed((r) => {
           const next = { ...r };
-          delete next[i];
+          delete next[key];
           return next;
         });
         toast.error("Review not submitted", {
@@ -109,11 +157,20 @@ export default function ReviewPage() {
   return (
     <PageShell
       title="Review queue"
-      subtitle="Pairs the orchestrator would not commit on. Your decision is written to the signed audit log."
+      subtitle={
+        truncated
+          ? `Showing the first ${queue.length.toLocaleString()} of ${totalReviewable.toLocaleString()} pairs that need a decision. Your decision is written to the signed audit log.`
+          : "Pairs the orchestrator would not commit on. Your decision is written to the signed audit log."
+      }
       status={
         res.loading
           ? { label: "loading", tone: "neutral" }
-          : { label: `${pending} pending`, tone: pending > 0 ? "candidate" : "match" }
+          : {
+            label: truncated
+              ? `${pending} of ${totalReviewable.toLocaleString()} pending`
+              : `${pending} pending`,
+            tone: pending > 0 ? "candidate" : "match",
+          }
       }
       eyebrow="Review"
     >
@@ -143,10 +200,19 @@ export default function ReviewPage() {
             <Metric
               size="lg"
               label="Queue size"
-              value={queue.length}
-              hint="EXCLUDED and REDUCED are filtered out"
+              value={totalReviewable}
+              hint={`MATCH, CANDIDATE_LIKELY and NO — ${queue.length.toLocaleString()} loaded`}
             />
           </MetricGrid>
+
+          {truncated && (
+            <AlertBanner tone="attention" title="This queue is longer than one page">
+              The reviewable set is {totalReviewable.toLocaleString()} pairs and this
+              screen holds {queue.length.toLocaleString()}. Decisions you make here
+              are recorded either way; the rest are not lost, but they are not
+              visible until the page is raised or the crosswalk is filtered.
+            </AlertBanner>
+          )}
 
           {pending > 0 && (
             <AlertBanner tone="attention" title="Decisions are final and auditable">
@@ -159,76 +225,94 @@ export default function ReviewPage() {
             <CardHeader className="pb-3">
               <CardTitle>Pairs awaiting review</CardTitle>
               <p className="t-meta text-muted-foreground">
-                Ordered by promotion (most uncertain first), then by score
-                (lowest first).
+                Most uncertain first. The Why column is the evidence that
+                decided the verdict — read it before you accept.
               </p>
             </CardHeader>
             <CardContent className="px-0 pb-0 pt-0">
               {res.loading ? (
                 <div className="px-5 pb-5">
-                  <SkeletonTable rows={6} cols={5} />
+                  <SkeletonTable rows={6} cols={4} />
                 </div>
               ) : (
                 <Table density="compact">
                   <TableHeader>
                     <TableRow>
-                      <TableHead className="pl-5">Promotion</TableHead>
-                      <TableHead className="text-right">Score</TableHead>
+                      <TableHead className="pl-5">Verdict</TableHead>
+                      <TableHead className="max-w-[24rem]">Why</TableHead>
                       <TableHead>Pair</TableHead>
-                      <TableHead className="max-w-[22rem]">Rationale</TableHead>
                       <TableHead className="pr-5 text-right">Decision</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {queue.length === 0 ? (
                       <EmptyRow
-                        colSpan={5}
+                        colSpan={4}
                         title="Nothing waiting for you"
                         description="Every pair the orchestrator was unsure about has already been decided."
                       />
                     ) : (
-                      queue.map((p, i) => {
-                        const decision = reviewed[i];
+                      rows.map((p) => {
+                        const key = pairKey(p);
+                        const decision = reviewed[key];
+                        const why = explainPair(p);
+                        const top = p.evidence?.[0];
                         return (
                           <TableRow
-                            key={pairKey(p)}
+                            key={key}
                             className={cn(
                               decision === "accept" && "bg-match/[0.06] opacity-70",
                               decision === "reject" && "opacity-45",
                             )}
                           >
-                            <TableCell className="pl-5">
+                            <TableCell className="pl-5 align-top">
                               <Badge
                                 size="sm"
-                                variant={
-                                  p.promotion === "MATCH"
-                                    ? "match"
-                                    : p.promotion === "CANDIDATE_LIKELY"
-                                      ? "candidate"
-                                      : "neutral"
-                                }
+                                variant={PROMO_TONE[p.promotion]}
+                                title={PROMO_GLOSS[p.promotion]}
                               >
                                 {p.promotion}
                               </Badge>
                             </TableCell>
-                            <TableCell className="t-mono text-right">
-                              {p.best_score.toFixed(2)}
+                            <TableCell className="align-top">
+                              <p
+                                className="t-meta line-clamp-2 text-muted-foreground"
+                                title={why.sentence}
+                              >
+                                {why.sentence}
+                              </p>
+                              {(why.decisive.length > 0 || why.vetoing.length > 0) && (
+                                <div className="mt-1 flex flex-wrap gap-1">
+                                  {[...why.decisive, ...why.vetoing].map((t) => (
+                                    <Badge
+                                      key={t}
+                                      size="sm"
+                                      variant={EVIDENCE_PRESENTATION[t].tone}
+                                      title={EVIDENCE_PRESENTATION[t].gloss}
+                                    >
+                                      {EVIDENCE_PRESENTATION[t].label}
+                                    </Badge>
+                                  ))}
+                                </div>
+                              )}
                             </TableCell>
-                            <TableCell>
+                            <TableCell className="align-top">
                               <span className="t-mono block">
                                 {p.left.silo}.{p.left.asset}.{p.left.column}
                               </span>
                               <span className="t-mono block text-muted-foreground">
                                 ↔ {p.right.silo}.{p.right.asset}.{p.right.column}
                               </span>
-                            </TableCell>
-                            <TableCell>
-                              <p
-                                className="t-meta line-clamp-2 text-muted-foreground"
-                                title={p.evidence[0]?.rationale || ""}
-                              >
-                                {p.evidence[0]?.rationale || "—"}
-                              </p>
+                              {top && (
+                                <span
+                                  className="t-meta mt-1 block text-muted-foreground"
+                                  title={top.rationale}
+                                >
+                                  <span className="t-mono">{top.worker_id}</span>
+                                  {": "}
+                                  {top.rationale}
+                                </span>
+                              )}
                             </TableCell>
                             <TableCell className="pr-5">
                               {decision ? (
@@ -253,8 +337,8 @@ export default function ReviewPage() {
                                   <Button
                                     size="sm"
                                     variant="outline"
-                                    disabled={submitting === i}
-                                    onClick={() => decide(i, p, "accept")}
+                                    disabled={submitting === key}
+                                    onClick={() => decide(p, "accept")}
                                   >
                                     <CheckCircle2
                                       aria-hidden
@@ -265,8 +349,8 @@ export default function ReviewPage() {
                                   <Button
                                     size="sm"
                                     variant="outline"
-                                    disabled={submitting === i}
-                                    onClick={() => decide(i, p, "reject")}
+                                    disabled={submitting === key}
+                                    onClick={() => decide(p, "reject")}
                                   >
                                     <XCircle
                                       aria-hidden
@@ -277,8 +361,8 @@ export default function ReviewPage() {
                                   <Button
                                     size="sm"
                                     variant="ghost"
-                                    disabled={submitting === i}
-                                    onClick={() => decide(i, p, "unsure")}
+                                    disabled={submitting === key}
+                                    onClick={() => decide(p, "unsure")}
                                   >
                                     <MessageSquareWarning aria-hidden className="h-3.5 w-3.5" />
                                     <span className="sr-only sm:not-sr-only">Unsure</span>
@@ -294,6 +378,39 @@ export default function ReviewPage() {
                 </Table>
               )}
             </CardContent>
+
+            {!res.loading && pageCount > 1 && (
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--hairline)] px-5 py-3">
+                <p className="t-meta text-muted-foreground">
+                  Showing{" "}
+                  <span className="t-mono">
+                    {safePage * PAGE_SIZE + 1}–{safePage * PAGE_SIZE + rows.length}
+                  </span>{" "}
+                  of <span className="t-mono">{queue.length.toLocaleString()}</span>
+                </p>
+                <div className="flex items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={safePage === 0}
+                    onClick={() => setPage((p) => Math.max(0, p - 1))}
+                  >
+                    Previous
+                  </Button>
+                  <span className="t-meta t-mono text-muted-foreground">
+                    {safePage + 1} / {pageCount}
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={safePage >= pageCount - 1}
+                    onClick={() => setPage((p) => Math.min(pageCount - 1, p + 1))}
+                  >
+                    Next
+                  </Button>
+                </div>
+              </div>
+            )}
           </Card>
 
           <Card tone="well">
