@@ -58,7 +58,14 @@ export default function CompliancePage() {
       <Topbar
         title="Compliance dashboard"
         subtitle="Designed for (not yet certified to) the four EU frameworks."
-        status={{ label: `${(overall * 100).toFixed(0)}%`, tone: overall >= 0.85 ? "match" : "candidate" }}
+        status={{
+          // The badge used to read "67%" with nothing to say what the 67 was a
+          // percentage *of*. It is the unweighted mean of four sub-scores, and
+          // an unweighted mean of a self-assessment is not a certification —
+          // saying which is the whole point of this screen.
+          label: `${(overall * 100).toFixed(0)}% mean of four`,
+          tone: overall >= 0.85 ? "match" : "candidate",
+        }}
       />
       <div className="flex-1 p-6 space-y-6">
         {/* Provenance first: a compliance score read from a fixture is not a
@@ -84,7 +91,12 @@ export default function CompliancePage() {
               <Card className="lg:col-span-2">
                 <CardHeader>
                   <CardTitle className="text-base">Framework breakdown</CardTitle>
-                  <CardDescription>Each line is a control surface the auditor will inspect.</CardDescription>
+                  <CardDescription>
+                    Each line is a control surface the auditor will inspect. The{" "}
+                    {(overall * 100).toFixed(0)}% in the header is the plain mean
+                    of these four — not a weighted score and not a
+                    certification. Read the lines, not the mean.
+                  </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">
                   {(["rgpd_score", "lopdgdd_score", "eu_ai_act_score", "ens_media_score"] as const).map((k) => {
