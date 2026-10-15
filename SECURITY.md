@@ -168,6 +168,61 @@ route every writer through one filter, so a promoted crosswalk contains
 none — and a promoted pair's own column headers are the special-category
 signal, which is why the filter is column-level rather than value-level.
 
+## Automated checks
+
+Three gates run in `.github/workflows/security.yml`: on every push that touches
+code, on every pull request, and on a weekly schedule. The schedule matters most
+— a CVE is published against code that has not changed, so a workflow that only
+runs on push reports it whenever someone happens to commit next.
+
+| Gate | What it is | Run it locally |
+| --- | --- | --- |
+| Secrets | `tools/_scan_secrets.py`, this repository's own scanner | `python tools/_scan_secrets.py` |
+| SAST | `bandit`, medium severity and above, configured by `.bandit` | `bandit -c .bandit -r backend silos_mesh -q -ll` |
+| Dependencies | `pip-audit` over the installed dependency set | `pip-audit --strict` |
+
+All three come from the `[security]` extra —
+`pip install -e ".[security]"` — and `pre-commit install` wires the secret
+scanner and `ruff` into the commit path. The hooks are all local (`language:
+system`), never a cloned hook repository, so they install on a machine with no
+network.
+
+**The secret scanner is deliberately not a hosted service.** It reads the
+tracked tree, matches fixed credential shapes (AWS key ids, GitHub and Slack
+tokens, Google API keys, PEM headers, JWTs) and long literals assigned to a
+sensitive name. A line can only be excused by `# allowlist-secret: <reason>`,
+and the reason is required: an opt-out without one is how a real secret
+eventually gets waved through. Making it a GitHub Action would have meant the
+one component of this project that could not run while disconnected.
+
+### Known gap: `diskcache` (PYSEC-2026-2447)
+
+`pip-audit` reports it, and it is **not fixed here**:
+
+* `diskcache` arrives as a hard *transitive* dependency of `llama-cpp-python`
+  (`Requires-Dist: diskcache>=5.6.1`). SILOS does not choose it and does not
+  import it.
+* the advisory has **no fixed version**, so there is nothing to upgrade to. A
+  permanently red gate is a gate someone eventually deletes, so the dependency
+  job ignores this one ID — with the reason written into the workflow rather
+  than left implicit.
+
+It affects only installations using the `[llm]` extra, and the code path is a
+cache layer for *remote* model downloads, which the air-gap guard forbids. That
+reasoning is the mitigation for now. `docs/ROADMAP.md` item 6 is where it either
+becomes a fix (drop `llama-cpp-python` from `[llm]` and load `libllama` through
+the vendored `ctypes` binding alone) or gets written up here properly.
+
+### Known gap: unpinned Hugging Face revisions
+
+Bandit B615 fires six times in the `[train]` helpers
+(`silos_mesh/slm/train/qlora.py`, `merge.py`) and
+`silos_mesh/fixtures/download_model.py`: a base model or dataset is fetched
+without pinning a commit, so a re-tagged `main` changes what is fetched. The
+shipped runtime never calls any of them — the engine loads a local `.gguf` — but
+the exposure is real on the machines that do. The rule is skipped in `.bandit`
+with the reason recorded next to it, and pinning is `docs/ROADMAP.md` item 7.
+
 ## Reporting a vulnerability
 
 Report to `PABLO-BOLADO@users.noreply.github.com` — the project's GitHub noreply address —

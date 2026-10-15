@@ -28,6 +28,73 @@ installed package understated what it contained.
 
 ## [Unreleased]
 
+### 0.8.59
+
+Three bugs that the test suite could not see, because all three only appear
+when the interface talks to a real backend; plus the automated security gates
+the repository was missing.
+
+#### Fixed
+
+* **The interface did not hydrate at all when the CSP hashes were stale.**
+  `backend/csp_hashes.json` is derived from a build — Next.js writes a fresh
+  build-id into every export — and nothing compared it against the export being
+  *served*. When the two drift, `script-src` blocks Next's inline hydration
+  bootstrap and **every route renders "Checking your session…" forever**, with
+  no error anywhere except the browser console. Re-running
+  `python scripts/build_ui.py` regenerates the file; `docs/ROADMAP.md` item 1 is
+  the change that makes the drift impossible to miss.
+* **The Audit page crashed and rendered blank.** `/api/audit` answers a page
+  (`{items, total, offset, limit, …}`) and `frontend/lib/api.ts` typed it as a
+  bare `AuditEntry[]`, so `entries.filter(...)` threw
+  `TypeError: g.filter is not a function`. `getAuditLog()` now returns the paged
+  shape, and both callers — the page and the topbar's audit drawer, which had
+  been failing silently behind a toast — read `.items`.
+* **Every clock in the interface read 21 January 1970.** The API sends epoch
+  *seconds* (Python `time.time()`); JavaScript's `Date` takes *milliseconds*, so
+  `new Date(1792058029.68)` is 1970-01-21 and not October 2026. All formatting
+  now goes through `frontend/lib/time.ts`, which decides the unit by magnitude
+  rather than trusting the caller.
+
+#### Security
+
+* **`tools/_scan_secrets.py`** — an offline secret scanner (stdlib only, about
+  a second over the tree) with a reasoned `# allowlist-secret:` opt-out, its own
+  test suite, and no network dependency. A hosted scanner would have been the
+  one part of this repository that could not run on a disconnected machine,
+  which is the whole point of the product.
+* **A `bandit` gate** at medium severity and above, configured by `.bandit`,
+  with both skipped rules and the reasoning written into the file. Running it
+  found a real gap: `silos_mesh/extractors/docx.py` handed a `.docx` body part
+  straight to `xml.etree` with no DOCTYPE check, so a "billion laughs" document
+  could make the parser exhaust memory. The existing `MAX_XML_BYTES` cap does
+  not cover it — the compressed part stays tiny while the expansion happens
+  inside the parser. A DOCTYPE is now refused before the parser sees it.
+* **A `pip-audit` gate** over the installed dependency set, Dependabot on a
+  monthly grouped schedule, and `.pre-commit-config.yaml` whose hooks are all
+  local (no cloned hook repositories), so `pre-commit install` works offline.
+* `.gitattributes`, pinning the line-ending policy (the index is already LF for
+  387 of 395 files) and marking generated files as such.
+
+#### Documentation
+
+* **`docs/ROADMAP.md`** — what to do next, ordered by what breaks the product
+  versus what merely annoys, with a check named for every item.
+
+#### Known gaps, stated rather than implied
+
+* **`diskcache 5.6.3` (PYSEC-2026-2447)** is a hard *transitive* dependency of
+  `llama-cpp-python` (`Requires-Dist: diskcache>=5.6.1`) that SILOS never
+  imports, and the advisory has **no fixed version** to move to. It affects only
+  the `[llm]` extra. The dependency gate ignores that one ID, with the reason
+  recorded in the workflow rather than left implicit.
+* **The `[train]` helpers fetch from the Hugging Face Hub without pinning a
+  revision** (Bandit B615, 6 sites in `slm/train/*` and
+  `fixtures/download_model.py`). Development-only, and the shipped runtime
+  never calls them — but it is a real supply-chain exposure on the machines
+  that do. Skipped in `.bandit` with the reason written down; pinning is
+  `docs/ROADMAP.md` item 7.
+
 ### 0.8.58
 
 **No tag.** The SLM engine becomes something the program can carry inside
