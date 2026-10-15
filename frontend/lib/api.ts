@@ -182,8 +182,46 @@ export async function getPairs(opts?: {
   );
 }
 
-export async function getAuditLog(): Promise<AuditEntry[]> {
-  return tryFetch<AuditEntry[]>("/audit", DEMO_AUDIT);
+/**
+ * One page of the audit log, exactly as `/api/audit` returns it.
+ *
+ * The endpoint is paged: it answers `{items, total, offset, limit}` plus the
+ * chain-custody fields (`durable`, `path`, `anchored`, `mirror_cap`,
+ * `evicted_from_mirror`). It used to be typed here as a bare `AuditEntry[]`,
+ * so every caller did `entries.filter(...)` / `.slice(...)` on an object and
+ * threw `TypeError: entries.filter is not a function` — which left the Audit
+ * screen blank and the topbar's audit drawer silently empty, with the real
+ * error only in the browser console.
+ */
+export type AuditPage = {
+  items: AuditEntry[];
+  total: number;
+  offset: number;
+  limit: number;
+  scope?: string;
+  durable?: number;
+  path?: string;
+  anchored?: boolean;
+  mirror_cap?: number;
+  evicted_from_mirror?: number;
+};
+
+export async function getAuditLog(opts?: {
+  offset?: number;
+  limit?: number;
+  kind?: string;
+}): Promise<AuditPage> {
+  const params = new URLSearchParams();
+  if (opts?.kind) params.set("kind", opts.kind);
+  if (opts?.offset) params.set("offset", String(opts.offset));
+  if (opts?.limit) params.set("limit", String(opts.limit));
+  const qs = params.toString();
+  return tryFetch<AuditPage>(`/audit${qs ? `?${qs}` : ""}`, {
+    items: DEMO_AUDIT,
+    total: DEMO_AUDIT.length,
+    offset: 0,
+    limit: DEMO_AUDIT.length,
+  });
 }
 
 export async function getJobs(): Promise<JobSummary[]> {

@@ -38,6 +38,7 @@ import { DataSourceCallout } from "@/components/data-source-notice";
 import { useResource } from "@/components/use-resource";
 import { CountUp } from "@/components/count-up";
 import { getJobs } from "@/lib/api";
+import { formatDateTime, formatDuration, secondsBetween } from "@/lib/time";
 import type { JobSummary } from "@/lib/types";
 
 type StatusVariant = "match" | "excluded" | "candidate" | "neutral";
@@ -66,12 +67,7 @@ export default function ObservabilityPage() {
     const failed = list.filter((j) => j.status === "failed").length;
     const durations = list
       .filter((j) => j.started_at && j.finished_at)
-      .map(
-        (j) =>
-          (new Date(j.finished_at!).getTime() -
-            new Date(j.started_at).getTime()) /
-          1000,
-      );
+      .map((j) => secondsBetween(j.started_at, j.finished_at) ?? 0);
     const avg = durations.length
       ? durations.reduce((a, b) => a + b, 0) / durations.length
       : 0;
@@ -146,8 +142,7 @@ export default function ObservabilityPage() {
           <div>
             <CardTitle>All runs</CardTitle>
             <p className="t-meta text-muted-foreground">
-              Newest first · last run{" "}
-              {stats.lastAt ? new Date(stats.lastAt).toLocaleString() : "never"}
+              Newest first · last run {formatDateTime(stats.lastAt)}
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -207,11 +202,7 @@ export default function ObservabilityPage() {
                   list.map((j) => {
                     const dur =
                       j.started_at && j.finished_at
-                        ? `${Math.round(
-                            (new Date(j.finished_at).getTime() -
-                              new Date(j.started_at).getTime()) /
-                              1000,
-                          )}s`
+                        ? formatDuration(j.started_at, j.finished_at)
                         : "—";
                     return (
                       <TableRow key={j.id}>
@@ -222,11 +213,11 @@ export default function ObservabilityPage() {
                           </Badge>
                         </TableCell>
                         <TableCell className="t-mono text-muted-foreground">
-                          {new Date(j.started_at).toLocaleString()}
+                          {formatDateTime(j.started_at)}
                         </TableCell>
                         <TableCell className="t-mono text-muted-foreground">
                           {j.finished_at
-                            ? new Date(j.finished_at).toLocaleString()
+                            ? formatDateTime(j.finished_at)
                             : "—"}
                         </TableCell>
                         <TableCell className="t-mono text-right">{dur}</TableCell>

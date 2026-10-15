@@ -44,6 +44,7 @@ import { DataSourceCallout } from "@/components/data-source-notice";
 import { useResource } from "@/components/use-resource";
 import { CountUp } from "@/components/count-up";
 import { getJobs, getOverview } from "@/lib/api";
+import { formatDateTime, formatDuration } from "@/lib/time";
 import type { JobSummary, PromotionCounts } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -335,15 +336,11 @@ export default function OverviewPage() {
                           </Badge>
                         </TableCell>
                         <TableCell className="t-mono text-muted-foreground">
-                          {new Date(j.started_at).toLocaleString()}
+                          {formatDateTime(j.started_at)}
                         </TableCell>
                         <TableCell className="t-mono text-right text-muted-foreground">
                           {j.started_at && j.finished_at
-                            ? `${Math.round(
-                                (new Date(j.finished_at).getTime() -
-                                  new Date(j.started_at).getTime()) /
-                                  1000,
-                              )}s`
+                            ? formatDuration(j.started_at, j.finished_at)
                             : "—"}
                         </TableCell>
                         <TableCell className="t-mono text-right">
@@ -366,8 +363,7 @@ export default function OverviewPage() {
             <span>EUPL-1.2</span>
             <span aria-hidden>·</span>
             <span>
-              Last run{" "}
-              {o.last_run_at ? new Date(o.last_run_at).toLocaleString() : "never"}
+              Last run {formatDateTime(o.last_run_at)}{" "}
             </span>
           </p>
         </>

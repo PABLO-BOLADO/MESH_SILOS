@@ -21,16 +21,22 @@ import { Input } from "@/components/ui/input";
 import { SkeletonTable } from "@/components/ui/skeleton";
 import { DataSourceCallout } from "@/components/data-source-notice";
 import { useResource } from "@/components/use-resource";
-import { getAuditLog, getCompliance } from "@/lib/api";
+import { getAuditLog, getCompliance, type AuditPage } from "@/lib/api";
+import { formatDateTime } from "@/lib/time";
 import type { AuditEntry, ComplianceReadiness } from "@/lib/types";
 import { Search, ShieldAlert, ShieldCheck } from "lucide-react";
 
 export default function AuditPage() {
-  const entriesRes = useResource<AuditEntry[]>(() => getAuditLog(), []);
+  const entriesRes = useResource<AuditPage>(() => getAuditLog(), []);
   const complianceRes = useResource<ComplianceReadiness>(() => getCompliance(), []);
   const [search, setSearch] = React.useState("");
 
-  const entries = React.useMemo(() => entriesRes.data ?? [], [entriesRes.data]);
+  // `/api/audit` answers a page, not a bare array. Reading `.items` is what
+  // keeps this screen from throwing on the first render.
+  const entries = React.useMemo<AuditEntry[]>(
+    () => entriesRes.data?.items ?? [],
+    [entriesRes.data],
+  );
   const compliance = complianceRes.data;
 
   const filtered = React.useMemo(() => {
@@ -59,7 +65,7 @@ export default function AuditPage() {
         <DataSourceCallout />
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <ChainIntegrityCard compliance={compliance} loading={complianceRes.loading} />
-          <Card><CardHeader className="pb-2"><CardDescription className="text-xs uppercase tracking-wider">Last entry</CardDescription></CardHeader><CardContent className="pt-0"><span className="text-sm font-mono">{entries.length > 0 ? new Date(entries[entries.length - 1].ts).toLocaleString() : "—"}</span></CardContent></Card>
+          <Card><CardHeader className="pb-2"><CardDescription className="text-xs uppercase tracking-wider">Last entry</CardDescription></CardHeader><CardContent className="pt-0"><span className="text-sm font-mono">{entries.length > 0 ? formatDateTime(entries[entries.length - 1].ts) : "—"}</span></CardContent></Card>
           <Card><CardHeader className="pb-2"><CardDescription className="text-xs uppercase tracking-wider">On the signed chain</CardDescription></CardHeader><CardContent className="pt-0"><span className="text-sm font-mono">{entriesRes.loading ? "…" : `${durableCount} / ${entries.length}`}</span><p className="t-meta mt-1 text-muted-foreground">The rest are mirror-only events.</p></CardContent></Card>
         </div>
 
@@ -99,7 +105,7 @@ export default function AuditPage() {
                 ) : (
                   filtered.map((e, i) => (
                     <TableRow key={e.chain_hash ?? `${e.kind}-${i}`}>
-                      <TableCell className="text-xs font-mono text-muted-foreground">{new Date(e.ts).toLocaleString()}</TableCell>
+                      <TableCell className="text-xs font-mono text-muted-foreground">{formatDateTime(e.ts)}</TableCell>
                       <TableCell><Badge variant="outline" size="sm">{e.kind}</Badge></TableCell>
                       <TableCell className="text-xs font-mono max-w-[440px] truncate" title={JSON.stringify(e.payload)}>{JSON.stringify(e.payload)}</TableCell>
                       <TableCell>

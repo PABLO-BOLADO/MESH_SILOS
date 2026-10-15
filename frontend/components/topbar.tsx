@@ -20,6 +20,7 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { startWeave, getAuditLog } from "@/lib/api";
+import { formatTime } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { DataSourceBanner } from "@/components/data-source-notice";
 import {
@@ -86,7 +87,8 @@ export function Topbar({
     setNotifOpen(true);
     setLoadingNotif(true);
     try {
-      const entries = await getAuditLog();
+      // `/api/audit` is paged — take its `items`, not the page object.
+      const entries = (await getAuditLog()).items ?? [];
       const recent = entries
         .slice(-15)
         .reverse()
@@ -284,7 +286,7 @@ export function Topbar({
                         {e.kind}
                       </Badge>
                       <span className="t-mono text-muted-foreground">
-                        {new Date(e.ts).toLocaleTimeString()}
+                        {formatTime(e.ts)}
                       </span>
                     </div>
                     {e.summary && (
