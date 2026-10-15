@@ -780,6 +780,38 @@ a confident, wrong answer.
 
 ---
 
+## The harness that catches mislabelled numbers is not in the repository
+
+**Found 2026-10-15, during the v0.8.61 audit pass.** Six of the seven defects in
+that release were one thing: a number on screen describing a set different from
+the one a reader assumes. The check that catches them lives at
+`out/_shots/verify-pages.cjs` — it drives the real app in a browser and asserts
+each screen's figures against `/api/pairs`, `/api/audit` and `/api/overview`.
+
+`out/` is in `.gitignore`, so a fresh clone cannot run it. Two consequences:
+
+1. The check that would have caught all six is available only on this machine,
+   which is the same failure mode as `verify-auth.mjs` in v0.8.60 — written,
+   committed, and executed by nothing.
+2. What *can* live in the repo does. The data side of every figure is asserted
+   in `tests/integration/test_backend_e2e.py` and
+   `tests/integration/test_zz_audit_and_time_contract.py`, and
+   `frontend/scripts/verify-evidence.mjs` runs in `tools/ci.py`. What is missing
+   is the browser layer that checks the *rendered label*.
+
+**Why it was not fixed here.** It needs a browser driver.
+`tools/_smoke_ui.py` deliberately avoids one (`chrome --headless --dump-dom`, no
+test-runner dependency) because an air-gapped CI must not need a download — but
+`--dump-dom` returns the *pre-hydration* DOM, and these numbers are
+client-rendered. Getting it into the repo means either a `playwright` dev
+dependency plus a browser download in CI, or making `_smoke_ui.py` wait for
+hydration. Both change the CI story rather than the product, and neither was
+decided here.
+
+**Until then:** a regression in an *endpoint* fails the suite. A regression in a
+*label* — a subtitle, a badge, a `hint` string — does not. That is the gap,
+stated rather than implied.
+
 ## Deliberately out of scope
 
 * Streaming use cases.
