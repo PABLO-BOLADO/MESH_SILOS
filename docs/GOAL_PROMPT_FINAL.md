@@ -1,12 +1,20 @@
 # Goal prompt — SILOS, autonomous finalisation
 
+> **Historical snapshot (version 0.8.38, 2026).** Kept as the record of a
+> one-off "finalise" brief; **not** a description of the tree today. The repo
+> has since been renamed to `PABLO-BOLADO/SILOS_MESH` and is at 0.8.57+. Several
+> items below are now closed — notably **`silos_mesh uninstall` exists** (see
+> point 4 and the README *Uninstall* section) and the repository URL is the
+> renamed one. Read it as history, not as current state.
+
 **Para qué sirve este documento.** Está escrito para sobrevivir a una
 compactación de contexto: lleva dentro el estado actual, de modo que un
 agente en una sesión nueva pueda reconstruirlo sin haber vivido la
 conversación. Pégalo como objetivo en una sesión nueva de MiniMax Code.
 
 Rama `main`. Distribución `silos-mesh`. Versión `0.8.38`. Remoto
-`https://github.com/PABLO-BOLADO/SILOS.git`.
+`https://github.com/PABLO-BOLADO/SILOS_MESH.git` (entonces `SILOS`; el repositorio
+fue renombrado después).
 
 ---
 

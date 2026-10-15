@@ -1,36 +1,32 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# SILOS frontend
 
-## Getting Started
-
-First, run the development server:
+The Next.js UI for SILOS. It is a **static export** (`output: "export"`),
+served by the Python backend — there is no Node.js at runtime.
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm ci
+npm run build      # writes frontend/out/
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Then stage the export into the package so the wheel carries it:
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+python scripts/build_ui.py --stage-only   # from the repo root
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Architecture notes for contributors:
 
-## Learn More
+- `app/` — one folder per route; every route has `"use client"` except none
+  (the whole app is client-rendered). A route that is a *server* component
+  would have its data baked at build time and never re-fetched — see the note
+  in `app/compliance/page.tsx`.
+- `components/` — shared UI. `components/ui/` holds the primitives; the rest
+  are app-level (topbar, sidebar, evidence map, data-source provenance).
+- `lib/api.ts` — the typed client. Read endpoints fall back to fixtures; the
+  global `DataSourceBanner` is what tells the operator the numbers are demo
+  data. Mutations reject rather than fabricate success.
+- Styling is Tailwind v4 with an OKLCH token set in `app/globals.css`.
 
-To learn more about Next.js, take a look at the following resources:
+Build it **outside OneDrive/network-synced folders** if `node_modules` locks:
+copy `frontend/` elsewhere, `npm ci && npm run build`, then copy `out/` back.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
