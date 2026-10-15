@@ -863,7 +863,11 @@ def cmd_check_air_gap(args: argparse.Namespace) -> int:
 
     blocked = False
     try:
-        urllib.request.urlopen("https://example.invalid/silos-probe", timeout=0.5)
+        # Deliberate: this call existing IS the test. The air-gap guard has
+        # patched urlopen's socket path, so the request must raise before it
+        # leaves the process. A URL under `.invalid` can never resolve
+        # (RFC 2606), so nothing is contacted even if the guard were absent.
+        urllib.request.urlopen("https://example.invalid/silos-probe", timeout=0.5)  # nosec B310
     except Exception as exc:
         blocked = True
         print(f"[air-gap] network call refused as expected: {type(exc).__name__}")

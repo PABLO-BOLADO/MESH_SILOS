@@ -1,0 +1,54 @@
+version: 2
+
+# Dependabot is the other half of `pip-audit`: pip-audit tells you a pinned
+# dependency has become vulnerable, Dependabot stops the pin from becoming
+# stale in the first place. Both are needed — an audit of an old lockfile and
+# an update of a never-audited one each miss half the problem.
+#
+# Grouping is deliberate. An ungrouped Dependabot on a repository with a
+# TypeScript frontend opens so many PRs that the real ones stop being read.
+# One PR per ecosystem, per month, is a change a reviewer actually looks at.
+
+updates:
+  - package-ecosystem: pip
+    directory: "/"
+    schedule:
+      interval: monthly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      python-runtime:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    labels: ["dependencies", "python"]
+    commit-message:
+      prefix: "deps(python)"
+
+  - package-ecosystem: npm
+    directory: "/frontend"
+    schedule:
+      interval: monthly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      # `next` and `react` move as a pair; splitting them creates PRs that
+      # cannot be merged on their own.
+      next-react:
+        patterns: ["next", "react", "react-dom", "eslint-config-next", "@types/react*"]
+      frontend-tooling:
+        patterns: ["*"]
+        exclude-patterns: ["next", "react", "react-dom", "eslint-config-next", "@types/react*"]
+    labels: ["dependencies", "frontend"]
+    commit-message:
+      prefix: "deps(frontend)"
+
+  # The workflows pin `actions/checkout@v4` and friends by major tag. A moved
+  # major is exactly the supply-chain event worth a PR.
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: monthly
+      day: monday
+    labels: ["dependencies", "ci"]
+    commit-message:
+      prefix: "deps(actions)"

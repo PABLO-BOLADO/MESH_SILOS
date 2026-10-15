@@ -1,0 +1,42 @@
+# Pre-commit hooks for silos.
+#
+# Every hook is `language: system` or `local` — no `repo:` pointing at GitHub.
+# That is not an accident of style: `pre-commit install` normally clones each
+# hook repository, which needs the network. SILOS is an air-gapped product, so
+# a contributor working on a disconnected machine must still be able to install
+# and run the hooks. The cost is that the tools themselves come from the
+# project's own environment (`pip install -e ".[dev]"`), which is also the
+# version the CI job uses.
+#
+#   pip install pre-commit && pre-commit install
+#
+# What is deliberately NOT here, and why:
+#
+#   * `trailing-whitespace`, `end-of-file-fixer`, `mixed-line-ending` — these
+#     rewrite every file they touch, so enabling them on a mature tree produces
+#     one enormous unreviewable diff and, in the case of line endings, a war
+#     with a Windows/OneDrive checkout. Not worth it.
+#   * `gitleaks` via a hosted hook — it would be the one component that needs
+#     the network, and `tools/_scan_secrets.py` already covers the same shapes
+#     offline (see `.github/workflows/security.yml`).
+
+repos:
+  - repo: local
+    hooks:
+      - id: silos-secrets
+        name: credentials in staged files
+        description: Refuse a commit that stages credential-shaped text.
+        entry: python tools/_scan_secrets.py --staged
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-commit]
+
+      - id: silos-ruff
+        name: ruff
+        description: Lint the whole tree with the project's configured rules.
+        entry: python -m ruff check .
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-commit]

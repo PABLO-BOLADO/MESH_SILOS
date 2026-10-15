@@ -6,7 +6,7 @@
 # API on 2026-10-08: /pypi/silos-mesh/json returns 404, so the name is
 # free.
 name = "silos-mesh"
-version = "0.8.58"
+version = "0.8.59"
 description = "Local-first, offline-only virtual mapping of reporting silos into crosswalks, golden records, code tables, and BI/SQL/dbt artefacts."
 readme = "README.md"
 license = { text = "EUPL-1.2" }
@@ -159,6 +159,17 @@ dev = [
     "httpx>=0.27",
     "ruff>=0.4",
     "pypdf>=5.0",
+]
+# The three gates `.github/workflows/security.yml` runs, installable so the
+# same commands can be run on a machine with no CI. `pre-commit` is here rather
+# than in `dev` on purpose: it is only useful to someone who intends to commit,
+# and it is the only dependency in this file that a normal install does not
+# need. `bandit` is pinned to the major that parses `.bandit` as YAML — an
+# older bandit reads that file as INI and fails outright.
+security = [
+    "bandit==1.9.*",
+    "pip-audit>=2.7",
+    "pre-commit>=3.5",
 ]
 # Everything the *shipped product* needs to work end to end on any platform:
 # the full connector matrix (incl. cloud warehouses) plus the GGUF/tokenizer

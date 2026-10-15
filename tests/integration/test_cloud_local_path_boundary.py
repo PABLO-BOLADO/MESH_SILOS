@@ -116,7 +116,10 @@ def client() -> TestClient:
 
 for _d, _name in ((ROOT, "sa.json"), (OUTSIDE, "sa.json"), (ROOT, "p8.key"), (OUTSIDE, "p8.key")):
     _d.mkdir(parents=True, exist_ok=True)
-    (_d / _name).write_text("{}" if _name.endswith(".json") else "-----BEGIN PRIVATE KEY-----",
+    # allowlist-secret: a key-file header is the fixture itself — 27 bytes of
+    # text, no key material. The test asserts the URI boundary refuses it.
+    _key_header = "-----BEGIN PRIVATE KEY-----"  # allowlist-secret: boundary fixture
+    (_d / _name).write_text("{}" if _name.endswith(".json") else _key_header,
                             encoding="utf-8")
 
 #: The sentinel the refusal must not echo. Proof that a 400 did not

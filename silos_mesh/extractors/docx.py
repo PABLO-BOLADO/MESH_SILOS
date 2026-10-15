@@ -33,6 +33,7 @@ attack against a stdlib XML parser on an attacker-supplied file.
 
 from __future__ import annotations
 
+import re
 import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
@@ -48,6 +49,14 @@ _BODY_PART = "word/document.xml"
 #: Refuse to parse a ``document.xml`` larger than this. A legitimate
 #: business document is far below it; a decompression bomb is not.
 MAX_XML_BYTES = 64 * 1024 * 1024
+
+#: A DOCTYPE declaration in a body part. Nothing legitimate writes one, and
+#: expat expands internal entities, so a handful of nested ``<!ENTITY>``
+#: definitions is the "billion laughs" denial of service. ``MAX_XML_BYTES``
+#: above does **not** cover it: the compressed part stays tiny while the
+#: expansion happens in memory inside the parser. Found by running bandit
+#: (B314) over this module, which had no such guard.
+_DOCTYPE_RE = re.compile(rb"<!DOCTYPE", re.IGNORECASE)
 
 #: OLE2 compound-file magic: legacy ``.doc`` and encrypted OOXML alike.
 _OLE2_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
@@ -141,8 +150,19 @@ def extract(path: str | Path, *, redact_pii: bool = True) -> ExtractionResult:
     p = Path(path)
     xml = _read_body_xml(p)
 
+    if _DOCTYPE_RE.search(xml):
+        raise ExtractionError(
+            f"refusing to parse {p.name}: {_BODY_PART} carries a DOCTYPE. Word "
+            f"and LibreOffice never write one, and a DOCTYPE is how an XML parser "
+            f"is made to expand entities until it exhausts memory. Re-export the "
+            f"document from Word or LibreOffice."
+        )
+
     try:
-        root = ET.fromstring(xml)
+        # Safe to hand to expat: a DOCTYPE was refused above, so no entity can
+        # be defined or expanded, and the body is already bounded by
+        # MAX_XML_BYTES.
+        root = ET.fromstring(xml)  # nosec B314
     except ET.ParseError as exc:
         raise ExtractionError(
             f"corrupt .docx ({p.name}): {_BODY_PART} is not well-formed XML ({exc}). "

@@ -109,8 +109,8 @@ VERIFIED_CONTROLS: dict[str, str] = {
         "printed in the record."
     ),
     "artefact_manifest": (
-        "`silos_mesh/cli.py:962` writes `artefacts.sha256` over the artefact list "
-        "declared at `silos_mesh/cli.py:935`. The compliance bundle itself is *not* "
+        "`silos_mesh/cli.py:966` writes `artefacts.sha256` over the artefact list "
+        "declared at `silos_mesh/cli.py:939`. The compliance bundle itself is *not* "
         "in that list, so these documents are not covered by it."
     ),
     "signature_cache": (
@@ -642,7 +642,7 @@ its own when one algorithmic medium corroborates it
   re-profiled;
 * Ed25519-signed, hash-chained audit log written per promoted pair;
 * `artefacts.sha256` manifest over the artefact list declared in
-  `silos_mesh/cli.py:935` — the compliance bundle is **not** in that list;
+  `silos_mesh/cli.py:939` — the compliance bundle is **not** in that list;
 * role-based access control in the HTTP backend (not in the CLI);
 * the analyst's Knowledge Framework draft is consumed by
   `FrameworkWorker` as `FRAMEWORK_GUIDED` strong evidence — but only when
@@ -775,7 +775,7 @@ Implemented — evidence in `DPIA.md` §6:
   at generation time (result above);
 * Ed25519-signed, hash-chained audit log, one entry per promoted pair;
 * SHA-256 chain-of-custody manifest over the artefacts listed in
-  `silos_mesh/cli.py:935`.
+  `silos_mesh/cli.py:939`.
 
 **Required by Art. 32 / Art. 28 but NOT implemented** — the Processor
 makes no representation on these, and the Controller must cover them
@@ -999,7 +999,7 @@ def write_eu_ai_act_annex_iv(
                     "silos check-air-gap, silos_mesh/security/air_gap.py:486) — not "
                     "on every request, as this file previously claimed.",
                     "Chain-of-custody SHA-256 manifest per `silos verify` run "
-                    "(silos_mesh/cli.py:962), not per release.",
+                    "(silos_mesh/cli.py:966), not per release.",
                 ],
             },
         ],

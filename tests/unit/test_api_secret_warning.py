@@ -61,7 +61,7 @@ class TestUnpinnedSecretIsAnnounced(unittest.TestCase):
         self.assertIn(_MARKER, proc.stderr)
 
     def test_pinned_secret_stays_silent(self):
-        proc = _run(_RESOLVE, secret="pinned-secret-for-test")
+        proc = _run(_RESOLVE, secret="pinned-secret-for-test")  # allowlist-secret: test value, pins the warning off
         self.assertEqual(proc.returncode, 0, proc.stderr[-400:])
         self.assertNotIn(_MARKER, proc.stderr)
 

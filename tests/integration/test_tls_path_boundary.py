@@ -129,11 +129,14 @@ def client() -> TestClient:
 #: The sentinel the refusal must not echo. Proof that a 400 did not arrive
 #: with the contents of the file it refused attached.
 SENTINEL = "tls-boundary-sentinel"
+# A 27-byte header with no key material: the fixture the boundary must refuse.
+# allowlist-secret: fixture, not a credential.
+_KEY_HEADER = "-----BEGIN PRIVATE KEY-----"  # allowlist-secret: boundary fixture
 (OUTSIDE / "leak.key").write_text(
-    f"-----BEGIN PRIVATE KEY-----\n{SENTINEL}\n", encoding="utf-8"
+    f"{_KEY_HEADER}\n{SENTINEL}\n", encoding="utf-8"
 )
-(ROOT / "client.key").write_text("-----BEGIN PRIVATE KEY-----\n", encoding="utf-8")
-(OPERATOR_TLS / "client.key").write_text("-----BEGIN PRIVATE KEY-----\n", encoding="utf-8")
+(ROOT / "client.key").write_text(f"{_KEY_HEADER}\n", encoding="utf-8")
+(OPERATOR_TLS / "client.key").write_text(f"{_KEY_HEADER}\n", encoding="utf-8")
 
 
 def _w(path: Path) -> str:

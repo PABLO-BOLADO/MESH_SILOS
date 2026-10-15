@@ -1,0 +1,94 @@
+name: security
+
+# Three independent gates, none of which needs the network at run time:
+#
+#   secrets      — tools/_scan_secrets.py, the repo's own offline scanner
+#   sast         — bandit, medium severity and above, configured by .bandit
+#   dependencies — pip-audit against the installed dependency set
+#
+# The weekly schedule matters more than the push trigger: a dependency CVE is
+# published against code that has not changed, so a workflow that only runs on
+# push reports it whenever someone happens to commit next. Monday 06:00 UTC
+# means the answer arrives without waiting for a human.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - "silos_mesh/**"
+      - "tools/**"
+      - "tests/**"
+      - "pyproject.toml"
+      - ".bandit"
+      - ".github/workflows/security.yml"
+  pull_request:
+  schedule:
+    - cron: "0 6 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  secrets:
+    name: secret scan (offline)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # Stdlib only — no `pip install`, so this job cannot fail because a
+      # package index is unreachable. That is the point of `tools/_scan_secrets.py`
+      # existing instead of a hosted scanner action.
+      - name: Scan the tracked tree for credential-shaped text
+        run: python tools/_scan_secrets.py
+
+  sast:
+    name: bandit (medium and above)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install "bandit==1.9.*"
+      # `-c .bandit` is passed explicitly on purpose: auto-discovery of the
+      # config file did not work here (verified — the same command without
+      # `-c` still reported 19 findings, i.e. the skips were not read). The
+      # two skipped rules and why are documented in the file itself.
+      - name: Static analysis
+        run: bandit -c .bandit -r backend silos_mesh -q -ll
+
+  dependencies:
+    name: pip-audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install --upgrade pip pip-audit
+      # The core install is what every user has; `.[dev]` adds the test and
+      # lint toolchain. `.[llm]` is deliberately not installed here — it drags
+      # in llama-cpp-python, which compiles from source on Linux, and the
+      # `engine` job in ci.yml already covers that path.
+      - run: pip install ".[dev]"
+      # PYSEC-2026-2447 (diskcache 5.6.3) is ignored, and the reason is not
+      # "it is inconvenient":
+      #
+      #   * diskcache is a hard, transitive dependency of llama-cpp-python
+      #     (`Requires-Dist: diskcache>=5.6.1`). SILOS does not choose it and
+      #     does not import it.
+      #   * the advisory has **no fixed version**. There is nothing to upgrade
+      #     to, so a red gate would stay red forever, which is how a security
+      #     gate gets disabled.
+      #
+      # It only affects installations that use the `[llm]` extra, which is a
+      # known, recorded gap (see docs/ROADMAP.md) rather than a silent one.
+      - name: Audit installed dependencies
+        run: pip-audit --strict --ignore-vuln PYSEC-2026-2447
