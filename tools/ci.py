@@ -106,6 +106,15 @@ def npm(*args: str) -> int:
     return run([npm_exe, *args], cwd=FRONTEND)
 
 
+def node_script(script: str) -> int:
+    """Run one of the frontend verification harnesses under `node`."""
+    node_exe = shutil.which("node")
+    if node_exe is None:
+        print("ERROR: node not found on PATH. Node 22+ is required.", file=sys.stderr)
+        return 127
+    return run([node_exe, script], cwd=FRONTEND)
+
+
 # ---------------------------------------------------------------------------
 # Steps.
 # ---------------------------------------------------------------------------
@@ -204,7 +213,34 @@ def step_frontend() -> int:
     # added to catch. The invariant that does hold is that the hashes must
     # match the UI inside the shipped wheel, so the regeneration lives in
     # scripts/build_ui.py, next to the copy that stages it.
-    return npm("run", "build")
+    #
+    # v0.8.59: the *runtime* half of that check now exists where it can
+    # actually hold -- `silos_mesh/launcher.py::_csp_coverage_warning`
+    # compares the export it mounts against the policy it loaded, and
+    # tests/unit/test_csp_export_match.py asserts both directions.
+    if (rc := npm("run", "build")) != 0:
+        return rc
+
+    # The two harnesses in frontend/scripts were written, committed and then
+    # never run by anything -- `verify-auth.mjs` was failing on `main` because
+    # a later change made `startWeave` reject on a 401 and the harness still
+    # called it unguarded. Nothing noticed, because nothing executed it. They
+    # are cheap (a second each) and they cover the layer the Python suite
+    # cannot reach: the shipped TypeScript, evaluated for real.
+    for harness in ("scripts/verify-auth.mjs", "scripts/verify-time.mjs"):
+        if (rc := node_script(harness)) != 0:
+            return rc
+
+    # v0.8.60: finish by re-staging, because `npm run build` has just written a
+    # new build-id into frontend/out and the CSP allow-list still describes the
+    # previous one. `silos_mesh/frontend/out` and `backend/csp_hashes.json` are
+    # the pair the *shipped* product uses, and `_resolve_static_dir()` prefers
+    # `frontend/out` in a source checkout -- so without this the dev flow
+    # (build, then `python -m silos_mesh`) serves an export its own policy does
+    # not cover, which is the exact failure `launcher.py::_csp_coverage_warning`
+    # now reports. `--stage-only` re-copies the export and regenerates the
+    # hashes from it, leaving all three in step.
+    return run([sys.executable, str(ROOT / "scripts" / "build_ui.py"), "--stage-only"])
 
 
 STEPS = {
