@@ -170,7 +170,7 @@ Nothing below needs the network.
 | --- | --- |
 | `silos_mesh check-air-gap` | the process refuses an outbound call |
 | `silos_mesh verify` | fixtures → weave → export → map, end to end |
-| `pytest tests -q` | the Python suite (1413 tests collected) |
+| `pytest tests -q` | the Python suite (1478 tests collected) |
 | `ruff check .` | the lint policy |
 | `bandit -c .bandit -r backend silos_mesh -q -ll` | no medium+ static-analysis finding |
 | `python tools/_scan_secrets.py` | no credential-shaped text in the tree |

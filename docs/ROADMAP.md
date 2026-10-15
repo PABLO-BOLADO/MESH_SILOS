@@ -10,6 +10,77 @@ bottom because they are the reason for the ordering.
 
 ---
 
+## Done — 0.8.61
+
+### ✅ 1. Make every number on screen name the set it counts
+
+**The defect.** Six separate places printed a figure that described a different
+set than a reader would assume, and none of them threw, failed a type, or looked
+wrong in a screenshot:
+
+| Screen | It said | It meant |
+| --- | --- | --- |
+| Evidence map | "Every match decision the orchestrator produced", badge `100 edges` | the endpoint's default page of 100, of 335 |
+| Review queue | `Queue size 300` | the first 100 rows, minus two verdicts |
+| Review queue | "pending" | pending *within the loaded page* |
+| Audit log | "N entries", first page | the **oldest** N of a mirror that evicts from the front |
+| Topbar drawer | "The last 15 orchestrator decisions" | 15 entries from the *middle* of the retained window |
+| Overview | "Matches 46 of 670 pairs" | every run summed; the Crosswalk next to it lists 335 |
+
+**Done.** `/api/pairs` returns `total`, `matched` and server-side `facets`, and
+filters by `silo` and by a **set** of verdicts server-side. `/api/audit` gained
+`order=oldest|newest` and refuses anything else with `SILOS_E011`. The Overview
+separates the latest run (`promotion_counts`) from the lifetime figure
+(`promotion_counts_cumulative`, with `runs_counted` to explain the gap). Every
+screen that caps or pages says so, in the badge, the subtitle or a banner.
+
+**Check.** `out/_shots/verify-pages.cjs` — drives the real app in a real browser
+and asserts what each screen *says* against what the API returns: 24 assertions,
+including a second weave to prove the Overview does not inflate. Plus
+`tests/integration/test_backend_e2e.py` (set total == sum of members; Overview
+counts == Crosswalk total; a re-run does not double the headline) and
+`tests/integration/test_zz_audit_and_time_contract.py` (the two orders partition
+one set; an unknown order is refused).
+
+### ✅ 2. Stop the two divergences that had drifted apart
+
+**The defect.** `distribution_worker` and `temporal_worker` each carried a
+private Jensen-Shannon implementation, and both were wrong: identical
+distributions with different row counts scored **33.2193** and **-0.3322**
+instead of 0, and *disjoint* distributions scored **0.0** — indistinguishable
+from equal ones. The negative half reached `score = 1 - (jsd + ljsd)/2`, giving
+an `Evidence.score` of **1.439**, outside the contract the type documents. 28
+spurious pairs on the synthetic bank (363 → 335). The same shape existed one
+layer up, where three pages each declared their own verdict badge tone.
+
+**Done.** `silos_mesh/matching/divergence.py` is the single implementation; the
+workers re-export it. `frontend/lib/evidence.ts` owns the verdict vocabulary —
+tone, gloss, display order, and the promotion rules themselves.
+
+**Check.** `tests/unit/test_jensen_shannon.py` (55 tests, parametrized over all
+three entry points: range, symmetry, the 0/1 anchors, monotonicity, empty sides,
+explicit-zero keys, hash-seed determinism) and
+`frontend/scripts/verify-evidence.mjs` (52 assertions, including that the tones
+and glosses are complete and distinct). Both run in CI.
+
+### ✅ 3. Show the evidence, not the score
+
+**The defect.** Both pair tables led with `best_score` in a column headed
+"Score". Measured on the synthetic bank, `NO` pairs reach **1.340** and `MATCH`
+pairs sit as low as **1.000** — the number does not separate the classes, and
+printing it under that heading invites exactly the wrong conclusion.
+
+**Done.** The column is "Why": the decisive evidence as chips with a one-clause
+gloss, the verbatim worker rationale, and — on the Crosswalk — an expandable
+dossier with every evidence record's worker id, score and scalars.
+
+**Check.** `frontend/scripts/verify-evidence.mjs` asserts the verdict rules
+reproduce `CandidatePair.promotion` case by case (21 cases), that sentences are
+readable, and that a pair whose evidence contradicts the API's verdict is
+*reported* rather than smoothed over.
+
+---
+
 ## Done — 0.8.60
 
 ### ✅ 1. Make the CSP/export mismatch impossible to miss

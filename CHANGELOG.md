@@ -28,6 +28,135 @@ installed package understated what it contained.
 
 ## [Unreleased]
 
+### 0.8.61
+
+An adversarial audit pass, run in a loop, on the two questions "is any of this
+wrong?" and "would a stranger be able to read it?". Seven defects, and one of
+them had been quietly corrupting the product's central claim. Six of the seven
+shared a single signature: **a number on screen that describes a different set
+of data than the reader will assume.** None of them threw, none broke a type,
+and all of them survived a screenshot review.
+
+#### Fixed
+
+* **The Jensen-Shannon divergence was wrong, in two copies, and nothing
+  noticed.** `distribution_worker` and `temporal_worker` each carried a private
+  implementation that had drifted from the other, and both computed the
+  divergence with a `kl` closure that read the *outer* marginals instead of the
+  pair it was given, plus an `if pa > 0 and pb > 0` guard that skipped every term
+  when the two vocabularies did not overlap. Measured against known answers:
+  two identical distributions with different row counts scored **33.2193** and
+  **-0.3322** rather than 0; two *disjoint* distributions scored **0.0**, i.e.
+  indistinguishable from two equal ones. The negative half then reached
+  `score = 1 - (jsd + ljsd) / 2`, producing an `Evidence.score` of **1.439**
+  outside the contract the type documents. On the synthetic bank this invented
+  **28 spurious `CANDIDATE_LIKELY`-adjacent pairs** (363 → 335 after the fix).
+  Both copies are gone: `silos_mesh/matching/divergence.py` holds one
+  `jensen_shannon`, and the workers re-export it. `tests/unit/test_jensen_shannon.py`
+  adds 55 tests parametrized over all three entry points — range, symmetry,
+  the 0/1 anchors, monotonicity, empty sides, explicit-zero keys, hash-seed
+  determinism — and `~15` lines of dead code went with it.
+* **`/api/pairs` reported counts that disagreed with itself.** The interface
+  computed its own verdict counts from the page it had already fetched, labelled
+  them "on this page", and printed them one line from a badge reading the global
+  total. The endpoint now returns `total`, `matched` and `facets`
+  (`{promotion, silo}`), with the facets computed over the set narrowed **only**
+  by `search` — a facet that collapses to zero the moment you select it cannot
+  tell you what else is available, which is the only reason to show one. It also
+  filters by `silo` server-side, because a browser-side filter over one page
+  reports "no results" for a silo whose rows are on another page. It was doing
+  exactly that.
+* **The evidence map drew the first 100 of 335 pairs and called it the whole
+  graph.** `frontend/app/map/page.tsx` called `getPairs()` with no arguments, so
+  the endpoint's default `limit=100` applied, under a heading reading "Every
+  match decision the orchestrator produced". The edge legend also claimed
+  "thickness encodes score": the width is a constant looked up from a fixed
+  table per verdict class, and `best_score` is never read by the renderer at
+  all. Both are corrected, and the badge now names the silo filter as well as
+  the truncation.
+* **The review queue was the first 100 rows minus two verdicts.**
+  `frontend/app/review/page.tsx` called `getPairs()`, then filtered `EXCLUDED`
+  and `REDUCED` out in the browser and labelled the remainder "Queue size" — on
+  a run with 335 pairs. It also keyed each recorded decision by **array index**,
+  which is only stable while the entire list is rendered at once; and it
+  rendered all 335 rows with three buttons each, a 4.7 MB full-page capture and
+  roughly a thousand live handlers. The queue now asks the server for exactly
+  its set (`promotion=MATCH,CANDIDATE_LIKELY,NO`, which is why the filter takes
+  a comma-separated set at all), keys decisions by pair identity, and pages at
+  25 rows. The raw score column is gone from both this page and the Crosswalk —
+  measured on the synthetic bank, `NO` pairs reach 1.340 and `MATCH` pairs sit at
+  1.000, so the number does **not** separate the classes and printing it under a
+  heading called "Score" invited the wrong conclusion.
+* **The audit screen showed the oldest entries and labelled them the log.**
+  The read mirror is bounded and **evicts from the front**, so it retains the
+  most recent entries — while `/api/audit` paged from offset 0 in insertion
+  order. `frontend/app/audit/page.tsx` called it with no arguments and printed
+  the count as "N entries", so an operator who had just signed a decision
+  through the review queue could not find it: the entry was on the last page of
+  a log the screen never paged past. The endpoint gained `order=oldest|newest`
+  (default unchanged, so no caller breaks) and **refuses an unrecognised value**
+  with the new `SILOS_E011` rather than silently defaulting — silently
+  defaulting is how the screen came to show the wrong end of the log. The drawer
+  in the topbar had the same defect with a `.slice(-15)` on top, so it showed
+  fifteen entries from the *middle* of the retained window under the caption
+  "The last 15 orchestrator decisions".
+* **The Overview summed every run and the Crosswalk served one.**
+  `ProjectState.promotion_counts()` added up all jobs, and each run overwrites
+  `candidates_json_path` — the file `/api/pairs` reads. With two runs the
+  Overview reported twice the pairs the Crosswalk listed, "Matches 46 of 670
+  pairs" against a Crosswalk badge reading 335, and "N pairs the orchestrator
+  would not commit on" contradicted the review queue one click away. Both
+  figures exist now, each named for its scope: `promotion_counts` is the latest
+  run (the crosswalk, so the screens agree), `promotion_counts_cumulative` is
+  the lifetime figure, and `runs_counted` says why they differ. The dashboard
+  prints the cumulative number in a sentence that explains it counts work done,
+  not pairs found.
+* **`EvidenceType` had 11 members where the backend had 12.**
+  `FRAMEWORK_GUIDED` was emitted by the framework worker and missing from
+  `frontend/lib/types.ts`.
+
+#### Added
+
+* **`frontend/lib/evidence.ts`** — one place that says why a pair got its
+  verdict. It mirrors `silos_mesh/core.py::CandidatePair.promotion` rule for
+  rule, including the deliberate asymmetry that `VALUE_DISJOINT` vetoes a
+  shape-only promotion but never downgrades an existing strong match. The
+  Crosswalk and the review queue both render the decisive evidence as chips with
+  a one-clause gloss and a verbatim worker `rationale`, and the Crosswalk has an
+  expandable dossier showing every evidence record's worker id, score and
+  scalars. **The verdict vocabulary — badge tone and hover gloss — lives here
+  too**, because two pages render verdict badges and a third had its own copy:
+  the same word must not be green on one screen and grey on another. This is the
+  same class of defect as the duplicated Jensen-Shannon, one layer up.
+* **`frontend/scripts/verify-evidence.mjs`** — 52 assertions: enum parity
+  against the backend in both directions, classification parity, the verdict
+  vocabulary's completeness and distinctness, 21 promotion-rule cases, sentence
+  readability, and degenerate input. Wired into `tools/ci.py`.
+* **`out/_shots/verify-pages.cjs`** — drives the real app in a real browser and
+  asserts what each screen **says**, against what the API returns. It is what
+  catches this entire class of defect: a screenshot shows a number, this checks
+  the number is the right one. 24 assertions, including a second weave to prove
+  the Overview does not inflate.
+* **`tests/integration/test_backend_e2e.py`** grew a `woven` fixture — an
+  explicitly depended-on, module-scoped weave — so the pair tests no longer
+  inherit state from whichever test happened to run first. New tests cover the
+  promotion set filter (set total == sum of members), the `limit` clamp, the
+  Overview/Crosswalk agreement, and that a re-run does not change the headline
+  figures. `tests/unit/test_backend_internals.py` covers the two scopes
+  directly.
+* The audit screen now discloses the mirror cap and its eviction count, which
+  the endpoint had been publishing all along and the interface dropped on the
+  floor.
+
+#### Documentation
+
+* `docs/ANTI_SLOP.md` gained the rule this pass was run on: a count, ratio,
+  percentage or total rendered in the interface must name the set it counts, and
+  a page that pages must say so.
+* The `save_intake` citation moved with the code (`backend/app.py:2495` →
+  `:2517`), in both `silos_mesh/compliance/generators.py` and the test that pins
+  it. The README and `docs/USER_GUIDE.md` test counts are current (**1478**).
+
 ### 0.8.60
 
 Four defects found by *running* the product rather than reading it, and the
