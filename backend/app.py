@@ -1692,18 +1692,64 @@ def _validate_uri(uri: str, *, root: Path | None = None) -> tuple[str, str]:
         # consumed ``sqlalchemy:`` / ``sqlalchemy+postgresql:``. Strip the
         # wrapper the way ``SQLAlchemyConnector`` does, so the string
         # parsed here is the one SQLAlchemy will parse.
+        #
+        # ``stripped`` is how many characters came off, and it is the only thing
+        # needed to map a position in ``inner`` back to a position in ``rest`` —
+        # see the rewrite below.
         inner = uri
+        stripped = 0
         for prefix in ("sqlalchemy+", "sqlalchemy:"):
             if inner.lower().startswith(prefix):
-                inner = inner[len(prefix):]
+                inner = inner[len(prefix) :]
+                stripped = len(prefix)
                 break
         database = _dsn_database(inner)
         if database is not None and database.strip():
             # Checked *and* rewritten: the DSN is returned verbatim
             # otherwise, so the path cleared here would not be the path
             # ``sqlite3`` opens.
-            return scheme, _rewrite_dsn_database(
+            #
+            # v0.8.64: the rewrite has to be expressed in terms of ``rest`` —
+            # the text that follows the **outer** scheme — because
+            # ``register_silo`` rebuilds the URI as ``f"{scheme}:{remainder}"``.
+            #
+            # This function strips a wrapper to reach the DSN SQLAlchemy parses,
+            # and there are two shapes of it:
+            #
+            #   sqlalchemy+sqlite:///x   rest = "//x"         inner = "sqlite:///x"
+            #   sqlalchemy:sqlite:///x   rest = "sqlite:///x" inner = "sqlite:///x"
+            #
+            # so ``rest`` is ``inner`` minus a fixed number of leading
+            # characters, and that number is pure arithmetic on lengths already
+            # known here: ``rest`` starts where the outer scheme's colon ends,
+            # ``inner`` starts where the stripped prefix ends. Returning the
+            # rewritten *inner* DSN directly was the bug; it produced
+            # ``sqlalchemy+sqlite:sqlite:///x`` for the first shape and
+            # ``sqlalchemy:///x`` for the second, neither of which is a URL, and
+            # ``POST /api/silos`` answered "Could not parse SQLAlchemy URL from
+            # given URL string". A SQLAlchemy silo whose database is a local file
+            # could not be registered through the API at all — while working
+            # from the CLI, which never calls this function.
+            #
+            # ``scheme`` and ``prefix`` are both this function's own, so the
+            # arithmetic is closed: no assumption about the driver, the
+            # authority or the query string is involved.
+            rewritten = _rewrite_dsn_database(
                 inner, _require_within_root(uri, database, roots)
+            )
+            offset = len(scheme) + 1 - stripped
+            if 0 <= offset <= len(inner) and rewritten.startswith(inner[:offset]):
+                return scheme, rewritten[offset:]
+            # Unreachable for the two shapes above, which are the only ones the
+            # prefix loop can produce. Failing closed rather than returning
+            # ``rest`` untouched, because an un-rewritten remainder is the path
+            # that was *checked* still not being the path that is *opened* — the
+            # divergence this whole branch exists to close.
+            raise MeshSilosError(
+                "MESH_E001",
+                f"Could not rewrite the database path in {uri!r}; refusing to "
+                f"open a file other than the one that was checked.",
+                http_status=400,
             )
         # No local file in the *database* component, so the check above had
         # nothing to do — but SQLAlchemy hands the query string to the driver

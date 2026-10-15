@@ -286,7 +286,19 @@ export default function SilosPage() {
                         <p className="t-meta mt-1 text-muted-foreground">
                           {a.columns.length.toLocaleString()} column
                           {a.columns.length === 1 ? "" : "s"} ·{" "}
-                          {a.row_count < 0 ? "row count unavailable" : `${a.row_count.toLocaleString()} rows`}
+                          {/*
+                            "not read" and "unavailable" are different facts and
+                            are worded differently: the first is a policy on a
+                            silo this large (one COUNT(*) per table is what makes
+                            a warehouse unusable), the second is a table the
+                            source would not answer for. Collapsing them would
+                            report a decision as a failure.
+                          */}
+                          {a.row_count >= 0
+                            ? `${a.row_count.toLocaleString()} rows`
+                            : a.extras?.row_count_deferred
+                              ? "row counts not read (silo too large)"
+                              : "row count unavailable"}
                         </p>
                         {/*
                           The keys the *source* declares, when it declares any.

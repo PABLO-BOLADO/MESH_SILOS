@@ -78,6 +78,7 @@ from __future__ import annotations
 
 import importlib.util
 import logging
+from dataclasses import replace
 from typing import Any, Iterator
 
 from .base import Connector, SiloAsset
@@ -635,6 +636,24 @@ def _refuse_write(conn, cursor, statement: str, parameters, context, executemany
 # test claims otherwise.
 # ---------------------------------------------------------------------------
 
+#: Above this many tables, :meth:`SQLAlchemyConnector.assets` stops taking a
+#: ``COUNT(*)`` per table and reports the counts as unavailable instead.
+#:
+#: A number, and it is a policy rather than a finding, so it is named and
+#: documented rather than buried in the method. The cost being avoided is one
+#: full table scan per table: on a three-thousand-table warehouse that is the
+#: difference between ``POST /api/silos`` answering in seconds and answering in
+#: minutes, and the counts are decoration — nothing in the pipeline reads an
+#: asset's ``row_count`` to decide anything (the profiler counts the rows it
+#: samples, and the promotion rules read the *signature*).
+#:
+#: Below the line the behaviour is exactly what it always was, so a fixture, a
+#: SQLite file or an ordinary project is unaffected. When it is exceeded,
+#: ``extras["row_count_deferred"]`` marks every asset, because "we chose not to
+#: count" and "the table is empty" must not look the same on a screen.
+_ROW_COUNT_MAX_ASSETS = 200
+
+
 #: dialect -> query parameters the driver behind it reads as a local file.
 #: ``sqlite`` is listed with none, deliberately: an absent dialect would be
 #: indistinguishable from an undeclared module, and its accepted parameters
@@ -807,6 +826,18 @@ class SQLAlchemyConnector:
         # ``get_table_names()`` returned neither distinctly — it returned the
         # default schema's tables (so the second was invisible) with no schema
         # on the asset, so even the tables it did return lost their namespace.
+        #
+        # v0.8.64: row counts are **deferred above a threshold**, because one
+        # ``SELECT COUNT(*)`` per table is what makes a warehouse unusable.
+        # Reflection of a few thousand tables takes a moment; counting them is a
+        # full scan each, so registering a 3,000-table silo spent minutes doing
+        # work no caller had asked for — ``POST /api/silos`` blocked on it and
+        # the operator saw a spinner. Below :data:`_ROW_COUNT_MAX_ASSETS` the
+        # counts are taken as before, so nothing changes for a fixture, a SQLite
+        # file or an ordinary project; above it they are left at ``-1`` (the
+        # honest "not reported") and ``extras["row_count_deferred"]`` says the
+        # deferral was a policy and not a failure. :meth:`count_rows` fetches a
+        # single count on demand.
         insp = inspect(self._engine)
         try:
             named = [
@@ -840,20 +871,6 @@ class SQLAlchemyConnector:
                         continue
                     col_names = tuple(c["name"] for c in cols)
                     pk, fks = self._declared_keys(insp, t, schema or None)
-                    count = -1
-                    try:
-                        with self._engine.connect() as conn:
-                            target = self._qualify(
-                                conn.dialect.identifier_preparer, t, schema
-                            )
-                            count = int(
-                                conn.execute(
-                                    text(f"SELECT COUNT(*) FROM {target}")
-                                ).scalar()
-                                or -1
-                            )
-                    except Exception:
-                        count = -1
                     out.append(
                         SiloAsset(
                             silo=self._silo,
@@ -861,7 +878,7 @@ class SQLAlchemyConnector:
                             kind=kind,
                             columns=col_names,
                             location=self._uri,
-                            row_count=count,
+                            row_count=-1,
                             schema=schema,
                             primary_key=pk,
                             foreign_keys=fks,
@@ -874,7 +891,50 @@ class SQLAlchemyConnector:
                             extras={"keys_reflected": True},
                         )
                     )
-        return out
+
+        # Counted only once the table count is known to be small enough for it
+        # to be cheap, and never for a silo we have just decided is too big.
+        #
+        # ``SiloAsset`` is frozen, deliberately — an asset is a statement about
+        # the source, and a mutable one invites a caller to "fix" it. So the
+        # count is applied through ``replace`` rather than by assignment, which
+        # is also why the count cannot be filled in lazily behind the caller's
+        # back: it is either part of the value or it is absent.
+        if len(out) > _ROW_COUNT_MAX_ASSETS:
+            for asset in out:
+                asset.extras["row_count_deferred"] = True
+            return out
+        return [
+            replace(asset, row_count=self.count_rows(asset.name, schema=asset.schema))
+            for asset in out
+        ]
+
+    def count_rows(self, asset: str, *, schema: str = "", catalog: str = "") -> int:
+        """``SELECT COUNT(*)`` for one asset, or ``-1`` when it cannot be read.
+
+        The count that used to be taken for every table inside
+        :meth:`assets` — now a thing a caller asks for by name, so a screen can
+        fetch counts for the page it is showing instead of paying for the whole
+        warehouse at registration time.
+
+        A failure returns ``-1`` rather than raising: a table with an odd type or
+        a revoked grant is a fact to report, not a reason to lose the metadata
+        for every other table in the database.
+
+        v0.8.64: an **empty table now counts as 0**, not as unknown. The
+        expression inherited from ``assets()`` was ``int(... .scalar() or -1)``,
+        which maps a legitimate ``0`` to ``-1`` because ``0`` is falsy — so
+        every empty table in every run so far was reported as "row count
+        unavailable". ``COUNT(*)`` always returns exactly one row, so ``None``
+        from ``scalar()`` means the query did not run, and only that is unknown.
+        """
+        try:
+            with self._engine.connect() as conn:
+                target = self._qualify(conn.dialect.identifier_preparer, asset, schema)
+                value = conn.execute(text(f"SELECT COUNT(*) FROM {target}")).scalar()
+                return -1 if value is None else int(value)
+        except Exception:
+            return -1
 
     @staticmethod
     def _declared_keys(

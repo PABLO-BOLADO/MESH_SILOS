@@ -73,7 +73,7 @@ VERIFIED_CONTROLS: dict[str, str] = {
         "handle is therefore a read-only connection that refuses every "
         "statement before SQLite parses it, and SQL-backed silos raise "
         "`ReadOnlyViolationError` from a `before_cursor_execute` hook "
-        "(`mesh_silos/connectors/sqlalchemy_connector.py:588`); SQLite-backed "
+        "(`mesh_silos/connectors/sqlalchemy_connector.py:589`); SQLite-backed "
         "engines additionally open `mode=ro`. That hook's PRAGMA "
         "allow-list matches introspection names only, and **a PRAGMA that "
         "assigns a value is refused whatever its name** — a name-only list "
@@ -166,7 +166,7 @@ VERIFIED_CONTROLS: dict[str, str] = {
     "knowledge_framework": (
         "`FrameworkWorker` (`mesh_silos/matching/workers/framework_worker.py:42`) "
         "reads the analyst's draft written by `POST /api/intake/save` "
-        "(`backend/app.py:2783`), resolves the `entidades_criticas` / "
+        "(`backend/app.py:2829`), resolves the `entidades_criticas` / "
         "`identificadores_esperados` map "
         "(`mesh_silos/matching/workers/framework_worker.py:122`) and emits "
         "`FRAMEWORK_GUIDED` strong evidence "

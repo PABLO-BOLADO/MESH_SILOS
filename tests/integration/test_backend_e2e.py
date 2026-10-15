@@ -543,6 +543,83 @@ class TestRelationshipGraph:
         assert body["edges_truncated"] is False
 
 
+@pytest.fixture(scope="module")
+def warehouse(world: dict) -> Path:
+    """A SQLite database with one more table than the deferral threshold.
+
+    Built inside ``world["root"]`` on purpose: that directory is the one the
+    ``world`` fixture declared as ``MESH_DATA_ROOTS``, so ``_validate_uri``
+    accepts the DSN and the test is exercising the registration path rather than
+    the boundary guard.
+    """
+    from mesh_silos.connectors.sqlalchemy_connector import _ROW_COUNT_MAX_ASSETS
+
+    path = world["root"] / "warehouse.db"
+    conn = sqlite3.connect(path)
+    for i in range(_ROW_COUNT_MAX_ASSETS + 1):
+        conn.execute(f"CREATE TABLE t{i} (a INTEGER, b TEXT)")
+    conn.commit()
+    conn.close()
+    return path
+
+
+class TestSiloRegistrationCost:
+    """``POST /api/silos`` must not scan the whole warehouse.
+
+    Registering a silo used to take one ``SELECT COUNT(*)`` per table — a full
+    scan each — so a warehouse-scale source left the operator watching a spinner
+    for minutes, doing work no caller had asked for. The connector now defers
+    those counts above a table threshold and the endpoint hands the deferral
+    through instead of filling the numbers in afterwards.
+
+    Asserted at the endpoint and not only at the connector, because the risk here
+    is specifically that the API *re-adds* the cost: it had a ``conn.assets()``
+    call and a per-asset loop of its own, and a future one would be equally easy
+    to add.
+    """
+
+    def _register(self, client: TestClient, warehouse: Path) -> dict:
+        """Register the warehouse, assert the metadata, and unregister it.
+
+        The silo is removed on the way out because the API state is a
+        process-wide singleton: a leftover registration here would be visible to
+        every later test in the process, which is the class of leak this module's
+        fixtures exist to prevent.
+        """
+        r = client.post(
+            "/api/silos",
+            json={"name": "warehouse", "uri": f"sqlalchemy+sqlite:///{warehouse}"},
+        )
+        try:
+            assert r.status_code in (200, 201), r.text
+            return r.json()
+        finally:
+            # Only tear down on success; on failure the response is the evidence.
+            if r.status_code in (200, 201):
+                client.delete("/api/silos/warehouse")
+
+    def test_registration_defers_the_counts_and_says_why(self, client: TestClient, warehouse: Path):
+        from mesh_silos.connectors.sqlalchemy_connector import _ROW_COUNT_MAX_ASSETS
+
+        body = self._register(client, warehouse)
+        assets = body["assets"]
+        assert len(assets) == _ROW_COUNT_MAX_ASSETS + 1
+        assert all(a["row_count"] == -1 for a in assets), (
+            "the endpoint paid a COUNT(*) per table"
+        )
+        assert all(a["extras"].get("row_count_deferred") for a in assets), (
+            "the payload reports an unavailable count without saying it was "
+            "deferred — 'we chose not to count' and 'the table is empty' must "
+            "not look the same"
+        )
+
+    def test_the_metadata_is_not_degraded_by_the_deferral(self, client: TestClient, warehouse: Path):
+        """A skipped scan must not cost the caller anything else."""
+        first = self._register(client, warehouse)["assets"][0]
+        assert first["columns"] == ["a", "b"]
+        assert first["extras"]["keys_reflected"] is True
+
+
 class TestNoFixtureLeakage:
     """The API must never serve demo data pretending to be real."""
 
