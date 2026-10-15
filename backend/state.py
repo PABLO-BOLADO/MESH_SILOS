@@ -50,13 +50,45 @@ class ProjectState:
     def total_rows(self) -> int:
         return sum(max(0, a.get("row_count", 0)) for s in self.silos for a in s.get("assets", []))
 
-    def promotion_counts(self) -> dict[str, int]:
+    def cumulative_promotion_counts(self) -> dict[str, int]:
+        """Verdict totals summed over **every** run this process has made.
+
+        Lifetime figures. A pair that was compared on three runs is counted
+        three times, so this is not the size of any crosswalk — it is a measure
+        of work done. ``/api/overview`` used to publish these under the name
+        ``promotion_counts`` and the interface read them as "the project's
+        pairs", which put the Overview and the Crosswalk in direct
+        contradiction: with two runs the Overview reported twice the pairs the
+        Crosswalk listed, and "N pairs the orchestrator would not commit on"
+        disagreed with the review queue's own size one click away.
+        """
         counts = {"MATCH": 0, "CANDIDATE_LIKELY": 0, "NO": 0, "EXCLUDED": 0, "REDUCED": 0}
         for j in self.jobs:
             if j.promotion_counts:
                 for k, v in j.promotion_counts.items():
                     counts[k] = counts.get(k, 0) + v
         return counts
+
+    def latest_run_promotion_counts(self) -> dict[str, int]:
+        """Verdict totals for the run whose crosswalk is being served.
+
+        ``jobs`` is newest-first (``append_job`` inserts at 0), and each job
+        overwrites ``candidates_json_path`` — the file ``/api/pairs`` reads. So
+        the newest job that recorded counts is the run the Crosswalk, the review
+        queue and the evidence map are all showing, and these are the counts
+        that agree with them.
+        """
+        counts = {"MATCH": 0, "CANDIDATE_LIKELY": 0, "NO": 0, "EXCLUDED": 0, "REDUCED": 0}
+        for j in self.jobs:
+            if j.promotion_counts:
+                for k, v in j.promotion_counts.items():
+                    counts[k] = counts.get(k, 0) + v
+                return counts
+        return counts
+
+    def runs_with_counts(self) -> int:
+        """How many runs contributed to :meth:`cumulative_promotion_counts`."""
+        return sum(1 for j in self.jobs if j.promotion_counts)
 
     def append_audit(
         self,

@@ -57,6 +57,10 @@ E008_ALREADY_RUNNING = "SILOS_E008"  # A weave is already in progress.
 # NOTE: E009 is taken by the request-size middleware in ``app.py``
 # ("request body exceeds cap"), so the next free slot is E010.
 E010_RATE_LIMITED = "SILOS_E010"  # Rate limit exceeded (HTTP 429).
+# A query parameter was rejected rather than silently ignored. Endpoints used
+# to take an unrecognised value and answer with something plausible, which is
+# how the audit screen came to page the wrong end of its log.
+E011_INVALID_PARAMETER = "SILOS_E011"  # A query parameter is out of contract.
 
 E101_CONNECTOR_TIMEOUT = "SILOS_E101"  # Connector timed out.
 E102_PROFILE_FAILED = "SILOS_E102"  # Profiler raised.

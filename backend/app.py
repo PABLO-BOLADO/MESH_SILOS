@@ -116,7 +116,7 @@ from .auth import (
     set_active_store,
     verify_token,
 )
-from .errors import E010_RATE_LIMITED, SilosError
+from .errors import E010_RATE_LIMITED, E011_INVALID_PARAMETER, SilosError
 from .jobs import JobQueue
 from .observability import RequestTrackerMiddleware, healthcheck_deep, metrics
 from .state import StateManager
@@ -1933,8 +1933,27 @@ def logout(principal: Principal = Depends(get_principal)) -> dict[str, Any]:
 
 @app.get("/api/overview")
 def overview(_: Principal = Depends(get_principal)) -> dict[str, Any]:
+    """Project totals, plus the two verdict figures that must not be confused.
+
+    ``promotion_counts`` is the **latest run** — the same set ``/api/pairs``
+    serves and the Crosswalk, review queue and evidence map all display, so the
+    numbers on those screens add up to these.
+
+    ``promotion_counts_cumulative`` is every run this process has made. It is
+    larger than the crosswalk whenever the project has been woven more than
+    once, because each run re-scores the same columns; a pair compared on three
+    runs is counted three times. This endpoint used to publish only the
+    cumulative figure, under the name ``promotion_counts``, and the interface
+    read it as "the project's pairs" — so Overview reported twice the pairs the
+    Crosswalk listed, and "N pairs the orchestrator would not commit on"
+    disagreed with the review queue one click away. Both figures are returned
+    now, each named for its scope, with the run count so a reader can see why
+    they differ.
+    """
     p = _state.project
-    counts = p.promotion_counts()
+    latest = p.latest_run_promotion_counts()
+    cumulative = p.cumulative_promotion_counts()
+    runs = p.runs_with_counts()
     last = p.latest_job()
     return {
         "name": p.name,
@@ -1942,7 +1961,10 @@ def overview(_: Principal = Depends(get_principal)) -> dict[str, Any]:
         "total_columns": p.total_columns(),
         "total_rows": p.total_rows(),
         "last_run_at": p.last_run_at,
-        "promotion_counts": counts,
+        "promotion_counts": latest,
+        "promotion_counts_scope": "latest run — the crosswalk /api/pairs serves",
+        "promotion_counts_cumulative": cumulative,
+        "runs_counted": runs,
         "version": p.version,
         "compliance": _compliance_payload(p),
         "last_job": last.__dict__ if last else None,
@@ -1998,50 +2020,133 @@ def remove_silo(name: str, _: Principal = Depends(get_principal)) -> None:
 @app.get("/api/pairs")
 def pairs(
     promotion: str | None = None,
+    silo: str | None = None,
     offset: int = 0,
     limit: int = 100,
     search: str | None = None,
     _: Principal = Depends(get_principal),
 ) -> dict[str, Any]:
-    """Return a page of candidate pairs.
+    """Return a page of candidate pairs, plus the facets needed to read it.
 
     Query parameters:
-      * ``promotion`` — optional filter (``MATCH``, ``NO``, …).
+      * ``promotion`` — optional filter (``MATCH``, ``NO``, …). Accepts a
+        comma-separated set, e.g. ``promotion=MATCH,CANDIDATE_LIKELY,NO``,
+        because the review queue's unit of work is "everything a human still
+        has to look at" and that is three promotions, not one. Requesting
+        them one at a time and concatenating the results would reintroduce
+        the paging arithmetic this endpoint exists to remove.
+      * ``silo`` — optional filter; matches a pair whose **either** side is
+        that silo. Applied here rather than in the browser because a
+        client-side filter over one page silently reports "no results" for a
+        silo whose rows are on another page. It was doing exactly that.
       * ``offset`` / ``limit`` — pagination (cap ``limit`` at 1000).
       * ``search`` — substring match against either side's
         ``silo.asset.column`` (case-insensitive).
 
-    The response includes ``total`` so the UI can show a real pager.
+    The response carries three things the interface needs and used to
+    approximate badly:
+
+      * ``total`` — matches **after every filter**, so the pager is real.
+      * ``facets`` — `{promotion: {value: count}, silo: {value: count}}` over
+        the set narrowed only by ``search``. Deliberately **not** narrowed by
+        ``promotion`` or ``silo``: a facet that collapses to zero as soon as
+        you pick it cannot tell you what else is available, which is the only
+        reason to show a facet. This is the standard faceted-search rule and
+        the reason the counts here will not equal ``total`` when a filter is
+        active.
+      * ``matched`` — matches before pagination, so a caller can say "showing
+        20 of 361" without arithmetic on `offset`.
+
+    v0.8.61. The interface used to compute its own counts from the page it had
+    already fetched and label them "on this page" next to a badge reading the
+    global total. The two numbers described different sets and were one line
+    apart, so the panel read as contradictory. The counts now come from here.
     """
     limit = max(1, min(int(limit), 1000))
     offset = max(0, int(offset))
+    wanted: set[str] = {
+        part.strip() for part in (promotion or "").split(",") if part.strip()
+    }
     path = _state.project.candidates_json_path
+    empty = {
+        "items": [],
+        "total": 0,
+        "matched": 0,
+        "offset": offset,
+        "limit": limit,
+        "facets": {"promotion": {}, "silo": {}},
+    }
     if not path or not path.exists():
-        return {"items": [], "total": 0, "offset": offset, "limit": limit}
+        return empty
+
     payload = json.loads(path.read_text(encoding="utf-8"))
     search_norm = (search or "").strip().lower()
-    items: list[dict[str, Any]] = []
+
+    # One pass, three accumulators. `by_promotion` is a dict in the file, so
+    # iterating its values and then sorting the result is what makes the page
+    # order stable between requests — without the sort the order is whatever
+    # the writer happened to emit, which is stable in practice and not
+    # guaranteed by anything.
+    search_matched: list[dict[str, Any]] = []
+    facet_promotion: dict[str, int] = {}
+    facet_silo: dict[str, int] = {}
     for promo_pairs in payload.get("by_promotion", {}).values():
         for raw in promo_pairs:
-            if promotion and raw["promotion"] != promotion:
+            if search_norm and search_norm not in json.dumps(raw).lower():
                 continue
-            if search_norm:
-                blob = json.dumps(raw).lower()
-                if search_norm not in blob:
-                    continue
-            items.append(raw)
-    total = len(items)
-    page = items[offset : offset + limit]
-    return {"items": page, "total": total, "offset": offset, "limit": limit}
+            search_matched.append(raw)
+            key = str(raw.get("promotion", ""))
+            facet_promotion[key] = facet_promotion.get(key, 0) + 1
+            for side in ("left", "right"):
+                name = str((raw.get(side) or {}).get("silo", ""))
+                if name:
+                    facet_silo[name] = facet_silo.get(name, 0) + 1
+
+    def _keep(raw: dict[str, Any]) -> bool:
+        if wanted and raw.get("promotion") not in wanted:
+            return False
+        if silo and silo not in (
+            (raw.get("left") or {}).get("silo"),
+            (raw.get("right") or {}).get("silo"),
+        ):
+            return False
+        return True
+
+    search_matched.sort(
+        key=lambda r: (
+            str(r.get("promotion", "")),
+            -float(r.get("best_score") or 0.0),
+            str(r.get("left", {}).get("silo", "")),
+            str(r.get("left", {}).get("column", "")),
+            str(r.get("right", {}).get("silo", "")),
+            str(r.get("right", {}).get("column", "")),
+        )
+    )
+    matched = [raw for raw in search_matched if _keep(raw)]
+    return {
+        "items": matched[offset : offset + limit],
+        "total": len(matched),
+        "matched": len(search_matched),
+        "offset": offset,
+        "limit": limit,
+        "facets": {
+            "promotion": dict(sorted(facet_promotion.items())),
+            "silo": dict(sorted(facet_silo.items())),
+        },
+    }
 
 
 @app.get("/api/audit")
 def audit(
-    offset: int = 0, limit: int = 100, kind: str | None = None, _: Principal = Depends(get_principal)
+    offset: int = 0,
+    limit: int = 100,
+    kind: str | None = None,
+    order: str = "oldest",
+    _: Principal = Depends(get_principal),
 ) -> dict[str, Any]:
     """Return a page of audit entries.
 
-    Filters: ``kind`` (substring match), ``offset`` / ``limit``.
+    Filters: ``kind`` (substring match), ``offset`` / ``limit``, ``order``.
 
     ``items`` is a bounded in-memory read cache, so the response also
     carries what a compliance reader needs to interpret it: the path of
@@ -2049,15 +2154,33 @@ def audit(
     anchored, the mirror's cap, and how many entries the cap has
     evicted. Nothing here is dropped without a count being published.
 
+    ``order`` is ``oldest`` (default, chronological) or ``newest``. The
+    mirror evicts from the **front**, so it retains the most recent
+    ``mirror_cap`` entries — which means paging from offset 0 with the
+    default order hands back the oldest surviving events. The audit screen
+    did exactly that with ``limit=100`` and then labelled the result "N
+    entries", so an operator who had just signed a decision through the
+    review queue could not find it: the entry was on the last page of a log
+    the screen never paged past. ``newest`` exists so the interface can show
+    the tail of the chain, which is the end a person actually looks at.
+
     Full chain verification is deliberately *not* done per page — it reads
     the whole file and this endpoint pages. ``GET /api/compliance`` is
     where the custody claim is published, and it verifies.
     """
     limit = max(1, min(int(limit), 1000))
     offset = max(0, int(offset))
+    if order not in ("oldest", "newest"):
+        raise SilosError(
+            E011_INVALID_PARAMETER,
+            f"order must be 'oldest' or 'newest', got {order!r}",
+            http_status=400,
+        )
     entries = list(_state.project.audit_entries)
     if kind:
         entries = [e for e in entries if kind in str(e.get("kind", ""))]
+    if order == "newest":
+        entries.reverse()
     total = len(entries)
     page = entries[offset : offset + limit]
     return {
@@ -2065,6 +2188,7 @@ def audit(
         "total": total,
         "offset": offset,
         "limit": limit,
+        "order": order,
         # The mirror is not the chain: it also holds operational events that
         # were never signed. Say so, and let each entry's own `durable` flag
         # mark which set it belongs to.
