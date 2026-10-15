@@ -58,16 +58,34 @@ def _prepend_vendor_path() -> None:
     sys.path.insert(0, vendor)
 
 
+def _purge_llama_cpp_modules() -> None:
+    """Drop any already-imported ``llama_cpp`` so the baked copy is what loads.
+
+    The top-level module alone is not enough: if the real package was imported
+    first, its submodules (``llama_cpp._ctypes_extensions``, ``llama_cpp.llama``
+    …) stay in ``sys.modules`` and the vendored ``__init__`` would wire itself
+    to *site-packages* through them. Clearing the whole family forces a clean
+    import from ``vendor/``.
+    """
+    for name in [n for n in sys.modules if n == _ENGINE_NAME or n.startswith(_ENGINE_NAME + ".")]:
+        del sys.modules[name]
+
+
 def load_llama_class():
     """Return the ``Llama`` class — baked engine first, installed second.
+
+    Platform-neutral: the vendored tree is whatever
+    ``tools/vendor_llm_engine.py`` copied on the build platform (Windows
+    ``*.dll``, Linux ``*.so``, macOS ``*.dylib``), and llama.cpp finds its own
+    shared libraries relative to the package it was imported from — which is
+    the vendored one because its directory is at the front of ``sys.path``.
 
     Raises :class:`ImportError` with an actionable message when neither is
     present; the reasoner turns that into ``ReasonerUnavailable``.
     """
     if baked_engine_available():
         _prepend_vendor_path()
-        # Drop a stale top-level module so the vendored copy is what loads.
-        sys.modules.pop(_ENGINE_NAME, None)
+        _purge_llama_cpp_modules()
         mod = importlib.import_module(_ENGINE_NAME)
         return mod.Llama
     try:
