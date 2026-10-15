@@ -29,6 +29,26 @@ with thousands of tables) is the thing the product is least built for.
 
 ---
 
+## 0a. Progress (updated as items land)
+
+| ID | Item | Status |
+| --- | --- | --- |
+| **U-01** | `schema`/`catalog` in the identity model | **Done** (`e3b6cf9`). Through `SiloAsset`, `ColumnRef`, the connector protocol, the graph key, the artefacts, the API, the UI and the BI exporters. SQLAlchemy now reflects every schema and views. |
+| **U-02** | Page/virtualize the Silos screen | **Done** (`d1c605e`). Assets capped per card with a toggle, column counts shown, the catalogue paged at 50 with a filter and an honest "X–Y of Z". |
+| **U-03** | Ceiling on the pipeline | **Mostly done** (`50ac27f`). The read limit is pushed into SQL; the candidate stream is consumed in bounded batches instead of `list(...)`. **Remaining:** an inverted index to cut the O(columns²) candidate *generation* itself. |
+| **U-04** | Unbounded API payload | **Partly done** (`d1c605e`). Responses are gzipped. **Remaining:** lazy silo registration (a discovery job) so `POST /api/silos` does not run a `COUNT(*)` per table, and a paged `/api/silos`. |
+| **U-05** | Transitive / bridge relationships | **Not started.** `fabric/route_model.py` is still export-only; no `GET /api/graph`, no table node, no bridge view. |
+| **U-06** | Driver-augmented SQLAlchemy URI | **Done** (`caddc76`). The API accepts `sqlalchemy+<dialect>[+<driver>]` and still classifies it as a DSN. |
+| **U-07** | Views / schemas / PK / FK enumeration | **Partly done** (`e3b6cf9`). Views and every schema are now enumerated; **PK/FK are still not read**, so `fk_candidates.csv` is derived from evidence, not from declared constraints. Nothing consumes declared FKs yet. |
+| **U-08** | Real connectors | **Partly done** (`d80ecbb`). MongoDB is a real, registered, tested connector. **Remaining:** object stores (S3/GCS/Azure/Parquet-over-object-store), Trino/Impala/DuckDB as first-class schemes, Elasticsearch, and the SaaS/REST family. |
+| **U-09** | Warehouse-scale fixture | **Not started.** The blow-up is still a projection from the code paths, not a measurement. |
+| **U-10** | Docs that contradicted the code | **Done** (`50ac27f`). `cloud.py` no longer says "stubs", the phantom keyset-pagination claim is gone, and `golden_records.csv` is a real union-find closure instead of a column-name grouping. |
+
+Every item above that is marked done carries tests; the ones marked *remaining*
+are the honest next steps, not gaps hidden behind a green suite.
+
+---
+
 ## 1. The data model has no schema level — P0
 
 **The identity of a column is `(silo, asset, column)` and nothing else.**
