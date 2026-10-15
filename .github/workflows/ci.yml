@@ -198,9 +198,9 @@ jobs:
           name: frontend-out
           path: frontend/out/
           if-no-files-found: error
+          retention-days: 7
 
   # ----------------------------------------------------------- engine ------
-  # The local reasoner's engine can be BAKED into the package
   # (tools/vendor_llm_engine.py). That must work on every platform SILOS
   # ships, because the vendored tree is platform-specific: Windows `*.dll`,
   # Linux `*.so`, macOS `*.dylib`. The engine wheel is `py3-none-<platform>`
@@ -247,4 +247,3 @@ jobs:
       - name: Leave the tree clean
         run: python tools/vendor_llm_engine.py --clean
         if: always()
-          retention-days: 7
