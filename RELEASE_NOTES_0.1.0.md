@@ -1,4 +1,4 @@
-# SILOS 0.1.0 — first public alpha
+# MESH_SILOS 0.1.0 — first public alpha
 
 > **EUPL-1.2** · `pip install silos` · zero outbound network calls · 164 tests · 89% coverage.
 
@@ -9,7 +9,7 @@ sha256 manifest behind it.
 
 ## What it does
 
-`silos_mesh` is a **local-first** toolkit that builds crosswalks, golden
+`mesh_silos` is a **local-first** toolkit that builds crosswalks, golden
 records and code tables **without ever moving the underlying data**.
 You point it at your existing silos (SQLite, CSV, JSON, Parquet, or
 optional Postgres / MySQL / MS SQL / Oracle / Snowflake / BigQuery /
@@ -56,7 +56,7 @@ artefacts.sha256
   SQLAlchemy 2.0 covers Postgres / MySQL / MS SQL / Oracle.
 - **FastAPI backend** — 15 endpoints, 4 roles (steward / reviewer /
   engineer / auditor), Bearer-token HMAC-SHA256 auth, stable
-  `SILOS_E0NN` error envelope, `ThreadPoolExecutor` job queue with
+  `MESH_E0NN` error envelope, `ThreadPoolExecutor` job queue with
   `lock_project()` RWLock, ETag/If-None-Match on `/audit`.
 - **Real artefacts** — `golden_records.csv`, `translation_tables/`,
   `validation_rules.yaml`, `fk_candidates.csv`, `temporal_windows.csv`,
@@ -65,7 +65,7 @@ artefacts.sha256
   Act §1-8 Annex IV (markdown + JSON), ENS-media readiness — all derived
   from the in-memory evidence graph, no manual editing required.
 - **Ed25519 audit log signer** — each entry is signed by a project key
-  (generated on first run, persisted under `.silos_keys/`) and chained
+  (generated on first run, persisted under `.mesh_silos_keys/`) and chained
   via SHA-256. `_iter_entries()` validates signature + chain on read.
 - **GPG release signer** (`tools/sign_release.py`) — detached
   ASCII-armored signature over `release-<version>.SHA256SUMS`.
@@ -77,7 +77,7 @@ artefacts.sha256
   when the backend isn't running.
 - **Docker + docker-compose** — multi-stage Dockerfile (builder runs the
   test suite, runtime image is `python:3.11-slim` with a non-root
-  `silos_mesh` user), `frontend/Dockerfile` for the Next.js standalone
+  `mesh_silos` user), `frontend/Dockerfile` for the Next.js standalone
   build, full stack with Postgres 16.
 - **CI** — matrix Python 3.11 / 3.12 / 3.13, coverage gate ≥ 85%,
   frontend-build job, release job gated on `verify` + `frontend-build`
@@ -94,7 +94,7 @@ the air-gap guard.
 
 | Requirement | How we guarantee it |
 |-------------|---------------------|
-| No outbound network | `socket.create_connection` is monkey-patched unless `SILOS_ALLOW_NETWORK=1`; `silos_mesh check-air-gap` proves it. |
+| No outbound network | `socket.create_connection` is monkey-patched unless `MESH_ALLOW_NETWORK=1`; `mesh_silos check-air-gap` proves it. |
 | No writes back to user data | Every connector inherits `ReadOnlyError`; `SiloAsset` is documented read-only. |
 | Payroll refusal | `EXCLUDED_PATTERNS` in `core.py` lists `nomina`, `salario`, `payroll`, …; the orchestrator hard-excludes matches. |
 | GDPR Art. 9 reduction | `SPECIAL_PATTERNS` (health, religion, …) reduces to `SPECIAL` instead of promoting. |
@@ -108,15 +108,15 @@ the air-gap guard.
 ```bash
 # Build the synthetic bank fixture + run end-to-end.
 pip install -e ".[all]"
-silos_mesh init my-bank
+mesh_silos init my-bank
 cd my-bank
-silos_mesh silo add customers_es sqlite:./tests/fixtures/synthetic_bank/customers_es.sqlite
-silos_mesh silo add accounts    parquet:./tests/fixtures/synthetic_bank/accounts.parquet
-silos_mesh silo add kyc         json:./tests/fixtures/synthetic_bank/kyc_records.json
-silos_mesh silo add crm         csv:./tests/fixtures/synthetic_bank/crm_export.csv
-silos_mesh silo add branches    csv:./tests/fixtures/synthetic_bank/branches.csv
-silos_mesh weave --out-dir out
-silos_mesh verify --out-dir out
+mesh_silos silo add customers_es sqlite:./tests/fixtures/synthetic_bank/customers_es.sqlite
+mesh_silos silo add accounts    parquet:./tests/fixtures/synthetic_bank/accounts.parquet
+mesh_silos silo add kyc         json:./tests/fixtures/synthetic_bank/kyc_records.json
+mesh_silos silo add crm         csv:./tests/fixtures/synthetic_bank/crm_export.csv
+mesh_silos silo add branches    csv:./tests/fixtures/synthetic_bank/branches.csv
+mesh_silos weave --out-dir out
+mesh_silos verify --out-dir out
 # → 29 MATCH pair(s), 4 artefact(s) + sha256 written.
 
 # Or use the web UI:
@@ -132,11 +132,11 @@ suite (coverage-gated at 85%) → orchestrator end-to-end → air-gap probe.
 ```
 164 tests in 11.2s — OK
 Coverage: 89% (gate >= 85%)
-silos_mesh verify --out-dir out
+mesh_silos verify --out-dir out
   promotion counts: {'MATCH': 29, 'CANDIDATE_LIKELY': 134, 'NO': 432}
   → 29 MATCH pair(s), 11 artefact(s) + sha256 written.
-silos_mesh check-air-gap
-  → [air-gap] OK — silos refused the network call.
+mesh_silos check-air-gap
+  → [air-gap] OK — MESH_SILOS refused the network call.
 ```
 
 ## Known limitations (the AUDIT list)

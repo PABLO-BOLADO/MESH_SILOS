@@ -1,4 +1,4 @@
-# silos - Open items
+# MESH_SILOS - Open items
 
 > What is **not** done, as of v0.8.38. Every item below was checked
 > against the code; nothing here is carried forward from a plan.
@@ -8,7 +8,7 @@
 > This file previously claimed "everything in Sprints 1–6 is
 > implemented", listing dbt / Cypher / Power BI / Tableau / Looker
 > route exporters and a `FrameworkWorker`. None of them existed:
-> `silos_mesh/fabric/` and `silos_mesh/extractors/` contain only an
+> `mesh_silos/fabric/` and `mesh_silos/extractors/` contain only an
 > `__init__.py`, and no `class FrameworkWorker` exists anywhere. A
 > false open-items file is worse than none — it invites someone to
 > rebuild what exists and to assume what does not.
@@ -40,7 +40,7 @@ Everything here was verified in the working tree:
 ### Route exporters — resolved in v0.8.1
 
 An earlier version of this file claimed the `routes_to_*.py` modules were
-absent. They are not. `silos_mesh/fabric/` carries nine exporter functions
+absent. They are not. `mesh_silos/fabric/` carries nine exporter functions
 across eight modules — SQL, dbt, Cypher, Power BI, Tableau, Looker,
 OpenMetadata, and Great Expectations + SodaCL — driven by a shared
 crosswalk, plus `registry.py`, `_crosswalk.py`, `identifiers.py`,
@@ -62,7 +62,7 @@ extracted text passes through `redact()` at the boundary.
 
 ### `FrameworkWorker` — resolved in v0.8.0
 
-`silos_mesh/matching/workers/framework_worker.py` defines `FrameworkWorker`,
+`mesh_silos/matching/workers/framework_worker.py` defines `FrameworkWorker`,
 it is wired into `DEFAULT_WORKERS`, it reads `data/intake/framework.yml`
 and emits `FRAMEWORK_GUIDED`. The evidence type was removed in v0.7.5
 precisely because nothing emitted it, and v0.8.0 brought the code back
@@ -73,8 +73,8 @@ the framework file is absent, so an unconfigured project is unchanged.
 
 The semantic worker used to auto-load any GGUF on disk, so the same
 command gave 23 MATCH in 4 s on one machine and 143 MATCH in ~5 min on
-another. It is now opt-in: `--with-llm`, or `SILOS_LLM_ENABLED=1`,
-with `SILOS_LLM_DISABLED=1` as a kill switch that wins. Default off —
+another. It is now opt-in: `--with-llm`, or `MESH_LLM_ENABLED=1`,
+with `MESH_LLM_DISABLED=1` as a kill switch that wins. Default off —
 silence is not consent.
 
 **Corrected 2026-10-11 — the paragraph that used to sit here was stale
@@ -82,7 +82,7 @@ and false.** It claimed `weave.json`'s evidence order still varied with
 the thread pool (`as_completed()` yielding in completion order). That
 was the v0.8.22 defect, and it is fixed: the emission order is now
 submission order, not completion order. Measured directly by running
-`silos verify` twice, under `PYTHONHASHSEED=1` and `=2`, and hashing
+`mesh_silos verify` twice, under `PYTHONHASHSEED=1` and `=2`, and hashing
 every artefact: **11 of 12 are byte-identical, `weave.json` included.**
 The twelfth, `audit.jsonl`, differs by design — it carries a wall-clock
 `ts`, an ephemeral Ed25519 public key and the `prev` chain derived from
@@ -106,7 +106,7 @@ MATCHes from 143 to 49.
 
 ### Inference logging (§2.8) — shipped in v0.7.6
 
-`silos_mesh/slm/inference_log.py` records each inference append-only,
+`mesh_silos/slm/inference_log.py` records each inference append-only,
 hash-chained and Ed25519-signed, reusing `SignedAuditLog` rather than
 inventing a second trail format. Per entry: input hash, prompt,
 output, the real GGUF path and its SHA-256, verdict, confidence,
@@ -145,11 +145,11 @@ with `diagnostics()["model_path"]`.
 
 Still not implemented, and no longer claimed. The generated compliance
 documents previously *asserted* both; the correction landed in
-`silos_mesh/compliance/generators.py` (`NOT_IMPLEMENTED`), which now states
-plainly that nothing in SILOS encrypts silo payloads, caches or emitted
+`mesh_silos/compliance/generators.py` (`NOT_IMPLEMENTED`), which now states
+plainly that nothing in MESH_SILOS encrypts silo payloads, caches or emitted
 artefacts, and that erasure means deleting the artefact directory — no
 shredding, no key destruction. Until it ships, encryption at rest comes
-from the Controller's volume or full-disk encryption, outside SILOS.
+from the Controller's volume or full-disk encryption, outside MESH_SILOS.
 
 ### Cloud connectors verified against fakes — superseded by v0.8.34
 
@@ -174,9 +174,9 @@ name — and the SQLite connector **refused it**:
     table name 'Order Details'; must be alphanumeric/_
 
 **Resolved for the SQLite connector in v0.8.41.**
-`silos_mesh/connectors/sqlite_connector.py` no longer carries a
+`mesh_silos/connectors/sqlite_connector.py` no longer carries a
 reject-list (`_validate_identifier`); it **quotes** every interpolated
-identifier through `silos_mesh/fabric/identifiers.py::quote_identifier`,
+identifier through `mesh_silos/fabric/identifiers.py::quote_identifier`,
 the canonical helper the route exporters already used for the same
 reason. A name with a space is now read; a name carrying `"` or a
 `; DROP TABLE` payload becomes one inert identifier. Only a name no
@@ -196,13 +196,13 @@ the hostile table is read — rather than the reject-list mechanism) and in
 **Still open, and the same fix applies.** One more copy of the
 reject-and-skip pattern remains:
 
-* `silos_mesh/connectors/sqlalchemy_connector.py::_is_safe_ident` —
+* `mesh_silos/connectors/sqlalchemy_connector.py::_is_safe_ident` —
 **resolved in v0.8.42**: the connector now quotes through its own
 dialect's `conn.dialect.identifier_preparer.quote(name)`, which knows
 MySQL's backticks and MSSQL's brackets. The `_is_safe_ident` reject-list is
 gone; a hostile name is read and counted instead of skipped, pinned in
 `tests/unit/test_sqlalchemy_connector.py`.
-* `silos_mesh/connectors/cloud.py::_safe` refuses in Snowflake/BigQuery/
+* `mesh_silos/connectors/cloud.py::_safe` refuses in Snowflake/BigQuery/
 Databricks `_columns_of`/`_count_of`. Quoting there is per-dialect
 (Snowflake double-quote, BigQuery and Databricks backtick with their own
 escape rule) and **cannot be verified in this air-gapped host** — no
@@ -212,7 +212,7 @@ connectors keep their pre-v0.8.41 behaviour.
 
 ### Installing `[cloud]` is very heavy — measured
 
-`pip install silos-mesh[cloud]` (Snowflake + BigQuery + Databricks) did not
+`pip install mesh-silos[cloud]` (Snowflake + BigQuery + Databricks) did not
 finish within **30 minutes** on this host: the three drivers pull in
 `google-cloud-*`, `grpcio` and their transitive closure. This is why
 `[all]` — which includes them — is the heavy extra, and why a plugin audit
@@ -242,7 +242,7 @@ time is the signature itself, which is inherent.
 * The rate limiter and the logout denylist live in process memory; a
   multi-worker deployment needs shared state for both.
 * The API secret defaults to a random per-process value, so every
-  restart invalidates every token. Set `SILOS_API_SECRET`. Since
+  restart invalidates every token. Set `MESH_API_SECRET`. Since
   v0.8.39 the first secret resolution logs a one-time WARNING when this
   is the case (and `/healthz/deep` reports it as
   `checks.auth.secret_pinned`), so the condition is no longer silent —
@@ -254,21 +254,21 @@ time is the signature itself, which is inherent.
 ### The Art. 9 / payroll guard is a property of a *run*, not of the type
 
 `CandidatePair.promotion` is still an evidence rule. The column-level
-guard lives in `silos_mesh/matching/orchestrator.py` and attaches evidence
-during `weave()`, so a pair SILOS produced cannot carry Art. 9 or
+guard lives in `mesh_silos/matching/orchestrator.py` and attaches evidence
+during `weave()`, so a pair MESH_SILOS produced cannot carry Art. 9 or
 payroll columns into a promoted set — measured: zero of 191 pairs
 touching six protected columns promoted.
 
 What is **not** true is that the control is enforced by the type. A
 `CandidatePair` constructed outside `weave()` — by a third party, or by
 `EvidenceGraph.from_json_file` rehydrating a `weave.json` written by an
-older SILOS — carries none of that evidence, promotes on its own, and
+older MESH_SILOS — carries none of that evidence, promotes on its own, and
 `promoted_pairs()` keeps it. Nothing downstream re-checks the column
 class.
 
 That is the right boundary for what this product is: the control holds
-for the runs SILOS performs, which is what the compliance documents
-describe. It is stated here and in `silos_mesh/cli.py:promoted_pairs` so it is
+for the runs MESH_SILOS performs, which is what the compliance documents
+describe. It is stated here and in `mesh_silos/cli.py:promoted_pairs` so it is
 a decision on the record rather than a surprise. Closing it properly
 means moving the column class onto `ColumnRef`, so the promotion rule
 cannot be evaluated without it — a larger change than a filter.
@@ -283,7 +283,7 @@ values.
 
 The twelfth, `audit.jsonl`, **cannot** be byte-reproducible and should
 not be. It carries a wall-clock `ts`, an ephemeral Ed25519 `pub` key
-(absent `$SILOS_AUDIT_PRIVATE_KEY_PEM`), and the `prev` chain derived
+(absent `$MESH_AUDIT_PRIVATE_KEY_PEM`), and the `prev` chain derived
 from both, so every signature differs. What *is* reproducible is its
 content: two runs produce 28 entries with **identical `kind` and
 `payload`, in the identical order**. A signature that did not vary
@@ -298,7 +298,7 @@ their Jensen-Shannon divergence over a `set` of strings, and CPython
 randomises `str.__hash__` per process, so the summation order varied and
 float addition is not associative. `vocab` is now `sorted(...)`, which
 makes the result bit-identical rather than merely close; the serialised
-float rounding in `silos_mesh/core.py` remains as a second line of defence.
+float rounding in `mesh_silos/core.py` remains as a second line of defence.
 
 ### Verification still owed
 
@@ -339,7 +339,7 @@ float rounding in `silos_mesh/core.py` remains as a second line of defence.
 >   conveniences, each with a header that says so; the product has no
 >   container dependency to remove.
 > * **GPG release signing verified (v0.8.52).** `tools/sign_release.py` was
->   driven end to end on real `silos_mesh verify` artefacts with a
+>   driven end to end on real `mesh_silos verify` artefacts with a
 >   throwaway key in a temporary keyring: detached sign, `gpg --verify` →
 >   Good signature (exit 0), manifest-vs-artefact hashes all match, and a
 >   tampered manifest → BAD signature (exit 1). `gpg` needed no install —
@@ -349,7 +349,7 @@ float rounding in `silos_mesh/core.py` remains as a second line of defence.
 >   `backend/csp_hashes.json` regenerated, CSP green on 10 routes. The same
 >   run exposed a host fact worth recording: this machine's `%TEMP%` is
 >   cleaned aggressively, which deleted the gate's venv mid-run. The gate
->   now honours `SILOS_VERIFY_WORKDIR` to pin its scratch dir.
+>   now honours `MESH_VERIFY_WORKDIR` to pin its scratch dir.
 > * **Concurrency proved, not assumed (v0.8.54).**
 >   `tests/unit/test_concurrency_limits.py` races 32 threads on a barrier
 >   through the rate limiter and the revocation denylist - both in-memory,
@@ -372,7 +372,7 @@ float rounding in `silos_mesh/core.py` remains as a second line of defence.
 >   `setup.sh`, the documented install path, installed only `pyarrow
 >   pyyaml`; the core needs fastapi/uvicorn/starlette/pydantic,
 >   cryptography, argon2-cffi, SQLAlchemy and openpyxl too, so following the
->   bootstrap produced an install that failed at `silos verify`. Both now
+>   bootstrap produced an install that failed at `mesh_silos verify`. Both now
 >   `pip install .` and prove it with air-gap + verify.
 >
 > Still owed, unchanged: the Parquet round-trip `PermissionError` (the
@@ -408,7 +408,7 @@ float rounding in `silos_mesh/core.py` remains as a second line of defence.
     Dockerfile bug).
   * The build previously shipped an **API-only image without complaining**
     when the host had not run `scripts/build_ui.py`, because
-    `frontend/out/` is gitignored and `COPY silos_mesh/ ./silos_mesh/` therefore
+    `frontend/out/` is gitignored and `COPY mesh_silos/ ./mesh_silos/` therefore
     brought nothing. The silent-failure case `test_ui_packaging.py` was
     written for. `Dockerfile` now runs `python scripts/build_ui.py
     --check` between the COPY and the install; proven red without the
@@ -426,14 +426,14 @@ float rounding in `silos_mesh/core.py` remains as a second line of defence.
   of the endpoint, not a rate-limit assertion. The same interpreter then
   passed four consecutive full-suite runs (1322 passed each), one of
   them deliberately run while `tools/_verify_outdir_pinning.py` was
-  executing `silos_mesh verify` in parallel, because concurrency with another
+  executing `mesh_silos verify` in parallel, because concurrency with another
   repo-touching process was the obvious suspect and it did not reproduce
   under exactly that pressure.
 
   It has been observed once and not explained. Since then that
   interpreter has passed **five** full-suite runs (1322 passed each),
   one of them deliberately run while `tools/_verify_outdir_pinning.py`
-  was executing `silos_mesh verify` in parallel — concurrency with another
+  was executing `mesh_silos verify` in parallel — concurrency with another
   repo-touching process was the obvious suspect and it did not reproduce
   under exactly that pressure — and the last of them a full four-
   interpreter sweep in which all four reported PASS, run by the same
@@ -622,7 +622,7 @@ float rounding in `silos_mesh/core.py` remains as a second line of defence.
 * **The local mirror verified "okay" for two days and could not be
   cloned.** `git bundle verify` answered *is okay* after every
   regeneration -- the bundle was intact every time -- and a plain
-  `git clone SILOS-v0.8.38.bundle silos` warned "remote HEAD refers
+  `git clone MESH_SILOS-v0.8.38.bundle silos` warned "remote HEAD refers
   to nonexistent ref, unable to checkout", leaving an empty branch
   with no files. The bundle was created as `git bundle create <file>
   main`, which stores `refs/heads/main` and no HEAD: integrity holds,
@@ -633,9 +633,9 @@ float rounding in `silos_mesh/core.py` remains as a second line of defence.
   Now created with `--all`, and verified the way a stranger would use
   it rather than by running the verifier again:
 
-      git clone SILOS-v0.8.38.bundle silos
+      git clone MESH_SILOS-v0.8.38.bundle silos
       -> HEAD 13d20b4, 369 files
-      -> python -c "import silos_mesh; print(silos_mesh.__version__)"  ->  0.8.38
+      -> python -c "import mesh_silos; print(mesh_silos.__version__)"  ->  0.8.38
 
   This is the packaging failure this repository already found once,
   in another shape -- the wheel carried three UI exports at once and
@@ -649,7 +649,7 @@ float rounding in `silos_mesh/core.py` remains as a second line of defence.
   name and version match `pyproject.toml`, which is what fixed the
   pre-rename wheel being analysed. It does not and cannot check that
   the wheel is *current*: `out/dist` held nine wheels, and after a
-  later `next build` + `stage()` the selected `silos_mesh-0.8.38` was
+  later `next build` + `stage()` the selected `mesh_silos-0.8.38` was
   still the one built before that export.
 
   Caught only by `out/_check_wheel_ui_matches_staged.py`, which
@@ -678,7 +678,7 @@ float rounding in `silos_mesh/core.py` remains as a second line of defence.
   interpreter rather than the `build` frontend, which is not installed
   here.
 
-  The extracted contents import and report `silos_mesh 0.8.17` on Python
+  The extracted contents import and report `mesh_silos 0.8.17` on Python
   3.11.15, 3.12.13 and the project `.venv` — with **stub modules**
   standing in for the third-party dependencies, because pip cannot
   resolve them without network. So this proves the packaging decisions
@@ -697,17 +697,17 @@ is installed into an environment that shares nothing with the repo
 is confirmed unreachable from it, and then the *console script* is
 driven through the whole flow:
 
-    silos_mesh --version            -> silos 0.8.29
-    silos_mesh fixtures             -> 6 silos built
-    silos_mesh inspect <uri>        -> exit 0
-    silos_mesh check-air-gap        -> refused the network call
-    silos_mesh init / silo add      -> project created, 1 asset
-    silos_mesh weave                -> exit 0
-    silos_mesh export --emit all    -> sql, dbt, cypher written
-    silos_mesh verify               -> OK - 23 MATCH pair(s), 10 artefact(s) + sha256
+    mesh_silos --version            -> silos 0.8.29
+    mesh_silos fixtures             -> 6 silos built
+    mesh_silos inspect <uri>        -> exit 0
+    mesh_silos check-air-gap        -> refused the network call
+    mesh_silos init / silo add      -> project created, 1 asset
+    mesh_silos weave                -> exit 0
+    mesh_silos export --emit all    -> sql, dbt, cypher written
+    mesh_silos verify               -> OK - 23 MATCH pair(s), 10 artefact(s) + sha256
 
 and the web UI is present in the installed package — 112 files, an 11 KB
-`index.html`, and `silos_mesh.launcher._resolve_static_dir()` resolving to it.
+`index.html`, and `mesh_silos.launcher._resolve_static_dir()` resolving to it.
 That last point is the one that matters: without the staging step a
 `pip install` produces an API-only product, and that is not something a
 listing in the wheel can tell you.
@@ -760,7 +760,7 @@ a confident, wrong answer.
   server; and the drivers' *reads* are untested, only their wiring.
 
   Installing `snowflake-connector-python` beside pyarrow 25.0.1 emits the
-  driver's own warning (`pyarrow<24` required). Not a silos bug and not
+  driver's own warning (`pyarrow<24` required). Not a MESH_SILOS bug and not
   fatal, but an operator installing `all` on Python 3.14 will see it.
 * **`LICENSE` carried the full EUPL-1.2 text.** Resolved in v0.8.26. It
   was a 552-byte notice linking to joinup.ec.europa.eu, and EUPL-1.2
@@ -772,7 +772,7 @@ a confident, wrong answer.
   so a reader can verify it, with the project's own notice and the
   "not certified without an external auditor" statement kept at the end.
 * The master prompt mandates Mistral-7B (SLM-1) and DeepSeek-R1
-  (SLM-2). SILOS ships with a 1.7B EuroLLM instead, on the grounds
+  (SLM-2). MESH_SILOS ships with a 1.7B EuroLLM instead, on the grounds
   that the mandated models are heavier than a laptop-class,
   EU-hosted deployment. That is a deliberate deviation, not a
   fulfilment, and should be decided explicitly before any

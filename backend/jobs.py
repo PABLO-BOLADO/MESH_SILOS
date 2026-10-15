@@ -25,9 +25,9 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from typing import Optional
 
-from silos_mesh.connectors import open_silo
-from silos_mesh.matching import weave
-from silos_mesh.outputs import write_candidates_json
+from mesh_silos.connectors import open_silo
+from mesh_silos.matching import weave
+from mesh_silos.outputs import write_candidates_json
 
 from .errors import E008_ALREADY_RUNNING, make_error
 from .state import JobRecord, StateManager
@@ -87,7 +87,7 @@ class JobQueue:
         if not silos:
             job.status = "failed"
             job.finished_at = time.time()
-            job.error_code = "SILOS_E104"
+            job.error_code = "MESH_E104"
             job.error_message = "No silos registered."
             return
 
@@ -98,7 +98,7 @@ class JobQueue:
             connectors = [open_silo(s["uri"], name=s["name"]) for s in silos]
         except Exception as e:
             job.status = "failed"
-            job.error_code = "SILOS_E001"
+            job.error_code = "MESH_E001"
             job.error_message = f"Connector URI invalid: {e}"
             job.finished_at = time.time()
             return
@@ -106,7 +106,7 @@ class JobQueue:
             graph = weave(connectors)
         except Exception as e:
             job.status = "failed"
-            job.error_code = "SILOS_E103"
+            job.error_code = "MESH_E103"
             job.error_message = f"Worker crashed: {e}"
             job.finished_at = time.time()
             return

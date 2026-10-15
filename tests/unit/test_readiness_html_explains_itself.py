@@ -4,8 +4,8 @@
 
 Two commands, one ``weave.json``::
 
-    silos_mesh verify -> compliance_readiness.html reports RGPD 100.0%
-    silos_mesh export -> compliance_readiness.html reports RGPD 60.0%
+    mesh_silos verify -> compliance_readiness.html reports RGPD 100.0%
+    mesh_silos export -> compliance_readiness.html reports RGPD 60.0%
 
 The same underlying data, two numbers, and nothing in the artefact saying
 why. A reader comparing the two outputs cannot tell which is right, so the
@@ -39,9 +39,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from silos_mesh.compliance.readiness import assess
-from silos_mesh.core import CandidatePair, ColumnRef, Evidence, EvidenceType
-from silos_mesh.outputs.real_artefacts import write_compliance_readiness_html
+from mesh_silos.compliance.readiness import assess
+from mesh_silos.core import CandidatePair, ColumnRef, Evidence, EvidenceType
+from mesh_silos.outputs.real_artefacts import write_compliance_readiness_html
 
 
 def _pair(*types: EvidenceType) -> CandidatePair:
@@ -53,7 +53,7 @@ def _pair(*types: EvidenceType) -> CandidatePair:
 
 
 def _verify_like() -> dict:
-    """The readiness dict ``silos verify`` produces on a real run."""
+    """The readiness dict ``mesh_silos verify`` produces on a real run."""
     return assess(
         [_pair(EvidenceType.VALUE_OVERLAP), _pair(EvidenceType.IDENTIFIER)],
         pii_flags=3,
@@ -65,7 +65,7 @@ def _verify_like() -> dict:
 
 
 def _export_like() -> dict:
-    """The readiness dict ``silos export`` produces from a weave.json.
+    """The readiness dict ``mesh_silos export`` produces from a weave.json.
 
     Same fixture, no signatures and no signed log in the serialised graph:
     exactly the asymmetry that made the two artefacts disagree.
@@ -82,7 +82,7 @@ def _export_like() -> dict:
         "Computed from weave.json only. Column-level PII flags and the "
         "signed audit chain are not present in the serialised graph, so "
         "the RGPD PII and ENS integrity controls are reported as unmet "
-        "rather than assumed. Run `silos verify` for the full assessment."
+        "rather than assumed. Run `mesh_silos verify` for the full assessment."
     )
     return data
 
@@ -159,7 +159,7 @@ class TestTheTwoCommandsDifferenceIsExplainedInThePage(unittest.TestCase):
         """``_readiness_for_pairs`` writes this note; the writer dropped it."""
         html = _render(_export_like())
         self.assertIn("Computed from weave.json only", html)
-        self.assertIn("silos verify", html)
+        self.assertIn("mesh_silos verify", html)
 
     def test_both_artefacts_carry_the_pii_flags_asymmetry(self):
         """0 flags means 'none found' in verify and 'not read' in export."""

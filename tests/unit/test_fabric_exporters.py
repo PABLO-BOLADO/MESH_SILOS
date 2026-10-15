@@ -3,14 +3,14 @@
 This file was rebuilt from scratch after the previous copy was lost to a
 binary corruption (29884 bytes of high-entropy data that is not Python at
 all and could not be recovered). It therefore asserts only what the
-generators in :mod:`silos_mesh.fabric` actually do, read off the code rather
+generators in :mod:`mesh_silos.fabric` actually do, read off the code rather
 than off an intention:
 
-* ``silos_mesh/fabric/routes_to_powerbi.py`` — TMDL folder + TMSL ``model.bim``
-* ``silos_mesh/fabric/routes_to_tableau.py`` — ``.twb`` XML workbook + manifest
-* ``silos_mesh/fabric/routes_to_looker.py`` — LookML project + manifest
-* ``silos_mesh/fabric/routes_to_openmetadata.py`` — ingest config + v1 entities
-* ``silos_mesh/fabric/routes_to_data_quality.py`` — GE suites + SodaCL checks
+* ``mesh_silos/fabric/routes_to_powerbi.py`` — TMDL folder + TMSL ``model.bim``
+* ``mesh_silos/fabric/routes_to_tableau.py`` — ``.twb`` XML workbook + manifest
+* ``mesh_silos/fabric/routes_to_looker.py`` — LookML project + manifest
+* ``mesh_silos/fabric/routes_to_openmetadata.py`` — ingest config + v1 entities
+* ``mesh_silos/fabric/routes_to_data_quality.py`` — GE suites + SodaCL checks
 
 The bar every exporter has to clear here is: *write an artefact from a
 real crosswalk, and have it parse*. Parsing is the floor, not the goal —
@@ -27,9 +27,9 @@ from pathlib import Path
 import pytest
 import yaml
 
-from silos_mesh.core import CandidatePair, ColumnRef, Evidence, EvidenceType
-from silos_mesh.fabric._crosswalk import build_crosswalk
-from silos_mesh.fabric.registry import EXPORTERS, get_exporter, run_exporter, run_exporter_all
+from mesh_silos.core import CandidatePair, ColumnRef, Evidence, EvidenceType
+from mesh_silos.fabric._crosswalk import build_crosswalk
+from mesh_silos.fabric.registry import EXPORTERS, get_exporter, run_exporter, run_exporter_all
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -150,9 +150,9 @@ def test_powerbi_bim_is_valid_json_with_tmsl_keys(tmp_path):
     assert model["tables"] and model["relationships"]
 
     names = {t["name"] for t in model["tables"]}
-    assert "SilosCrosswalk" in names
+    assert "MeshSilosCrosswalk" in names
     # One Dim_<relation> table per (silo, asset) the crosswalk touched.
-    assert names == {"SilosCrosswalk"} | {
+    assert names == {"MeshSilosCrosswalk"} | {
         f"Dim_{r.name}" for r in _crosswalk().relations
     }
     for table in model["tables"]:
@@ -230,8 +230,8 @@ def test_tableau_workbook_is_well_formed_xml_with_expected_nodes(tmp_path):
 def test_tableau_manifest_json_is_parseable_and_reports_scope(tmp_path):
     out = get_exporter("tableau").load()(_pairs(), tmp_path)
     manifest = json.loads(out["manifest"].read_text(encoding="utf-8"))
-    assert manifest["generator"] == "silos_mesh.fabric.routes_to_tableau"
-    assert manifest["workbook"] == "silos_crosswalk.twb"
+    assert manifest["generator"] == "mesh_silos.fabric.routes_to_tableau"
+    assert manifest["workbook"] == "mesh_silos_crosswalk.twb"
     assert manifest["relations"] == len(_crosswalk().relations) + 1
     # 'joins' + 'self_pairs_skipped' partitions the crosswalk's *pairs*
     # (routes_to_tableau.py:332), not the join relations in the workbook.
@@ -347,7 +347,7 @@ def test_looker_every_lkml_declares_a_lookml_root_object(tmp_path):
 def test_looker_manifest_json_is_parseable(tmp_path):
     out = get_exporter("looker").load()(_pairs(), tmp_path)
     manifest = json.loads(out["manifest.json"].read_text(encoding="utf-8"))
-    assert manifest["generator"] == "silos_mesh.fabric.routes_to_looker"
+    assert manifest["generator"] == "mesh_silos.fabric.routes_to_looker"
     assert manifest["dialect"] == "snowflake"
     assert manifest["files"]
     assert manifest["crosswalk"]["pairs"] > 0
@@ -574,7 +574,7 @@ def test_soda_hostile_name_does_not_break_yaml_or_inject_a_block(tmp_path):
     # The crosswalk block is always emitted, plus one per silo. The
     # newline and quote in the hostile name must not have minted an extra
     # block nor broken the document -- yaml.safe_load is the proof.
-    assert blocks == ["checks for silos_crosswalk", "checks for evil",
+    assert blocks == ["checks for mesh_silos_crosswalk", "checks for evil",
                       "checks for kyc_records"]
     assert not any("\n" in k for k in doc)
     # The hostile column survives only as a properly quoted scalar or key:
@@ -617,7 +617,7 @@ def test_run_exporter_reports_failure_without_raising(tmp_path):
 
     good = get_exporter("soda")
     broken = dataclasses.replace(good, attr="write_soda_but_renamed_upstream")
-    import silos_mesh.fabric.registry as reg
+    import mesh_silos.fabric.registry as reg
 
     original = reg.EXPORTERS
     reg.EXPORTERS = tuple(broken if s.name == "soda" else s for s in original)

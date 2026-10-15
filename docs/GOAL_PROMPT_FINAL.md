@@ -1,9 +1,9 @@
-# Goal prompt — SILOS, autonomous finalisation
+# Goal prompt — MESH_SILOS, autonomous finalisation
 
 > **Historical snapshot (version 0.8.38, 2026).** Kept as the record of a
 > one-off "finalise" brief; **not** a description of the tree today. The repo
-> has since been renamed to `PABLO-BOLADO/SILOS_MESH` and is at 0.8.57+. Several
-> items below are now closed — notably **`silos_mesh uninstall` exists** (see
+> has since been renamed to `PABLO-BOLADO/MESH_SILOS` and is at 0.8.57+. Several
+> items below are now closed — notably **`mesh_silos uninstall` exists** (see
 > point 4 and the README *Uninstall* section) and the repository URL is the
 > renamed one. Read it as history, not as current state.
 
@@ -12,21 +12,21 @@ compactación de contexto: lleva dentro el estado actual, de modo que un
 agente en una sesión nueva pueda reconstruirlo sin haber vivido la
 conversación. Pégalo como objetivo en una sesión nueva de MiniMax Code.
 
-Rama `main`. Distribución `silos-mesh`. Versión `0.8.38`. Remoto
-`https://github.com/PABLO-BOLADO/SILOS_MESH.git` (entonces `SILOS`; el repositorio
+Rama `main`. Distribución `mesh-silos`. Versión `0.8.38`. Remoto
+`https://github.com/PABLO-BOLADO/MESH_SILOS.git` (entonces `MESH_SILOS`; el repositorio
 fue renombrado después).
 
 ---
 
 ## Objetivo
 
-Dejar SILOS en un estado que pueda publicarse en
-`github.com/PABLO-BOLADO/SILOS` y presentarse en LinkedIn sin que nada falle
+Dejar MESH_SILOS en un estado que pueda publicarse en
+`github.com/PABLO-BOLADO/MESH_SILOS` y presentarse en LinkedIn sin que nada falle
 a la vista de nadie. Concretamente, cerrar estos puntos, que a fecha de
 hoy **no existen o no están hechos**:
 
 1. **Apollo.** No hay ninguna referencia a Apollo en el repositorio
-   (`grep -ri apollo` sobre `silos_mesh/` y `backend/` → 0). Definir qué es
+   (`grep -ri apollo` sobre `mesh_silos/` y `backend/` → 0). Definir qué es
    Apollo en este proyecto, implementarlo, y que sea una pieza del
    producto y no una nota en un TODO.
 2. **Crawler / descubrimiento de tablas.** No existe nada que enumere las
@@ -45,7 +45,7 @@ hoy **no existen o no están hechos**:
    nada.
 5. **End-to-end con datos que no son los del proyecto.** Todo lo
    verificado hasta ahora usa el fixture sintético que genera el propio
-   SILOS. Falta el ejercicio completo contra esquemas de bases de datos
+   MESH_SILOS. Falta el ejercicio completo contra esquemas de bases de datos
    reales, descargados de fuentes públicas, desde la instalación hasta
    el apagado.
 6. **Documentación para público.** La documentación es técnicamente
@@ -68,9 +68,9 @@ están en `out/` y `tools/`.
   previo, y la captura de stdout por tubería— y **sin causa
   establecida**.
 - **Linux**: 1309 tests verdes, 0 fallos, ejecutados dentro de la imagen
-  `silos_mesh:local` (953 MB). `GET /` devuelve 200 con la UI montada y
+  `mesh_silos:local` (953 MB). `GET /` devuelve 200 con la UI montada y
   `/version` devuelve `outbound_network_blocked: true`.
-- **Wheel**: `silos_mesh-0.8.38`, 223 entradas, 112 ficheros de UI,
+- **Wheel**: `mesh_silos-0.8.38`, 223 entradas, 112 ficheros de UI,
   **0 fugas**, MATCH exacto con la exportación stageada, y
   `FRESH_INSTALL_OK` con siete comandos exit 0.
 - **`ruff check .`** limpio.
@@ -159,7 +159,7 @@ protege nada.
   Escribe los scripts en ficheros; las comillas y las tuberías inline se
   rompen. Cada mensaje de commit va en un fichero, no inline.
 - **No hagas push** salvo que el usuario lo pida explícitamente. Hasta
-  entonces, mirror local en `C:\Users\josep\Desktop\SILOS-v0.8.38.bundle`
+  entonces, mirror local en `C:\Users\josep\Desktop\MESH_SILOS-v0.8.38.bundle`
   y árbol limpio. El mirror se crea con `git bundle create <f> --all`
   y **se comprueba clonando e importando desde el clon**, no solo con
   `git bundle verify`.
@@ -174,13 +174,13 @@ siempre que los ficheros no se solapen.
 ### FASE 1 — Cerrar los huecos que pueden colgar la demostración
 
 1. **Instalación autónoma en un solo paquete.** Hoy `pip install
-   silos-mesh[all]` trae el runtime, pero el LLM opcional y el OCR
+   mesh-silos[all]` trae el runtime, pero el LLM opcional y el OCR
    necesitan herramientas del sistema. Definir el conjunto mínimo
    autocontenido y comprobarlo en una máquina limpia, o declararlo con
    esas palabras en el README. **Criterio**: un `pip install` + una
    invocación, en un venv vacío, produce un producto funcional, o el
    README dice exactamente qué falta y por qué.
-2. **`silos_mesh uninstall`.** Borra lo que el producto creó y nada más. Con
+2. **`mesh_silos uninstall`.** Borra lo que el producto creó y nada más. Con
    lista de lo que toca y `--dry-run`. **Criterio**: ejecutar el ciclo
    completo —instalar, usar, desinstalar— y comprobar con un inventario
    antes/después que no queda `out/`, `.silos/` ni `models/` salvo que
@@ -198,7 +198,7 @@ siempre que los ficheros no se solapen.
    mentioned en README y CHANGELOG.
 2. **Crawler de tablas.** Recorrer cada silo hasta el nivel de metadata
    y construir el catálogo automáticamente. **Criterio**: dado un silo
-   con 5 tablas unbekannt, `silos_mesh inspect` las lista todas con esquema y
+   con 5 tablas unbekannt, `mesh_silos inspect` las lista todas con esquema y
    tipos, y un test lo cubre con un almacén real en un contenedor.
 3. **Conectores que faltan.** S3, Athena, Trino, Delta Lake, ClickHouse,
    REST. Prioriza por lo que se pueda **verificar**: S3 con LocalStack y
@@ -243,5 +243,5 @@ siempre que los ficheros no se solapen.
   motivo, en `docs/LOOSE_ENDS.md`. Ya hay cinco entradas; mantenlas
   vivas en vez de dejar que envejezcan.
 - **No subas nada a PyPI** sin que el usuario lo pida. El nombre
-  `silos-mesh` está libre (404 en la API de PyPI, comprobado), pero
+  `mesh-silos` está libre (404 en la API de PyPI, comprobado), pero
   publicarlo es decisión suya.

@@ -1,6 +1,6 @@
 """The API secret must announce itself when it is not pinned.
 
-``backend.auth._secret()`` reads ``$SILOS_API_SECRET`` and, when it is
+``backend.auth._secret()`` reads ``$MESH_API_SECRET`` and, when it is
 unset, mints a random secret for the lifetime of the process. That is
 fine for a quick local run and wrong for anything that outlives it: every
 token dies on the next restart, and a second worker process rejects the
@@ -34,15 +34,15 @@ _RESOLVE = "import backend.auth as a\nprint(a._secret().hex()[:8])\n"
 #: Resolve it several times, to prove the warning is not per call.
 _RESOLVE_THRICE = "import backend.auth as a\nfor _ in range(3):\n    a._secret()\n"
 
-_MARKER = "SILOS_API_SECRET is unset"
+_MARKER = "MESH_API_SECRET is unset"
 
 
 def _run(snippet: str, *, secret: str | None) -> subprocess.CompletedProcess:
     env = dict(os.environ)
     env["PYTHONPATH"] = str(REPO)
-    env.pop("SILOS_API_SECRET", None)  # ignore whatever the suite pinned
+    env.pop("MESH_API_SECRET", None)  # ignore whatever the suite pinned
     if secret is not None:
-        env["SILOS_API_SECRET"] = secret
+        env["MESH_API_SECRET"] = secret
     return subprocess.run(
         [sys.executable, "-c", snippet],
         capture_output=True,

@@ -30,14 +30,14 @@ REPO = Path(__file__).resolve().parents[2]
 # Deterministic, isolated, and — importantly — the air-gap guard stays
 # OFF for the rest of the suite (these tests opt back in explicitly where
 # they need it, and restore the socket module afterwards).
-os.environ.setdefault("SILOS_CSRF_DISABLE", "1")
-os.environ.setdefault("SILOS_LLM_DISABLED", "1")
-os.environ.setdefault("SILOS_OUT_DIR", str(REPO / "out" / "_integration_api"))
-os.environ.setdefault("SILOS_BOOTSTRAP_USER", "f7-auditor")
-os.environ.setdefault("SILOS_BOOTSTRAP_PASSWORD", "f7-auditor-password-4d2")
-os.environ.setdefault("SILOS_API_SECRET", "f7-secret-not-for-production")
-os.environ.setdefault("SILOS_AUTH_DB", str(REPO / "out" / "_integration_api" / "auth.sqlite"))
-os.environ.setdefault("SILOS_DATA_ROOT", str(Path(tempfile.gettempdir()).resolve()))
+os.environ.setdefault("MESH_CSRF_DISABLE", "1")
+os.environ.setdefault("MESH_LLM_DISABLED", "1")
+os.environ.setdefault("MESH_OUT_DIR", str(REPO / "out" / "_integration_api"))
+os.environ.setdefault("MESH_BOOTSTRAP_USER", "f7-auditor")
+os.environ.setdefault("MESH_BOOTSTRAP_PASSWORD", "f7-auditor-password-4d2")
+os.environ.setdefault("MESH_API_SECRET", "f7-secret-not-for-production")
+os.environ.setdefault("MESH_AUTH_DB", str(REPO / "out" / "_integration_api" / "auth.sqlite"))
+os.environ.setdefault("MESH_DATA_ROOT", str(Path(tempfile.gettempdir()).resolve()))
 
 pytest.importorskip("fastapi", reason="fastapi not installed")
 pytest.importorskip("httpx", reason="httpx not installed")
@@ -45,19 +45,19 @@ pytest.importorskip("httpx", reason="httpx not installed")
 from fastapi.testclient import TestClient  # noqa: E402
 
 import backend.app as app_mod  # noqa: E402
-from silos_mesh.security import air_gap  # noqa: E402
+from mesh_silos.security import air_gap  # noqa: E402
 
 _MANAGED_ENV = (
-    "SILOS_CSRF_DISABLE",
-    "SILOS_LLM_DISABLED",
-    "SILOS_OUT_DIR",
-    "SILOS_BOOTSTRAP_USER",
-    "SILOS_BOOTSTRAP_PASSWORD",
-    "SILOS_API_SECRET",
-    "SILOS_AUTH_DB",
-    "SILOS_DATA_ROOT",
-    "SILOS_ALLOW_NETWORK",
-    "SILOS_ALLOW_DNS_NAMES",
+    "MESH_CSRF_DISABLE",
+    "MESH_LLM_DISABLED",
+    "MESH_OUT_DIR",
+    "MESH_BOOTSTRAP_USER",
+    "MESH_BOOTSTRAP_PASSWORD",
+    "MESH_API_SECRET",
+    "MESH_AUTH_DB",
+    "MESH_DATA_ROOT",
+    "MESH_ALLOW_NETWORK",
+    "MESH_ALLOW_DNS_NAMES",
 )
 
 
@@ -79,8 +79,8 @@ def client() -> TestClient:
         # the business endpoints, and this module must keep working on
         # either side of that move.
         r = c.post(route_path_any("auth_token", "/api/auth/token"), json={
-            "username": os.environ["SILOS_BOOTSTRAP_USER"],
-            "password": os.environ["SILOS_BOOTSTRAP_PASSWORD"],
+            "username": os.environ["MESH_BOOTSTRAP_USER"],
+            "password": os.environ["MESH_BOOTSTRAP_PASSWORD"],
         })
         assert r.status_code == 200, f"login failed: {r.status_code} {r.text}"
         c.headers.update({"Authorization": f"Bearer {r.json()['access_token']}"})
@@ -141,7 +141,7 @@ class TestOpenApiIsNotPublic:
     def test_nothing_shadows_the_removed_routes(self):
         """The 404 above must come from the route being absent.
 
-        v0.8.14: ``silos_mesh.launcher._mount_static`` appends a
+        v0.8.14: ``mesh_silos.launcher._mount_static`` appends a
         ``StaticFiles(html=True)`` catch-all at ``/`` to the *global* app.
         ``tests/unit/test_launcher.py`` mounts into a tempdir and deletes
         it without restoring the route table, so under some orderings
@@ -199,7 +199,7 @@ class TestVersionIsMinimal:
     def test_version_reports_the_guard_not_the_env_var(self, client):
         """With the hatch open the endpoint must not claim isolation."""
         body = TestClient(app_mod.app).get(route_path("version", "/version")).json()
-        if os.environ.get("SILOS_ALLOW_NETWORK") == "1":
+        if os.environ.get("MESH_ALLOW_NETWORK") == "1":
             assert body["outbound_network_blocked"] is False
         else:
             assert body["outbound_network_blocked"] == air_gap.air_gap_enforced()
@@ -221,8 +221,8 @@ class TestErrorsDoNotLeakTheFilesystem:
 
     def test_rejected_uri_does_not_reveal_the_data_root(self, client):
         roots = [str(Path(p).resolve()) for p in (
-            os.environ.get("SILOS_DATA_ROOTS", "").split(os.pathsep)
-            + [os.environ.get("SILOS_DATA_ROOT", "")]
+            os.environ.get("MESH_DATA_ROOTS", "").split(os.pathsep)
+            + [os.environ.get("MESH_DATA_ROOT", "")]
         ) if p.strip()]
         assert roots, "test needs a configured data root to prove it is not leaked"
         path = route_path_any("register_silo", "/api/silos")
@@ -237,7 +237,7 @@ class TestErrorsDoNotLeakTheFilesystem:
                 assert parts[parts.index("Users") + 1] not in r.text
 
     def test_redaction_helper_is_the_central_choke_point(self):
-        """Every SilosError body goes through it, not just the URI one."""
+        """Every MeshSilosError body goes through it, not just the URI one."""
         redacted = app_mod._redact_paths(
             "cannot open C:\\Users\\operator\\silos\\data\\bank.sqlite and /etc/shadow"
         )
@@ -272,7 +272,7 @@ class TestErrorsDoNotLeakTheFilesystem:
         assert "Traceback" not in r.text
         assert "RuntimeError" not in r.text
         assert "kaboom" not in r.text
-        assert r.json()["error"]["code"] == "SILOS_E500"
+        assert r.json()["error"]["code"] == "MESH_E500"
 
 
 # ---------------------------------------------------------------------------
@@ -286,12 +286,12 @@ class TestAirGapEndpointCanFail:
         assert r.status_code == 401
 
     def test_reports_the_open_escape_hatch(self, client):
-        """Tests run with SILOS_ALLOW_NETWORK=1 — say so, do not hide it."""
-        if os.environ.get("SILOS_ALLOW_NETWORK") != "1":
+        """Tests run with MESH_ALLOW_NETWORK=1 — say so, do not hide it."""
+        if os.environ.get("MESH_ALLOW_NETWORK") != "1":
             pytest.skip("hatch is closed in this process")
         body = client.get(route_path("air_gap", "/air-gap")).json()
         assert body["ok"] is False, "a process with the hatch open is not air-gapped"
-        assert body["escape_hatch"] == "SILOS_ALLOW_NETWORK=1"
+        assert body["escape_hatch"] == "MESH_ALLOW_NETWORK=1"
         assert body["escapees"], "an un-enforced guard must name what got through"
         assert {v["name"] for v in body["vectors"]} == {
             "create_connection", "socket.connect", "getaddrinfo", "socket.sendto",
@@ -307,8 +307,8 @@ class TestAirGapEndpointCanFail:
             "sendto": socket.socket.sendto,
             "sendmsg": getattr(socket.socket, "sendmsg", None),
         }
-        hatch = os.environ.get("SILOS_ALLOW_NETWORK")
-        os.environ.pop("SILOS_ALLOW_NETWORK", None)
+        hatch = os.environ.get("MESH_ALLOW_NETWORK")
+        os.environ.pop("MESH_ALLOW_NETWORK", None)
         air_gap.install_air_gap_guard(force=True)
         try:
             body = client.get(route_path("air_gap", "/air-gap")).json()
@@ -321,7 +321,7 @@ class TestAirGapEndpointCanFail:
             if saved["sendmsg"] is not None:
                 socket.socket.sendmsg = saved["sendmsg"]
             if hatch is not None:
-                os.environ["SILOS_ALLOW_NETWORK"] = hatch
+                os.environ["MESH_ALLOW_NETWORK"] = hatch
 
         assert body["ok"] is True, body
         assert body["escapees"] == []

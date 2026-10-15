@@ -1,4 +1,4 @@
-# silos — Anti-AI-slop rules
+# MESH_SILOS — Anti-AI-slop rules
 
 > These are binding for every PR. If you cannot satisfy them, the
 > PR is rejected. The master prompt §13 has the long version.
@@ -14,7 +14,7 @@
 4. **Every export ships with a verification command.**
 5. **Every SLM call site logs prompt + output + model version.**
 6. **Every command refuses payroll data unless opted in
-   explicitly** — implemented: `silos_mesh/core.py::EXCLUDED_PATTERNS`
+   explicitly** — implemented: `mesh_silos/core.py::EXCLUDED_PATTERNS`
    plus the `payroll_guard` worker, with `tests/unit/` covering the
    refusal. (This rule said "Sprint 2" for four releases after the
    feature shipped, which is exactly the drift rule 1 exists to stop.)

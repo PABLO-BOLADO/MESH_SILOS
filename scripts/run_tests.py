@@ -42,20 +42,29 @@ from pathlib import Path
 # (pyarrow / sqlite drivers may touch sockets internally). The CLI's
 # air-gap guard is re-applied in the dedicated test for it.
 #
-# v0.8.18: this used to set ``Silos_ALLOW_NETWORK``, which is the
-# misspelling the retired CLI guard read. The canonical guard never
-# saw it, so the line was a no-op that looked like it opened a hatch.
-# It is removed rather than corrected: setting the real
-# ``SILOS_ALLOW_NETWORK=1`` would disable the guard for the whole run
-# and ``tests/unit/test_air_gap.py`` asserts that it is installed.
-# Individual tests that need a socket already set it themselves.
-os.environ.pop("Silos_ALLOW_NETWORK", None)
+# v0.8.18: this used to set a misspelled variant of the hatch. The
+# canonical guard never read it, so the line was a no-op that looked like
+# it opened a hatch -- and a no-op that looks like an opt-out is worse than
+# no line at all.
+#
+# v0.8.62: the fix is a wildcard rather than a corrected spelling. Naming
+# the one retired spelling that happened to exist would guard this against
+# a memory; cancelling *every* `<something>_ALLOW_NETWORK` that is not the
+# canonical one guards it against the next spelling too. Setting the
+# canonical ``MESH_ALLOW_NETWORK=1`` would disable the guard for the whole
+# run and ``tests/unit/test_air_gap.py`` asserts that it is installed.
+# Individual tests that need a socket set it themselves.
+for _retired in [
+    k for k in os.environ
+    if k.endswith("_ALLOW_NETWORK") and k != "MESH_ALLOW_NETWORK"
+]:
+    os.environ.pop(_retired, None)
 
 
 ROOT = Path(__file__).resolve().parent.parent
 TESTS = ROOT / "tests"
 
-# Ensure project root is on sys.path so ``import silos_mesh`` and
+# Ensure project root is on sys.path so ``import mesh_silos`` and
 # ``import tests.unit.test_core`` resolve cleanly during discovery.
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))

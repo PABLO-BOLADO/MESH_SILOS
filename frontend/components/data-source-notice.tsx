@@ -4,7 +4,7 @@
  * Persistent, non-dismissible provenance UI for the backend connection.
  *
  * This is deliberately NOT a toast. A toast disappears, and a disappearing
- * warning about possibly-invented numbers is exactly the failure mode SILOS
+ * warning about possibly-invented numbers is exactly the failure mode MESH_SILOS
  * must not have. The banner stays in the document flow of the sticky topbar on
  * every route, including routes owned by other people, because it is rendered
  * by <Topbar>.

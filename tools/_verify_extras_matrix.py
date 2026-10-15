@@ -1,7 +1,7 @@
 """Prove every declared extra installs, and that its absence degrades cleanly.
 
 The published extras are a promise to the operator — ``pip install
-silos-mesh[all]`` claims a working connector matrix, ``[pdf]`` claims PDF
+mesh-silos[all]`` claims a working connector matrix, ``[pdf]`` claims PDF
 intake, and so on. A promise nothing checks is the shape this repository
 keeps catching: a claim that only holds because no one tested it.
 
@@ -66,8 +66,8 @@ PROBES: list[tuple[str, str, str, str]] = [
     (
         "base:core imports",
         "base",
-        "import json; import silos_mesh, silos_mesh.cli, backend.app;"
-        "print(json.dumps({'verdict':'ok','detail':silos_mesh.__version__}))",
+        "import json; import mesh_silos, mesh_silos.cli, backend.app;"
+        "print(json.dumps({'verdict':'ok','detail':mesh_silos.__version__}))",
         "ok",
     ),
     (
@@ -89,7 +89,7 @@ PROBES: list[tuple[str, str, str, str]] = [
     (
         "pdf: extractor usable",
         "pdf",
-        "import json; from silos_mesh.extractors import pdf;"
+        "import json; from mesh_silos.extractors import pdf;"
         "print(json.dumps({'verdict':'ok' if pdf.is_available() else 'degrade',"
         "'detail':pdf.__file__}))",
         "ok",
@@ -97,7 +97,7 @@ PROBES: list[tuple[str, str, str, str]] = [
     (
         "ocr: usable or cleanly degraded",
         "ocr",
-        "import json; from silos_mesh.extractors import ocr;"
+        "import json; from mesh_silos.extractors import ocr;"
         "print(json.dumps({'verdict':'ok' if ocr.is_available() else 'degrade',"
         "'detail':'tesseract '+('ok' if ocr.is_available() else 'absent')}))",
         "ok_or_degrade",
@@ -134,7 +134,7 @@ def main() -> int:
         return 2
 
     failures: list[str] = []
-    td = Path(tempfile.mkdtemp(prefix="silos-extras-"))
+    td = Path(tempfile.mkdtemp(prefix="mesh_silos-extras-"))
 
     def check(label, cond, detail=""):
         print(f"  [{'OK ' if cond else 'FAIL'}] {label}")
@@ -148,7 +148,7 @@ def main() -> int:
     print("=== extras matrix (one venv per extra) ===\n")
     for target, spec in INSTALL_TARGETS.items():
         vdir = td / target
-        print(f"--- install silos-mesh{spec[1:]} ---")
+        print(f"--- install mesh-silos{spec[1:]} ---")
         venv.EnvBuilder(with_pip=True, clear=True).create(str(vdir))
         py = vdir / "Scripts" / "python.exe"
         if not py.exists():
@@ -158,7 +158,7 @@ def main() -> int:
         spec_path = str(REPO) if spec == "." else f"{REPO}{spec[1:]}"
         rc, out, err = run([uv, "pip", "install", "--python", str(py), "--quiet", spec_path],
                            env=env)
-        check(f"install silos-mesh{spec[1:]}", rc == 0, (out + err)[-400:])
+        check(f"install mesh-silos{spec[1:]}", rc == 0, (out + err)[-400:])
 
     print("\n=== probes ===\n")
     for name, target, probe, expected in PROBES:

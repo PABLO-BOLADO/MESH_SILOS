@@ -9,7 +9,7 @@ assignees: ""
 ## What I ran
 
 ```bash
-silos_mesh verify --out-dir out
+mesh_silos verify --out-dir out
 ```
 
 (Or paste the command that misbehaved.)
@@ -24,7 +24,7 @@ silos_mesh verify --out-dir out
 
 ## Environment
 
-* silos version: `silos_mesh --version`
+* mesh_silos version: `mesh_silos --version`
 * Python: `python --version`
 * OS: `<distribution + version>`
 

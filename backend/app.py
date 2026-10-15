@@ -1,22 +1,22 @@
-"""SILOS FastAPI app — REST surface for the Next.js frontend.
+"""MESH_SILOS FastAPI app — REST surface for the Next.js frontend.
 
 Security hardening (0.1.1 → 0.5.0):
 
 * ``/auth/token`` requires username + password; Argon2-hashed,
   stored in a small SQLite file. Bootstrap admin from
-  ``$SILOS_BOOTSTRAP_USER`` / ``$SILOS_BOOTSTRAP_PASSWORD``.
+  ``$MESH_BOOTSTRAP_USER`` / ``$MESH_BOOTSTRAP_PASSWORD``.
 * JWT-shaped HS256 tokens with ``iat`` / ``nbf`` / ``exp`` / ``aud``
   / ``iss`` / ``jti`` claims.
 * Rate limiting on ``/auth/token`` via a tiny in-memory fixed-window
   limiter with **two independent budgets**: wrong passwords
-  (``$SILOS_AUTH_RATELIMIT_MAX``, default 5 / 60 s) are counted apart
-  from total attempts (``$SILOS_AUTH_RATELIMIT_TOTAL_MAX``, default 60),
+  (``$MESH_AUTH_RATELIMIT_MAX``, default 5 / 60 s) are counted apart
+  from total attempts (``$MESH_AUTH_RATELIMIT_TOTAL_MAX``, default 60),
   so a run of *successful* logins can never lock a legitimate user out.
   The client identity is the TCP peer; ``X-Forwarded-For`` is honoured
-  only when the operator opts in with ``$SILOS_TRUSTED_PROXY=1``.
+  only when the operator opts in with ``$MESH_TRUSTED_PROXY=1``.
   Multi-worker deploys swap for Redis.
 * Rate limiting on every state-changing endpoint
-  (``$SILOS_WRITE_RATELIMIT_MAX``, default 20 / 60 s per
+  (``$MESH_WRITE_RATELIMIT_MAX``, default 20 / 60 s per
   ``ip | user | route``) — generous enough for interactive use, tight
   enough to stop a write flood.
 * Security headers middleware: CSP, HSTS, X-Content-Type-Options,
@@ -24,8 +24,8 @@ Security hardening (0.1.1 → 0.5.0):
 * URI scheme allowlist on ``POST /silos``, derived from the connector
   registry rather than a second hand-written list, and a data-root check
   applied to every registered scheme that names a local file — resolved
-  via :func:`Path.resolve` against ``$SILOS_DATA_ROOT`` (or
-  ``$SILOS_DATA_ROOTS``) before the connector is opened, so a warehouse
+  via :func:`Path.resolve` against ``$MESH_DATA_ROOT`` (or
+  ``$MESH_DATA_ROOTS``) before the connector is opened, so a warehouse
   DSN still works and ``file+json:`` / ``jsonl:`` / ``pq:`` /
   ``sqlalchemy:sqlite:///`` can no longer read outside the root.
 * CSRF double-submit token on every state-changing endpoint.
@@ -46,7 +46,7 @@ Security hardening (0.1.1 → 0.5.0):
   ``engineer`` cannot ``POST /review``: engineers build candidate
   pairs, reviewers grade them.
 
-Air-gap guard: ``silos_mesh.security.air_gap.install_air_gap_guard`` closes all
+Air-gap guard: ``mesh_silos.security.air_gap.install_air_gap_guard`` closes all
 three egress vectors (``socket.create_connection``, ``socket.socket.connect``
 and ``socket.getaddrinfo``) before any connector is imported, and
 ``GET /air-gap`` reports what the *live* guard does rather than a
@@ -77,7 +77,7 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field, field_validator
 
 # Air-gap guard: the single implementation lives in
-# ``silos_mesh.security.air_gap`` so the backend, the CLI and the
+# ``mesh_silos.security.air_gap`` so the backend, the CLI and the
 # ``GET /air-gap`` self-report all agree about what is blocked.
 #
 # v0.6.3 audit finding F3: this used to patch only
@@ -86,25 +86,25 @@ from pydantic import BaseModel, Field, field_validator
 # own raising stub so it could never fail. All three vectors are closed
 # now, and ``probe()`` exercises the live callables.
 #
-# Tests set SILOS_ALLOW_NETWORK=1 to opt out; that hatch is reported by
+# Tests set MESH_ALLOW_NETWORK=1 to opt out; that hatch is reported by
 # /air-gap and /version instead of being invisible.
 #
 # Aliased: the ``/air-gap`` endpoint below is a function called
 # ``air_gap``, which would rebind the module-level name at import time.
-from silos_mesh.security import air_gap as air_gap_guard
+from mesh_silos.security import air_gap as air_gap_guard
 
 # Installed inside an ``if`` on purpose: the late imports below are the
 # security mechanism (a connector must not be imported before the guard
 # is in place), which is the pattern ruff's E402 exception is for —
-# ``silos_mesh/cli.py`` relies on it too. ``install_air_gap_guard`` re-checks
+# ``mesh_silos/cli.py`` relies on it too. ``install_air_gap_guard`` re-checks
 # the hatch itself, so the two conditions cannot disagree.
-if os.environ.get("SILOS_ALLOW_NETWORK") != "1":
+if os.environ.get("MESH_ALLOW_NETWORK") != "1":
     air_gap_guard.install_air_gap_guard()
 
 # Late imports so the air-gap guard is installed first.
-from silos_mesh import __version__
-from silos_mesh.compliance.signed_audit_log import SignedAuditLog
-from silos_mesh.connectors import open_silo
+from mesh_silos import __version__
+from mesh_silos.compliance.signed_audit_log import SignedAuditLog
+from mesh_silos.connectors import open_silo
 
 from .auth import (
     Principal,
@@ -116,7 +116,7 @@ from .auth import (
     set_active_store,
     verify_token,
 )
-from .errors import E010_RATE_LIMITED, E011_INVALID_PARAMETER, SilosError
+from .errors import E010_RATE_LIMITED, E011_INVALID_PARAMETER, MeshSilosError
 from .jobs import JobQueue
 from .observability import RequestTrackerMiddleware, healthcheck_deep, metrics
 from .state import StateManager
@@ -126,7 +126,7 @@ from .state import StateManager
 # ---------------------------------------------------------------------------
 
 _state = StateManager()
-_queue = JobQueue(_state, out_dir=Path(os.environ.get("SILOS_OUT_DIR", "./out/api")))
+_queue = JobQueue(_state, out_dir=Path(os.environ.get("MESH_OUT_DIR", "./out/api")))
 _user_store = UserStore()
 # Registered as the process-wide store so ``verify_token`` cannot be
 # called without an account check (see backend/auth.py).
@@ -146,7 +146,7 @@ bootstrap_admin(_user_store)
 # ``bool(audit_entries)``. The UI claimed a signed log the API had never
 # written.
 #
-# The CLI already signs (``silos_mesh/compliance/signed_audit_log.py``) and the
+# The CLI already signs (``mesh_silos/compliance/signed_audit_log.py``) and the
 # DPIA claims one Ed25519-signed hash-chained audit log as an implemented
 # control. A second, weaker store for API decisions would mean the weaker
 # custody covers the *more* consequential decision — a human overriding an
@@ -162,7 +162,7 @@ bootstrap_admin(_user_store)
 #: rather than in ``backend/errors.py`` because that catalogue is outside
 #: this change and has no member for storage unavailability; fold it in
 #: the next time the catalogue is edited.
-E503_AUDIT_UNWRITABLE = "SILOS_E503"
+E503_AUDIT_UNWRITABLE = "MESH_E503"
 
 #: Cap on the in-memory mirror that ``GET /api/audit`` pages over. The
 #: signed log is the record; this is a read cache, so it is bounded. The
@@ -191,14 +191,14 @@ _api_signed_log_path: Path | None = None
 
 def _api_audit_log_path() -> Path:
     """Where the API signs its decisions. ``.silos/`` is git-ignored."""
-    return Path(os.environ.get("SILOS_API_AUDIT_LOG") or "./.silos/api-audit.jsonl")
+    return Path(os.environ.get("MESH_API_AUDIT_LOG") or "./.silos/api-audit.jsonl")
 
 
 def _signed_api_log() -> SignedAuditLog:
     """The signed log for API decisions, rebuilt if the path changes.
 
     Keyed on the resolved path so a caller that repoints
-    ``$SILOS_API_AUDIT_LOG`` (the test suite does) gets its own chain
+    ``$MESH_API_AUDIT_LOG`` (the test suite does) gets its own chain
     rather than appending into whichever log the first caller opened.
     """
     global _api_signed_log, _api_signed_log_path
@@ -222,17 +222,17 @@ def _verify_api_signed_log() -> tuple[bool, int, bool]:
 
     v0.8.38 (F9): this called ``verify()`` with no anchor. ``verify()``
     takes the trust anchor as an argument and does **not** read
-    ``$SILOS_AUDIT_PUBLIC_KEY_HEX`` itself, so the configured key was
+    ``$MESH_AUDIT_PUBLIC_KEY_HEX`` itself, so the configured key was
     never compared against anything: the chain kept verifying against
     the ``pub`` recorded inside the very record being verified, which is
     the defect v0.8.36 removed from the CLI path. Setting the anchor in
     the environment made ``audit_log_anchored`` flip to true while the
     comparison it implied was still not happening. The anchor is read
     here and passed in, matching ``_audit_log_facts()`` in
-    ``silos_mesh/compliance/generators.py``.
+    ``mesh_silos/compliance/generators.py``.
     """
     log = _signed_api_log()
-    anchor = os.environ.get("SILOS_AUDIT_PUBLIC_KEY_HEX", "").strip() or None
+    anchor = os.environ.get("MESH_AUDIT_PUBLIC_KEY_HEX", "").strip() or None
     anchored = bool(anchor)
     path = _api_audit_log_path()
     if not path.exists():
@@ -249,7 +249,7 @@ def record_audit(kind: str, payload: dict[str, Any]) -> dict[str, Any]:
 
     The receipt is what lets a caller tell a durable decision from a
     guess: the chain hash the entry landed on, where the chain lives, and
-    whether it is anchored. Raises :class:`SilosError` (503) when the
+    whether it is anchored. Raises :class:`MeshSilosError` (503) when the
     signed write fails — the in-memory mirror is then deliberately *not*
     updated either, so nothing reports a decision that was not recorded.
     """
@@ -258,7 +258,7 @@ def record_audit(kind: str, payload: dict[str, Any]) -> dict[str, Any]:
         with _AUDIT_CHAIN_LOCK:
             chain_hash = _signed_api_log().append(kind, payload)
     except Exception as exc:  # noqa: BLE001 - any failure means unrecorded
-        raise SilosError(
+        raise MeshSilosError(
             E503_AUDIT_UNWRITABLE,
             f"Decision not recorded: the signed audit log at "
             f"{_api_audit_log_path()} could not be written "
@@ -412,15 +412,15 @@ class CSRFTokenError(Exception):
 class CSRFMiddleware:
     """Double-submit cookie CSRF protection.
 
-    * On the first request that has *no* ``silos_csrf`` cookie, we set
+    * On the first request that has *no* ``mesh_silos_csrf`` cookie, we set
       one (32 random bytes hex) and continue.
     * On every state-changing request (``POST`` / ``PUT`` / ``DELETE``)
       from a browser context (i.e. with an ``Origin`` header that
-      matches ``$SILOS_CORS_ORIGINS``), the ``X-CSRF-Token`` header
+      matches ``$MESH_CORS_ORIGINS``), the ``X-CSRF-Token`` header
       must equal the cookie. Programmatic clients (no ``Origin``)
       skip the check — they're protected by the JWT bearer token.
 
-    Set ``$SILOS_CSRF_DISABLE=1`` to skip entirely (useful for tests).
+    Set ``$MESH_CSRF_DISABLE=1`` to skip entirely (useful for tests).
     """
 
     SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
@@ -428,7 +428,7 @@ class CSRFMiddleware:
     def __init__(self, app, *, allowed_origins: list[str], enabled: bool = True) -> None:
         self.app = app
         self.allowed = set(o.rstrip("/") for o in allowed_origins)
-        self.enabled = enabled and os.environ.get("SILOS_CSRF_DISABLE") != "1"
+        self.enabled = enabled and os.environ.get("MESH_CSRF_DISABLE") != "1"
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http" or not self.enabled:
@@ -438,7 +438,7 @@ class CSRFMiddleware:
         headers = dict(scope.get("headers") or [])
         cookie_header = headers.get(b"cookie", b"").decode("latin-1", errors="ignore")
         cookies = self._parse_cookies(cookie_header)
-        csrf_cookie = cookies.get("silos_csrf")
+        csrf_cookie = cookies.get("mesh_silos_csrf")
         if not csrf_cookie:
             csrf_cookie = secrets.token_hex(16)
             # Stash on the scope for downstream handlers to read.
@@ -451,7 +451,7 @@ class CSRFMiddleware:
             sent_token = headers.get(b"x-csrf-token", b"").decode("latin-1", errors="ignore")
             if not secrets.compare_digest(sent_token, csrf_cookie or ""):
                 resp = JSONResponse(
-                    {"error": {"code": "SILOS_E008", "message": "CSRF token missing or invalid"}},
+                    {"error": {"code": "MESH_E008", "message": "CSRF token missing or invalid"}},
                     status_code=403,
                 )
                 await resp(scope, receive, send)
@@ -465,7 +465,7 @@ class CSRFMiddleware:
                 headers_list = list(message.get("headers") or [])
                 if csrf_cookie:
                     headers_list.append(
-                        (b"set-cookie", f"silos_csrf={csrf_cookie}; Path=/; SameSite=Strict; HttpOnly".encode()),
+                        (b"set-cookie", f"mesh_silos_csrf={csrf_cookie}; Path=/; SameSite=Strict; HttpOnly".encode()),
                     )
                 message["headers"] = headers_list
             await send(message)
@@ -484,17 +484,17 @@ class CSRFMiddleware:
 
 
 def csrf_cookie_already_set(cookie_header: str) -> bool:
-    return "silos_csrf=" in cookie_header
+    return "mesh_silos_csrf=" in cookie_header
 
 
 class RequestSizeLimitMiddleware:
     """Reject requests whose body exceeds the configured byte cap.
 
     The cap defaults to 5 MiB and is read fresh on every request from
-    ``$SILOS_REQUEST_MAX_BYTES`` so tests can override it without
+    ``$MESH_REQUEST_MAX_BYTES`` so tests can override it without
     reloading the module. A request that exceeds the cap is replaced
     with a tiny synthetic body whose only purpose is to carry the
-    ``silos_oversize`` flag in :data:`scope["state"]`; a downstream
+    ``mesh_silos_oversize`` flag in :data:`scope["state"]`; a downstream
     dependency :func:`_reject_if_oversize` then turns that into a
     413 response.
     """
@@ -506,12 +506,12 @@ class RequestSizeLimitMiddleware:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
-        max_bytes = int(os.environ.get("SILOS_REQUEST_MAX_BYTES", str(5 * 1024 * 1024)))
+        max_bytes = int(os.environ.get("MESH_REQUEST_MAX_BYTES", str(5 * 1024 * 1024)))
         sent_bytes = 0
         exceeded = False
         # Mutate scope in place so Starlette's `request.scope` sees it.
         state = scope.setdefault("state", {})
-        state["silos_oversize"] = False
+        state["mesh_silos_oversize"] = False
 
         async def safe_receive():
             nonlocal sent_bytes, exceeded
@@ -523,7 +523,7 @@ class RequestSizeLimitMiddleware:
                     while msg.get("more_body"):
                         msg = await receive()
                     exceeded = True
-                    state["silos_oversize"] = True
+                    state["mesh_silos_oversize"] = True
                     return {
                         "type": "http.request",
                         "body": b'{"__silos_oversize__": true}',
@@ -595,10 +595,10 @@ def _env_flag(name: str, default: bool = False) -> bool:
 
 
 def _rate_limits_disabled() -> bool:
-    """Master switch: ``$SILOS_RATE_LIMIT_DISABLE=1`` disables every
+    """Master switch: ``$MESH_RATE_LIMIT_DISABLE=1`` disables every
     limiter in this module. Escape hatch for load tests and for
-    deployments that front SILOS with their own WAF."""
-    return _env_flag("SILOS_RATE_LIMIT_DISABLE", False)
+    deployments that front MESH_SILOS with their own WAF."""
+    return _env_flag("MESH_RATE_LIMIT_DISABLE", False)
 
 
 class RateLimiter:
@@ -681,29 +681,29 @@ class RateLimiter:
 
 
 def _auth_limiter_enabled() -> bool:
-    # ``$SILOS_AUTH_RATELIMIT_DISABLE`` keeps its historical meaning (auth
+    # ``$MESH_AUTH_RATELIMIT_DISABLE`` keeps its historical meaning (auth
     # surface only) so existing operator scripts and test harnesses do not
     # silently change behaviour.
-    return not _rate_limits_disabled() and not _env_flag("SILOS_AUTH_RATELIMIT_DISABLE")
+    return not _rate_limits_disabled() and not _env_flag("MESH_AUTH_RATELIMIT_DISABLE")
 
 
 # ``/auth/token`` — two budgets per client identity:
 #
-# * FAILURE ($SILOS_AUTH_RATELIMIT_MAX, default 5/window): wrong
+# * FAILURE ($MESH_AUTH_RATELIMIT_MAX, default 5/window): wrong
 #   passwords only. Tight, because that is the brute-force signal.
-# * TOTAL ($SILOS_AUTH_RATELIMIT_TOTAL_MAX, default 60/window): every
+# * TOTAL ($MESH_AUTH_RATELIMIT_TOTAL_MAX, default 60/window): every
 #   attempt. Loose, because each one costs an Argon2 verification and an
 #   unbounded flood is a cheap CPU DoS, while a human never issues 60
 #   logins a minute.
 #
-# BEHAVIOUR CHANGE: ``$SILOS_AUTH_RATELIMIT_MAX`` now counts *failures*
+# BEHAVIOUR CHANGE: ``$MESH_AUTH_RATELIMIT_MAX`` now counts *failures*
 # only. It used to count successes too, which is precisely what locked
 # honest users out of their own API.
 _auth_limiter = RateLimiter(
-    max_requests=lambda: _env_int("SILOS_AUTH_RATELIMIT_TOTAL_MAX", 60),
-    window_seconds=lambda: _env_float("SILOS_AUTH_RATELIMIT_WINDOW", 60.0),
+    max_requests=lambda: _env_int("MESH_AUTH_RATELIMIT_TOTAL_MAX", 60),
+    window_seconds=lambda: _env_float("MESH_AUTH_RATELIMIT_WINDOW", 60.0),
     enabled=_auth_limiter_enabled,
-    failure_max_requests=lambda: _env_int("SILOS_AUTH_RATELIMIT_MAX", 5),
+    failure_max_requests=lambda: _env_int("MESH_AUTH_RATELIMIT_MAX", 5),
 )
 
 # Every state-changing endpoint. Keyed by identity *and* route so the
@@ -711,18 +711,18 @@ _auth_limiter = RateLimiter(
 # accepting pairs on the same box, while a single endpoint still cannot
 # be hammered.
 _write_limiter = RateLimiter(
-    max_requests=lambda: _env_int("SILOS_WRITE_RATELIMIT_MAX", 20),
-    window_seconds=lambda: _env_float("SILOS_WRITE_RATELIMIT_WINDOW", 60.0),
+    max_requests=lambda: _env_int("MESH_WRITE_RATELIMIT_MAX", 20),
+    window_seconds=lambda: _env_float("MESH_WRITE_RATELIMIT_WINDOW", 60.0),
     enabled=lambda: not _rate_limits_disabled(),
 )
 
 
 def _rate_limited_error(
     message: str, limiter: RateLimiter, key: str, bucket: str = RateLimiter.TOTAL
-) -> SilosError:
-    """Build the 429 in the same envelope every other SILOS error uses,
+) -> MeshSilosError:
+    """Build the 429 in the same envelope every other MESH_SILOS error uses,
     plus a machine-readable ``retry_after`` for operators."""
-    return SilosError(
+    return MeshSilosError(
         E010_RATE_LIMITED,
         message,
         http_status=429,
@@ -748,7 +748,7 @@ def _bearer_subject(scope) -> str:
             return "anon"
         try:
             return verify_token(token).sub
-        except SilosError:
+        except MeshSilosError:
             return "anon"
         except Exception:  # pragma: no cover — defence in depth
             return "anon"
@@ -766,7 +766,7 @@ class WriteRateLimitMiddleware:
     The bucket key is ``ip | subject | route``:
 
     * ``ip`` — from :func:`_client_ip`, i.e. the TCP peer unless the
-      operator opted into ``$SILOS_TRUSTED_PROXY``.
+      operator opted into ``$MESH_TRUSTED_PROXY``.
     * ``subject`` — :func:`_bearer_subject`.
     * ``route`` — the matched path *template* (``/silos/{name}``, not
       ``/silos/accounts``), resolved with the router's own compiled
@@ -842,8 +842,8 @@ class WriteRateLimitMiddleware:
 # ---------------------------------------------------------------------------
 
 app = FastAPI(
-    title="SILOS API",
-    description="Local-first virtual silo mapping — REST surface for the SILOS frontend.",
+    title="MESH_SILOS API",
+    description="Local-first virtual silo mapping — REST surface for the MESH_SILOS frontend.",
     version=__version__,
     openapi_tags=[
         {"name": "health", "description": "Healthchecks & metrics."},
@@ -912,7 +912,7 @@ for route in app.routes:
         route.tags = [tag]
 
 cors_origins = [
-    o.strip() for o in os.environ.get("SILOS_CORS_ORIGINS", "http://localhost:3000").split(",") if o.strip()
+    o.strip() for o in os.environ.get("MESH_CORS_ORIGINS", "http://localhost:3000").split(",") if o.strip()
 ]
 # Never let credentials + wildcard coexist.
 if not cors_origins or "*" in cors_origins:
@@ -939,7 +939,7 @@ app.add_middleware(RequestTrackerMiddleware)
 def _oversize_handler(request: Request, exc: HTTPException) -> JSONResponse:
     return JSONResponse(
         status_code=413,
-        content={"error": {"code": "SILOS_E009", "message": f"request body exceeds cap ({exc.detail})"}},
+        content={"error": {"code": "MESH_E009", "message": f"request body exceeds cap ({exc.detail})"}},
     )
 
 
@@ -955,7 +955,7 @@ def _trust_forwarded_for() -> bool:
     so a direct client can mint a fresh value per request and walk
     straight around an IP-keyed limiter. See :func:`_client_ip`.
     """
-    return _env_flag("SILOS_TRUSTED_PROXY", False)
+    return _env_flag("MESH_TRUSTED_PROXY", False)
 
 
 def _normalise_ip(value: str) -> str:
@@ -984,7 +984,7 @@ def _client_ip(request: Request) -> str:
     client cannot forge.
 
     ``X-Forwarded-For`` is ignored unless the operator sets
-    ``$SILOS_TRUSTED_PROXY=1``. Opting in is only safe when the reverse
+    ``$MESH_TRUSTED_PROXY=1``. Opting in is only safe when the reverse
     proxy is the *only* thing that can reach the listening port (bind the
     app to a loopback / private address, or firewall the port); otherwise
     a direct client can still spoof the header and the hole reopens.
@@ -1010,7 +1010,7 @@ def get_principal(authorization: str | None = Header(default=None)) -> Principal
         raise HTTPException(
             status_code=401,
             detail={
-                "code": "SILOS_E004",
+                "code": "MESH_E004",
                 "message": "Authorization header missing",
             },
         )
@@ -1019,7 +1019,7 @@ def get_principal(authorization: str | None = Header(default=None)) -> Principal
         raise HTTPException(
             status_code=401,
             detail={
-                "code": "SILOS_E004",
+                "code": "MESH_E004",
                 "message": "Bearer scheme required",
             },
         )
@@ -1027,7 +1027,7 @@ def get_principal(authorization: str | None = Header(default=None)) -> Principal
         # Pass the store explicitly so the disabled/deleted-account check
         # is impossible to forget on the hot path.
         return verify_token(token, store=_user_store)
-    except SilosError as e:
+    except MeshSilosError as e:
         raise HTTPException(status_code=e.http_status, detail={"code": e.code, "message": e.message})
 
 
@@ -1050,7 +1050,7 @@ _URI_SCHEME_RE = re.compile(r"^([a-z][a-z0-9+.\-]*):", re.IGNORECASE)
 # that will drift again. This one is computed.
 def _known_schemes() -> frozenset[str]:
     try:
-        from silos_mesh.connectors import registered_schemes
+        from mesh_silos.connectors import registered_schemes
 
         schemes = set(registered_schemes())
     except Exception:  # pragma: no cover - registry always imports
@@ -1080,7 +1080,7 @@ _SAFE_SCHEME_PATH = re.compile(r"^([a-z][a-z0-9+.\-]*):(.*)$", re.IGNORECASE)
 #
 # The decision is now derived from the registry itself. For a scheme we
 # ask the registry which factory handles it
-# (:func:`silos_mesh.connectors.registry.register` stores the factory, and a
+# (:func:`mesh_silos.connectors.registry.register` stores the factory, and a
 # factory knows the module that registered it) and classify by module:
 #
 #   ``remote``  a warehouse connector (Snowflake / BigQuery / Databricks).
@@ -1118,11 +1118,11 @@ _SAFE_SCHEME_PATH = re.compile(r"^([a-z][a-z0-9+.\-]*):(.*)$", re.IGNORECASE)
 #: remote module must publish ``LOCAL_FILE_PARAMS`` (a scheme -> query
 #: parameter mapping) naming every parameter it reads as a local file,
 #: and those files are then checked like any other.
-_REMOTE_DSN_MODULES = frozenset({"silos_mesh.connectors.cloud"})
+_REMOTE_DSN_MODULES = frozenset({"mesh_silos.connectors.cloud"})
 
 #: Modules whose factories take a DSN that may embed a local file
 #: (SQLAlchemy). Checked through :func:`_dsn_database`.
-_DSN_MODULES = frozenset({"silos_mesh.connectors.sqlalchemy_connector"})
+_DSN_MODULES = frozenset({"mesh_silos.connectors.sqlalchemy_connector"})
 
 #: SQLAlchemy drivers whose database component is a local file. Matched
 #: against the driver half of ``driver+dialect`` (``sqlite+pysqlite`` ->
@@ -1141,10 +1141,10 @@ def _connector_factories() -> dict[str, Callable[[str, str], Any]]:
     :func:`_known_schemes` allow-lists; this is the same module's own
     mapping from scheme to factory, which is the only thing that knows
     *what a scheme opens*. Both come from
-    ``silos_mesh.connectors.registry`` — there is no second list in this
+    ``mesh_silos.connectors.registry`` — there is no second list in this
     module for them to fall out of step with.
     """
-    from silos_mesh.connectors import registry as connector_registry
+    from mesh_silos.connectors import registry as connector_registry
 
     factories = getattr(connector_registry, "_REGISTRY", None)
     return dict(factories) if isinstance(factories, dict) else {}
@@ -1354,7 +1354,7 @@ def _decoded_forms(text: str, rounds: int = 4) -> list[str]:
 def _file_uri_text(text: str) -> str:
     """The path inside a ``file:`` URI, else ``text`` unchanged.
 
-    Mirrors ``silos_mesh.connectors._scheme.strip_scheme`` — including its
+    Mirrors ``mesh_silos.connectors._scheme.strip_scheme`` — including its
     Windows leading-slash rule — so this checks the path the connector
     will actually open rather than a different one that happens to look
     similar.
@@ -1387,16 +1387,16 @@ def _path_forms(text: str) -> list[str]:
     return forms
 
 
-def _outside_root(uri: str) -> SilosError:
-    """The typed refusal: ``SILOS_E001`` / HTTP 400, naming the root.
+def _outside_root(uri: str) -> MeshSilosError:
+    """The typed refusal: ``MESH_E001`` / HTTP 400, naming the root.
 
     v0.6.3 audit finding F7: the message must not enumerate the allowed
     roots — that hands an authenticated caller the server's filesystem
     layout. It is scrubbed again at the HTTP boundary by
     :func:`_redact_paths`.
     """
-    return SilosError(
-        "SILOS_E001",
+    return MeshSilosError(
+        "MESH_E001",
         f"Path outside the configured data root(s): {uri!r}",
         http_status=400,
     )
@@ -1541,8 +1541,8 @@ def _rewrite_dsn_database(inner: str, database: Path) -> str:
 def _data_roots() -> list[Path]:
     """Directories under which a local silo file may live.
 
-    ``$SILOS_DATA_ROOT`` is the historical single-root setting and keeps
-    working. ``$SILOS_DATA_ROOTS`` (os.pathsep-separated) adds more,
+    ``$MESH_DATA_ROOT`` is the historical single-root setting and keeps
+    working. ``$MESH_DATA_ROOTS`` (os.pathsep-separated) adds more,
     which real deployments need: silos usually live on a network share
     or a mounted volume, not inside the application directory.
 
@@ -1556,13 +1556,13 @@ def _data_roots() -> list[Path]:
     "path traversal" error.
     """
     roots: list[Path] = []
-    multi = os.environ.get("SILOS_DATA_ROOTS")
+    multi = os.environ.get("MESH_DATA_ROOTS")
     if multi:
         for part in multi.split(os.pathsep):
             part = part.strip()
             if part:
                 roots.append(Path(part).resolve())
-    single = os.environ.get("SILOS_DATA_ROOT")
+    single = os.environ.get("MESH_DATA_ROOT")
     if single:
         p = Path(single).resolve()
         if p not in roots:
@@ -1591,8 +1591,8 @@ def _is_within(candidate: Path, roots: list[Path]) -> bool:
 def _validate_uri(uri: str, *, root: Path | None = None) -> tuple[str, str]:
     """Validate a connector URI.
 
-    Returns ``(scheme, remainder)``. Raises :class:`SilosError`
-    ``SILOS_E001`` (HTTP 400) on:
+    Returns ``(scheme, remainder)``. Raises :class:`MeshSilosError`
+    ``MESH_E001`` (HTTP 400) on:
 
     * unknown scheme (not in :data:`_ALLOWED_SCHEMES`);
     * a local path that escapes every configured data root after
@@ -1621,11 +1621,11 @@ def _validate_uri(uri: str, *, root: Path | None = None) -> tuple[str, str]:
     roots = [root.resolve()] if root is not None else _data_roots()
     m = _URI_SCHEME_RE.match(uri)
     if not m:
-        raise SilosError("SILOS_E001", f"Invalid URI (no scheme): {uri!r}", http_status=400)
+        raise MeshSilosError("MESH_E001", f"Invalid URI (no scheme): {uri!r}", http_status=400)
     scheme = m.group(1).lower()
     if scheme not in _allowed_schemes():
-        raise SilosError(
-            "SILOS_E001",
+        raise MeshSilosError(
+            "MESH_E001",
             f"Scheme {scheme!r} not allowed. Known: {sorted(_allowed_schemes())}",
             http_status=400,
         )
@@ -1680,7 +1680,7 @@ def _validate_uri(uri: str, *, root: Path | None = None) -> tuple[str, str]:
     # as-is; otherwise treat it as relative to the first configured root.
     raw = rest.strip()
     if not raw:
-        raise SilosError("SILOS_E001", f"Empty path in URI: {uri!r}", http_status=400)
+        raise MeshSilosError("MESH_E001", f"Empty path in URI: {uri!r}", http_status=400)
     return scheme, str(_require_within_root(uri, raw, roots))
 
 
@@ -1709,13 +1709,13 @@ def _redact_paths(message: str) -> str:
     return _ABS_PATH_RE.sub("<path redacted>", message)
 
 
-@app.exception_handler(SilosError)
-async def _silos_error_handler(_request: Request, exc: SilosError) -> JSONResponse:
+@app.exception_handler(MeshSilosError)
+async def _silos_error_handler(_request: Request, exc: MeshSilosError) -> JSONResponse:
     details = {k: _redact_paths(str(v)) for k, v in (exc.details or {}).items()}
     headers: dict[str, str] = {}
     # RFC 6585: a 429 SHOULD carry ``Retry-After``. The write-rate-limit
     # middleware sets it (see ``WriteRateLimitMiddleware``), but the
-    # ``/auth/token`` limiter raises a plain ``SilosError`` and answered
+    # ``/auth/token`` limiter raises a plain ``MeshSilosError`` and answered
     # with the body field only, so the two 429 surfaces disagreed. The
     # header is derived here from the ``retry_after`` detail every
     # limiter already supplies, giving one contract for both -- and for
@@ -1749,10 +1749,10 @@ async def _unhandled_error_handler(request: Request, exc: Exception) -> JSONResp
     contract ours: a generic 500 with a request id, and the traceback on
     the server log where an operator can reach it.
 
-    ``$SILOS_TRACEBACKS=1`` restores the raw behaviour for local
+    ``$MESH_TRACEBACKS=1`` restores the raw behaviour for local
     debugging only; it is never the default.
     """
-    if _env_flag("SILOS_TRACEBACKS", False):
+    if _env_flag("MESH_TRACEBACKS", False):
         raise exc
     logging.getLogger("silos.api").exception(
         "unhandled error on %s %s", request.method, request.url.path, exc_info=exc
@@ -1761,7 +1761,7 @@ async def _unhandled_error_handler(request: Request, exc: Exception) -> JSONResp
         status_code=500,
         content={
             "error": {
-                "code": "SILOS_E500",
+                "code": "MESH_E500",
                 "message": "Internal server error. The incident was logged server-side.",
             }
         },
@@ -1840,7 +1840,7 @@ def version() -> dict[str, Any]:
     not an unauthenticated GET's.
 
     ``outbound_network_blocked`` now reports what the guard *is*, not
-    what ``$SILOS_ALLOW_NETWORK`` was set to.
+    what ``$MESH_ALLOW_NETWORK`` was set to.
     """
     return {
         "version": __version__,
@@ -1860,7 +1860,7 @@ def auth_token(req: AuthRequest, request: Request) -> AuthResponse:
         )
     try:
         role = _user_store.authenticate(req.username, req.password)
-    except SilosError:
+    except MeshSilosError:
         # Budget 2 — failures only. Booking the slot *is* the decision:
         # once the failure budget is spent the attempt is refused with a
         # 429 before the password is ever checked, which also removes any
@@ -1909,9 +1909,9 @@ def disable_user(username: str, principal: Principal = Depends(get_principal)) -
     """
     require_role(principal, "DELETE /auth/users/{username}")
     if username == principal.sub:
-        raise SilosError("SILOS_E005", "Refusing to disable your own account", http_status=400)
+        raise MeshSilosError("MESH_E005", "Refusing to disable your own account", http_status=400)
     if not _user_store.get_user(username):
-        raise SilosError("SILOS_E007", f"User {username!r} not found", http_status=404)
+        raise MeshSilosError("MESH_E007", f"User {username!r} not found", http_status=404)
     _user_store.disable_user(username)
     record_audit("user.disable", {"username": username, "by": principal.sub})
     return {"username": username, "disabled": True, "by": principal.sub}
@@ -1997,7 +1997,7 @@ def register_silo(req: SiloRegisterRequest, _: Principal = Depends(get_principal
         # connectors (pyarrow, sqlalchemy, snowflake) raise it on import,
         # and it is a BaseException, so ``except Exception`` let it escape
         # the request entirely.
-        raise SilosError("SILOS_E001", f"Connector URI invalid: {e}", http_status=400)
+        raise MeshSilosError("MESH_E001", f"Connector URI invalid: {e}", http_status=400)
     finally:
         if conn is not None:
             try:
@@ -2171,7 +2171,7 @@ def audit(
     limit = max(1, min(int(limit), 1000))
     offset = max(0, int(offset))
     if order not in ("oldest", "newest"):
-        raise SilosError(
+        raise MeshSilosError(
             E011_INVALID_PARAMETER,
             f"order must be 'oldest' or 'newest', got {order!r}",
             http_status=400,
@@ -2207,7 +2207,7 @@ def get_job(job_id: str, _: Principal = Depends(get_principal)) -> dict[str, Any
     for j in _state.project.jobs:
         if j.id == job_id:
             return j.__dict__
-    raise SilosError("SILOS_E007", f"Job {job_id} not found", http_status=404)
+    raise MeshSilosError("MESH_E007", f"Job {job_id} not found", http_status=404)
 
 
 @app.post("/api/jobs/weave", status_code=202)
@@ -2242,18 +2242,18 @@ def _safe_artifact_path(name: str) -> Path:
     per-artefact download endpoint below.
     """
     if not name or ".." in name or "/" in name or "\\" in name:
-        raise SilosError("SILOS_E001", f"Invalid artefact name: {name!r}", http_status=400)
+        raise MeshSilosError("MESH_E001", f"Invalid artefact name: {name!r}", http_status=400)
     base = _state.project.weave_json_path
     if not base:
-        raise SilosError("SILOS_E001", "No artefacts yet — run a weave first", http_status=404)
+        raise MeshSilosError("MESH_E001", "No artefacts yet — run a weave first", http_status=404)
     out_dir = base.parent.resolve()
     target = (out_dir / name).resolve()
     try:
         target.relative_to(out_dir)
     except ValueError:
-        raise SilosError("SILOS_E001", f"Path traversal blocked: {name!r}", http_status=400)
+        raise MeshSilosError("MESH_E001", f"Path traversal blocked: {name!r}", http_status=400)
     if not target.is_file():
-        raise SilosError("SILOS_E007", f"Artefact not found: {name}", http_status=404)
+        raise MeshSilosError("MESH_E007", f"Artefact not found: {name}", http_status=404)
     return target
 
 
@@ -2275,10 +2275,10 @@ def download_artifact(name: str, _: Principal = Depends(get_principal)) -> FileR
 @app.get("/api/compliance/{doc_name}")
 def download_compliance_doc(doc_name: str, _: Principal = Depends(get_principal)) -> FileResponse:
     if doc_name.upper() not in {"DPIA.MD", "DPA.MD"}:
-        raise SilosError("SILOS_E001", f"Unknown compliance doc: {doc_name!r}", http_status=400)
+        raise MeshSilosError("MESH_E001", f"Unknown compliance doc: {doc_name!r}", http_status=400)
     target = (Path("./out/compliance") / doc_name).resolve()
     if not target.is_file():
-        raise SilosError("SILOS_E007", f"{doc_name} not generated yet", http_status=404)
+        raise MeshSilosError("MESH_E007", f"{doc_name} not generated yet", http_status=404)
     return FileResponse(target, filename=doc_name, media_type="text/markdown")
 
 
@@ -2382,7 +2382,7 @@ class IntakeSaveRequest(BaseModel):
         return v
 
 
-_INTAKE_DIR = Path(os.environ.get("SILOS_INTAKE_DIR", "./data/intake")).resolve()
+_INTAKE_DIR = Path(os.environ.get("MESH_INTAKE_DIR", "./data/intake")).resolve()
 
 
 def _reject_if_oversize(request: Request) -> None:
@@ -2390,9 +2390,9 @@ def _reject_if_oversize(request: Request) -> None:
     marked as oversized with a 413 before Pydantic gets to them.
     """
     state = request.scope.get("state") or {}
-    flag = state.get("silos_oversize", False)
+    flag = state.get("mesh_silos_oversize", False)
     if flag:
-        cap = int(os.environ.get("SILOS_REQUEST_MAX_BYTES", "5242880"))
+        cap = int(os.environ.get("MESH_REQUEST_MAX_BYTES", "5242880"))
         raise HTTPException(status_code=413, detail=f"body exceeds {cap} bytes")
 
 
@@ -2405,10 +2405,10 @@ def _refuse_symlink_target(target: Path, boundary: Path) -> None:
     symlinked *parent directory* inside the tree. Both resolve to a path
     outside ``boundary`` and are refused here.
 
-    ``boundary`` is the resolved ``$SILOS_INTAKE_DIR`` rather than
-    ``$SILOS_DATA_ROOT``: by default the intake directory *is*
+    ``boundary`` is the resolved ``$MESH_INTAKE_DIR`` rather than
+    ``$MESH_DATA_ROOT``: by default the intake directory *is*
     ``<data root>/intake``, so this is the same directory, and when an
-    operator points ``$SILOS_INTAKE_DIR`` somewhere else it is the
+    operator points ``$MESH_INTAKE_DIR`` somewhere else it is the
     smaller and stricter of the two. That matters because a symlink aimed
     at the silo data the orchestrator holds is *inside* the data root
     while being outside the intake directory — a data-root-only check
@@ -2421,14 +2421,14 @@ def _refuse_symlink_target(target: Path, boundary: Path) -> None:
     """
     resolved = target.resolve()
     if not _is_within(resolved, [boundary]):
-        raise SilosError(
-            "SILOS_E001",
+        raise MeshSilosError(
+            "MESH_E001",
             f"Refusing to write outside {boundary}: {target} resolves to {resolved}",
             http_status=400,
         )
     if os.path.islink(target):
-        raise SilosError(
-            "SILOS_E001",
+        raise MeshSilosError(
+            "MESH_E001",
             f"Refusing to follow a symlink at the destination: {target}",
             http_status=400,
         )
@@ -2522,7 +2522,7 @@ def save_intake(
 ) -> dict[str, Any]:
     """Persist the analyst's framework draft.
 
-    Lives under ``$SILOS_INTAKE_DIR`` (default ``./data/intake``),
+    Lives under ``$MESH_INTAKE_DIR`` (default ``./data/intake``),
     never reaches the silo data the orchestrator already holds.
     The audit log captures the file size + content sha256 so the
     draft is reproducible.
@@ -2576,7 +2576,7 @@ class IntakeDocumentRequest(BaseModel):
     @field_validator("content_base64")
     @classmethod
     def _bounded(cls, v: str) -> str:
-        cap = int(os.environ.get("SILOS_INTAKE_MAX_DOC_BYTES", str(8 * 1024 * 1024)))
+        cap = int(os.environ.get("MESH_INTAKE_MAX_DOC_BYTES", str(8 * 1024 * 1024)))
         if len(v) > (cap * 4) // 3 + 8:
             raise ValueError(f"content_base64 exceeds {cap} bytes of decoded document")
         return v
@@ -2584,9 +2584,9 @@ class IntakeDocumentRequest(BaseModel):
 
 def _document_id(filename: str, raw: bytes) -> str:
     """Storage name for an intake document: content-addressed, never client-controlled."""
-    # Local import: silos_mesh.fabric.__init__ pulls the whole exporter
+    # Local import: mesh_silos.fabric.__init__ pulls the whole exporter
     # registry, and the backend has no business loading it to name a file.
-    from silos_mesh.fabric.identifiers import slugify
+    from mesh_silos.fabric.identifiers import slugify
 
     digest = hashlib.sha256(raw).hexdigest()[:16]
     suffix = Path(filename).suffix.lower()
@@ -2606,7 +2606,7 @@ def intake_document(
     The browser has no filesystem access in an air-gapped deployment, so
     the document travels as base64 in the body (bounded by the global
     request cap) and is written to a scratch file purely so
-    :func:`silos_mesh.extractors.extract` can dispatch on a real suffix.
+    :func:`mesh_silos.extractors.extract` can dispatch on a real suffix.
 
     Three properties this endpoint is built to hold:
 
@@ -2625,7 +2625,7 @@ def intake_document(
     require_role(principal, "POST /intake/document")
     import base64
 
-    from silos_mesh.extractors import (
+    from mesh_silos.extractors import (
         SUPPORTED_SUFFIXES,
         ExtractionError,
         ExtractionUnavailable,
@@ -2710,12 +2710,12 @@ def intake_document(
 def intake_capabilities(_: Principal = Depends(get_principal)) -> dict[str, Any]:
     """What this installation can actually read right now.
 
-    Same purpose as ``silos_mesh.connectors.unavailable_schemes()``: the UI
+    Same purpose as ``mesh_silos.connectors.unavailable_schemes()``: the UI
     hides the upload control for a format this machine cannot decode,
     instead of accepting a file and failing after the analyst has
     already typed around it.
     """
-    from silos_mesh.extractors import SUPPORTED_FORMATS, available_formats, unavailable_formats
+    from mesh_silos.extractors import SUPPORTED_FORMATS, available_formats, unavailable_formats
 
     return {
         "formats": list(SUPPORTED_FORMATS),
@@ -2746,7 +2746,7 @@ def air_gap(_: Principal = Depends(get_principal)) -> dict[str, Any]:
 # FastAPI auto-registers ``GET /openapi.json`` (17 KB of the whole route
 # surface, every field name, every enums) plus the Swagger and ReDoc
 # shells with no auth at all. Route surgery rather than constructor
-# kwargs on purpose: ``silos_mesh/launcher.py`` already rewrites
+# kwargs on purpose: ``mesh_silos/launcher.py`` already rewrites
 # ``application.router.routes``, and dropping the routes here cannot be
 # silently undone by a later edit to the FastAPI(...) call.
 _UNAUTH_SCHEMA_ROUTES = frozenset({
@@ -2814,7 +2814,7 @@ def _compliance_payload(project) -> dict[str, Any]:
     renders that field as a green tick labelled "Audit log signed
     (Ed25519)", so a reader was shown a custody claim backed only by
     internal consistency — the precise defect v0.8.36 fixed in
-    ``silos_mesh/compliance/readiness.py``, still live in the API path.
+    ``mesh_silos/compliance/readiness.py``, still live in the API path.
 
     So the field now means what its name says. ``audit_log_signed``
     requires the anchor, and the weaker property keeps its own honest
@@ -2856,7 +2856,7 @@ def _compliance_payload(project) -> dict[str, Any]:
 # Error surface.
 #
 # Registered from a function, at the bottom of the module, on purpose:
-# ``docs/`` and ``silos_mesh/compliance/generators.py`` cite this file as
+# ``docs/`` and ``mesh_silos/compliance/generators.py`` cite this file as
 # ``backend/app.py:<line>``, so new code goes where it cannot move an
 # anchor another document already depends on.
 # ---------------------------------------------------------------------------

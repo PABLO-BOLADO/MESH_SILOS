@@ -9,7 +9,7 @@ import tempfile
 #: directory, so it silently matched nothing on every other machine. The
 #: scratch root is now resolved from the environment, defaulting to the
 #: platform temp dir the bench scripts actually use.
-_TEMP = os.environ.get("SILOS_BENCH_TEMP_ROOT") or tempfile.gettempdir()
+_TEMP = os.environ.get("MESH_BENCH_TEMP_ROOT") or tempfile.gettempdir()
 
 for f in glob.glob(f"{_TEMP}/silos-bench-on-*/out/weave.json"):
     try:

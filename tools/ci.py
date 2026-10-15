@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""SILOS local-first CI gate.
+"""MESH_SILOS local-first CI gate.
 
 One entry point, usable from three places:
 
@@ -71,7 +71,7 @@ CHILD_ENV = {
 # ``llama_cpp.Llama``, and ``mock.patch`` resolves the target by importing
 # it -- without the module the patch target cannot be resolved and the
 # test errors out with ModuleNotFoundError instead of skipping.
-# These live in silos_mesh/slm/reasoner.py's own unit tests; nothing else.
+# These live in mesh_silos/slm/reasoner.py's own unit tests; nothing else.
 LLAMA_CPP_TESTS = (
     "tests/unit/test_semantic_reasoner.py::TestSemanticReasonerInProcess::test_health_returns_true_after_load",
     "tests/unit/test_semantic_reasoner.py::TestSemanticReasonerInProcess::test_successful_response_is_parsed",
@@ -215,7 +215,7 @@ def step_frontend() -> int:
     # scripts/build_ui.py, next to the copy that stages it.
     #
     # v0.8.59: the *runtime* half of that check now exists where it can
-    # actually hold -- `silos_mesh/launcher.py::_csp_coverage_warning`
+    # actually hold -- `mesh_silos/launcher.py::_csp_coverage_warning`
     # compares the export it mounts against the policy it loaded, and
     # tests/unit/test_csp_export_match.py asserts both directions.
     if (rc := npm("run", "build")) != 0:
@@ -237,10 +237,10 @@ def step_frontend() -> int:
 
     # v0.8.60: finish by re-staging, because `npm run build` has just written a
     # new build-id into frontend/out and the CSP allow-list still describes the
-    # previous one. `silos_mesh/frontend/out` and `backend/csp_hashes.json` are
+    # previous one. `mesh_silos/frontend/out` and `backend/csp_hashes.json` are
     # the pair the *shipped* product uses, and `_resolve_static_dir()` prefers
     # `frontend/out` in a source checkout -- so without this the dev flow
-    # (build, then `python -m silos_mesh`) serves an export its own policy does
+    # (build, then `python -m mesh_silos`) serves an export its own policy does
     # not cover, which is the exact failure `launcher.py::_csp_coverage_warning`
     # now reports. `--stage-only` re-copies the export and regenerates the
     # hashes from it, leaving all three in step.
@@ -257,7 +257,7 @@ STEPS = {
 
 def report(results: dict[str, int]) -> None:
     """Print a machine-readable summary; always valid JSON on one line."""
-    print("\n--- silos ci summary ---")
+    print("\n--- mesh_silos ci summary ---")
     for name, rc in results.items():
         print(f"{'PASS' if rc == 0 else 'FAIL'}  {name}  (exit {rc})")
     failed = [n for n, rc in results.items() if rc != 0]
@@ -268,7 +268,7 @@ ALL_STEPS = ("lint", "unit", "integration")
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="SILOS local-first CI gate.")
+    parser = argparse.ArgumentParser(description="MESH_SILOS local-first CI gate.")
     parser.add_argument(
         "steps",
         nargs="*",

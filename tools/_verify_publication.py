@@ -9,7 +9,7 @@ because no check ever looked at them.
 
 **Why this inspects named fields instead of grepping for placeholders.**
 A plain ``grep example.invalid`` over the tree returns hits in
-``silos_mesh/cli.py`` and ``tests/unit/test_air_gap.py``, where the reserved
+``mesh_silos/cli.py`` and ``tests/unit/test_air_gap.py``, where the reserved
 ``.invalid`` TLD is used *deliberately*: the air-gap probe resolves and
 connects to it to prove egress is blocked. Flagging those would be wrong,
 and a check that cries wolf on correct code is a check that gets deleted.
@@ -45,7 +45,7 @@ PLACEHOLDER_HOSTS = ("example.invalid", "example.com", "example.org",
 #: Distribution name chosen for PyPI. Recorded here so the check fails if
 #: pyproject drifts back to the taken name, which `pip install silos`
 #: would silently resolve to a Selenium wrapper.
-EXPECTED_DISTRIBUTION = "silos-mesh"
+EXPECTED_DISTRIBUTION = "mesh-silos"
 
 failures: list[str] = []
 notes: list[str] = []
@@ -91,9 +91,9 @@ def main() -> int:
           f"publishing under it would ship someone else's package.")
 
     init_version = re.search(r'__version__\s*=\s*"([^"]+)"',
-                             (REPO / "silos_mesh" / "__init__.py").read_text(encoding="utf-8"))
+                             (REPO / "mesh_silos" / "__init__.py").read_text(encoding="utf-8"))
     pv, iv, cv = toml_field("version"), (init_version.group(1) if init_version else ""), cff_field("version")
-    check("version agrees across pyproject, silos_mesh.__version__ and CITATION.cff",
+    check("version agrees across pyproject, mesh_silos.__version__ and CITATION.cff",
           pv == iv == cv and pv != "",
           f"pyproject={pv!r} __version__={iv!r} CITATION={cv!r}")
 
@@ -104,9 +104,9 @@ def main() -> int:
           url.startswith("http") and placeholder(url) is None,
           f"url={url!r}")
     check("url points at the same repository the README installs from",
-          "PABLO-BOLADO/SILOS_MESH" in url,
+          "PABLO-BOLADO/MESH_SILOS" in url,
           f"url={url!r}; README and CONTRIBUTING install from "
-          f"git+https://github.com/PABLO-BOLADO/SILOS_MESH")
+          f"git+https://github.com/PABLO-BOLADO/MESH_SILOS")
     lic = cff_field("license")
     check("license is declared and matches pyproject", lic == "EUPL-1.2",
           f"CITATION license={lic!r}")

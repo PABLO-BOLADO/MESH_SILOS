@@ -1,6 +1,6 @@
 name: ci
 
-# Gate for PABLO-BOLADO/SILOS_MESH.
+# Gate for PABLO-BOLADO/MESH_SILOS.
 #
 # Everything below is executed by tools/ci.py, which is the same entry
 # point a developer runs locally (`python tools/ci.py all`). The workflow
@@ -54,13 +54,13 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -e .
-          # These are imported by silos_mesh/ and backend/ at runtime but are
+          # These are imported by mesh_silos/ and backend/ at runtime but are
           # NOT declared in [project.dependencies]:
-          #   fastapi/starlette -> backend/app.py, silos_mesh/launcher.py
-          #   uvicorn           -> silos_mesh/launcher.py
+          #   fastapi/starlette -> backend/app.py, mesh_silos/launcher.py
+          #   uvicorn           -> mesh_silos/launcher.py
           #   httpx             -> starlette TestClient (integration tests)
-          #   cryptography      -> silos_mesh/compliance/signed_audit_log.py
-          #   openpyxl          -> silos_mesh/connectors/xlsx_connector.py
+          #   cryptography      -> mesh_silos/compliance/signed_audit_log.py
+          #   openpyxl          -> mesh_silos/connectors/xlsx_connector.py
           python -m pip install fastapi uvicorn httpx cryptography openpyxl
           # Gate tooling. pytest/coverage come from [dev]/[all]; ruff is
           # pinned so a new ruff release cannot turn a green branch red.
@@ -201,7 +201,7 @@ jobs:
           retention-days: 7
 
   # ----------------------------------------------------------- engine ------
-  # (tools/vendor_llm_engine.py). That must work on every platform SILOS
+  # (tools/vendor_llm_engine.py). That must work on every platform MESH_SILOS
   # ships, because the vendored tree is platform-specific: Windows `*.dll`,
   # Linux `*.so`, macOS `*.dylib`. The engine wheel is `py3-none-<platform>`
   # (ctypes, no compiler), so one bake per OS/arch, across all Python 3.

@@ -3,7 +3,7 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 /* ============================================================================
-   SILOS design system — "instrument panel for governed data"
+   MESH_SILOS design system — "instrument panel for governed data"
    ----------------------------------------------------------------------------
    Cool blue-grey neutrals (never pure #fff / #000 on the page), a teal SIGNAL
    hue reserved for the operational layer and a VIOLET hue reserved for the
@@ -63,7 +63,7 @@
   --layer-gov: oklch(0.45 0.14 300);
   --layer-gov-soft: oklch(0.45 0.14 300 / 10%);
 
-  /* --- SILOS semantics (kept: many pages read these directly) ---------- */
+  /* --- MESH_SILOS semantics (kept: many pages read these directly) ---------- */
   --match: oklch(0.45 0.125 156);
   --on-match: oklch(0.99 0.004 156);
   --candidate: oklch(0.8 0.14 82);

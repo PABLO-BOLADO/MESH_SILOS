@@ -14,8 +14,8 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, ".")
-import silos_mesh.connectors  # noqa: F401,E402  - registers every scheme
-from silos_mesh.connectors import open_silo  # noqa: E402
+import mesh_silos.connectors  # noqa: F401,E402  - registers every scheme
+from mesh_silos.connectors import open_silo  # noqa: E402
 
 td = Path(tempfile.mkdtemp(prefix="alias-"))
 fails = []

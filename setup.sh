@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# silos — POSIX bootstrap.
+# MESH_SILOS — POSIX bootstrap.
 #
 # Usage: from the repo root, run ``./setup.sh``.
 #
@@ -45,8 +45,8 @@ pip install --upgrade pip >/dev/null
 pip install .
 
 echo "[setup] Proving the install (air-gap, then verify)..."
-python -m silos_mesh check-air-gap
-python -m silos_mesh verify --out-dir out
+python -m mesh_silos check-air-gap
+python -m mesh_silos verify --out-dir out
 
 echo "[setup] Done. Outputs are under ./out/"
-echo "[setup] Start the UI:  .venv/bin/python -m silos_mesh"
+echo "[setup] Start the UI:  .venv/bin/python -m mesh_silos"

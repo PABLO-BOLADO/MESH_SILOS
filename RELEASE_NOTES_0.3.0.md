@@ -1,6 +1,6 @@
-# SILOS 0.3.0 — Production-ready release
+# MESH_SILOS 0.3.0 — Production-ready release
 
-Released: 2026-09-16 · EUPL-1.2 · https://github.com/PABLO-BOLADO/SILOS
+Released: 2026-09-16 · EUPL-1.2 · https://github.com/PABLO-BOLADO/MESH_SILOS
 
 This release is the first one we mark as **production-ready**: every UI
 control is wired to a real backend endpoint, the full test suite passes
@@ -13,7 +13,7 @@ orchestrator has been benchmarked on a 3-million-row fixture.
 
 ### Full UI → backend wiring
 
-Every button in the SILOS web UI now performs a real action:
+Every button in the MESH_SILOS web UI now performs a real action:
 
 | Page | Control | Action |
 |------|---------|--------|
@@ -39,7 +39,7 @@ Every button in the SILOS web UI now performs a real action:
 * `POST /review` — record accept/reject/unsure decisions in the
   signed audit log with the reviewer's identity (`principal.sub`).
 * `POST /intake/save` — persist `framework.yml` under
-  `$SILOS_INTAKE_DIR` (default `./data/intake/`); audit-logged with
+  `$MESH_INTAKE_DIR` (default `./data/intake/`); audit-logged with
   sha256 digest + author.
 
 ### 1-million-row benchmark
@@ -128,7 +128,7 @@ If you were on 0.2.0:
   empty-state hint.
 * `POST /review` and `POST /intake/save` are new endpoints. Old
   clients keep working.
-* The intake save path is now `$SILOS_INTAKE_DIR` (default
+* The intake save path is now `$MESH_INTAKE_DIR` (default
   `./data/intake/framework.yml`), audit-logged with sha256.
 
 ## Roadmap (post-0.3.0)
@@ -138,4 +138,4 @@ If you were on 0.2.0:
 * Sprint 0.5 — Cypress / Playwright UI tests.
 * Sprint 0.6 — Built-in SLM-1 bundle (OpenEuroLLM-1B Q4_K_M).
 
-— The SILOS team
+— The MESH_SILOS team

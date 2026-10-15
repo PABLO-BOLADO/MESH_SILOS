@@ -26,12 +26,12 @@ from collections import Counter
 
 import pytest
 
-from silos_mesh.matching.divergence import (
+from mesh_silos.matching.divergence import (
     jensen_shannon,
     shannon_entropy_bits,
 )
-from silos_mesh.matching.workers.distribution_worker import _jensen_shannon as dist_jsd
-from silos_mesh.matching.workers.temporal_worker import _jensen_shannon as temp_jsd
+from mesh_silos.matching.workers.distribution_worker import _jensen_shannon as dist_jsd
+from mesh_silos.matching.workers.temporal_worker import _jensen_shannon as temp_jsd
 
 #: Both workers must be the same function now. If one of them regrows a private
 #: copy, this fails — which is the whole point, since the drift is what caused

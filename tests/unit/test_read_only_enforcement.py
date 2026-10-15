@@ -53,14 +53,14 @@ sqlalchemy = pytest.importorskip(
 
 from sqlalchemy import text  # noqa: E402
 
-from silos_mesh.connectors import sqlite_connector as sqlite_mod  # noqa: E402
-from silos_mesh.connectors.sqlalchemy_connector import (  # noqa: E402
+from mesh_silos.connectors import sqlite_connector as sqlite_mod  # noqa: E402
+from mesh_silos.connectors.sqlalchemy_connector import (  # noqa: E402
     _READ_ONLY_PRAGMAS,
     ReadOnlyViolationError,
     SQLAlchemyConnector,
     _is_write,
 )
-from silos_mesh.connectors.sqlite_connector import SQLiteConnector  # noqa: E402
+from mesh_silos.connectors.sqlite_connector import SQLiteConnector  # noqa: E402
 
 #: SQLite's write-ahead-log / rollback-journal sidecars. Their presence
 #: next to a customer's silo is itself a mutation of that silo, even when
@@ -86,7 +86,7 @@ WRITE_CAPABLE_PRAGMAS = (
 #: Names that were in the old allow-list and are now refused outright.
 #: All are connection *settings* rather than introspection, so issuing
 #: them through a read-only handle meant letting a caller change how
-#: SILOS' own connection behaves.
+#: MESH_SILOS' own connection behaves.
 REMOVED_FROM_ALLOW_LIST = (
     "cache_size", "mmap_size", "synchronous", "foreign_keys", "query_only",
     "auto_vacuum", "page_size", "max_page_count", "secure_delete",
@@ -436,7 +436,7 @@ class TestAttachCannotEscapeTheSilo(_SiloCase):
     def test_write_verbs_are_refused_on_the_raw_connector_handle(self):
         """Not just ATTACH — the connector's own handle refuses writes.
 
-        Reaching these needs ``silo._conn``, which no SILOS code path
+        Reaching these needs ``silo._conn``, which no MESH_SILOS code path
         uses. The control is supposed to hold anyway.
         """
         c = self.open_sqlite()
@@ -515,7 +515,7 @@ class TestReadsStillWork(_SiloCase):
 
         The raw DBAPI connection skips the ``before_cursor_execute``
         hook, so the refusal below came from SQLite itself and not from
-        SILOS. That distinction is the whole point: a
+        MESH_SILOS. That distinction is the whole point: a
         ``ReadOnlyViolationError`` here would mean the hook caught it
         and the driver did not.
         """

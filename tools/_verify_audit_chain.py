@@ -5,7 +5,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, ".")
-from silos_mesh.compliance.signed_audit_log import SignedAuditLog  # noqa: E402
+from mesh_silos.compliance.signed_audit_log import SignedAuditLog  # noqa: E402
 
 td = Path(tempfile.mkdtemp(prefix="audit-"))
 path = td / "audit.jsonl"

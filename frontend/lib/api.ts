@@ -1,5 +1,5 @@
 /**
- * Typed API client for the SILOS FastAPI backend. Falls back to
+ * Typed API client for the MESH_SILOS FastAPI backend. Falls back to
  * in-memory fixtures when the backend is unreachable so the UI
  * always renders something coherent.
  */
@@ -9,7 +9,7 @@ import type {
   ProjectOverview, Promotion, PromotionCounts, SiloAsset, SiloSummary,
 } from "./types";
 export type { SiloAsset, SiloSummary };
-import { DEMO_OVERVIEW, DEMO_PAIRS, DEMO_AUDIT, DEMO_SILOS, DEMO_JOBS } from "./fixtures";
+import { DEMO_OVERVIEW, DEMO_PAIRS, DEMO_AUDIT, DEMO_MESH_SILOS, DEMO_JOBS } from "./fixtures";
 import { authHeaders, endSession, readToken, AuthError } from "./auth";
 
 /**
@@ -30,11 +30,11 @@ import { authHeaders, endSession, readToken, AuthError } from "./auth";
  * at the root, because Prometheus and a load balancer must not have to
  * know about a prefix.
  *
- * Override with `NEXT_PUBLIC_SILOS_API_URL` when the API lives on a
+ * Override with `NEXT_PUBLIC_MESH_API_URL` when the API lives on a
  * different host, e.g. `http://127.0.0.1:8000/api`.
  */
 const BACKEND_BASE =
-  (typeof process !== "undefined" && process.env.NEXT_PUBLIC_SILOS_API_URL) || "/api";
+  (typeof process !== "undefined" && process.env.NEXT_PUBLIC_MESH_API_URL) || "/api";
 
 /**
  * A 401 while holding a token means the backend has rejected that token:
@@ -51,8 +51,8 @@ function noteUnauthorized(): void {
 }
 
 /**
- * Pull a human-readable message out of a SILOS error body. Three shapes exist:
- * `{"code","message","details"}` from `SilosError`, `{"detail": {...}}` from
+ * Pull a human-readable message out of a MESH_SILOS error body. Three shapes exist:
+ * `{"code","message","details"}` from `MeshSilosError`, `{"detail": {...}}` from
  * FastAPI's `HTTPException`, and `{"detail": [...]}` from Pydantic validation.
  */
 function extractMessage(payload: unknown): string | null {
@@ -80,7 +80,7 @@ function extractMessage(payload: unknown): string | null {
  *
  * Resolved against `BACKEND_BASE` rather than a hard-coded `/api/auth/token`
  * so the auth endpoint can never drift away from the base URL every other call
- * in this file uses (`NEXT_PUBLIC_SILOS_API_URL` moves both together).
+ * in this file uses (`NEXT_PUBLIC_MESH_API_URL` moves both together).
  *
  * Rejects — never falls back to a fixture. A login screen that "succeeded"
  * against invented data would be the worst possible outcome here.
@@ -98,7 +98,7 @@ export async function login(
     });
   } catch {
     throw new AuthError(
-      "Could not reach the SILOS backend. Check that it is running and reachable.",
+      "Could not reach the MESH_SILOS backend. Check that it is running and reachable.",
       0,
     );
   }
@@ -158,7 +158,7 @@ export async function getOverview(): Promise<ProjectOverview> {
 }
 
 export async function getSilos(): Promise<SiloSummary[]> {
-  return tryFetch<SiloSummary[]>("/silos", DEMO_SILOS);
+  return tryFetch<SiloSummary[]>("/silos", DEMO_MESH_SILOS);
 }
 
 /**
@@ -339,7 +339,7 @@ export async function startWeave(): Promise<JobSummary> {
       headers: authHeaders(),
     });
   } catch {
-    throw new Error("Could not reach the SILOS backend. Nothing was started.");
+    throw new Error("Could not reach the MESH_SILOS backend. Nothing was started.");
   }
   if (r.status === 401) {
     noteUnauthorized();

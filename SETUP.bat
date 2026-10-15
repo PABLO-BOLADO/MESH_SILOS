@@ -49,7 +49,7 @@ if not exist ".venv\Scripts\python.exe" (
 REM v0.8.56: this used to install only "pyarrow pyyaml", which is not what
 REM the product needs -- the core requires fastapi/uvicorn/starlette/pydantic,
 REM cryptography, argon2-cffi, sqlalchemy and openpyxl too. Following the old
-REM bootstrap produced an install that failed at ``silos verify``. Installing
+REM bootstrap produced an install that failed at ``mesh_silos verify``. Installing
 REM the package installs exactly its declared dependencies, by construction.
 echo [SETUP] Installing the product and its dependencies...
 call .venv\Scripts\python.exe -m pip install --upgrade pip
@@ -60,11 +60,11 @@ if errorlevel 1 (
 )
 
 echo [SETUP] Proving the install (air-gap, then verify)...
-call .venv\Scripts\python.exe -m silos_mesh check-air-gap
+call .venv\Scripts\python.exe -m mesh_silos check-air-gap
 if errorlevel 1 exit /b 1
-call .venv\Scripts\python.exe -m silos_mesh verify --out-dir out
+call .venv\Scripts\python.exe -m mesh_silos verify --out-dir out
 if errorlevel 1 exit /b 1
 
 echo [SETUP] Done. Outputs are under .\out\
-echo [SETUP] Start the UI:  .venv\Scripts\python.exe -m silos_mesh
+echo [SETUP] Start the UI:  .venv\Scripts\python.exe -m mesh_silos
 endlocal

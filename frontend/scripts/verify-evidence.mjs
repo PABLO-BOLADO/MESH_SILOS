@@ -6,7 +6,7 @@
  * `best_score`. Measured on the synthetic bank, `NO` pairs reach 1.340 and
  * `MATCH` pairs sit as low as 1.000, so that number cannot separate the classes
  * and cannot be acted on. The *evidence types* separate them, and the rules
- * that turn evidence into a verdict live in `silos_mesh/core.py`:
+ * that turn evidence into a verdict live in `mesh_silos/core.py`:
  *
  *     EXCLUSION present                  -> EXCLUDED
  *     SPECIAL present                    -> REDUCED
@@ -97,7 +97,7 @@ function pair(types, promotion, extras = {}) {
 // The enum must match the backend, in both directions.
 // ---------------------------------------------------------------------------
 
-// `silos_mesh/core.py::EvidenceType`, transcribed. If the backend grows a
+// `mesh_silos/core.py::EvidenceType`, transcribed. If the backend grows a
 // member, this test fails until the interface is taught about it — which is the
 // bug that was already there: `FRAMEWORK_GUIDED` was emitted by the backend and
 // missing from `lib/types.ts`.
@@ -157,7 +157,7 @@ section("the evidence vocabulary matches the backend");
     );
 }
 
-section("the strength classification matches silos_mesh/core.py");
+section("the strength classification matches mesh_silos/core.py");
 {
     const strong = [...evidence.STRONG_EVIDENCE].sort();
     const medium = [...evidence.MEDIUM_EVIDENCE].sort();

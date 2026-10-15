@@ -57,14 +57,14 @@ NON_STEWARDS = (
 SCRATCH = [STEWARD[0], VICTIM[0], "rev_sacrificial"] + [u for u, _, _ in NON_STEWARDS]
 
 _MANAGED_ENV = (
-    "SILOS_CSRF_DISABLE",
-    "SILOS_DATA_ROOT",
-    "SILOS_DATA_ROOTS",
-    "SILOS_INTAKE_DIR",
-    "SILOS_OUT_DIR",
-    "SILOS_API_SECRET",
-    "SILOS_AUTH_RATELIMIT_DISABLE",
-    "SILOS_AUTH_STATUS_CACHE_TTL",
+    "MESH_CSRF_DISABLE",
+    "MESH_DATA_ROOT",
+    "MESH_DATA_ROOTS",
+    "MESH_INTAKE_DIR",
+    "MESH_OUT_DIR",
+    "MESH_API_SECRET",
+    "MESH_AUTH_RATELIMIT_DISABLE",
+    "MESH_AUTH_STATUS_CACHE_TTL",
 )
 
 
@@ -72,13 +72,13 @@ _MANAGED_ENV = (
 def sandbox(tmp_path_factory) -> dict:
     root = tmp_path_factory.mktemp("silos-revocation")
     saved = {k: os.environ.get(k) for k in _MANAGED_ENV}
-    os.environ["SILOS_CSRF_DISABLE"] = "1"
-    os.environ["SILOS_AUTH_RATELIMIT_DISABLE"] = "1"
-    os.environ["SILOS_API_SECRET"] = "revocation-secret-not-for-production"
-    os.environ["SILOS_DATA_ROOT"] = str(root / "data")
-    os.environ["SILOS_DATA_ROOTS"] = str(root / "data")
-    os.environ["SILOS_INTAKE_DIR"] = str(root / "intake")
-    os.environ["SILOS_OUT_DIR"] = str(root / "out")
+    os.environ["MESH_CSRF_DISABLE"] = "1"
+    os.environ["MESH_AUTH_RATELIMIT_DISABLE"] = "1"
+    os.environ["MESH_API_SECRET"] = "revocation-secret-not-for-production"
+    os.environ["MESH_DATA_ROOT"] = str(root / "data")
+    os.environ["MESH_DATA_ROOTS"] = str(root / "data")
+    os.environ["MESH_INTAKE_DIR"] = str(root / "intake")
+    os.environ["MESH_OUT_DIR"] = str(root / "out")
     (root / "data").mkdir(parents=True, exist_ok=True)
 
     store = app_mod._user_store
@@ -230,9 +230,9 @@ class TestDisabledAccountIsLockedOut:
     ):
         """The check lives in the verifier, not only in the HTTP layer."""
         _disable(sandbox["store"], VICTIM[0])
-        from backend.errors import SilosError
+        from backend.errors import MeshSilosError
 
-        with pytest.raises(SilosError) as ctx:
+        with pytest.raises(MeshSilosError) as ctx:
             auth_mod.verify_token(live_victim, store=sandbox["store"])
         assert ctx.value.http_status == 401
 
@@ -386,7 +386,7 @@ class TestStatusCacheContract:
         store = sandbox["store"]
         _undisable(store, VICTIM[0])
         auth_mod.invalidate_status_cache(str(store.path.resolve()), VICTIM[0])
-        monkeypatch.setenv("SILOS_AUTH_STATUS_CACHE_TTL", "0")
+        monkeypatch.setenv("MESH_AUTH_STATUS_CACHE_TTL", "0")
         assert auth_mod.status_cache_ttl() == 0.0
 
         calls = {"n": 0}

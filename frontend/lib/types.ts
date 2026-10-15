@@ -14,7 +14,7 @@ export type PIILevel = "none" | "low" | "medium" | "high" | "special" | "payroll
 export type Promotion = "MATCH" | "CANDIDATE_LIKELY" | "NO" | "EXCLUDED" | "REDUCED";
 
 /**
- * Mirrors `silos_mesh/core.py::EvidenceType`.
+ * Mirrors `mesh_silos/core.py::EvidenceType`.
  *
  * `FRAMEWORK_GUIDED` was missing here while the backend emitted it — a
  * 12-member enum typed as 11, which is the kind of drift that only shows up as

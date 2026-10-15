@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SILOS one-click installer builder (POSIX / macOS / Linux).
+# MESH_SILOS one-click installer builder (POSIX / macOS / Linux).
 # Produces dist/silos — a single-file executable that boots the API
 # on 127.0.0.1 and opens the UI in the default browser.
 #
@@ -27,7 +27,7 @@ echo "[installer] building Next.js frontend..."
 (cd frontend && npm ci --no-audit --no-fund && npm run build)
 
 echo "[installer] running PyInstaller..."
-pyinstaller silos_mesh.spec --clean --noconfirm
+pyinstaller mesh_silos.spec --clean --noconfirm
 
 echo "[installer] SUCCESS — dist/silos"
 echo "[installer] ./dist/silos to launch the UI."

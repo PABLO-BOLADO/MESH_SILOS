@@ -1,4 +1,4 @@
-# SILOS — User Guide
+# MESH_SILOS — User Guide
 
 For the person who has to answer *"why did you decide these two columns are the
 same customer?"* in front of an auditor.
@@ -18,7 +18,7 @@ been describing a 0.8.37 build for sixteen releases, which is the kind of drift
 
 ## In one paragraph
 
-SILOS reads your data silos **in place** — files and database connections, never
+MESH_SILOS reads your data silos **in place** — files and database connections, never
 a copy — works out which columns across them mean the same thing, and writes
 the mapping down as artefacts: a crosswalk, an evidence graph, SQL for a
 federated view, and models for the BI tools you already use. It decides by what
@@ -37,7 +37,7 @@ CSV, JSON, Parquet), runs the orchestrator, writes the artefacts into `out/`,
 and verifies the chain of custody. If you are on Windows and have no `make`:
 
 ```powershell
-.venv\Scripts\python.exe -m silos_mesh verify
+.venv\Scripts\python.exe -m mesh_silos verify
 ```
 
 ## The five things you will actually do
@@ -45,10 +45,10 @@ and verifies the chain of custody. If you are on Windows and have no `make`:
 ### 1. Point it at your data
 
 ```bash
-silos_mesh init                     # creates the project (silos.json)
-silos_mesh silo add csv:D:/data/clientes.csv
-silos_mesh silo add sqlite:D:/data/crm.sqlite
-silos_mesh inspect sqlite:D:/data/crm.sqlite   # see assets + signatures first
+mesh_silos init                     # creates the project (mesh_silos.json)
+mesh_silos silo add csv:D:/data/clientes.csv
+mesh_silos silo add sqlite:D:/data/crm.sqlite
+mesh_silos inspect sqlite:D:/data/crm.sqlite   # see assets + signatures first
 ```
 
 A URI is `<scheme>:<target>`. The scheme picks the connector:
@@ -60,15 +60,15 @@ A URI is `<scheme>:<target>`. The scheme picks the connector:
 | `sqlalchemy+postgresql` `sqlalchemy+mysql` `sqlalchemy+mssql` `sqlalchemy+oracle` | a database server |
 | `snowflake` `bigquery` `databricks` | a warehouse (see the caveat below) |
 
-Local paths must sit inside `$SILOS_DATA_ROOT` (or `$SILOS_DATA_ROOTS`,
+Local paths must sit inside `$MESH_DATA_ROOT` (or `$MESH_DATA_ROOTS`,
 `pathsep`-separated). That is a boundary, not a suggestion: a URI naming a file
-outside it is refused with `SILOS_E001`, and so is a local path smuggled into a
+outside it is refused with `MESH_E001`, and so is a local path smuggled into a
 warehouse DSN's query string. `docs/RUNBOOK.md` has the full table.
 
 ### 2. Run the orchestrator
 
 ```bash
-silos_mesh weave
+mesh_silos weave
 ```
 
 Silos are profiled by **content signature** — format, entropy, length
@@ -89,7 +89,7 @@ negative costs you a review; a silent false positive costs you an audit finding.
 ### 3. Read the artefacts
 
 ```bash
-silos_mesh export --emit all
+mesh_silos export --emit all
 ```
 
 Writes into `out/`:
@@ -118,8 +118,8 @@ The BI-tool models (`powerbi`, `tableau`, `looker`, `openmetadata`,
 Every decision is on a **signed, hash-chained log**. Each entry carries its own
 custody:
 
-* `signed` — reached the Ed25519-signed, hash-chained file on disk.
-* `memory` — an operational event that only ever lived in the API's read mirror.
+- `signed` — reached the Ed25519-signed, hash-chained file on disk.
+- `memory` — an operational event that only ever lived in the API's read mirror.
 
 The chain verifies against a **public key you hold**, and the interface says
 which of three states it is in rather than showing a green tick: *valid and
@@ -129,7 +129,7 @@ verified*. A control that cannot report failure is not a control.
 
 ### 5. Know what the compliance screen is not
 
-`silos_mesh` generates DPIA, DPA, EU AI Act Annex IV and ENS-media material.
+`mesh_silos` generates DPIA, DPA, EU AI Act Annex IV and ENS-media material.
 It also **marks itself**, and on 0.8.59 it scores 67 % — with "material gaps; do
 not claim certification" written next to three of the four frameworks.
 
@@ -142,13 +142,13 @@ document itself.
 ## Running the interface
 
 ```bash
-python -m silos_mesh            # launcher: starts the server, opens a browser
-uvicorn silos_mesh.serve:app    # container shape: fixed host/port, UI at /
+python -m mesh_silos            # launcher: starts the server, opens a browser
+uvicorn mesh_silos.serve:app    # container shape: fixed host/port, UI at /
 ```
 
 Both mount the same prebuilt UI at `/` and the API under `/api`. On first run
-the launcher seeds an admin from `$SILOS_BOOTSTRAP_USER` /
-`$SILOS_BOOTSTRAP_PASSWORD` and writes the generated password to
+the launcher seeds an admin from `$MESH_BOOTSTRAP_USER` /
+`$MESH_BOOTSTRAP_PASSWORD` and writes the generated password to
 `bootstrap-credentials.txt` beside `auth.sqlite`, with an owner-only ACL.
 
 Five roles, and the separation is enforced rather than decorative — an
@@ -168,17 +168,17 @@ Nothing below needs the network.
 
 | Command | What it proves |
 | --- | --- |
-| `silos_mesh check-air-gap` | the process refuses an outbound call |
-| `silos_mesh verify` | fixtures → weave → export → map, end to end |
-| `pytest tests -q` | the Python suite (1478 tests collected) |
+| `mesh_silos check-air-gap` | the process refuses an outbound call |
+| `mesh_silos verify` | fixtures → weave → export → map, end to end |
+| `pytest tests -q` | the Python suite (1487 tests collected) |
 | `ruff check .` | the lint policy |
-| `bandit -c .bandit -r backend silos_mesh -q -ll` | no medium+ static-analysis finding |
+| `bandit -c .bandit -r backend mesh_silos -q -ll` | no medium+ static-analysis finding |
 | `python tools/_scan_secrets.py` | no credential-shaped text in the tree |
 | `pip-audit --strict` | no known CVE in the installed dependency set |
 | `python tools/_smoke_ui.py` | a real browser renders every route, it hydrates, no clock says 1970 |
 | `python tools/ci.py frontend` | lint + typecheck + build + the two frontend harnesses |
 
-`silos_mesh uninstall` removes what SILOS created — artefacts, secrets, the
+`mesh_silos uninstall` removes what MESH_SILOS created — artefacts, secrets, the
 audit log — and reports a count of anything left behind. `--dry-run` lists
 without deleting.
 

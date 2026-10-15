@@ -15,8 +15,8 @@ the tool does not hard-code install paths. A version uv cannot provide is
 reported as MISSING rather than silently skipped.
 
 Run:  python tools/_verify_all_pythons.py
-Env:  SILOS_SWEEP_VENVS=<dir>  reuse a venv root (default: a temp dir)
-      SILOS_SWEEP_PYTHONS=3.11,3.12,3.13,3.14   override the list
+Env:  MESH_SWEEP_VENVS=<dir>  reuse a venv root (default: a temp dir)
+      MESH_SWEEP_PYTHONS=3.11,3.12,3.13,3.14   override the list
 """
 
 from __future__ import annotations
@@ -70,11 +70,11 @@ def main() -> int:
         print("ERROR: uv not on PATH; needed to provision the interpreters.")
         return 2
 
-    versions = os.environ.get("SILOS_SWEEP_PYTHONS")
+    versions = os.environ.get("MESH_SWEEP_PYTHONS")
     pythons = tuple(v.strip() for v in versions.split(",")) if versions else DEFAULT_PYTHONS
 
-    root = Path(os.environ.get("SILOS_SWEEP_VENVS")
-                or tempfile.mkdtemp(prefix="silos-pysweep-"))
+    root = Path(os.environ.get("MESH_SWEEP_VENVS")
+                or tempfile.mkdtemp(prefix="mesh_silos-pysweep-"))
     root.mkdir(parents=True, exist_ok=True)
     print(f"venv root: {root}\n")
 

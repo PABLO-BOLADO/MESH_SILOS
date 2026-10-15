@@ -14,7 +14,7 @@ on:
 * each call appends a **signed** entry to ``inference_log.jsonl`` with an
   ``input_sha256``, the model path, confidence and decision impact
   (EU AI Act / MASTER §2.8);
-* ``SILOS_LLM_DISABLED=1`` makes the reasoner refuse (the kill switch).
+* ``MESH_LLM_DISABLED=1`` makes the reasoner refuse (the kill switch).
 
 It needs a real model and a working ``llama-cpp-python``. If either is
 missing the tool reports **MISSING** (with the hint) rather than passing —
@@ -23,7 +23,7 @@ a verification tool that tolerates its own absence measures nothing.
 Run:
     pip install llama-cpp-python --extra-index-url \
         https://abetlen.github.io/llama-cpp-python/whl/cpu
-    SILOS_LLM_MODEL_PATH=./models/EuroLLM-1.7B-Instruct.Q4_K_M.gguf \
+    MESH_LLM_MODEL_PATH=./models/EuroLLM-1.7B-Instruct.Q4_K_M.gguf \
         python tools/_verify_llm_inference.py
 """
 
@@ -41,7 +41,7 @@ sys.path.insert(0, str(REPO))
 
 
 def _model_path() -> str | None:
-    from silos_mesh.slm.reasoner import _default_model_path
+    from mesh_silos.slm.reasoner import _default_model_path
 
     p = _default_model_path()
     return p if p and Path(p).is_file() else None
@@ -81,13 +81,13 @@ def main() -> int:
     model = _model_path()
     if model is None:
         print("  [MISSING] no GGUF at the configured path.")
-        print("            set SILOS_LLM_MODEL_PATH, or run `silos_mesh model download`.")
+        print("            set MESH_LLM_MODEL_PATH, or run `mesh_silos model download`.")
         return 2
     print(f"  model: {model} ({Path(model).stat().st_size // 1024 // 1024} MB)\n")
 
-    from silos_mesh.slm.reasoner import SemanticReasoner
+    from mesh_silos.slm.reasoner import SemanticReasoner
 
-    tmp = Path(tempfile.mkdtemp(prefix="silos-llm-"))
+    tmp = Path(tempfile.mkdtemp(prefix="mesh_silos-llm-"))
     log = tmp / "inference_log.jsonl"
 
     t0 = time.time()
@@ -136,16 +136,16 @@ def main() -> int:
         "no 64-byte hex signature line found")
 
     # The kill switch overrides everything.
-    os.environ["SILOS_LLM_DISABLED"] = "1"
+    os.environ["MESH_LLM_DISABLED"] = "1"
     try:
-        from silos_mesh.slm import semantic_worker as sw  # noqa: F401
+        from mesh_silos.slm import semantic_worker as sw  # noqa: F401
     except Exception:
         pass
-    from silos_mesh.slm.reasoner import DisabledReasoner
-    disabled = DisabledReasoner(reason="SILOS_LLM_DISABLED=1")
-    check("SILOS_LLM_DISABLED yields a DisabledReasoner that never infers",
+    from mesh_silos.slm.reasoner import DisabledReasoner
+    disabled = DisabledReasoner(reason="MESH_LLM_DISABLED=1")
+    check("MESH_LLM_DISABLED yields a DisabledReasoner that never infers",
           disabled.health() is False)
-    del os.environ["SILOS_LLM_DISABLED"]
+    del os.environ["MESH_LLM_DISABLED"]
 
     print()
     print("=" * 64)

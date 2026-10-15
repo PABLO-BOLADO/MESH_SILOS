@@ -3,8 +3,8 @@
 
 Runs the orchestrator twice on the multi-vertical fixture:
 
-  1. Algorithmic only (SILOS_LLM_DISABLED=1) — baseline.
-  2. With the reasoner (if SILOS_LLM_URL points at a live server) —
+  1. Algorithmic only (MESH_LLM_DISABLED=1) — baseline.
+  2. With the reasoner (if MESH_LLM_URL points at a live server) —
      otherwise the reasoner path is skipped and the bench notes the
      reasoner was unavailable.
 
@@ -116,18 +116,18 @@ def bench(fixture_dir: Path, out_dir: Path, *, use_reasoner: bool) -> dict:
     sys.path.insert(0, os.environ["PYTHONPATH"])
 
     # Import lazily so the env vars land first.
-    import silos_mesh.connectors  # noqa: F401
-    import silos_mesh.connectors.csv_connector  # noqa: F401
-    import silos_mesh.connectors.json_connector  # noqa: F401
-    import silos_mesh.connectors.parquet_connector  # noqa: F401
-    import silos_mesh.connectors.sqlite_connector  # noqa: F401
-    from silos_mesh.connectors import open_silo
-    from silos_mesh.matching import weave
+    import mesh_silos.connectors  # noqa: F401
+    import mesh_silos.connectors.csv_connector  # noqa: F401
+    import mesh_silos.connectors.json_connector  # noqa: F401
+    import mesh_silos.connectors.parquet_connector  # noqa: F401
+    import mesh_silos.connectors.sqlite_connector  # noqa: F401
+    from mesh_silos.connectors import open_silo
+    from mesh_silos.matching import weave
 
     if use_reasoner:
-        os.environ.pop("SILOS_LLM_DISABLED", None)
+        os.environ.pop("MESH_LLM_DISABLED", None)
     else:
-        os.environ["SILOS_LLM_DISABLED"] = "1"
+        os.environ["MESH_LLM_DISABLED"] = "1"
 
     silo_paths = [
         ("banco_es", f"sqlite:{fixture_dir / 'banco_es.sqlite'}"),
@@ -170,13 +170,13 @@ def bench(fixture_dir: Path, out_dir: Path, *, use_reasoner: bool) -> dict:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="Bench SILOS on the multi-vertical fixture.")
+    ap = argparse.ArgumentParser(description="Bench MESH_SILOS on the multi-vertical fixture.")
     ap.add_argument("--fixture", default="./out/fixtures_mv", type=Path)
     ap.add_argument("--output", default="./out/bench", type=Path)
     ap.add_argument(
         "--with-reasoner",
         action="store_true",
-        help="Run a second pass with the reasoner (requires SILOS_LLM_URL set + live server)",
+        help="Run a second pass with the reasoner (requires MESH_LLM_URL set + live server)",
     )
     args = ap.parse_args(argv)
     args.output.mkdir(parents=True, exist_ok=True)
@@ -194,7 +194,7 @@ def main(argv: list[str] | None = None) -> int:
 
     results = {"algorithmic": algo}
     if args.with_reasoner:
-        print(f"[bench] reasoner pass (SILOS_LLM_URL={os.environ.get('SILOS_LLM_URL', '<unset>')})…")
+        print(f"[bench] reasoner pass (MESH_LLM_URL={os.environ.get('MESH_LLM_URL', '<unset>')})…")
         try:
             llm = bench(args.fixture, args.output, use_reasoner=True)
         except Exception as e:

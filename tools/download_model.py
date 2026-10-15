@@ -4,7 +4,7 @@ The orchestrator ships **without** the weights by default (EUPL-1.2
 permits this, and the weights are ~1 GB). To get a working
 semantic reasoner, the operator runs::
 
-    silos_mesh model download
+    mesh_silos model download
 
 This command pulls ``EuroLLM-1.7B-Instruct.Q4_K_M.gguf`` from
 ``QuantFactory/EuroLLM-1.7B-Instruct-GGUF`` (Apache-2.0) and saves
@@ -21,9 +21,9 @@ import os
 import sys
 from pathlib import Path
 
-REPO_ID = os.environ.get("SILOS_LLM_REPO", "QuantFactory/EuroLLM-1.7B-Instruct-GGUF")
-FILENAME = os.environ.get("SILOS_LLM_FILENAME", "EuroLLM-1.7B-Instruct.Q4_K_M.gguf")
-LOCAL_DIR = Path(os.environ.get("SILOS_LLM_LOCAL_DIR", "./models"))
+REPO_ID = os.environ.get("MESH_LLM_REPO", "QuantFactory/EuroLLM-1.7B-Instruct-GGUF")
+FILENAME = os.environ.get("MESH_LLM_FILENAME", "EuroLLM-1.7B-Instruct.Q4_K_M.gguf")
+LOCAL_DIR = Path(os.environ.get("MESH_LLM_LOCAL_DIR", "./models"))
 
 
 def download() -> Path:

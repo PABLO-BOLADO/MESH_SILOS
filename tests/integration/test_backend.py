@@ -14,28 +14,28 @@ import unittest
 from pathlib import Path
 
 # Tests opt out of the air-gap guard.
-os.environ["SILOS_ALLOW_NETWORK"] = "1"
-os.environ.setdefault("SILOS_AUTH_DB", ":memory:")  # not honoured — see setUpClass
-os.environ.setdefault("SILOS_BOOTSTRAP_USER", "")   # silence bootstrap admin prints
+os.environ["MESH_ALLOW_NETWORK"] = "1"
+os.environ.setdefault("MESH_AUTH_DB", ":memory:")  # not honoured — see setUpClass
+os.environ.setdefault("MESH_BOOTSTRAP_USER", "")   # silence bootstrap admin prints
 
 from fastapi.testclient import TestClient
 
 # We need to point the user store at a temp SQLite BEFORE the app
 # module-level singleton is created, so we patch the env var and
 # force a fresh import.
-os.environ["SILOS_AUTH_DB"] = str(Path(tempfile.mkdtemp(prefix="silos_auth_")) / "auth.sqlite")
-os.environ["SILOS_BOOTSTRAP_USER"] = ""  # turn off bootstrap admin in tests
-os.environ["SILOS_BOOTSTRAP_PASSWORD"] = ""
-os.environ["SILOS_AUTH_RATELIMIT_DISABLE"] = "1"  # tests hammer /auth/token
-os.environ["SILOS_DATA_ROOT"] = str(Path(tempfile.gettempdir()).resolve())  # allow temp DBs
+os.environ["MESH_AUTH_DB"] = str(Path(tempfile.mkdtemp(prefix="mesh_silos_auth_")) / "auth.sqlite")
+os.environ["MESH_BOOTSTRAP_USER"] = ""  # turn off bootstrap admin in tests
+os.environ["MESH_BOOTSTRAP_PASSWORD"] = ""
+os.environ["MESH_AUTH_RATELIMIT_DISABLE"] = "1"  # tests hammer /auth/token
+os.environ["MESH_DATA_ROOT"] = str(Path(tempfile.gettempdir()).resolve())  # allow temp DBs
 
 # Force re-import of backend.app so it picks up the patched env var.
 import importlib
-import silos_mesh.connectors  # noqa: F401 - side-effect: registers CSV/JSON/Parquet/SQLite
-import silos_mesh.connectors.csv_connector  # noqa: F401
-import silos_mesh.connectors.json_connector  # noqa: F401
-import silos_mesh.connectors.parquet_connector  # noqa: F401
-import silos_mesh.connectors.sqlite_connector  # noqa: F401
+import mesh_silos.connectors  # noqa: F401 - side-effect: registers CSV/JSON/Parquet/SQLite
+import mesh_silos.connectors.csv_connector  # noqa: F401
+import mesh_silos.connectors.json_connector  # noqa: F401
+import mesh_silos.connectors.parquet_connector  # noqa: F401
+import mesh_silos.connectors.sqlite_connector  # noqa: F401
 import backend.app as _app_module  # noqa: E402
 importlib.reload(_app_module)
 from backend.app import app as fastapi_app  # noqa: E402
@@ -62,7 +62,7 @@ class TestBackend(unittest.TestCase):
         cls.client = TestClient(fastapi_app)
         # Make sure we have a registered silo (the synthetic bank).
         from tests.fixtures.synthetic_bank.build_fixture import build
-        cls.fx_dir = Path(tempfile.mkdtemp(prefix="silos_backend_"))
+        cls.fx_dir = Path(tempfile.mkdtemp(prefix="mesh_silos_backend_"))
         build(cls.fx_dir)
         # Seed two users. Reach through the live module so other
         # test modules that reload backend.app don't desync us.
@@ -156,7 +156,7 @@ class TestBackend(unittest.TestCase):
             headers={"Authorization": f"Bearer {token}"},
         )
         self.assertEqual(r.status_code, 400)
-        self.assertEqual(r.json().get("code"), "SILOS_E001")
+        self.assertEqual(r.json().get("code"), "MESH_E001")
 
     def test_register_unknown_scheme_blocked(self):
         token = self._token("alice", "alice-passphrase-1", "engineer")
@@ -166,7 +166,7 @@ class TestBackend(unittest.TestCase):
             headers={"Authorization": f"Bearer {token}"},
         )
         self.assertEqual(r.status_code, 400)
-        self.assertEqual(r.json().get("code"), "SILOS_E001")
+        self.assertEqual(r.json().get("code"), "MESH_E001")
 
     def test_register_invalid_uri(self):
         token = self._token("alice", "alice-passphrase-1", "engineer")
@@ -176,7 +176,7 @@ class TestBackend(unittest.TestCase):
             headers={"Authorization": f"Bearer {token}"},
         )
         self.assertEqual(r.status_code, 400)
-        self.assertEqual(r.json().get("code"), "SILOS_E001")
+        self.assertEqual(r.json().get("code"), "MESH_E001")
 
     def test_reviewer_cannot_register_silo(self):
         token = self._token("bob", "bob-passphrase-1", "reviewer")
@@ -228,7 +228,7 @@ class TestAuth(unittest.TestCase):
     def test_invalid_token_rejected(self):
         try:
             verify_token("garbage")
-            self.fail("expected SilosError")
+            self.fail("expected MeshSilosError")
         except Exception as e:
             self.assertEqual(getattr(e, "code", None), E004_UNAUTHORIZED)
 
@@ -258,7 +258,7 @@ class TestNewEndpoints(unittest.TestCase):
         cls.client = TestClient(fastapi_app)
         # Make sure we have a registered silo (the synthetic bank).
         from tests.fixtures.synthetic_bank.build_fixture import build
-        cls.fx_dir = Path(tempfile.mkdtemp(prefix="silos_new_"))
+        cls.fx_dir = Path(tempfile.mkdtemp(prefix="mesh_silos_new_"))
         build(cls.fx_dir)
         # Seed the same users as TestBackend — they're idempotent on a
         # live _user_store, so we can run this class standalone.
@@ -412,13 +412,13 @@ class TestNewEndpoints(unittest.TestCase):
     def test_request_body_size_limit_413(self):
         """A body that exceeds the in-memory middleware cap returns 413.
 
-        The middleware reads ``$SILOS_REQUEST_MAX_BYTES`` per-request
+        The middleware reads ``$MESH_REQUEST_MAX_BYTES`` per-request
         so we just set the env var (no module reload required) and
         expect the next request to be rejected with 413.
         """
         import os as _os
-        old = _os.environ.get("SILOS_REQUEST_MAX_BYTES")
-        _os.environ["SILOS_REQUEST_MAX_BYTES"] = "1024"
+        old = _os.environ.get("MESH_REQUEST_MAX_BYTES")
+        _os.environ["MESH_REQUEST_MAX_BYTES"] = "1024"
         try:
             token = self.client.post(
                 "/api/auth/token",
@@ -433,9 +433,9 @@ class TestNewEndpoints(unittest.TestCase):
             self.assertEqual(r.status_code, 413, msg=r.status_code)
         finally:
             if old is None:
-                _os.environ.pop("SILOS_REQUEST_MAX_BYTES", None)
+                _os.environ.pop("MESH_REQUEST_MAX_BYTES", None)
             else:
-                _os.environ["SILOS_REQUEST_MAX_BYTES"] = old
+                _os.environ["MESH_REQUEST_MAX_BYTES"] = old
 
     def test_security_headers_present(self):
         r = self.client.get("/healthz")

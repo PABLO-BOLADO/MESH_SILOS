@@ -2,9 +2,9 @@
 
 Verifies that:
 
-1. ``silos train dataset`` produces a usable SFT dataset from a real
+1. ``mesh_silos train dataset`` produces a usable SFT dataset from a real
    multi-vertical weave.
-2. ``silos train dataset`` is exposed in the CLI (``silos train
+2. ``mesh_silos train dataset`` is exposed in the CLI (``mesh_silos train
    dataset --help`` works).
 3. The orchestrator still produces the right artefact shape
    (compliance/ directory + 11 artefacts + sha256).
@@ -24,8 +24,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-os.environ.setdefault("SILOS_ALLOW_NETWORK", "1")
-os.environ.setdefault("SILOS_API_SECRET", "dev-secret")
+os.environ.setdefault("MESH_ALLOW_NETWORK", "1")
+os.environ.setdefault("MESH_API_SECRET", "dev-secret")
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -43,9 +43,9 @@ def _cleanup(p: Path) -> None:
 class TestE2ERelease(unittest.TestCase):
 
     def test_silos_train_dataset_cli_help(self):
-        """`python -m silos_mesh train dataset --help` must succeed."""
+        """`python -m mesh_silos train dataset --help` must succeed."""
         result = subprocess.run(
-            [sys.executable, "-m", "silos_mesh", "train", "dataset", "--help"],
+            [sys.executable, "-m", "mesh_silos", "train", "dataset", "--help"],
             capture_output=True, text=True, env={**os.environ, "PYTHONPATH": str(REPO)},
             cwd=str(REPO),
         )
@@ -55,14 +55,14 @@ class TestE2ERelease(unittest.TestCase):
 
     def test_silos_train_dataset_end_to_end(self):
         """Build the multi-vertical fixture, weave it, build dataset."""
-        td = _tmpdir("silos_e2e_train_")
+        td = _tmpdir("mesh_silos_e2e_train_")
         try:
             fx = td / "fx"
             fx.mkdir()
             from tests.fixtures.multi_vertical.build_fixture import build
             build(fx)
             r = subprocess.run(
-                [sys.executable, "-m", "silos_mesh", "verify", "--out-dir", str(td / "run")],
+                [sys.executable, "-m", "mesh_silos", "verify", "--out-dir", str(td / "run")],
                 capture_output=True, text=True, env={**os.environ, "PYTHONPATH": str(REPO)},
                 cwd=str(REPO),
             )
@@ -71,7 +71,7 @@ class TestE2ERelease(unittest.TestCase):
             self.assertTrue(weave_path.exists(), "weave.json missing")
             train_dir = td / "train"
             r = subprocess.run(
-                [sys.executable, "-m", "silos_mesh", "train", "dataset",
+                [sys.executable, "-m", "mesh_silos", "train", "dataset",
                  "--weave", str(weave_path),
                  "--out", str(train_dir),
                  "--per-label", "100"],
@@ -90,17 +90,17 @@ class TestE2ERelease(unittest.TestCase):
             _cleanup(td)
 
     def test_verify_emits_full_compliance_bundle(self):
-        """silos verify on the multi-vertical fixture must produce
+        """mesh_silos verify on the multi-vertical fixture must produce
         the compliance bundle (DPIA, DPA, Annex IV, ENS) plus the
         11 standard artefacts + sha256."""
-        td = _tmpdir("silos_e2e_bundle_")
+        td = _tmpdir("mesh_silos_e2e_bundle_")
         try:
             fx = td / "fx"
             fx.mkdir()
             from tests.fixtures.multi_vertical.build_fixture import build
             build(fx)
             r = subprocess.run(
-                [sys.executable, "-m", "silos_mesh", "verify", "--out-dir", str(td / "run")],
+                [sys.executable, "-m", "mesh_silos", "verify", "--out-dir", str(td / "run")],
                 capture_output=True, text=True, env={**os.environ, "PYTHONPATH": str(REPO)},
                 cwd=str(REPO),
             )
@@ -124,7 +124,7 @@ class TestE2ERelease(unittest.TestCase):
 
     def test_bench_script_runs(self):
         """tools/bench_slm.py must run end-to-end against the fixture."""
-        td = _tmpdir("silos_e2e_bench_")
+        td = _tmpdir("mesh_silos_e2e_bench_")
         try:
             fx = td / "fx"
             fx.mkdir()

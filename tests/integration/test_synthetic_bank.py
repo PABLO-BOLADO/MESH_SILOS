@@ -6,8 +6,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from silos_mesh.connectors import open_silo
-from silos_mesh.matching import weave
+from mesh_silos.connectors import open_silo
+from mesh_silos.matching import weave
 
 
 class TestSyntheticBank(unittest.TestCase):
@@ -15,7 +15,7 @@ class TestSyntheticBank(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
-        cls.fx_dir = Path(tempfile.mkdtemp(prefix="silos_fx_"))
+        cls.fx_dir = Path(tempfile.mkdtemp(prefix="mesh_silos_fx_"))
         from tests.fixtures.synthetic_bank.build_fixture import build
         build(cls.fx_dir)
 
@@ -111,7 +111,7 @@ class TestOrchestratorRefusesPayroll(unittest.TestCase):
     def test_payroll_columns_are_excluded(self):
         import tempfile
         from tests.fixtures.synthetic_bank.build_fixture import build
-        from silos_mesh.connectors.sqlite_connector import SQLiteConnector
+        from mesh_silos.connectors.sqlite_connector import SQLiteConnector
 
         fx = Path(tempfile.mkdtemp())
         try:

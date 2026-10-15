@@ -28,7 +28,7 @@ REPO = Path(__file__).resolve().parents[2]
 
 def run_cli(args: list[str], cwd: Path) -> subprocess.CompletedProcess:
     return subprocess.run(
-        [sys.executable, "-m", "silos_mesh", *args],
+        [sys.executable, "-m", "mesh_silos", *args],
         cwd=str(cwd),
         capture_output=True,
         text=True,
@@ -44,8 +44,8 @@ def _clean_env() -> dict[str, str]:
     import os
 
     env = dict(os.environ)
-    env["SILOS_ALLOW_NETWORK"] = "1"
-    env["SILOS_API_SECRET"] = "dev-secret"
+    env["MESH_ALLOW_NETWORK"] = "1"
+    env["MESH_API_SECRET"] = "dev-secret"
     env["PYTHONIOENCODING"] = "utf-8"
     return env
 
@@ -53,7 +53,7 @@ def _clean_env() -> dict[str, str]:
 class TestFixtureManifestMatchesDisk(unittest.TestCase):
 
     def test_every_file_written_is_listed(self):
-        with tempfile.TemporaryDirectory(prefix="silos_manifest_") as td:
+        with tempfile.TemporaryDirectory(prefix="mesh_silos_manifest_") as td:
             root = Path(td)
             fx = root / "fx"
             proc = run_cli(["fixtures", "--out-dir", str(fx)], root)
@@ -83,7 +83,7 @@ class TestVerifyReportsTheNumberItHashed(unittest.TestCase):
     """``artefacts.sha256`` and the line above it must agree."""
 
     def test_count_in_the_message_matches_the_manifest(self):
-        with tempfile.TemporaryDirectory(prefix="silos_verify_") as td:
+        with tempfile.TemporaryDirectory(prefix="mesh_silos_verify_") as td:
             root = Path(td)
             proc = run_cli(["verify", "--out-dir", str(root / "out")], root)
             self.assertEqual(proc.returncode, 0, msg=proc.stderr + proc.stdout)

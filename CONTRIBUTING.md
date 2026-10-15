@@ -1,4 +1,4 @@
-# Contributing to SILOS
+# Contributing to MESH_SILOS
 
 Thanks for looking. This guide is written by the maintainer, who has been
 wrong before — the 0.6.1–0.6.5 and 0.7.1 patches exist because bugs were found
@@ -7,7 +7,7 @@ patches shipped without release notes or tags, so the commit subjects are all
 that survived). Read §7 before you change anything: some things in this repo
 look like defects and are not.
 
-SILOS is licensed under **EUPL-1.2** (see [LICENSE](LICENSE)). By contributing
+MESH_SILOS is licensed under **EUPL-1.2** (see [LICENSE](LICENSE)). By contributing
 you agree your contribution is licensed under it.
 
 ---
@@ -17,8 +17,8 @@ you agree your contribution is licensed under it.
 Python **3.11+**. There is no compiled step in the core package.
 
 ```bash
-git clone https://github.com/PABLO-BOLADO/SILOS
-cd SILOS
+git clone https://github.com/PABLO-BOLADO/MESH_SILOS
+cd MESH_SILOS
 
 python -m venv .venv
 .venv/Scripts/python -m pip install -U pip          # Windows
@@ -39,7 +39,7 @@ The extras are deliberately split (`pyproject.toml:68-168`):
 | `.[all]` | everything installable on any platform | used by `make venv` |
 
 `[all]` **deliberately excludes two things**, because including either makes
-`pip install "silos-mesh[all] @ git+https://github.com/PABLO-BOLADO/SILOS_MESH"` fail on
+`pip install "mesh-silos[all] @ git+https://github.com/PABLO-BOLADO/MESH_SILOS"` fail on
 a clean machine (`pyproject.toml:145-158`):
 
 `[all]` **deliberately excludes `train`** — the GPU-only authoring path, where
@@ -47,8 +47,8 @@ torch + bitsandbytes are multi-GB and a CPU host cannot use them. (Older
 releases also excluded `llama-cpp-python` because it appeared to need a
 toolchain; 0.3.x ships ctypes wheels, so `[all]` now includes the engine.)
 
-So `pip install "silos-mesh[all]"` gives the connectors, the engine and PDF
-intake; `pip install "silos-mesh[all,dev]"` adds the test tooling. There is no
+So `pip install "mesh-silos[all]"` gives the connectors, the engine and PDF
+intake; `pip install "mesh-silos[all,dev]"` adds the test tooling. There is no
 `sql` extra — SQLAlchemy is a hard runtime dependency.
 
 The frontend is a separate Next.js app and is **not** part of the Python package:
@@ -78,18 +78,18 @@ pytest works because every test file is a normal `unittest.TestCase`, but a
 pytest-only feature will not be seen by the release gate.
 
 ```bash
-make coverage                # coverage run --source=silos_mesh,backend ... --fail-under=85
-make air-gap                 # python -m silos_mesh check-air-gap
+make coverage                # coverage run --source=mesh_silos,backend ... --fail-under=85
+make air-gap                 # python -m mesh_silos check-air-gap
 make verify                  # test + air-gap + demo
 ```
 
 `make verify` is the canonical release check: it rebuilds the synthetic-bank
-fixture, runs the suite, runs `silos_mesh verify` end-to-end, and writes the
+fixture, runs the suite, runs `mesh_silos verify` end-to-end, and writes the
 SHA-256 chain-of-custody over the artefacts.
 
 Two things to know before you trust a green run:
 
-- The test process sets `SILOS_ALLOW_NETWORK=1` (`scripts/run_tests.py:24`).
+- The test process sets `MESH_ALLOW_NETWORK=1` (`scripts/run_tests.py:24`).
   The air-gap guard is deliberately *off* during tests, because pyarrow and the
   sqlite drivers may touch sockets internally. The guard is covered by its own
   test and by `make air-gap`.
@@ -157,13 +157,13 @@ Each one exists because of a specific reason. Do not "clean them up" casually.
 
 | File | Ignore | Why |
 | --- | --- | --- |
-| `silos_mesh/cli.py` | `E402` | The air-gap socket guard is installed **before** anything that could open a socket. The late imports are the security mechanism working. Moving them up silently defeats the guard. |
-| `silos_mesh/launcher.py` | `E402` | Resolves the FastAPI app lazily so a module reload cannot desynchronise the mounted routes. |
-| `silos_mesh/connectors/sqlalchemy_connector.py` | `E402` | Optional dependency imported inside `try/except`, so a missing driver degrades to "this scheme is unavailable" instead of breaking the whole connector package. |
+| `mesh_silos/cli.py` | `E402` | The air-gap socket guard is installed **before** anything that could open a socket. The late imports are the security mechanism working. Moving them up silently defeats the guard. |
+| `mesh_silos/launcher.py` | `E402` | Resolves the FastAPI app lazily so a module reload cannot desynchronise the mounted routes. |
+| `mesh_silos/connectors/sqlalchemy_connector.py` | `E402` | Optional dependency imported inside `try/except`, so a missing driver degrades to "this scheme is unavailable" instead of breaking the whole connector package. |
 | `backend/auth.py` | `E501` | The role matrix is a Markdown table in the docstring, and a test asserts it matches `render_role_matrix_doc()` byte for byte. Reflowing it breaks the test *and* the table. |
-| `silos_mesh/compliance/generators.py` | `E501` | Markdown control tables written into the compliance report. Wrapping a cell misaligns the rendered table. |
-| `silos_mesh/profilers/cache.py` | `E501` | One long SQL statement; splitting it obscures the query. |
-| `silos_mesh/viz/map_html.py` | `E501` | Generated HTML/JS where line breaks change behaviour. |
+| `mesh_silos/compliance/generators.py` | `E501` | Markdown control tables written into the compliance report. Wrapping a cell misaligns the rendered table. |
+| `mesh_silos/profilers/cache.py` | `E501` | One long SQL statement; splitting it obscures the query. |
+| `mesh_silos/viz/map_html.py` | `E501` | Generated HTML/JS where line breaks change behaviour. |
 | `tools/_*.py` | `E402`, `F401` | Glue scripts legitimately import late; `F401` is how they pull CLI arguments out of `tools/`. |
 | `tools/*` | `PLW1510`, `S603`, `S607` | These scripts legitimately `subprocess.run` their own sibling tools. Note these three codes are not in `select = ["F", "E", "I", "B"]`, so today they are inert; they are kept as a declaration of intent for a future widening of `select`. |
 
@@ -201,7 +201,7 @@ nothing covered "does the built page actually load data".
 
 ## 5. Adding a connector
 
-The registry is **import-time**. `silos_mesh/connectors/__init__.py` imports each
+The registry is **import-time**. `mesh_silos/connectors/__init__.py` imports each
 connector module eagerly, and each module registers itself at import:
 
 ```python
@@ -213,15 +213,15 @@ class MyConnector:
 ```
 
 There is no plugin discovery, no entry points, no filesystem scan. A connector
-that is not imported in `silos_mesh/connectors/__init__.py` does not exist, and a
+that is not imported in `mesh_silos/connectors/__init__.py` does not exist, and a
 typo in that file is a hard import error, not a silent skip. When you add a
 connector, add the import there in the same commit.
 
 The contract every connector honours:
 
 - **Read-only.** `SQLiteConnector` opens the file as `file:{path}?mode=ro`
-  (`silos_mesh/connectors/sqlite_connector.py:40-44`) — the database *cannot* be
-  written by SILOS, it is not a policy, it is enforced by the driver. The SQL
+  (`mesh_silos/connectors/sqlite_connector.py:40-44`) — the database *cannot* be
+  written by MESH_SILOS, it is not a policy, it is enforced by the driver. The SQL
   connectors emit `SELECT`/`information_schema` queries only. A connector that
   can write is out of scope for this project; we do not move data.
 - **No data leaves the process.** No connector makes a network call. Profiling
@@ -261,7 +261,7 @@ product pages did not exist` is a better commit message than
 `fix: frontend issues`, because it tells the next person what to be afraid of.
 
 Every commit leaves the suite green. Release commits that change version do
-not: they bump `pyproject.toml` and `silos_mesh/__init__.py` in one commit so the
+not: they bump `pyproject.toml` and `mesh_silos/__init__.py` in one commit so the
 built wheel and the source tree never disagree.
 
 Branch naming: `feat/<slug>`, `fix/<slug>`, `release/<version>`.
@@ -306,10 +306,10 @@ for anyone who wants to quote the number.
 ### 7.3 No hardcoded compliance score
 
 There used to be a `score = 98` in the compliance generator. It is gone.
-`silos_mesh/compliance/readiness.py:1-21` explains why: a self-awarded number is not
+`mesh_silos/compliance/readiness.py:1-21` explains why: a self-awarded number is not
 an assessment, and publishing one is a compliance liability. Every score is now
 computed from evidence that exists in the artefacts —
-`silos_mesh/compliance/readiness.py:_score` returns `0.0` when there are no controls,
+`mesh_silos/compliance/readiness.py:_score` returns `0.0` when there are no controls,
 rather than defaulting to a flattering value. If you add a control, it must be
 derived from something the pipeline actually did, and it must fail closed.
 
@@ -327,31 +327,31 @@ derived from something the pipeline actually did, and it must fail closed.
 
 ---
 
-## 8. `silos_mesh init` no longer eats your README
+## 8. `mesh_silos init` no longer eats your README
 
 **This used to be a trap and is not any more.** `cmd_init` used to write
 `README.md` unconditionally, and `tests/integration/test_cli.py:51-54` still
-runs `silos_mesh init` with the **repository root as the working directory**
+runs `mesh_silos init` with the **repository root as the working directory**
 (`_run` pins `cwd=str(ROOT)`, line 27) — so the README really is in the blast
 radius. What changed is the other side: as of **v0.7.3** `cmd_init` leaves a
 pre-existing `README.md` alone and reports that it did
-(`silos_mesh/cli.py:363-366`). It used to replace a 10 KB README with a two-line
+(`mesh_silos/cli.py:363-366`). It used to replace a 10 KB README with a two-line
 stub on every full run, repeatedly; that was recorded as B-01 in
 [docs/AUDIT.md](docs/AUDIT.md) and it destroyed the README three times.
-`silos.json` got the same guard in v0.8.9.
+`mesh_silos.json` got the same guard in v0.8.9.
 
 Verified here — with a `README.md` already in the directory:
 
 ```
-$ silos_mesh init
+$ mesh_silos init
 [init] kept the existing C:\...\out\docfix_init\README.md (27 bytes).
-Created silos project at C:\...\out\docfix_init.
+Created mesh_silos project at C:\...\out\docfix_init.
 ```
 
 The file was still 27 bytes with its original contents afterwards. Run the
 suite as often as you like; there is nothing to restore.
 
-What *is* still true: `silos_mesh init` creates `silos.json` and a README stub in
+What *is* still true: `mesh_silos init` creates `mesh_silos.json` and a README stub in
 any directory that has neither. Do not run it in a directory you care about
 and have not looked at.
 
@@ -359,27 +359,27 @@ and have not looked at.
 
 ## 9. Honest state of the project
 
-SILOS is **not** "production ready", and a contributor should not make it sound
+MESH_SILOS is **not** "production ready", and a contributor should not make it sound
 like that. The evidence-type items below were re-measured against the working
 tree; the rest are carried forward from 0.7.2 and have not been re-checked
 here.
 
 - ~~Two declared evidence types are never emitted~~ — **resolved, and it was
   never as bad as it sounded.** `LATERAL_2HOP` was not "declared but never
-  emitted": it was *deleted* from `silos_mesh/core.py` in v0.7.5, along with
+  emitted": it was *deleted* from `mesh_silos/core.py` in v0.7.5, along with
   `FRAMEWORK_GUIDED`, precisely because a declared strong signal that can never
-  fire is worse than an absent one (`silos_mesh/core.py:144-157`). A test pins it
+  fire is worse than an absent one (`mesh_silos/core.py:144-157`). A test pins it
   out (`tests/unit/test_evidence_types_reachable.py:76`). `FRAMEWORK_GUIDED`
   came back in v0.7.8 **as an implementation** — `FrameworkWorker` reads the
   intake's Knowledge Framework and emits it at
-  `silos_mesh/matching/workers/framework_worker.py:264`. Measured on the bundled
+  `mesh_silos/matching/workers/framework_worker.py:264`. Measured on the bundled
   fixture with a `framework.yml` declaring `dni` and `contact_nif` as two
   identifiers of the critical entity `cliente`: **1 `FRAMEWORK_GUIDED`
   record.** It emits nothing when no framework exists, which is the correct
   behaviour and not a defect.
 - ~~`FK_STRUCTURAL` never fires because the bloom pre-pass was never
   written~~ — **resolved in v0.7.4.** The pre-pass is
-  `silos_mesh/matching/orchestrator.py:136-142`: it sketches only identifier-like
+  `mesh_silos/matching/orchestrator.py:136-142`: it sketches only identifier-like
   columns with real cardinality. Measured on the bundled fixture:
   **21 `FK_STRUCTURAL` records** from `structural_worker_v1`.
 - `backend/` is shipped as a top-level package and collides with anything else

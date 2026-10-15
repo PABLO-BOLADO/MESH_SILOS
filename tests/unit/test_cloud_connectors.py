@@ -33,7 +33,7 @@ import importlib.util
 import logging
 import unittest
 
-from silos_mesh.connectors.cloud import (
+from mesh_silos.connectors.cloud import (
     BigQueryConnector,
     CloudConnectorBase,
     DatabricksConnector,
@@ -145,7 +145,7 @@ class FakeBigQueryJob:
     It deliberately has **no** ``to_dataframe``: ``_count_of`` used to
     read the count through ``result().to_dataframe().iloc[0, 0]``,
     which on the real client requires pandas *and* db-dtypes —
-    neither of which silos depends on. See
+    neither of which MESH_SILOS depends on. See
     ``test_count_does_not_go_through_pandas``.
     """
 
@@ -307,7 +307,7 @@ class TestAssetsSkipsHostileTables(unittest.TestCase):
         c = SnowflakeWithFake("snowflake://u@acct/db/schema", "sf")
         c._list_tables = lambda: ["CUSTOMERS", HOSTILE]
 
-        with self.assertLogs("silos_mesh.connectors.cloud", level=logging.WARNING) as cap:
+        with self.assertLogs("mesh_silos.connectors.cloud", level=logging.WARNING) as cap:
             assets = c.assets()
 
         self.assertEqual([a.name for a in assets], ["CUSTOMERS"])
@@ -319,7 +319,7 @@ class TestAssetsSkipsHostileTables(unittest.TestCase):
         c = BigQueryWithFake("bigquery://project/ds", "bq")
         c._list_tables = lambda: ["customers", HOSTILE]
 
-        with self.assertLogs("silos_mesh.connectors.cloud", level=logging.WARNING):
+        with self.assertLogs("mesh_silos.connectors.cloud", level=logging.WARNING):
             assets = c.assets()
 
         self.assertEqual([a.name for a in assets], ["customers"])
@@ -423,7 +423,7 @@ class TestMissingDriverContract(unittest.TestCase):
 
 class TestRegistration(unittest.TestCase):
     def test_warehouse_schemes_are_registered(self):
-        from silos_mesh.connectors.registry import known_schemes
+        from mesh_silos.connectors.registry import known_schemes
 
         schemes = set(known_schemes())
         for expected in ("snowflake", "bigquery", "databricks"):

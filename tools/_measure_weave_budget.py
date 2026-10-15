@@ -15,7 +15,7 @@ survives a change of scale.
 
 Run:  python tools/_measure_weave_budget.py [--rows 10000] [--seed N]
 
-Env:  SILOS_BUDGET_ROWS  overrides --rows (handy for a quick check).
+Env:  MESH_BUDGET_ROWS  overrides --rows (handy for a quick check).
 """
 
 from __future__ import annotations
@@ -31,11 +31,11 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
-os.environ.setdefault("SILOS_LLM_DISABLED", "1")
+os.environ.setdefault("MESH_LLM_DISABLED", "1")
 
-from silos_mesh.connectors import open_silo  # noqa: E402
-from silos_mesh.fixtures.massive.build_massive import build  # noqa: E402
-from silos_mesh.matching import weave  # noqa: E402
+from mesh_silos.connectors import open_silo  # noqa: E402
+from mesh_silos.fixtures.massive.build_massive import build  # noqa: E402
+from mesh_silos.matching import weave  # noqa: E402
 
 # --- the written budget, set from a measured run (2026-10-11) -------------
 # Machine: Intel Core Ultra 7 255H (16 cores), 64 GB DDR5-5600, Windows 11.
@@ -62,13 +62,13 @@ def _open_all(uris: list[tuple[str, str]]):
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--rows", type=int,
-                    default=int(os.environ.get("SILOS_BUDGET_ROWS", "10000")),
+                    default=int(os.environ.get("MESH_BUDGET_ROWS", "10000")),
                     help="rows per silo (default 10000)")
     ap.add_argument("--seed", type=int, default=20260516)
     args = ap.parse_args(argv)
     rows_per_silo = args.rows
 
-    with tempfile.TemporaryDirectory(prefix="silos-budget-") as td:
+    with tempfile.TemporaryDirectory(prefix="mesh_silos-budget-") as td:
         root = Path(td)
         build(root, rows=rows_per_silo, seed=args.seed)
         uris = [(p.stem, f"csv:{p.resolve()}") for p in sorted(root.glob("*.csv"))]

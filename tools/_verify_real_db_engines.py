@@ -2,11 +2,11 @@
 
 Every other check of this connector runs against SQLite, which ships in
 the standard library. That proves the plumbing, not the thing an operator
-actually connects to: a Postgres or MySQL server. This drives the SILOS
+actually connects to: a Postgres or MySQL server. This drives the MESH_SILOS
 connector — not a mock — against real containers:
 
-    postgres:16            silos_demo / "chinook" schema
-    mysql:8                silos_demo / "Chinook" schema
+    postgres:16            mesh_silos_demo / "chinook" schema
+    mysql:8                mesh_silos_demo / "Chinook" schema
 
 For each engine it asserts the whole read path: table discovery, column
 reflection, a real row count, a column read, and streaming. It then
@@ -18,14 +18,14 @@ server rather than on SQLite.
 
 The servers are expected to be reachable. If one is not, that engine is
 reported MISSING (not silently skipped), and the tool fails unless
-``SILOS_DB_REQUIRE=none`` says otherwise — a verification tool that
+``MESH_DB_REQUIRE=none`` says otherwise — a verification tool that
 tolerates its own absence measures nothing.
 
 Run:
-    docker run -d --name silos_pg -e POSTGRES_PASSWORD=silos_demo \
-        -e POSTGRES_USER=silos -e POSTGRES_DB=silos_demo -p 55432:5432 postgres:16-alpine
-    docker run -d --name silos_my -e MYSQL_ROOT_PASSWORD=silos_root \
-        -e MYSQL_DATABASE=silos_demo -e MYSQL_USER=silos -e MYSQL_PASSWORD=silos_demo \
+    docker run -d --name mesh_silos_pg -e POSTGRES_PASSWORD=mesh_silos_demo \
+        -e POSTGRES_USER=mesh_silos -e POSTGRES_DB=mesh_silos_demo -p 55432:5432 postgres:16-alpine
+    docker run -d --name mesh_silos_my -e MYSQL_ROOT_PASSWORD=mesh_silos_root \
+        -e MYSQL_DATABASE=mesh_silos_demo -e MYSQL_USER=mesh_silos -e MYSQL_PASSWORD=mesh_silos_demo \
         -p 53306:3306 mysql:8
     # load a real schema (Chinook) into each, then:
     python tools/_verify_real_db_engines.py
@@ -40,34 +40,34 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
-import silos_mesh.connectors  # noqa: E402,F401  (registers schemes)
-from silos_mesh.connectors import open_silo  # noqa: E402
+import mesh_silos.connectors  # noqa: E402,F401  (registers schemes)
+from mesh_silos.connectors import open_silo  # noqa: E402
 
-#: host -> (silo URI handed to SILOS, plain SQLAlchemy URL for setup).
+#: host -> (silo URI handed to MESH_SILOS, plain SQLAlchemy URL for setup).
 ENGINES: dict[str, dict[str, str]] = {
     "postgres": {
-        "silos_uri": os.environ.get(
-            "SILOS_TEST_PG_URI",
-            "sqlalchemy+postgresql://silos:silos_demo@127.0.0.1:55432/chinook",
+        "mesh_silos_uri": os.environ.get(
+            "MESH_TEST_PG_URI",
+            "sqlalchemy+postgresql://mesh_silos:mesh_silos_demo@127.0.0.1:55432/chinook",
         ),
         "admin_url": os.environ.get(
-            "SILOS_TEST_PG_ADMIN",
-            "postgresql+psycopg://silos:silos_demo@127.0.0.1:55432/chinook",
+            "MESH_TEST_PG_ADMIN",
+            "postgresql+psycopg://mesh_silos:mesh_silos_demo@127.0.0.1:55432/chinook",
         ),
     },
     "mysql": {
-        "silos_uri": os.environ.get(
-            "SILOS_TEST_MY_URI",
-            "sqlalchemy+mysql+pymysql://silos:silos_demo@127.0.0.1:53306/Chinook",
+        "mesh_silos_uri": os.environ.get(
+            "MESH_TEST_MY_URI",
+            "sqlalchemy+mysql+pymysql://mesh_silos:mesh_silos_demo@127.0.0.1:53306/Chinook",
         ),
         "admin_url": os.environ.get(
-            "SILOS_TEST_MY_ADMIN",
-            "mysql+pymysql://silos:silos_demo@127.0.0.1:53306/Chinook",
+            "MESH_TEST_MY_ADMIN",
+            "mysql+pymysql://mesh_silos:mesh_silos_demo@127.0.0.1:53306/Chinook",
         ),
     },
 }
 
-#: The schemes SILOS must have registered for these to be reachable.
+#: The schemes MESH_SILOS must have registered for these to be reachable.
 EXPECTED_SCHEMES = ("sqlalchemy+postgresql", "sqlalchemy+mysql")
 
 #: A known Chinook table present in both schemas, per engine. Postgres
@@ -76,9 +76,9 @@ EXPECTED_SCHEMES = ("sqlalchemy+postgresql", "sqlalchemy+mysql")
 KNOWN_TABLE = {"postgres": "customer", "mysql": "Customer"}
 
 
-def _client_uri(silos_uri: str) -> str:
-    """Strip the ``sqlalchemy+`` prefix SILOS adds, for use with SQLAlchemy."""
-    return silos_uri.replace("sqlalchemy+", "", 1)
+def _client_uri(mesh_silos_uri: str) -> str:
+    """Strip the ``sqlalchemy+`` prefix MESH_SILOS adds, for use with SQLAlchemy."""
+    return mesh_silos_uri.replace("sqlalchemy+", "", 1)
 
 
 def main() -> int:
@@ -111,8 +111,8 @@ def main() -> int:
 
         engines_exercised += 1
 
-        # ---- the SILOS connector, against the real server ----
-        conn = open_silo(cfg["silos_uri"], f"{name}_real")
+        # ---- the MESH_SILOS connector, against the real server ----
+        conn = open_silo(cfg["mesh_silos_uri"], f"{name}_real")
         try:
             known_name = KNOWN_TABLE[name]
             assets = conn.assets()
@@ -181,7 +181,7 @@ def main() -> int:
         print()
 
     # Schemes registered.
-    from silos_mesh.connectors.registry import known_schemes
+    from mesh_silos.connectors.registry import known_schemes
     schemes = set(known_schemes())
     for s in EXPECTED_SCHEMES:
         check(f"scheme registered: {s}", s in schemes)

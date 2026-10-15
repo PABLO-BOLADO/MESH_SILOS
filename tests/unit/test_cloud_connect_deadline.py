@@ -1,6 +1,6 @@
 """The warehouse connect must fail, not hang. Both directions.
 
-The defect: pointing SILOS at an unreachable warehouse left the process
+The defect: pointing MESH_SILOS at an unreachable warehouse left the process
 running indefinitely. Measured in the Docker image, over ten minutes with
 no error and no timeout -- the worst possible failure for an operator in
 an air-gapped network, because nothing comes back.
@@ -24,7 +24,7 @@ import time
 import unittest
 import urllib.parse
 
-from silos_mesh.connectors.cloud import (
+from mesh_silos.connectors.cloud import (
     DEFAULT_CONNECT_DEADLINE,
     CloudConnectorBase,
     WarehouseUnreachable,

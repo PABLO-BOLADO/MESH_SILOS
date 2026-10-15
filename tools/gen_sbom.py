@@ -5,7 +5,7 @@ hand. It had drifted: it named **three** runtime dependencies
 (pyarrow, PyYAML, SQLAlchemy) while ``[project.dependencies]`` declares
 **eleven** — argon2-cffi, cryptography, openpyxl, fastapi, starlette,
 pydantic and uvicorn were missing, even though the server stack is a hard
-requirement because ``python -m silos_mesh`` boots FastAPI. An SBOM that
+requirement because ``python -m mesh_silos`` boots FastAPI. An SBOM that
 understates the closure is worse than none: it is a custody document that
 is wrong.
 
@@ -70,7 +70,7 @@ def _component(name: str, *, optional: bool) -> dict:
 
 
 def main() -> int:
-    from silos_mesh import __version__
+    from mesh_silos import __version__
 
     data = _load_pyproject()
     project = data["project"]
@@ -99,7 +99,7 @@ def main() -> int:
             "tools": [{"name": "silos-gen-sbom", "version": __version__}],
             "component": {
                 "type": "application",
-                "name": "silos-mesh",
+                "name": "mesh-silos",
                 "version": __version__,
                 "licence": "EUPL-1.2",
             },

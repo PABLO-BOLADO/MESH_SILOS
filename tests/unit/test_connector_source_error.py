@@ -17,14 +17,14 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from silos_mesh.connectors import ConnectorSourceError, ReadOnlyError, open_silo
-from silos_mesh.connectors.sqlite_connector import SQLiteConnector
+from mesh_silos.connectors import ConnectorSourceError, ReadOnlyError, open_silo
+from mesh_silos.connectors.sqlite_connector import SQLiteConnector
 
 
 class TestCorruptSourceRaisesATypedError(unittest.TestCase):
 
     def setUp(self):
-        self._tmp = tempfile.TemporaryDirectory(prefix="silos_corrupt_")
+        self._tmp = tempfile.TemporaryDirectory(prefix="mesh_silos_corrupt_")
         self.root = Path(self._tmp.name)
         self._open: list[SQLiteConnector] = []
 

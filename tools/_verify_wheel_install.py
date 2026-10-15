@@ -20,7 +20,7 @@ What it exercises, and why each one is here:
 * **Currency, by content, not by count.** A count passes just as happily
   when it is made of the wrong files: the wheel once carried four
   Next.js build-id directories where the export had one. So the wheel's
-  UI payload is compared to ``silos_mesh/frontend/out`` **byte for byte**.
+  UI payload is compared to ``mesh_silos/frontend/out`` **byte for byte**.
 * **The air-gap claim survives packaging.** ``check-air-gap`` must refuse
   the network from the installed console script, not only from the tree.
 * **``uninstall`` leaves nothing.** ``--dry-run`` must delete nothing and
@@ -37,7 +37,7 @@ What it exercises, and why each one is here:
 
 Fix history (do not re-introduce): the import check used to run
 ``print(silos.__file__)`` after the package was renamed to
-``silos_mesh`` — the name was never imported, so the check raised
+``mesh_silos`` — the name was never imported, so the check raised
 ``NameError`` and could only ever be red. A release gate that cannot go
 green is a gate people stop running, which is the same failure as one that
 cannot go red.
@@ -66,8 +66,8 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 
 #: UI files the wheel must carry, and the staged export it must match.
-UI_PREFIX = "silos_mesh/frontend/out/"
-STAGED_UI = REPO / "silos_mesh" / "frontend" / "out"
+UI_PREFIX = "mesh_silos/frontend/out/"
+STAGED_UI = REPO / "mesh_silos" / "frontend" / "out"
 
 
 def run(cmd, cwd=None, env=None, timeout=1200):
@@ -129,18 +129,18 @@ def _site_packages(venv_dir: Path) -> Path:
 
 
 def _find_console(venv_dir: Path) -> Path:
-    """Locate the ``silos_mesh`` console script in a venv.
+    """Locate the ``mesh_silos`` console script in a venv.
 
     Must be called *after* the wheel is installed: before that the script
     does not exist yet. Resolving it earlier made the Windows path check
-    fall through to the POSIX name ``bin/silos_mesh``, which then failed
+    fall through to the POSIX name ``bin/mesh_silos``, which then failed
     with FileNotFoundError on a script that was in fact installed.
     """
     for d in (venv_dir / "Scripts", venv_dir / "bin"):
-        for cand in (d / "silos_mesh.exe", d / "silos_mesh"):
+        for cand in (d / "mesh_silos.exe", d / "mesh_silos"):
             if cand.exists():
                 return cand
-    return venv_dir / "Scripts" / "silos_mesh"
+    return venv_dir / "Scripts" / "mesh_silos"
 
 
 def _free_port() -> int:
@@ -187,9 +187,9 @@ def main() -> int:
     # some endpoint agents) delete %TEMP% contents mid-run; when it removes
     # the venv, `pip` fails with "failed to locate pyvenv.cfg" and the gate
     # looks like a product failure rather than a cleaned-up scratch dir. On
-    # such a host, set SILOS_VERIFY_WORKDIR to a stable path.
-    _workroot = os.environ.get("SILOS_VERIFY_WORKDIR") or None
-    td = Path(tempfile.mkdtemp(prefix="silos-wheel-", dir=_workroot))
+    # such a host, set MESH_VERIFY_WORKDIR to a stable path.
+    _workroot = os.environ.get("MESH_VERIFY_WORKDIR") or None
+    td = Path(tempfile.mkdtemp(prefix="mesh_silos-wheel-", dir=_workroot))
     print(f"  workdir: {td}")
     dist = td / "dist"
     vdir = td / "venv"
@@ -241,21 +241,21 @@ def main() -> int:
     clean_env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
 
     declared = re.search(r'__version__\s*=\s*"([^"]+)"',
-                         (REPO / "silos_mesh" / "__init__.py").read_text(encoding="utf-8"))
+                         (REPO / "mesh_silos" / "__init__.py").read_text(encoding="utf-8"))
 
-    rc, out, err = run([str(py), "-m", "silos_mesh", "--version"],
+    rc, out, err = run([str(py), "-m", "mesh_silos", "--version"],
                        cwd=str(neutral), env=clean_env)
-    check("python -m silos_mesh --version reports the declared version",
+    check("python -m mesh_silos --version reports the declared version",
           rc == 0 and declared is not None and declared.group(1) in out, out + err)
 
     rc, out, err = run([str(console), "--version"], cwd=str(neutral), env=clean_env)
     check("the console script runs and reports the version",
           rc == 0 and declared is not None and declared.group(1) in out, out + err)
 
-    # FIXED: import silos_mesh (the name that exists), not the pre-rename
+    # FIXED: import mesh_silos (the name that exists), not the pre-rename
     # `silos`. This is the check that could not go green before.
     rc, out, err = run([str(py), "-c",
-                        "import silos_mesh, silos_mesh.cli; print(silos_mesh.__file__)"],
+                        "import mesh_silos, mesh_silos.cli; print(mesh_silos.__file__)"],
                        cwd=str(neutral), env=clean_env)
     installed_from = out.strip()
     check("imports from site-packages, not the repo",
@@ -263,7 +263,7 @@ def main() -> int:
 
     # --- the UI must be present IN the install, not only in the tree.
     rc, out, err = run([str(py), "-c",
-                        "from silos_mesh.launcher import _resolve_static_dir as r;"
+                        "from mesh_silos.launcher import _resolve_static_dir as r;"
                         "import os; d=r();"
                         "print(d); print(sum(len(f) for _,_,f in os.walk(d)) if d else 0)"],
                        cwd=str(neutral), env=clean_env)
@@ -280,7 +280,7 @@ def main() -> int:
     print("\n=== HTTP: the installed wheel serves the product ===\n")
     port = _free_port()
     server = subprocess.Popen(
-        [str(py), "-m", "uvicorn", "silos_mesh.serve:app",
+        [str(py), "-m", "uvicorn", "mesh_silos.serve:app",
          "--host", "127.0.0.1", "--port", str(port), "--log-level", "warning"],
         cwd=str(neutral), env=clean_env,
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
@@ -330,7 +330,7 @@ def main() -> int:
     #     uninstall check below has a real residue to remove.
     rc, out, err = run([str(console), "verify", "--out-dir", "out"],
                        cwd=str(neutral), env=clean_env)
-    check("silos verify from the wheel", rc == 0, (out + err)[-700:])
+    check("mesh_silos verify from the wheel", rc == 0, (out + err)[-700:])
     out_dir = neutral / "out"
     for art in ("weave.json", "id_crosswalk.csv", "map.html",
                 "audit.jsonl", "compliance_readiness.html"):
@@ -352,11 +352,11 @@ def main() -> int:
           f"survivors: {residue}")
 
     # --- pip uninstall must remove the package and the console script.
-    rc, out, err = run([str(py), "-m", "pip", "uninstall", "-y", "silos-mesh"],
+    rc, out, err = run([str(py), "-m", "pip", "uninstall", "-y", "mesh-silos"],
                        cwd=str(neutral), env=clean_env)
     sp = _site_packages(vdir)
-    leftovers = [n for n in ("silos_mesh", "backend") if (sp / n).exists()]
-    leftovers += [p.name for p in sp.glob("silos_mesh-*.dist-info")]
+    leftovers = [n for n in ("mesh_silos", "backend") if (sp / n).exists()]
+    leftovers += [p.name for p in sp.glob("mesh_silos-*.dist-info")]
     check("pip uninstall removes the package", not leftovers, f"left: {leftovers}")
     check("pip uninstall removes the console script", not console.exists())
 
@@ -367,7 +367,7 @@ def main() -> int:
         check("sdist installs from source", rc == 0, err[-600:])
         rc, out, err = run([str(console), "verify", "--out-dir", "out2"],
                            cwd=str(neutral), env=clean_env)
-        check("silos verify from the sdist", rc == 0, (out + err)[-700:])
+        check("mesh_silos verify from the sdist", rc == 0, (out + err)[-700:])
 
     print()
     print("=" * 64)

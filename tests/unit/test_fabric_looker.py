@@ -2,14 +2,14 @@
 
 What was wrong
 --------------
-``silos_mesh.fabric.routes_to_looker`` used to write every ``.lkml`` with
+``mesh_silos.fabric.routes_to_looker`` used to write every ``.lkml`` with
 ``yaml.safe_dump`` and its own docstring claimed that "Looker reads
 LookML after a YAML pre-pass, so a file ``safe_load`` accepts is a file
 Looker can tokenise". That is false: LookML is a brace-delimited DSL and
 a ``.lkml`` file is never read as YAML. The old output::
 
     dimensions:
-      - name: silos_customer_id
+      - name: mesh_silos_customer_id
 
 cannot be loaded by Looker at all, so the project was claiming a working
 export it did not have.
@@ -30,7 +30,7 @@ generated text, with a tokeniser written for this file
 - every ``join_*`` clause names a view and declares ``sql_on`` and a
   ``relationship``;
 - every parameter *name* and every ``${...}`` field reference matches
-  ``[a-z0-9_]`` — the shapes :func:`silos_mesh.fabric._crosswalk.slug`
+  ``[a-z0-9_]`` — the shapes :func:`mesh_silos.fabric._crosswalk.slug`
   produces, so no customer string can reach either position.
 
 Those are necessary conditions for Looker's lexer to accept a file.
@@ -39,7 +39,7 @@ plainly_that_no_looker_ever_loaded_this` pins that boundary in the
 artefact itself.
 
 The structural assertions run against a **real** crosswalk: the
-synthetic bank built and woven by ``silos_mesh.fixtures.synthetic_bank``,
+synthetic bank built and woven by ``mesh_silos.fixtures.synthetic_bank``,
 through the same loader and registry entry the CLI uses.
 """
 
@@ -53,13 +53,13 @@ from pathlib import Path
 import pytest
 import yaml
 
-from silos_mesh.connectors import open_silo
-from silos_mesh.core import CandidatePair, ColumnRef, Evidence, EvidenceType
-from silos_mesh.fabric._crosswalk import RELATION_COLUMNS, Relation, build_crosswalk
-from silos_mesh.fabric.registry import run_exporter
-from silos_mesh.fabric.routes_to_looker import CROSSWALK_VIEW, view_name_for
-from silos_mesh.fixtures.synthetic_bank.build_fixture import build as build_bank
-from silos_mesh.matching import weave
+from mesh_silos.connectors import open_silo
+from mesh_silos.core import CandidatePair, ColumnRef, Evidence, EvidenceType
+from mesh_silos.fabric._crosswalk import RELATION_COLUMNS, Relation, build_crosswalk
+from mesh_silos.fabric.registry import run_exporter
+from mesh_silos.fabric.routes_to_looker import CROSSWALK_VIEW, view_name_for
+from mesh_silos.fixtures.synthetic_bank.build_fixture import build as build_bank
+from mesh_silos.matching import weave
 
 #: Every name the hostile fixture tries to smuggle past the emitter. The
 #: first three are the ones that matter for LookML specifically: ``{``
@@ -381,7 +381,7 @@ def _skeletons(root: Path) -> list[list[str]]:
 def real_export(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
     """LookML built from a genuine weave of the synthetic bank.
 
-    This mirrors ``silos verify`` step for step — build the bank, open
+    This mirrors ``mesh_silos verify`` step for step — build the bank, open
     the same six silos, ``weave`` with the LLM workers off (silos is
     air-gapped), take the promoted subset, hand it to the registry entry
     the CLI resolves. No synthetic ``CandidatePair`` is involved.
@@ -424,10 +424,10 @@ def test_view_file_is_lookml_and_not_the_yaml_it_used_to_be(tmp_path):
     YAML wearing a ``.lkml`` extension, which is the defect being fixed.
     """
     outputs = _export(_benign_pairs(), tmp_path)
-    view_name = next(n for n in outputs if n.startswith("views/silos_crosswalk"))
+    view_name = next(n for n in outputs if n.startswith("views/mesh_silos_crosswalk"))
     text = outputs[view_name].read_text(encoding="utf-8")
 
-    assert "view: silos_crosswalk {" in text
+    assert "view: mesh_silos_crosswalk {" in text
     assert "dimension: " in text, "no dimension blocks: still a YAML dimension list"
     assert "dimensions:" not in text, "the old YAML `dimensions:` list is still there"
     with pytest.raises(yaml.YAMLError):
@@ -449,7 +449,7 @@ def test_real_crosswalk_explores_carry_well_formed_joins(real_export):
     """Every join clause names a view and states how it joins."""
     crosswalk_explore = real_export[f"explores/{CROSSWALK_VIEW}.explore.lkml"]
     roots = assert_valid_lookml(
-        "explores/silos_crosswalk", crosswalk_explore.read_text(encoding="utf-8")
+        "explores/mesh_silos_crosswalk", crosswalk_explore.read_text(encoding="utf-8")
     )
     joins = [b for b in roots[0].children if b.kind.startswith("join_")]
     assert joins, "the crosswalk explore joined nothing: a MATCH edge reached no silo view"
@@ -510,7 +510,7 @@ def test_dimension_and_measure_projection_is_unchanged(tmp_path):
 def test_only_match_pairs_become_joins(tmp_path):
     """A CANDIDATE_LIKELY pair stays in the base view, never in a join.
 
-    Joining it would assert in a BI tool exactly what silos declined to
+    Joining it would assert in a BI tool exactly what MESH_SILOS declined to
     assert. This pins the rule the previous revision documented and the
     DSL now has to express.
     """
@@ -625,12 +625,12 @@ def test_hostile_names_do_not_change_the_shape_of_the_output(tmp_path):
 def test_manifest_says_plainly_that_no_looker_ever_loaded_this(real_export):
     """A green test suite must not imply a tool nobody here can run.
 
-    silos makes compliance promises, and "Looker export works" was one
+    MESH_SILOS makes compliance promises, and "Looker export works" was one
     of the false ones. The manifest is where an operator will look, so
     the unverified part is written there, not only in this docstring.
     """
     manifest = json.loads(real_export["manifest.json"].read_text(encoding="utf-8"))
-    assert manifest["generator"] == "silos_mesh.fabric.routes_to_looker"
+    assert manifest["generator"] == "mesh_silos.fabric.routes_to_looker"
     assert "LookML" in manifest["grammar"]
     assert "never read as YAML" in manifest["grammar"]
     assert manifest["verified"], "the manifest claims nothing was checked"
@@ -676,5 +676,5 @@ def test_project_file_declares_exactly_one_project_object(real_export):
     source = real_export["silos.project.lkml"].read_text(encoding="utf-8")
     roots = assert_valid_lookml("silos.project.lkml", source)
     assert roots[0].kind == "project"
-    assert roots[0].name == "silos_crosswalk"
+    assert roots[0].name == "mesh_silos_crosswalk"
     assert Path(real_export["silos.project.lkml"]).is_file()

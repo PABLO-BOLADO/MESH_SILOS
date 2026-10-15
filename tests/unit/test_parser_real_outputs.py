@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import unittest
 
-from silos_mesh.slm.reasoner import parse_reasoner_output
+from mesh_silos.slm.reasoner import parse_reasoner_output
 
 
 # 10 real EuroLLM-1.7B outputs, captured with the few-shot prompt

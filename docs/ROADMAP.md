@@ -29,7 +29,7 @@ wrong in a screenshot:
 
 **Done.** `/api/pairs` returns `total`, `matched` and server-side `facets`, and
 filters by `silo` and by a **set** of verdicts server-side. `/api/audit` gained
-`order=oldest|newest` and refuses anything else with `SILOS_E011`. The Overview
+`order=oldest|newest` and refuses anything else with `MESH_E011`. The Overview
 separates the latest run (`promotion_counts`) from the lifetime figure
 (`promotion_counts_cumulative`, with `runs_counted` to explain the gap). Every
 screen that caps or pages says so, in the badge, the subtitle or a banner.
@@ -53,7 +53,7 @@ an `Evidence.score` of **1.439**, outside the contract the type documents. 28
 spurious pairs on the synthetic bank (363 → 335). The same shape existed one
 layer up, where three pages each declared their own verdict badge tone.
 
-**Done.** `silos_mesh/matching/divergence.py` is the single implementation; the
+**Done.** `mesh_silos/matching/divergence.py` is the single implementation; the
 workers re-export it. `frontend/lib/evidence.ts` owns the verdict vocabulary —
 tone, gloss, display order, and the promotion rules themselves.
 
@@ -93,13 +93,13 @@ nothing in the build being served. `script-src` then blocks Next's hydration
 bootstrap, React never hydrates, and **every route renders "Checking your
 session…" forever** — with `/healthz` answering 200 and nothing in any log.
 
-**Done.** `silos_mesh/launcher.py::_csp_coverage_warning` hashes the export it
+**Done.** `mesh_silos/launcher.py::_csp_coverage_warning` hashes the export it
 is about to mount and compares it against the loaded policy. On drift it prints
 an `ERROR` naming the count and the exact command that fixes it, from both
-entry points (`launcher.main` and `silos_mesh.serve`). It does **not** refuse to
+entry points (`launcher.main` and `mesh_silos.serve`). It does **not** refuse to
 start: an API-only deployment is legitimate.
 
-Along the way the hashing itself moved to `silos_mesh/security/csp.py`, because
+Along the way the hashing itself moved to `mesh_silos/security/csp.py`, because
 the runtime needed the same answer as the build tool and two copies of a
 security control that can silently disagree is the failure being fixed.
 `tools/csp_hashes.py` is now a thin CLI over it.
@@ -149,7 +149,7 @@ here rather than in a browser console.
 **The defect.** All three defects above were invisible to 1393 passing tests.
 Each needed a browser.
 
-**Done.** `tools/_smoke_ui.py`. It starts a real `uvicorn silos_mesh.serve:app`
+**Done.** `tools/_smoke_ui.py`. It starts a real `uvicorn mesh_silos.serve:app`
 with a throwaway data root, registers a fixture silo, and renders every route in
 headless Chrome via `--dump-dom`, which prints the DOM **after** JavaScript has
 run — that is what makes it dependency-free.
@@ -240,7 +240,7 @@ index covering every file, and the orphaning is called out in it.
   `.bandit` with the reason recorded, not fixed. Needs the SHAs, and a wrong
   value breaks the download, so it has to be verified on a host with the weights.
 * **`diskcache` (PYSEC-2026-2447).** A hard transitive dependency of
-  `llama-cpp-python`, never imported by SILOS, with **no fixed version** to move
+  `llama-cpp-python`, never imported by MESH_SILOS, with **no fixed version** to move
   to. Either establish that the vulnerable path is unreachable when the vendored
   engine loads a local `.gguf` and write that conclusion into `SECURITY.md`, or
   drop `llama-cpp-python` from `[llm]` and load `libllama` through the vendored

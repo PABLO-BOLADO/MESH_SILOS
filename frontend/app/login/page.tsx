@@ -140,7 +140,7 @@ export default function LoginPage() {
               S
             </span>
             <div className="flex min-w-0 flex-col">
-              <span className="t-label">SILOS</span>
+              <span className="t-label">MESH_SILOS</span>
               <span className="t-mono truncate text-muted-foreground">
                 local-first mapping
               </span>
@@ -149,7 +149,7 @@ export default function LoginPage() {
 
           <h1 className="t-display mt-6">Sign in</h1>
           <p className="t-meta mt-1.5 text-muted-foreground">
-            SILOS reads a local backend. Every figure on this dashboard comes
+            MESH_SILOS reads a local backend. Every figure on this dashboard comes
             from your project, so it needs an account.
           </p>
 

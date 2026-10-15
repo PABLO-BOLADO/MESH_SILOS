@@ -1,6 +1,6 @@
-# The GGUF engine: how the local reasoner is carried inside SILOS
+# The GGUF engine: how the local reasoner is carried inside MESH_SILOS
 
-SILOS runs its semantic reasoner **in-process**, via llama.cpp, with no server,
+MESH_SILOS runs its semantic reasoner **in-process**, via llama.cpp, with no server,
 no sidecar and no network. This document explains how that engine reaches the
 process, how to **bake it into a build**, and why it works the same on Windows,
 Linux and macOS.
@@ -10,11 +10,11 @@ Linux and macOS.
 | Mode | What it is | Needs |
 | --- | --- | --- |
 | **Installed** | the `llama-cpp-python` wheel from the `[llm]` extra | nothing else — it is a `py3-none-<platform>` ctypes wheel, **no compiler** |
-| **Baked** | the engine vendored *inside* the package under `silos_mesh/slm/engine/vendor/` | nothing at all — the program carries it |
+| **Baked** | the engine vendored *inside* the package under `mesh_silos/slm/engine/vendor/` | nothing at all — the program carries it |
 
-`silos_mesh/slm/engine/__init__.py` is the seam. `load_llama_class()` returns a
+`mesh_silos/slm/engine/__init__.py` is the seam. `load_llama_class()` returns a
 `Llama` class, preferring the **baked** copy and falling back to the installed
-dependency. It imports nothing at module scope, so the rest of SILOS —
+dependency. It imports nothing at module scope, so the rest of MESH_SILOS —
 connectors, weave, compliance — runs on a host with no engine at all, and the
 reasoner degrades to `ReasonerUnavailable`.
 
@@ -46,7 +46,7 @@ python tools/vendor_llm_engine.py --clean               # remove what it baked
 ```
 
 It copies the installed `llama_cpp` package into
-`silos_mesh/slm/engine/vendor/llama_cpp/` (and a GGUF into `.../engine/model/`).
+`mesh_silos/slm/engine/vendor/llama_cpp/` (and a GGUF into `.../engine/model/`).
 Both are gitignored and declared as package data, so a wheel or standalone
 folder built afterwards ships a program whose reasoner works with nothing else
 installed.
@@ -95,7 +95,7 @@ pins this without needing a real engine.
 The engine runs a **1.7 B EuroLLM on CPU**, in the same process. It is a
 **tie-breaker over two columns** with ≤5 sampled values each — it never sees a
 table or a database, so its prompt is ~1–2 k tokens. It is **off by default**
-(`--with-llm` / `SILOS_LLM_ENABLED=1`; `SILOS_LLM_DISABLED=1` is the
+(`--with-llm` / `MESH_LLM_ENABLED=1`; `MESH_LLM_DISABLED=1` is the
 kill-switch). The engine is one thing; the model is another; and the reasoner
 being deterministic-by-default is a third. See `docs/PERFORMANCE.md` for the
 measured load/inference times and the context facts.

@@ -15,7 +15,7 @@ compliance officer, so every identifier value an IDENTIFIER pair touched
 was copied out of the air-gapped silo into two files.
 
 This is an **execution** test, not a unit test over a helper. It runs
-the real pipeline as a subprocess (``python -m silos_mesh verify``), then
+the real pipeline as a subprocess (``python -m mesh_silos verify``), then
 scans every byte it wrote. A unit test over ``IdentifierWorker`` would
 have passed while ``map.html`` still leaked, because the leak was the
 whole serialisation path, not the worker alone.
@@ -48,7 +48,7 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
-#: Artefacts ``silos verify`` must emit. Checked so that a run which
+#: Artefacts ``mesh_silos verify`` must emit. Checked so that a run which
 #: silently stopped producing some of them cannot turn the leak scan
 #: into a vacuous pass.
 REQUIRED_ARTEFACTS = (
@@ -75,20 +75,20 @@ def verified_run(tmp_path_factory) -> Path:
     out_dir = tmp_path_factory.mktemp("artefacts")
     env = dict(os.environ)
     # Keep any side-car (inference log) inside the tmp dir.
-    env["SILOS_OUT_DIR"] = str(out_dir)
-    env["SILOS_INFERENCE_LOG"] = str(out_dir / "inference_log.jsonl")
-    env.pop("SILOS_LLM_ENABLED", None)
-    env.pop("SILOS_DIGEST_SALT", None)
+    env["MESH_OUT_DIR"] = str(out_dir)
+    env["MESH_INFERENCE_LOG"] = str(out_dir / "inference_log.jsonl")
+    env.pop("MESH_LLM_ENABLED", None)
+    env.pop("MESH_DIGEST_SALT", None)
 
     proc = subprocess.run(
-        [sys.executable, "-m", "silos_mesh", "verify", "--out-dir", str(out_dir)],
+        [sys.executable, "-m", "mesh_silos", "verify", "--out-dir", str(out_dir)],
         cwd=REPO_ROOT,
         env=env,
         capture_output=True,
         text=True,
     )
     assert proc.returncode == 0, (
-        f"`silos verify` failed (exit {proc.returncode}).\n"
+        f"`mesh_silos verify` failed (exit {proc.returncode}).\n"
         f"--- stdout ---\n{proc.stdout}\n--- stderr ---\n{proc.stderr}"
     )
     return out_dir

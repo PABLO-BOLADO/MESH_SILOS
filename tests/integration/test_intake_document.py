@@ -1,5 +1,5 @@
 """``POST /api/intake/document`` — the analyst uploads a local document
-and SILOS persists only the redacted text.
+and MESH_SILOS persists only the redacted text.
 
 What these tests hold (and what they deliberately do *not* claim):
 
@@ -25,14 +25,14 @@ import unittest
 import zipfile
 from pathlib import Path
 
-os.environ.setdefault("SILOS_ALLOW_NETWORK", "1")
-os.environ.setdefault("SILOS_API_SECRET", "dev-secret")
-os.environ.setdefault("SILOS_CSRF_DISABLE", "1")
+os.environ.setdefault("MESH_ALLOW_NETWORK", "1")
+os.environ.setdefault("MESH_API_SECRET", "dev-secret")
+os.environ.setdefault("MESH_CSRF_DISABLE", "1")
 
 from fastapi.testclient import TestClient
 
 import backend.app as app_module
-import silos_mesh.connectors  # noqa: F401 - registers connector schemes
+import mesh_silos.connectors  # noqa: F401 - registers connector schemes
 from backend.app import app as fastapi_app
 from backend.auth import ROLE_MATRIX
 
@@ -90,7 +90,7 @@ class TestIntakeDocument(unittest.TestCase):
 
         # The endpoint resolves _INTAKE_DIR once at import time, so the
         # redirection has to happen on the module attribute, not the env.
-        cls.intake_dir = Path(tempfile.mkdtemp(prefix="silos_intake_"))
+        cls.intake_dir = Path(tempfile.mkdtemp(prefix="mesh_silos_intake_"))
         cls._orig_intake_dir = app_module._INTAKE_DIR
         app_module._INTAKE_DIR = cls.intake_dir
 
@@ -212,7 +212,7 @@ class TestIntakeDocument(unittest.TestCase):
 
     def test_missing_backend_is_501_with_hint(self):
         """A PDF on a machine without pypdf must say so, not return empty text."""
-        import silos_mesh.extractors.pdf as pdf_mod
+        import mesh_silos.extractors.pdf as pdf_mod
 
         if pdf_mod.is_available():
             self.skipTest("pypdf is installed here, so the unavailable branch is unreachable")

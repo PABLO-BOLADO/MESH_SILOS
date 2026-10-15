@@ -1,8 +1,8 @@
 """Prove that ``--out-dir`` pins the inference log with the artefacts.
 
 The gap this closes: ``InferenceLog`` resolves its path from
-``$SILOS_INFERENCE_LOG``, then ``$SILOS_OUT_DIR``, then ``./out``. The
-CLI never set ``SILOS_OUT_DIR``, so ``silos verify --out-dir X`` wrote
+``$MESH_INFERENCE_LOG``, then ``$MESH_OUT_DIR``, then ``./out``. The
+CLI never set ``MESH_OUT_DIR``, so ``mesh_silos verify --out-dir X`` wrote
 the artefacts to X and the signed inference log to ``./out``: the two
 halves of one audit trail landing in different directories, silently.
 
@@ -40,27 +40,27 @@ def check(label: str, cond: bool, detail: str = "") -> None:
 
 
 def main() -> int:
-    out = Path(tempfile.mkdtemp(prefix="silos-outdir-")) / "artefacts"
+    out = Path(tempfile.mkdtemp(prefix="mesh_silos-outdir-")) / "artefacts"
 
     # sitecustomize runs before the interpreter puts REPO on sys.path,
     # so append it explicitly rather than relying on PYTHONPATH order.
-    (REPO / "silos_mesh" / "_reasoner_test_shim.py").exists() or None
-    site = Path(tempfile.mkdtemp(prefix="silos-site-"))
+    (REPO / "mesh_silos" / "_reasoner_test_shim.py").exists() or None
+    site = Path(tempfile.mkdtemp(prefix="mesh_silos-site-"))
     (site / "sitecustomize.py").write_text(
         "import sys\n"
         f"sys.path.insert(0, {str(REPO)!r})\n"
-        "import silos_mesh._reasoner_test_shim\n",
+        "import mesh_silos._reasoner_test_shim\n",
         encoding="utf-8")
 
     env = {
         **os.environ,
         "PYTHONPATH": f"{site}{os.pathsep}{REPO}",
-        "SILOS_STUB_REASONER": "1",
-        "SILOS_LLM_ENABLED": "1",
+        "MESH_STUB_REASONER": "1",
+        "MESH_LLM_ENABLED": "1",
     }
     try:
         r = subprocess.run(
-            [PY, "-m", "silos_mesh", "verify", "--with-llm",
+            [PY, "-m", "mesh_silos", "verify", "--with-llm",
              "--out-dir", str(out)],
             cwd=str(REPO), env=env, capture_output=True, text=True,
             timeout=600)

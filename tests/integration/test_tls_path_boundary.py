@@ -57,7 +57,7 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 
-_BASE = Path(tempfile.mkdtemp(prefix="silos-tls-boundary-"))
+_BASE = Path(tempfile.mkdtemp(prefix="mesh_silos-tls-boundary-"))
 ROOT = _BASE / "root"
 OUTSIDE = _BASE / "outside"
 #: A second root an operator would declare for a key directory outside the
@@ -66,9 +66,9 @@ OPERATOR_TLS = _BASE / "operator-tls"
 for _d in (ROOT, OUTSIDE, OPERATOR_TLS):
     _d.mkdir(parents=True, exist_ok=True)
 
-os.environ.setdefault("SILOS_CSRF_DISABLE", "1")
-os.environ.setdefault("SILOS_LLM_DISABLED", "1")
-os.environ.setdefault("SILOS_AUTH_RATELIMIT_DISABLE", "1")
+os.environ.setdefault("MESH_CSRF_DISABLE", "1")
+os.environ.setdefault("MESH_LLM_DISABLED", "1")
+os.environ.setdefault("MESH_AUTH_RATELIMIT_DISABLE", "1")
 
 pytest.importorskip("fastapi", reason="fastapi not installed")
 pytest.importorskip("httpx", reason="httpx not installed")
@@ -76,19 +76,19 @@ pytest.importorskip("httpx", reason="httpx not installed")
 from fastapi.testclient import TestClient  # noqa: E402
 
 import backend.app as app_mod  # noqa: E402
-import silos_mesh.connectors.sqlalchemy_connector as sa_mod  # noqa: E402
-from silos_mesh.connectors import registry  # noqa: E402
+import mesh_silos.connectors.sqlalchemy_connector as sa_mod  # noqa: E402
+from mesh_silos.connectors import registry  # noqa: E402
 
 _USER = "tls-boundary-auditor"
 _PASSWORD = "tls-boundary-auditor-passphrase"
 
 _MANAGED_ENV = (
-    "SILOS_CSRF_DISABLE",
-    "SILOS_LLM_DISABLED",
-    "SILOS_RATE_LIMIT_DISABLE",
-    "SILOS_AUTH_RATELIMIT_DISABLE",
-    "SILOS_DATA_ROOT",
-    "SILOS_DATA_ROOTS",
+    "MESH_CSRF_DISABLE",
+    "MESH_LLM_DISABLED",
+    "MESH_RATE_LIMIT_DISABLE",
+    "MESH_AUTH_RATELIMIT_DISABLE",
+    "MESH_DATA_ROOT",
+    "MESH_DATA_ROOTS",
 )
 
 
@@ -96,12 +96,12 @@ _MANAGED_ENV = (
 def _own_the_environment():
     """Own the environment for this module's duration."""
     saved = {k: os.environ.get(k) for k in _MANAGED_ENV}
-    os.environ["SILOS_DATA_ROOT"] = str(ROOT)
-    os.environ["SILOS_RATE_LIMIT_DISABLE"] = "1"
-    os.environ["SILOS_CSRF_DISABLE"] = "1"
-    os.environ["SILOS_LLM_DISABLED"] = "1"
-    os.environ["SILOS_AUTH_RATELIMIT_DISABLE"] = "1"
-    os.environ.pop("SILOS_DATA_ROOTS", None)
+    os.environ["MESH_DATA_ROOT"] = str(ROOT)
+    os.environ["MESH_RATE_LIMIT_DISABLE"] = "1"
+    os.environ["MESH_CSRF_DISABLE"] = "1"
+    os.environ["MESH_LLM_DISABLED"] = "1"
+    os.environ["MESH_AUTH_RATELIMIT_DISABLE"] = "1"
+    os.environ.pop("MESH_DATA_ROOTS", None)
     yield
     for k, v in saved.items():
         if v is None:
@@ -176,7 +176,7 @@ def opened(monkeypatch):
 def _assert_refused_by_the_boundary(r, uri: str, opened: list[str]) -> None:
     assert r.status_code == 400, f"{uri!r} -> {r.status_code} {r.text[:300]}"
     body = r.json()
-    assert body["code"] == "SILOS_E001", body
+    assert body["code"] == "MESH_E001", body
     assert "data root" in body["message"].lower(), f"not a boundary refusal: {body}"
     assert "Connector URI invalid" not in body["message"], (
         f"this refusal came from the driver, not from the boundary: {body}"
@@ -439,7 +439,7 @@ def test_a_relative_tls_parameter_is_rewritten_to_the_one_that_was_checked():
 def test_an_operator_declared_root_still_connects(monkeypatch):
     """The operator-facing answer, asserted rather than asserted-in-prose.
 
-    ``SILOS_DATA_ROOTS`` is the mechanism this product already has for
+    ``MESH_DATA_ROOTS`` is the mechanism this product already has for
     "this directory is legitimately mine" — it is how a silo on a network
     share or mounted volume is placed. An operator who keeps a client key
     outside the default root declares that directory there, and the same
@@ -450,11 +450,11 @@ def test_an_operator_declared_root_still_connects(monkeypatch):
     uri = "sqlalchemy+postgresql://svc@w.invalid/app?sslkey=" + _w(
         OPERATOR_TLS / "client.key"
     )
-    with pytest.raises(app_mod.SilosError):
+    with pytest.raises(app_mod.MeshSilosError):
         app_mod._validate_uri(uri, root=ROOT)
 
-    monkeypatch.setenv("SILOS_DATA_ROOTS", str(OPERATOR_TLS))
-    monkeypatch.delenv("SILOS_DATA_ROOT", raising=False)
+    monkeypatch.setenv("MESH_DATA_ROOTS", str(OPERATOR_TLS))
+    monkeypatch.delenv("MESH_DATA_ROOT", raising=False)
     _scheme, remainder = app_mod._validate_uri(uri)
     value = Path(_query_value(remainder, "sslkey"))
     assert value.resolve() == (OPERATOR_TLS / "client.key").resolve(), remainder

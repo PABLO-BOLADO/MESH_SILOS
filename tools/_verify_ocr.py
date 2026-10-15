@@ -5,7 +5,7 @@ state: it degrades with a clear message when Tesseract is missing. The
 message was verified; the extraction never was. This runs the real engine.
 
 It rasterises a page with PIL (so the input is a genuine bitmap, not a
-string handed straight to the extractor), runs ``silos_mesh.extractors.extract``
+string handed straight to the extractor), runs ``mesh_silos.extractors.extract``
 on it, and asserts:
 
 * the recognised text comes back (the engine really read the image);
@@ -67,7 +67,7 @@ def main() -> int:
     print("=== local OCR ===\n")
     _ensure_tesseract_env()
 
-    from silos_mesh.extractors import ocr
+    from mesh_silos.extractors import ocr
 
     status = ocr.engine_status()
     print(f"  engine_status: {status}\n")
@@ -87,7 +87,7 @@ def main() -> int:
     # artefact, not a product bug.
     from PIL import Image, ImageDraw, ImageFont
 
-    tmp = Path(tempfile.mkdtemp(prefix="silos-ocr-"))
+    tmp = Path(tempfile.mkdtemp(prefix="mesh_silos-ocr-"))
     img_path = tmp / "page.png"
 
     def _font(size: int):
@@ -104,7 +104,7 @@ def main() -> int:
     draw.text((40, 160), f"Email: {EMAIL_IN_IMAGE}", fill="black", font=_font(44))
     img.save(img_path)
 
-    from silos_mesh.extractors import extract
+    from mesh_silos.extractors import extract
 
     result = extract(img_path)
     text = result.text or ""

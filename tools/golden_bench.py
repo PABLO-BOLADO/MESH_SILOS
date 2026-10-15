@@ -1,7 +1,7 @@
 """Produce a weave.json and score it against the derived golden set.
 
 Wraps the real orchestrator + the real JSON exporter, then runs the
-precision/recall scorer. This is the honest accuracy report SILOS was
+precision/recall scorer. This is the honest accuracy report MESH_SILOS was
 missing: not just "how many pairs in each bucket" but "of the pairs we
 promoted, how many were right".
 
@@ -27,19 +27,19 @@ sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(REPO / "tools"))
 
 # Algorithmic only — the LLM is optional and may be unavailable.
-os.environ.setdefault("SILOS_LLM_DISABLED", "1")
+os.environ.setdefault("MESH_LLM_DISABLED", "1")
 
 from golden_set import derive_truth_from_evidence, score  # noqa: E402
 
-import silos_mesh.connectors  # noqa: E402, F401
-import silos_mesh.connectors.csv_connector  # noqa: E402, F401
-import silos_mesh.connectors.json_connector  # noqa: E402, F401
-import silos_mesh.connectors.parquet_connector  # noqa: E402, F401
-import silos_mesh.connectors.sqlite_connector  # noqa: E402, F401
-import silos_mesh.connectors.xlsx_connector  # noqa: E402, F401
-from silos_mesh.connectors import open_silo  # noqa: E402
-from silos_mesh.matching import weave  # noqa: E402
-from silos_mesh.outputs.json_export import write_candidates_json  # noqa: E402
+import mesh_silos.connectors  # noqa: E402, F401
+import mesh_silos.connectors.csv_connector  # noqa: E402, F401
+import mesh_silos.connectors.json_connector  # noqa: E402, F401
+import mesh_silos.connectors.parquet_connector  # noqa: E402, F401
+import mesh_silos.connectors.sqlite_connector  # noqa: E402, F401
+import mesh_silos.connectors.xlsx_connector  # noqa: E402, F401
+from mesh_silos.connectors import open_silo  # noqa: E402
+from mesh_silos.matching import weave  # noqa: E402
+from mesh_silos.outputs.json_export import write_candidates_json  # noqa: E402
 
 _SUFFIX_SCHEME = {
     ".csv": "csv",

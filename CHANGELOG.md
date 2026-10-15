@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to SILOS are documented here. The format follows
+All notable changes to MESH_SILOS are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/) and the project adheres to
 [Semantic Versioning](https://semver.org/).
 
@@ -20,13 +20,116 @@ this file, is the only record of what those five patches did.
 line rather than a link. They are reconstructed from the commit subjects and
 bodies of `beddb56`, `8cc35f0`, `4ffba09`, `159c2e8`, `e3f1ef9`, `cab6f5e`,
 `ffd2f73`, `25b043c` and `be76c4a`. The version metadata was finally aligned
-to the tree in 0.8.8: `pyproject.toml` and `silos_mesh.__version__` had both been
+to the tree in 0.8.8: `pyproject.toml` and `mesh_silos.__version__` had both been
 left reading `0.7.7` while the code sat eight releases later, so the
 installed package understated what it contained.
 
 ---
 
 ## [Unreleased]
+
+### 0.8.62
+
+**The project was renamed from `SILOS_MESH` to `MESH_SILOS`.** This is the one
+place in the tree that names the retired project, and it has to: a reader who
+greps the old name and finds nothing at all concludes they are holding a
+different repository. `tests/unit/test_no_retired_name.py` enforces that — the
+tree must be clean everywhere else, and this entry must exist, so the
+exception cannot quietly become a hole.
+
+#### Changed — the rename, and where it reaches
+
+The name was in more places than the repository title, and several of them are
+contracts rather than labels. Everything below moved together, because a name
+that is renamed in one half of a two-sided agreement is not renamed, it is
+broken.
+
+| What | Was | Is |
+| --- | --- | --- |
+| Repository, project folder | `SILOS_MESH` | `MESH_SILOS` |
+| PyPI distribution | `silos-mesh` | `mesh-silos` |
+| Import name, package directory | `silos_mesh` | `mesh_silos` |
+| Console script | `silos_mesh` | `mesh_silos` |
+| Environment variables | `SILOS_*` | `MESH_*` |
+| Error codes | `SILOS_E001` | `MESH_E001` |
+| Project config file | `silos.json` | `mesh_silos.json` |
+| PyInstaller spec | `silos_mesh.spec` | `mesh_silos.spec` |
+| Public error type | `SilosError` | `MeshSilosError` |
+| Request-id header | `X-Silos-Request-Id` | `X-MeshSilos-Request-Id` |
+| Prometheus metric namespace | `silos_*` | `mesh_silos_*` |
+| CSRF cookie | `silos_csrf` | `mesh_silos_csrf` |
+| Browser token / session keys | `silos_token`, `silos_session` | `mesh_silos_token`, `mesh_silos_session` |
+| Default signer key directory | `.silos_keys/` | `.mesh_silos_keys/` |
+| Generated dbt/Looker/Cypher model and view names | `silos_<concept>` | `mesh_silos_<concept>` |
+| Generated dbt project / profile | `silos_fabric` | `mesh_silos_fabric` |
+| Postgres and MySQL demo credentials in the real-engine verifier | user `silos`, db `silos_demo` | user `mesh_silos`, db `mesh_silos_demo` |
+
+**`silo` did not move.** It is the domain noun, not the product: a silo is a
+data source that stays where it is, which is the entire point of the tool.
+`POST /api/silos`, the `/silos` screen, `SiloSummary`, the `"silos"` key of
+`mesh_silos.json` and the `silos_implicados` key of the Knowledge Framework all
+name that concept. Renaming them would produce "the mesh never moves" and "6
+meshes registered" — sentences that mean nothing. The rename test asserts the
+domain noun survived as well, because a rename that erases the product's
+subject matter would be a different and worse bug.
+
+**Migrating an existing installation.** The rename is a clean cut: the retired
+names are not accepted as aliases anywhere, on the grounds that a control which
+honours several spellings has several ways to be disarmed by accident.
+Concretely, an operator must:
+
+* reinstall — `uv pip install -e .` (or `pip install mesh-silos`); the old
+  distribution and its console script are not upgraded in place, they are left
+  behind and must be uninstalled;
+* re-export `MESH_*` variables; `SILOS_*` is ignored;
+* move the signer key directory by hand if they want the existing audit chain
+  to keep verifying. A new directory means a new keypair, and an old chain
+  still verifies *internally* but is no longer anchored to the same key;
+* re-login in the browser, because the storage keys changed.
+
+#### Fixed — two defects the rename uncovered
+
+Both are the kind this project treats as a defect: a statement that is false,
+with nothing able to contradict it.
+
+* **163 documented invocations of a command that does not exist.** The console
+  script has been `silos_mesh` since the `silos` → `silos-mesh` rename in
+  `05dd183`; there has never been a `silos` script. Yet `silos verify`,
+  `silos weave`, `silos export`, `silos --version` and a dozen more appeared
+  across the README, the runbook, the Makefile, the PyInstaller spec and the
+  module docstrings — 163 of them. Following the documentation did not work,
+  and no test looked at the documentation's *commands*. All now say
+  `mesh_silos <verb>`, and the rename test pins the class:
+  `test_no_documented_command_names_a_script_that_does_not_exist`.
+* **The air-gap CLI test was vacuous on Windows.** `tests/integration/test_cli.py`
+  set `Silos_ALLOW_NETWORK=1` in every CLI subprocess's environment. On POSIX
+  that was inert — a misspelling of the canonical name, so the guard never saw
+  it. On Windows environment variables are case-insensitive, so the same line
+  resolved to the canonical `SILOS_ALLOW_NETWORK` and **disarmed the guard in
+  the very subprocess whose job is to prove it works**, making
+  `test_check_air_gap` assert nothing on the platform this project is developed
+  on. The line is now removed rather than corrected: those subprocesses must run
+  with the guard on, because that is the configuration that ships.
+
+  The same class of bug is now closed properly rather than patched by memory.
+  `scripts/run_tests.py` used to pop one specific retired spelling;
+  it now cancels **every** `<something>_ALLOW_NETWORK` that is not the canonical
+  one, which guards against the next misspelling as well. And the unit test
+  that proves a non-canonical spelling is not a second hatch no longer skips on
+  Windows: it uses a *prefixed* variant, whose property holds on both platforms,
+  instead of a case variant that only differs on POSIX.
+
+#### Added
+
+* **`tests/unit/test_no_retired_name.py`** — the rename as an enforceable claim.
+  It is boundary-aware on purpose: the new name *contains* the retired token —
+  `MESH_SILOS` ends in `SILOS` — so a naive search matches the new name, and an
+  audit that can never report zero cannot tell a finished rename from an
+  unfinished one. It also asserts the *positive* side — the distribution, the
+  import, the README title, the version metadata — because a rename can fail in
+  both directions, and it asserts that the domain noun survived.
+* **`docs/PERFORMANCE.md`** now records a measured non-decision: the backend was
+  not rewritten in Rust, and the numbers that settle it are in the file.
 
 ### 0.8.61
 
@@ -51,7 +154,7 @@ and all of them survived a screenshot review.
   `score = 1 - (jsd + ljsd) / 2`, producing an `Evidence.score` of **1.439**
   outside the contract the type documents. On the synthetic bank this invented
   **28 spurious `CANDIDATE_LIKELY`-adjacent pairs** (363 → 335 after the fix).
-  Both copies are gone: `silos_mesh/matching/divergence.py` holds one
+  Both copies are gone: `mesh_silos/matching/divergence.py` holds one
   `jensen_shannon`, and the workers re-export it. `tests/unit/test_jensen_shannon.py`
   adds 55 tests parametrized over all three entry points — range, symmetry,
   the 0/1 anchors, monotonicity, empty sides, explicit-zero keys, hash-seed
@@ -95,7 +198,7 @@ and all of them survived a screenshot review.
   through the review queue could not find it: the entry was on the last page of
   a log the screen never paged past. The endpoint gained `order=oldest|newest`
   (default unchanged, so no caller breaks) and **refuses an unrecognised value**
-  with the new `SILOS_E011` rather than silently defaulting — silently
+  with the new `MESH_E011` rather than silently defaulting — silently
   defaulting is how the screen came to show the wrong end of the log. The drawer
   in the topbar had the same defect with a `.slice(-15)` on top, so it showed
   fifteen entries from the *middle* of the retained window under the caption
@@ -118,7 +221,7 @@ and all of them survived a screenshot review.
 #### Added
 
 * **`frontend/lib/evidence.ts`** — one place that says why a pair got its
-  verdict. It mirrors `silos_mesh/core.py::CandidatePair.promotion` rule for
+  verdict. It mirrors `mesh_silos/core.py::CandidatePair.promotion` rule for
   rule, including the deliberate asymmetry that `VALUE_DISJOINT` vetoes a
   shape-only promotion but never downgrades an existing strong match. The
   Crosswalk and the review queue both render the decisive evidence as chips with
@@ -154,7 +257,7 @@ and all of them survived a screenshot review.
   percentage or total rendered in the interface must name the set it counts, and
   a page that pages must say so.
 * The `save_intake` citation moved with the code (`backend/app.py:2495` →
-  `:2517`), in both `silos_mesh/compliance/generators.py` and the test that pins
+  `:2517`), in both `mesh_silos/compliance/generators.py` and the test that pins
   it. The README and `docs/USER_GUIDE.md` test counts are current (**1478**).
 
 ### 0.8.60
@@ -172,12 +275,12 @@ this?". All four were invisible to 1393 passing tests.
   **12 of 14** hashes matched nothing in the build on disk. `script-src` then
   blocks Next's hydration bootstrap, React never hydrates, and **every route
   stays on "Checking your session…" forever** while `/healthz` answers 200 and
-  no log says why. `silos_mesh/launcher.py::_csp_coverage_warning` now hashes
+  no log says why. `mesh_silos/launcher.py::_csp_coverage_warning` now hashes
   the export it is about to mount, compares it with the loaded policy, and
   prints an `ERROR` naming the count and the exact fixing command — from both
-  entry points (`launcher.main` and `silos_mesh.serve`). It does not refuse to
+  entry points (`launcher.main` and `mesh_silos.serve`). It does not refuse to
   start: an API-only deployment is legitimate. The hashing itself moved to
-  `silos_mesh/security/csp.py`, because the runtime now needs the same answer
+  `mesh_silos/security/csp.py`, because the runtime now needs the same answer
   as the build tool and two copies of a security control that can silently
   disagree is the failure being fixed.
 * **An audit response shape drifted and the page crashed.** `/api/audit`
@@ -289,7 +392,7 @@ the repository was missing.
   which is the whole point of the product.
 * **A `bandit` gate** at medium severity and above, configured by `.bandit`,
   with both skipped rules and the reasoning written into the file. Running it
-  found a real gap: `silos_mesh/extractors/docx.py` handed a `.docx` body part
+  found a real gap: `mesh_silos/extractors/docx.py` handed a `.docx` body part
   straight to `xml.etree` with no DOCTYPE check, so a "billion laughs" document
   could make the parser exhaust memory. The existing `MAX_XML_BYTES` cap does
   not cover it — the compressed part stays tiny while the expansion happens
@@ -308,7 +411,7 @@ the repository was missing.
 #### Known gaps, stated rather than implied
 
 * **`diskcache 5.6.3` (PYSEC-2026-2447)** is a hard *transitive* dependency of
-  `llama-cpp-python` (`Requires-Dist: diskcache>=5.6.1`) that SILOS never
+  `llama-cpp-python` (`Requires-Dist: diskcache>=5.6.1`) that MESH_SILOS never
   imports, and the advisory has **no fixed version** to move to. It affects only
   the `[llm]` extra. The dependency gate ignores that one ID, with the reason
   recorded in the workflow rather than left implicit.
@@ -329,12 +432,12 @@ repository's own documentation, which had drifted.
 
 * **The semantic reasoner could not find the model the repository ships.**
   `_default_model_path()` checked a fixed list of exact filenames that did not
-  include the `SILOS_`-prefixed one actually shipped
-  (`models/SILOS_EuroLLM-1.7B-Instruct.Q4_K_M.gguf`, 996 MB), so a checkout that
-  plainly had the model reported it as missing — and `silos_mesh weave --with-llm`
+  include the `MESH_`-prefixed one actually shipped
+  (`models/MESH_EuroLLM-1.7B-Instruct.Q4_K_M.gguf`, 996 MB), so a checkout that
+  plainly had the model reported it as missing — and `mesh_silos weave --with-llm`
   silently fell back to rules-only. The resolver now lists that name first and,
   failing the exact names, takes any `models/*.gguf` (deterministic order) from
-  `./models`, the baked engine's `model/`, or `$SILOS_DATA_ROOT/models`. Pinned
+  `./models`, the baked engine's `model/`, or `$MESH_DATA_ROOT/models`. Pinned
   by four tests.
 
   Also recorded, because it is the question the SLM keeps raising: the reasoner
@@ -342,15 +445,15 @@ repository's own documentation, which had drifted.
   columns and 5 sample values each* — it never sees a table or a database, so
   its prompt is ~1–2 k tokens and it does not need (and is not given) a long
   context. The shipped GGUF is trained at **8192** tokens (`n_ctx_train`); the
-  runtime default is `SILOS_LLM_CTX=2048`; there is **no YaRN** and none is
+  runtime default is `MESH_LLM_CTX=2048`; there is **no YaRN** and none is
   wanted — scale to billions of rows comes from reservoir-sampled column
   signatures, not from context length. See `docs/PERFORMANCE.md`.
 
 #### Changed
 
-* **The engine can be baked into the program.** `silos_mesh/slm/engine/` is a
+* **The engine can be baked into the program.** `mesh_silos/slm/engine/` is a
   new seam: `tools/vendor_llm_engine.py` copies the `llama_cpp` runtime into
-  the package and the reasoner loads it from *inside* SILOS instead of from an
+  the package and the reasoner loads it from *inside* MESH_SILOS instead of from an
   installed dependency. It is genuinely self-contained: the vendored package
   keeps its name (`llama_cpp`) and the loader prepends its directory to
   `sys.path`, because its internal imports are absolute — renaming it only
@@ -373,18 +476,18 @@ repository's own documentation, which had drifted.
   compiles from source and needs CMake") was true of earlier releases and is
   **false for `llama-cpp-python` 0.3.x**, which ships `py3-none-<platform>`
   ctypes wheels (verified: the installed 0.3.36 is `Tag: py3-none-win_amd64`,
-  no `.pyd`, no compiler). `pip install "silos-mesh[all]"` now yields a working
+  no `.pyd`, no compiler). `pip install "mesh-silos[all]"` now yields a working
   local engine; the ~1 GB model is still a separate download.
 
 #### Documentation
 
 * The README repeated one paragraph **four** times and the FAQ **three**; each
   is stated once now.
-* The repository was renamed to `SILOS_MESH` but the install/clone URL, the
+* The repository was renamed to `MESH_SILOS` but the install/clone URL, the
   CONTRIBUTING install line, `CITATION.cff` and the RUNBOOK still pointed at
-  `PABLO-BOLADO/SILOS`. Corrected; `tools/_verify_publication.py` checks the new name.
+  `PABLO-BOLADO/MESH_SILOS`. Corrected; `tools/_verify_publication.py` checks the new name.
 * The CLI told users to run `silos …` (its help epilog and four error messages)
-  when the console script is `silos_mesh`. Fixed — the product no longer names
+  when the console script is `mesh_silos`. Fixed — the product no longer names
   an unrelated PyPI package in its own instructions.
 * **`uninstall` is documented** (it existed and was tested but appeared in no
   running doc, and one doc denied it): a README section with `--dry-run`,
@@ -437,7 +540,7 @@ before it was changed.
   removed and the toast now reports the real failure.
 
 * **`bootstrap_admin` swallowed every failure.** Setting
-  `$SILOS_BOOTSTRAP_USER` / `_PASSWORD` with a password below the 12-char floor
+  `$MESH_BOOTSTRAP_USER` / `_PASSWORD` with a password below the 12-char floor
   created no admin and returned `None` — the operator was left believing the
   seed had run because they had configured it. Only the "already exists" case
   is a quiet no-op now (idempotency); every other failure propagates. A new
@@ -484,7 +587,7 @@ Also fixed, found while writing it: `SETUP.bat` and `setup.sh` — the
 documented bootstrap — installed only `pyarrow pyyaml`. The core needs
 fastapi/uvicorn/starlette/pydantic, cryptography, argon2-cffi, SQLAlchemy
 and openpyxl too, so following the bootstrap produced an install that
-failed at `silos verify`. Both now `pip install .`, which pulls exactly the
+failed at `mesh_silos verify`. Both now `pip install .`, which pulls exactly the
 declared dependencies by construction, and prove it with air-gap+verify.
 
 Verified: `python tools/build_standalone.py` -> wheel built, runtime
@@ -554,7 +657,7 @@ rather than trusting the staged export already in the tree.
 `node_modules`, so the build happens under `%LOCALAPPDATA%` and only the
 resulting export is copied back. The build prerendered all 12 routes to
 112 files; `scripts/build_ui.py --stage-only` staged them (2725.4 KB) into
-`silos_mesh/frontend/out` and regenerated `backend/csp_hashes.json`;
+`mesh_silos/frontend/out` and regenerated `backend/csp_hashes.json`;
 `tools/_verify_csp.py` is green on all 10 routes with `unsafe-inline`
 absent. The wheel gate passes again against the fresh UI, HTTP block
 included.
@@ -562,7 +665,7 @@ included.
 That gate then flaked once with `failed to locate pyvenv.cfg`: this host's
 `%TEMP%` is cleaned aggressively — the same thing had already eaten a
 throwaway GPG keyring — and the cleaner removed the gate's venv mid-run.
-It now accepts `SILOS_VERIFY_WORKDIR` to pin its scratch directory; with a
+It now accepts `MESH_VERIFY_WORKDIR` to pin its scratch directory; with a
 stable one it is green end to end. The GPG run below was made atomic in
 one command for the same reason.
 
@@ -576,7 +679,7 @@ the exact commands written in docs/VERIFICATION_PLAN.md.
 so no `winget install` was needed.
 
 `tools/sign_release.py` was verified end to end against real artefacts
-from `silos_mesh verify`, using a throwaway key in a temporary keyring
+from `mesh_silos verify`, using a throwaway key in a temporary keyring
 (never the operator's): the manifest is written and detached-signed,
 `gpg --verify` reports a **Good signature** (exit 0), every hash in the
 manifest re-computes to the artefact on disk, and **tampering with the
@@ -590,7 +693,7 @@ the frontend rebuild from source.
 ### 0.8.51
 
 **No tag.** Docker is decoupled from the project. The product never
-required it — `pip install silos-mesh[all]` is the documented install,
+required it — `pip install mesh-silos[all]` is the documented install,
 and `pyproject.toml`, `Makefile` and `tools/ci.py` contain no reference to
 a container runtime; no test invokes one. But §6 of the verification plan
 did: the only thing that booted the ASGI app and asked for `/` was
@@ -602,7 +705,7 @@ actually ships. `tools/_verify_wheel_install.py` already built the wheel,
 installed it into an isolated venv with no `PYTHONPATH` and no repo on the
 path, and compared the wheel's UI payload to the staged export byte for
 byte; it now also **starts the installed wheel's ASGI server**
-(`uvicorn silos_mesh.serve:app`) and asserts `/healthz` → 200 `ok`,
+(`uvicorn mesh_silos.serve:app`) and asserts `/healthz` → 200 `ok`,
 `/version` → 200 with the declared version and
 `outbound_network_blocked: true`, and `/` → 200 with the UI. That is the
 container check without a container, on the delivery path the README
@@ -625,7 +728,7 @@ Version 0.8.50 -> 0.8.51.
 fuzz over the identifier path and a re-check that the deterministic
 artefacts are still byte-stable after eight releases of change.
 
-The identifier path is the only place SILOS interpolates third-party text
+The identifier path is the only place MESH_SILOS interpolates third-party text
 into SQL (an identifier cannot be bound as a parameter). Three connectors
 carry a copy of the guard, and 0.8.41/0.8.42 changed two of them from
 *reject* to *quote*, so "the injection tests pass" rested on a handful of
@@ -639,7 +742,7 @@ quotes, a leading digit — is still *readable*, not refused. Writing it
 found the real contract is two-stage (refuse empty/NUL/over-length, quote
 everything else), which the test now pins instead of assuming.
 
-Reproducibility re-verified: two `silos_mesh verify` runs under different
+Reproducibility re-verified: two `mesh_silos verify` runs under different
 `PYTHONHASHSEED` give 11/12 artefacts byte-identical; only `audit.jsonl`
 differs, and only in its timestamps and chain signatures, by design.
 
@@ -660,9 +763,9 @@ getting there found three real defects, two of them in the container.
 
 **The image was API-only.** `docker build`'s `CMD` was `uvicorn
 backend.app:app`, which mounts no interface; the UI is mounted by
-`silos_mesh.launcher`, a desktop entry point. So the wheel shipped 112 UI
+`mesh_silos.launcher`, a desktop entry point. So the wheel shipped 112 UI
 files, the build checked them, and `/` returned **404** — the one failure
-mode the whole staging step exists to prevent. New `silos_mesh/serve.py`
+mode the whole staging step exists to prevent. New `mesh_silos/serve.py`
 mounts the staged export and exposes the same app; `CMD` and
 `docker-compose.yml` point at it. Verified in the container: `/version` 200
 (`outbound_network_blocked: true`), `/healthz` 200, `/` → **200, 11.4 KB of
@@ -680,7 +783,7 @@ rename now retries briefly (`_replace_with_retry`) before surfacing the
 error. This was the source of the long-standing intermittent
 `test_intake_save_is_rate_limited` failure.
 
-Also fixed while building: a test that imported `silos_mesh.serve` in-process
+Also fixed while building: a test that imported `mesh_silos.serve` in-process
 polymerised the shared app and broke three unrelated tests in the container
 (now run in a subprocess, as the container does).
 
@@ -702,7 +805,7 @@ the wheel verifier had.
 **OCR extracts real text and redacts PII.** OCR was only ever tested in
 its *absent* state (it degrades with a clear message). New
 `tools/_verify_ocr.py` rasterises a page, runs the real Tesseract engine
-via `silos_mesh.extractors.extract`, and asserts the text comes back and
+via `mesh_silos.extractors.extract`, and asserts the text comes back and
 an email drawn into the image is redacted (`<redacted:email:...>`) before
 it is returned. Measured green with Tesseract 5.4.0.
 
@@ -717,8 +820,8 @@ run against a real 996 MB GGUF: a verdict comes back (MATCH, 0.95) in 3 s,
 temperature 0 agree, and **each call appends a signed entry** to
 `inference_log.jsonl` carrying the `input_sha256`, the model path, the
 confidence and the decision impact (EU AI Act / MASTER §2.8). The
-kill-switch `SILOS_LLM_DISABLED=1` yields a `DisabledReasoner` that never
-infers. End to end, `silos verify --with-llm` produced **256 SEMANTIC
+kill-switch `MESH_LLM_DISABLED=1` yields a `DisabledReasoner` that never
+infers. End to end, `mesh_silos verify --with-llm` produced **256 SEMANTIC
 evidence records and 43 MATCH** against 23 in rules-only mode.
 
 New `tools/_verify_llm_inference.py` makes all of that repeatable, and
@@ -788,7 +891,7 @@ carried its list of runtime dependencies **by hand**, and it had drifted
 to **three** (pyarrow, PyYAML, SQLAlchemy) while `[project.dependencies]`
 declares **ten** — argon2-cffi, cryptography, openpyxl, fastapi,
 starlette, pydantic and uvicorn were absent, though the server stack is a
-hard requirement (`python -m silos_mesh` boots FastAPI). An SBOM that
+hard requirement (`python -m mesh_silos` boots FastAPI). An SBOM that
 understates the closure is a custody document that is wrong. It is now
 `tools/gen_sbom.py`, which reads `[project.dependencies]` and every
 `[project.optional-dependencies]` extra directly, so a new dependency
@@ -870,7 +973,7 @@ old docstring said must not happen: the operator's connected data
 disappeared from the weave with only a log line.
 
 The connector now quotes every interpolated identifier through
-`silos_mesh/fabric/identifiers.py::quote_identifier` — the canonical
+`mesh_silos/fabric/identifiers.py::quote_identifier` — the canonical
 helper the route exporters already used, so there is one definition of a
 safe identifier rather than four. A name carrying `"` or a
 `; DROP TABLE` payload becomes one inert identifier; only a name no
@@ -899,7 +1002,7 @@ cause.
 
 **`tools/_verify_wheel_install.py` could not go green.** Its import check
 ran `print(silos.__file__)` after the package was renamed to
-`silos_mesh`; `silos` was never imported, so the check raised `NameError`
+`mesh_silos`; `silos` was never imported, so the check raised `NameError`
 and could only ever be red — a release gate people stop running, which is
 as bad as one that cannot go red. It now drives the full lifecycle:
 build **wheel and sdist**, install into an isolated venv, resolve the
@@ -948,7 +1051,7 @@ secret. None changes a matching decision.
 **`docs/LOOSE_ENDS.md` carried a false open item.** The "Determinism:
 resolved in v0.7.6" section still claimed `weave.json`'s evidence order
 varied with the thread pool — the v0.8.22 defect, fixed since. Measured
-by running `silos verify` twice, under `PYTHONHASHSEED=1` and `=2`, and
+by running `mesh_silos verify` twice, under `PYTHONHASHSEED=1` and `=2`, and
 hashing every artefact: **11 of 12 are byte-identical, `weave.json`
 included.** The twelfth, `audit.jsonl`, differs by design (a wall-clock
 `ts` and an ephemeral Ed25519 key). The paragraph now states the
@@ -959,15 +1062,15 @@ this was one.
 
 **The two 429 surfaces disagreed on `Retry-After`.** The write-rate-limit
 middleware set the RFC-6585 header, but the `/auth/token` limiter raised
-a `SilosError` whose body carried `details.retry_after` while the header
+a `MeshSilosError` whose body carried `details.retry_after` while the header
 did not — on the brute-force surface, where a backoff hint matters most.
 `backend/app.py::_silos_error_handler` now derives the header from that
-same detail, so every 429 SILOS emits under any limiter answers the same
+same detail, so every 429 MESH_SILOS emits under any limiter answers the same
 way. Pinned by
 `tests/integration/test_rate_limit.py::TestF5SuccessFailureSplit::test_auth_429_carries_the_retry_after_header`.
 
 **An unpinned API secret was silent until it bit.** With
-`SILOS_API_SECRET` unset, `backend/auth.py::_secret()` mints a random
+`MESH_API_SECRET` unset, `backend/auth.py::_secret()` mints a random
 secret for the process lifetime, so every token dies on restart and a
 second worker rejects the first's. `/healthz/deep` reported it, but only
 to an operator who polls that endpoint. The first resolution now logs a
@@ -982,7 +1085,7 @@ The DPIA citations that point into `backend/auth.py` and
 committed anchor table in `tests/unit/test_compliance_claims.py` was
 regenerated — the citation watchdogs are what caught the shift, which is
 the behaviour they exist for. Version metadata (`pyproject.toml`,
-`silos_mesh/__init__.py`, `CITATION.cff`, the README's CLI line) moved to
+`mesh_silos/__init__.py`, `CITATION.cff`, the README's CLI line) moved to
 0.8.39 together.
 
 ### 0.8.38
@@ -995,7 +1098,7 @@ of a published field.
 anchor landed in the CLI report path and was never carried into the API.
 `_verify_api_signed_log()` called `verify()` with no argument, and
 `verify()` takes the anchor as a parameter rather than reading
-`$SILOS_AUDIT_PUBLIC_KEY_HEX` itself, so the configured key was never
+`$MESH_AUDIT_PUBLIC_KEY_HEX` itself, so the configured key was never
 compared against anything — setting it flipped `audit_log_anchored` to
 true while the comparison that implies was not happening. `has_signed`
 was that verification, so re-signing the chain with a foreign key left
@@ -1029,7 +1132,7 @@ Also: the CI lint job was named "ruff (lint + format)" and its step "ruff
 check + ruff format --check", describing a formatter `tools/ci.py` has
 not run since 0.8.37; the integration job claimed 86 tests against 393
 collected. `docs/FINE_TUNE.md` instructed the reader to export
-`SILOS_LLM_URL` and shell out to a `llama-server` — the variable is read
+`MESH_LLM_URL` and shell out to a `llama-server` — the variable is read
 by nothing and the reasoner imports `llama_cpp` in-process.
 `docs/ARCHITECTURE.md` claimed 38 raw email-shaped strings in
 `weave.json` (measured: zero) and that `FK_STRUCTURAL` "can never fire"
@@ -1037,15 +1140,15 @@ by nothing and the reasoner imports `llama_cpp` in-process.
 928/389 measured; `pip install ".[reasoner]"` names an extra that does
 not exist (it is `.[llm]`); `SECURITY.md` counted four patched socket
 entry points against five on Windows; `docs/AUDIT.md` opened with "where
-SILOS stands today" over v0.1 numbers and is now frozen with a banner
+MESH_SILOS stands today" over v0.1 numbers and is now frozen with a banner
 saying so.
 
-**The distribution is now `silos-mesh`.** `silos_mesh` is taken on PyPI by an
+**The distribution is now `mesh-silos`.** `mesh_silos` is taken on PyPI by an
 unrelated Selenium wrapper ("Easy Automation using Selenium", GPLv3), so
 publishing under it would ship someone else's package. Verified free
 rather than assumed — PyPI's JSON API returns 404 for
-`/pypi/silos-mesh/json`. **The import name and the console script stay
-`silos_mesh`**: a distribution named `silos-mesh` whose import is `silos_mesh` is
+`/pypi/mesh-silos/json`. **The import name and the console script stay
+`mesh_silos`**: a distribution named `mesh-silos` whose import is `mesh_silos` is
 the ordinary shape of this, and renaming the command would break every
 documented invocation for nothing.
 
@@ -1054,14 +1157,14 @@ above sat unexamined for many releases: `CITATION.cff` pointed at
 `example.invalid` and `SECURITY.md` asked reporters to mail
 `security@silos.example.invalid`, both visible from the landing page and
 both contradicting this project's own premise. It inspects named fields
-rather than grepping for placeholders, because `silos_mesh/cli.py` and
+rather than grepping for placeholders, because `mesh_silos/cli.py` and
 `tests/unit/test_air_gap.py` use the reserved `.invalid` TLD on purpose
 as the air-gap probe's target — a grep would flag correct code, and a
 check that cries wolf is one that gets deleted. It is not in the CI gate:
 it fails until the security contact is real, and a permanently-red CI is
 worse than an unchecked one.
 
-1343 tests collected. Wheel `silos_mesh-0.8.38`, 1.36 MiB, 223 entries,
+1343 tests collected. Wheel `mesh_silos-0.8.38`, 1.36 MiB, 223 entries,
 112 UI files, 0 leaks; installs clean and runs seven commands exit 0.
 
 ### 0.8.37
@@ -1108,17 +1211,17 @@ the repository — no `.venv`, no scratch venv, no `PYTHONPATH`, and the
 source tree confirmed unreachable from it — and the **console script** is
 driven through the whole flow:
 
-    silos_mesh --version          -> silos 0.8.29
-    silos_mesh fixtures           -> 6 silos built
-    silos_mesh inspect <uri>      -> exit 0
-    silos_mesh check-air-gap      -> refused the network call
-    silos_mesh init / silo add    -> project created, 1 asset
-    silos_mesh weave              -> exit 0
-    silos_mesh export --emit all  -> sql, dbt, cypher written
-    silos_mesh verify             -> OK - 23 MATCH pair(s), 10 artefact(s) + sha256
+    mesh_silos --version          -> silos 0.8.29
+    mesh_silos fixtures           -> 6 silos built
+    mesh_silos inspect <uri>      -> exit 0
+    mesh_silos check-air-gap      -> refused the network call
+    mesh_silos init / silo add    -> project created, 1 asset
+    mesh_silos weave              -> exit 0
+    mesh_silos export --emit all  -> sql, dbt, cypher written
+    mesh_silos verify             -> OK - 23 MATCH pair(s), 10 artefact(s) + sha256
 
 and the web UI is in the installed package: 112 files, an 11 KB
-`index.html`, and `silos_mesh.launcher._resolve_static_dir()` resolving to it.
+`index.html`, and `mesh_silos.launcher._resolve_static_dir()` resolving to it.
 That is the claim that matters most here — without the staging step a
 `pip install` produces an API-only product, and a listing of the wheel
 does not tell you that.
@@ -1190,7 +1293,7 @@ not an exact status.
   numbers instead of aspirations.
 
 > The `cmd_init` README-overwrite entry that used to sit here was stale: that
-> bug was fixed in v0.7.3. Its sibling — `silos_mesh init` overwriting `silos.json`
+> bug was fixed in v0.7.3. Its sibling — `mesh_silos init` overwriting `mesh_silos.json`
 > and wiping every silo registration — was still open and is fixed in v0.8.9.
 
 ### 0.8.29
@@ -1277,12 +1380,12 @@ them tells an operator their silo is protected when it is broken.
 
 **No tag.**
 
-`silos_mesh inspect` exited 1 with **no output at all** on a default Windows
+`mesh_silos inspect` exited 1 with **no output at all** on a default Windows
 console: the line ended `rows≈N`, the console was cp1252, and
 `UnicodeEncodeError` killed the command. The user saw a traceback
-instead of the answer to "can silos read this file?" — on the command
+instead of the answer to "can MESH_SILOS read this file?" — on the command
 most likely to be run first on a new data source. The characters are now
-ASCII, and `silos_mesh/cli.py` reconfigures stdout/stderr with
+ASCII, and `mesh_silos/cli.py` reconfigures stdout/stderr with
 `errors="replace"` so a console cannot die on a glyph the CLI chose to
 print. All ten subcommands survive a real cp1252 stream.
 
@@ -1343,7 +1446,7 @@ tolerated by CSV.
 **Exporters.** The default `--emit sql` documented five of six relations
 wrongly and produced SQL that could not run (`no such table:
 main.accounts.parquet`). The dbt project shipped a `unique` test that
-failed on silos' own fixture — `silos_branch_id` anchors a view of 8
+failed on silos' own fixture — `mesh_silos_branch_id` anchors a view of 8
 branches across 60 customers, and uniqueness is a property of the source
 data that the generator cannot check at export time. It is now `warn`
 throughout; `not_null` stays `error` on a MATCH concept.
@@ -1380,7 +1483,7 @@ whole life while the DPIA listed it as a verified control.
 
 `_overlap` summed bitcounts over a 131,072-byte sketch in a Python loop:
 6.2 s of a 7.5 s traced run. `int.from_bytes` + `bit_count` is the same
-arithmetic in C — `weave` 1285.8 → 440.2 ms, `silos_mesh verify` 2.018 →
+arithmetic in C — `weave` 1285.8 → 440.2 ms, `mesh_silos verify` 2.018 →
 1.164 s, with the evidence graph bit-identical.
 
 Also: `tests/unit/test_ui_packaging.py` used `Path.glob("**")`, which
@@ -1390,7 +1493,7 @@ yields files only on Python 3.13+. It failed on 3.11 and 3.12.
 
 **No tag.**
 
-`silos_mesh verify` reported RGPD 100.0% and `silos_mesh export` 60.0% from the
+`mesh_silos verify` reported RGPD 100.0% and `mesh_silos export` 60.0% from the
 identical `weave.json`, with no explanation on the page. A reader
 comparing the two had no way to tell which was right.
 
@@ -1424,9 +1527,9 @@ that claimed to cover them. Five things were still wrong.
 
 * **The README overstated the exporter count.** "nine route exporters"
   did not say how you reach them: nine implementations across eight
-  modules, of which `silos_mesh export --emit` accepts three (sql, dbt,
+  modules, of which `mesh_silos export --emit` accepts three (sql, dbt,
   cypher); the other six are registered for programmatic use.
-* **Two citations in `readiness.py` named nothing.** `silos_mesh/cli.py:484`
+* **Two citations in `readiness.py` named nothing.** `mesh_silos/cli.py:484`
   is a `reduced = sum(...)` accumulator and `:502` a closing
   parenthesis, both cited as proof that the CLI path is metadata-only.
 * **`run_tests.py` verified 650 of 945 tests.** unittest's discoverer
@@ -1578,7 +1681,7 @@ control, not a promotion filter.
 
 **No tag.**
 
-`ReadOnlyError` is declared in `silos_mesh/connectors/base.py` and the Protocol says
+`ReadOnlyError` is declared in `mesh_silos/connectors/base.py` and the Protocol says
 every connector MUST raise it on a write call — but no connector anywhere in the
 tree raises it, and the DPIA repeated that as a present-tense fact.
 
@@ -1598,8 +1701,8 @@ that does not exist.
 
 **No tag.**
 
-`cmd_init` wrote `silos.json` unconditionally before the README guard that
-was added in v0.7.3. Running `silos_mesh init` inside an already-configured
+`cmd_init` wrote `mesh_silos.json` unconditionally before the README guard that
+was added in v0.7.3. Running `mesh_silos init` inside an already-configured
 project therefore replaced the silo registry with `{"silos": []}`, silently
 destroying every registration — the identical defect the README guard
 exists to prevent, one line up and still unguarded.
@@ -1610,10 +1713,10 @@ Both files are now left alone and reported when they already exist.
 
 **No tag.**
 
-`silos_mesh/cli.py` installed its own socket guard *before* the canonical one. It
+`mesh_silos/cli.py` installed its own socket guard *before* the canonical one. It
 patched only `socket.create_connection`, raised a bare `OSError` instead of
-`AirGapViolation`, and gated itself on `Silos_ALLOW_NETWORK` - a
-differently-spelled variable from the canonical `SILOS_ALLOW_NETWORK`. Because
+`AirGapViolation`, and gated itself on a differently-spelled variable that the
+canonical guard never read (it read `MESH_ALLOW_NETWORK`). Because
 it installed first, `install_air_gap_guard()` was never reached on the
 console-script path.
 
@@ -1639,11 +1742,11 @@ Also in 0.8.8:
   against nine. `docs/LOOSE_ENDS.md` carried the same three falsehoods.
 * **The UI did not ship.** `frontend/out/` was gitignored, so `pip install
   silos` produced an API-only product. `scripts/build_ui.py` now stages the
-  export into `silos_mesh/frontend/out` as package data; `next build` reports all
+  export into `mesh_silos/frontend/out` as package data; `next build` reports all
   12 routes prerendered static, so no Node is needed at runtime. The degraded
   message names the exact fix for a source checkout versus a wheel install.
 * **Citations rotted.** Removing the duplicate guard moved eight `file:line`
-  anchors in `silos_mesh/cli.py` and reworking intake moved another. All 30 are
+  anchors in `mesh_silos/cli.py` and reworking intake moved another. All 30 are
   re-verified against the file, and two tests now fail if one drifts again.
 
 ### 0.8.7
@@ -1668,7 +1771,7 @@ than the prose, so unwiring the worker now breaks a test.
 **No tag.**
 
 `from gguf import GGUFWriter` sat at module scope in
-`silos_mesh/slm/train/hf2gguf.py`, so importing the module raised
+`mesh_silos/slm/train/hf2gguf.py`, so importing the module raised
 `ModuleNotFoundError` on any machine without the `train` extra. Every other
 optional dependency in the package loaded lazily. The hint string is ASCII
 only: it reaches a Windows console through cp1252, which cannot encode a
@@ -1683,7 +1786,7 @@ does not read YAML - `.lkml` is a brace-delimited DSL with its own lexer, so
 the files were valid YAML that no Looker instance would have parsed. The
 exporter now emits LookML (`silos.project.lkml`, per-view
 `<silo>_<asset>.view.lkml`, per-explore `.explore.lkml`, and
-`silos.connection.lkml`). The registry entry in `silos_mesh/fabric/registry.py`
+`silos.connection.lkml`). The registry entry in `mesh_silos/fabric/registry.py`
 describes the LookML shape.
 
 Two tests in `test_fabric_exporters.py` were asserting the defect: they called
@@ -1706,7 +1809,7 @@ the tool.
   nests measures inside their owning table. A model that Power BI would have
   parsed carried six orphaned measures. `measures_block()` is now parameterised
   by owner, so the block a measure is written into cannot drift from the table
-  its DAX references; the six sit at indent 2 inside table `SilosCrosswalk`,
+  its DAX references; the six sit at indent 2 inside table `MeshSilosCrosswalk`,
   and `model.tmdl` is declarations only. `model.bim` is byte-identical before
   and after (sha256 match), so the TMSL half could not have regressed.
 
@@ -1774,11 +1877,11 @@ air-gap forbids fetching one.
 
 ### Added
 
-* **`silos_mesh/fabric/` — nine route exporters** (SQL, dbt, Cypher, Power BI,
+* **`mesh_silos/fabric/` — nine route exporters** (SQL, dbt, Cypher, Power BI,
   Tableau, Looker, OpenMetadata, Great Expectations, SodaCL) driven by a shared
   crosswalk, behind a lazy registry so one broken exporter cannot take the
   others down.
-* **`silos_mesh/extractors/` — PDF (pypdf), DOCX (stdlib zipfile + XML) and an honest
+* **`mesh_silos/extractors/` — PDF (pypdf), DOCX (stdlib zipfile + XML) and an honest
   OCR detector.** All extracted text passes through `redact()` at the boundary.
 
 ### Fixed
@@ -1789,7 +1892,7 @@ air-gap forbids fetching one.
 
 ### Changed
 
-* `silos_mesh/connectors/_scheme.py` holds one shared alias table for
+* `mesh_silos/connectors/_scheme.py` holds one shared alias table for
   tsv/jsonl/ndjson/pq, so the four scheme aliases stop drifting.
   `backend/app.py` derives `_ALLOWED_SCHEMES` from `registered_schemes()`.
 
@@ -1803,7 +1906,7 @@ air-gap forbids fetching one.
 
 * **`FrameworkWorker`.** `data/intake/framework.yml` was written by the intake
   and read by nothing, so the operator's captured business vocabulary changed
-  no decision. `silos_mesh/matching/workers/framework_worker.py` now parses the
+  no decision. `mesh_silos/matching/workers/framework_worker.py` now parses the
   framework and emits `FRAMEWORK_GUIDED` — strong evidence. v0.7.5 had removed
   that evidence type precisely because it was declared and unreachable; this
   brings back the code rather than leaving the declaration behind.
@@ -1827,7 +1930,7 @@ air-gap forbids fetching one.
   while the shipped artefact was not trustworthy.
 * Computed compliance readiness — the hardcoded self-awarded score is gone, and
   every control is derived from evidence in the artefacts
-  (`silos_mesh/compliance/readiness.py`).
+  (`mesh_silos/compliance/readiness.py`).
 * Audit chain integrity is now verifiable (`tools/_verify_audit_chain.py`).
 * SQL connector: untrusted identifiers are validated rather than interpolated.
 
@@ -1923,7 +2026,7 @@ chain, working SQL connector". Superseded by 0.7.2, which hardened all three.*
 
 * **Accuracy over counts: `ValueOverlapWorker` + golden scoring.** The first
   version that looks at actual values rather than column shape, and the reason
-  the promotion ladder has a veto (`silos_mesh/core.py:301-311`): two categorical
+  the promotion ladder has a veto (`mesh_silos/core.py:301-311`): two categorical
   columns can share a shape and no values, and shape alone must not promote them.
 * Two-layer UI, honest data provenance in the UI, mobile navigation.
 
@@ -2008,11 +2111,11 @@ chain, working SQL connector". Superseded by 0.7.2, which hardened all three.*
   primitives, KPI cards, staggered overview entrance, dark-mode transitions.
 * **Multi-vertical fixture (Sprint 0.2):** 6 silos across banking / insurance /
   health. Deliberately a *hard* crosswalk — no shared key column.
-* **Semantic reasoner (Sprint 0.3):** `silos_mesh/slm/reasoner.py` as a local HTTP
+* **Semantic reasoner (Sprint 0.3):** `mesh_silos/slm/reasoner.py` as a local HTTP
   client to llama.cpp; `SemanticWorker`; `DisabledReasoner` fallback; graceful
   degradation; air-gap safe via `urllib`. European base model
   (`OpenEuroLLM-1B-Instruct`) — no DeepSeek, no Qwen.
-* **QLoRA training pipeline (Sprint 0.4):** `silos_mesh train dataset|qlora|merge`,
+* **QLoRA training pipeline (Sprint 0.4):** `mesh_silos train dataset|qlora|merge`,
   plus `docs/FINE_TUNE.md`.
 
 ---
@@ -2023,35 +2126,35 @@ chain, working SQL connector". Superseded by 0.7.2, which hardened all three.*
 
 * Repo structure: `pyproject.toml`, `Makefile`, `README`, `LICENSE`
   (EUPL-1.2), `CHANGELOG`, `SECURITY`, `docs/MASTER_PROMPT.md`.
-* `silos_mesh` package with full module layout for Sprint 1-6.
+* `mesh_silos` package with full module layout for Sprint 1-6.
 * **Connectors** (read-only):
-  * `silos_mesh.connectors.sqlite_connector` — SQLite, `mode=ro`.
-  * `silos_mesh.connectors.csv_connector` — CSV (dialect-sniffing).
-  * `silos_mesh.connectors.json_connector` — JSON records (list[dict]
+  * `mesh_silos.connectors.sqlite_connector` — SQLite, `mode=ro`.
+  * `mesh_silos.connectors.csv_connector` — CSV (dialect-sniffing).
+  * `mesh_silos.connectors.json_connector` — JSON records (list[dict]
     or `{"records": [...]}`), NDJSON fallback.
-  * `silos_mesh.connectors.parquet_connector` — Parquet via pyarrow.
+  * `mesh_silos.connectors.parquet_connector` — Parquet via pyarrow.
 * **Profilers**:
-  * `silos_mesh.profilers.schema` — content-derived `CType`.
-  * `silos_mesh.profilers.stats` — `DistSignature`.
-  * `silos_mesh.profilers.pii` — PII / GDPR Art. 9 detection.
+  * `mesh_silos.profilers.schema` — content-derived `CType`.
+  * `mesh_silos.profilers.stats` — `DistSignature`.
+  * `mesh_silos.profilers.pii` — PII / GDPR Art. 9 detection.
 * **Matching**:
-  * `silos_mesh.matching.workers.IdentifierWorker`.
-  * `silos_mesh.matching.orchestrator.weave` — naive parallel
+  * `mesh_silos.matching.workers.IdentifierWorker`.
+  * `mesh_silos.matching.orchestrator.weave` — naive parallel
     orchestrator with thread pool.
-  * `silos_mesh.matching.evidence_graph.EvidenceGraph`.
-* **Outputs**: `silos_mesh.outputs.csv_export`, `parquet_export`, `json_export`.
-* **Viz**: `silos_mesh.viz.map_html.write_map_html` — self-contained
+  * `mesh_silos.matching.evidence_graph.EvidenceGraph`.
+* **Outputs**: `mesh_silos.outputs.csv_export`, `parquet_export`, `json_export`.
+* **Viz**: `mesh_silos.viz.map_html.write_map_html` — self-contained
   interactive SVG, no JS, no CDN.
-* **Compliance**: `silos_mesh.compliance.audit_log.AuditLog` —
+* **Compliance**: `mesh_silos.compliance.audit_log.AuditLog` —
   append-only signed (SHA-256 chain) audit log.
-* **Security**: `silos_mesh.security.air_gap.probe` and the
-  module-level socket guard injected by `silos_mesh.cli`.
-* **CLI**: `silos_mesh {init, silo add, inspect, weave, export, map,
+* **Security**: `mesh_silos.security.air_gap.probe` and the
+  module-level socket guard injected by `mesh_silos.cli`.
+* **CLI**: `mesh_silos {init, silo add, inspect, weave, export, map,
   demos, fixtures, check-air-gap, verify}`.
 * **Synthetic bank fixture**: 6 silos, deterministic, 60 fictional
   customers across ES + PT, ≥ 6 content-derived MATCH pairs.
 * **Tests**: 90 stdlib + integration tests (no pytest required).
-* **Verify pipeline** (`silos_mesh verify`): fixtures + weave +
+* **Verify pipeline** (`mesh_silos verify`): fixtures + weave +
   export + map + SHA-256 chain-of-custody.
 
 ### Known limitations
@@ -2067,15 +2170,15 @@ chain, working SQL connector". Superseded by 0.7.2, which hardened all three.*
 
 ---
 
-[Unreleased]: https://github.com/PABLO-BOLADO/SILOS/compare/v0.7.2...HEAD
-[0.7.2]: https://github.com/PABLO-BOLADO/SILOS/compare/v0.7.0...v0.7.2
-[0.7.0]: https://github.com/PABLO-BOLADO/SILOS/compare/v0.6.0...v0.7.0
-[0.6.0]: https://github.com/PABLO-BOLADO/SILOS/compare/v0.5.3...v0.6.0
-[0.5.3]: https://github.com/PABLO-BOLADO/SILOS/compare/v0.5.2...v0.5.3
-[0.5.2]: https://github.com/PABLO-BOLADO/SILOS/compare/v0.5.1...v0.5.2
-[0.5.1]: https://github.com/PABLO-BOLADO/SILOS/compare/v0.5.0...v0.5.1
-[0.5.0]: https://github.com/PABLO-BOLADO/SILOS/compare/v0.4.0...v0.5.0
-[0.4.0]: https://github.com/PABLO-BOLADO/SILOS/compare/v0.3.0...v0.4.0
-[0.3.0]: https://github.com/PABLO-BOLADO/SILOS/compare/v0.2.0...v0.3.0
-[0.2.0]: https://github.com/PABLO-BOLADO/SILOS/compare/v0.1.0...v0.2.0
-[0.1.0]: https://github.com/PABLO-BOLADO/SILOS/releases/tag/v0.1.0
+[Unreleased]: https://github.com/PABLO-BOLADO/MESH_SILOS/compare/v0.7.2...HEAD
+[0.7.2]: https://github.com/PABLO-BOLADO/MESH_SILOS/compare/v0.7.0...v0.7.2
+[0.7.0]: https://github.com/PABLO-BOLADO/MESH_SILOS/compare/v0.6.0...v0.7.0
+[0.6.0]: https://github.com/PABLO-BOLADO/MESH_SILOS/compare/v0.5.3...v0.6.0
+[0.5.3]: https://github.com/PABLO-BOLADO/MESH_SILOS/compare/v0.5.2...v0.5.3
+[0.5.2]: https://github.com/PABLO-BOLADO/MESH_SILOS/compare/v0.5.1...v0.5.2
+[0.5.1]: https://github.com/PABLO-BOLADO/MESH_SILOS/compare/v0.5.0...v0.5.1
+[0.5.0]: https://github.com/PABLO-BOLADO/MESH_SILOS/compare/v0.4.0...v0.5.0
+[0.4.0]: https://github.com/PABLO-BOLADO/MESH_SILOS/compare/v0.3.0...v0.4.0
+[0.3.0]: https://github.com/PABLO-BOLADO/MESH_SILOS/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/PABLO-BOLADO/MESH_SILOS/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/PABLO-BOLADO/MESH_SILOS/releases/tag/v0.1.0

@@ -1,4 +1,4 @@
-"""Unit tests for :mod:`silos_mesh.matching.workers.value_overlap_worker` (v0.6.0).
+"""Unit tests for :mod:`mesh_silos.matching.workers.value_overlap_worker` (v0.6.0).
 
 Covers the two signals that fix the observed false-positive pattern:
 
@@ -10,10 +10,10 @@ from __future__ import annotations
 
 import unittest
 
-from silos_mesh.connectors.base import SiloAsset
-from silos_mesh.core import CType, DistSignature, EvidenceType, PII
-from silos_mesh.matching.workers.base import ColumnMeta
-from silos_mesh.matching.workers.value_overlap_worker import (
+from mesh_silos.connectors.base import SiloAsset
+from mesh_silos.core import CType, DistSignature, EvidenceType, PII
+from mesh_silos.matching.workers.base import ColumnMeta
+from mesh_silos.matching.workers.value_overlap_worker import (
     ValueOverlapWorker,
     _DISJOINT,
     _OVERLAP_STRONG,
@@ -173,15 +173,15 @@ class TestValueOverlapWorker(unittest.TestCase):
     # ---- integration with promotion ------------------------------------
 
     def test_value_overlap_is_strong_evidence(self):
-        from silos_mesh.core import STRONG_EVIDENCE
+        from mesh_silos.core import STRONG_EVIDENCE
         self.assertIn(EvidenceType.VALUE_OVERLAP, STRONG_EVIDENCE)
 
     def test_value_disjoint_is_negative_evidence(self):
-        from silos_mesh.core import NEGATIVE_EVIDENCE
+        from mesh_silos.core import NEGATIVE_EVIDENCE
         self.assertIn(EvidenceType.VALUE_DISJOINT, NEGATIVE_EVIDENCE)
 
     def test_worker_is_registered_in_default_pipeline(self):
-        from silos_mesh.matching.orchestrator import DEFAULT_WORKERS
+        from mesh_silos.matching.orchestrator import DEFAULT_WORKERS
         self.assertIn(ValueOverlapWorker, DEFAULT_WORKERS)
 
 
@@ -249,7 +249,7 @@ class TestValueOverlapWorker(unittest.TestCase):
 
     The evidence extras used to include the matched values themselves,
     which meant a crosswalk artefact shipped raw email addresses and
-    national IDs. SILOS exists so that personal data does not have to be
+    national IDs. MESH_SILOS exists so that personal data does not have to be
     copied into a new system; writing it into the artefact it produces
     contradicted that. A digest still lets two runs prove they saw the
     same value.
@@ -280,20 +280,20 @@ class TestValueOverlapWorker(unittest.TestCase):
         self.assertTrue(all(len(d) == 16 for d in digests))
 
     def test_digest_is_stable_and_salted(self):
-        from silos_mesh.matching.workers.value_overlap_worker import _value_digest
+        from mesh_silos.matching.workers.value_overlap_worker import _value_digest
         import os
         first = _value_digest("abc")
         self.assertEqual(first, _value_digest("abc"))
         self.assertNotEqual(first, _value_digest("abd"))
-        old = os.environ.get("SILOS_DIGEST_SALT")
+        old = os.environ.get("MESH_DIGEST_SALT")
         try:
-            os.environ["SILOS_DIGEST_SALT"] = "another-install"
+            os.environ["MESH_DIGEST_SALT"] = "another-install"
             self.assertNotEqual(first, _value_digest("abc"))
         finally:
             if old is None:
-                os.environ.pop("SILOS_DIGEST_SALT", None)
+                os.environ.pop("MESH_DIGEST_SALT", None)
             else:
-                os.environ["SILOS_DIGEST_SALT"] = old
+                os.environ["MESH_DIGEST_SALT"] = old
 
 
 if __name__ == "__main__":

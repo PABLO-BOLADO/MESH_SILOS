@@ -16,7 +16,7 @@ on:
     branches: [main]
     paths:
       - "backend/**"
-      - "silos_mesh/**"
+      - "mesh_silos/**"
       - "tools/**"
       - "tests/**"
       - "pyproject.toml"
@@ -62,7 +62,7 @@ jobs:
       # `-c` still reported 19 findings, i.e. the skips were not read). The
       # two skipped rules and why are documented in the file itself.
       - name: Static analysis
-        run: bandit -c .bandit -r backend silos_mesh -q -ll
+        run: bandit -c .bandit -r backend mesh_silos -q -ll
 
   dependencies:
     name: pip-audit
@@ -82,7 +82,7 @@ jobs:
       # "it is inconvenient":
       #
       #   * diskcache is a hard, transitive dependency of llama-cpp-python
-      #     (`Requires-Dist: diskcache>=5.6.1`). SILOS does not choose it and
+      #     (`Requires-Dist: diskcache>=5.6.1`). MESH_SILOS does not choose it and
       #     does not import it.
       #   * the advisory has **no fixed version**. There is nothing to upgrade
       #     to, so a red gate would stay red forever, which is how a security

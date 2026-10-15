@@ -34,7 +34,7 @@ import unittest
 from pathlib import Path
 
 # SQLAlchemy is a *hard* dependency in pyproject, but the connector is
-# imported by silos_mesh.connectors' defensive loader, so a broken install is
+# imported by mesh_silos.connectors' defensive loader, so a broken install is
 # a real possibility. Skip loudly and honestly rather than erroring or —
 # far worse — passing in false.
 import pytest
@@ -49,9 +49,9 @@ sqlalchemy = pytest.importorskip(
 
 from sqlalchemy import create_engine, event, text  # noqa: E402
 
-from silos_mesh.connectors import open_silo  # noqa: E402
-from silos_mesh.connectors.registry import known_schemes  # noqa: E402
-from silos_mesh.connectors.sqlalchemy_connector import SQLAlchemyConnector  # noqa: E402
+from mesh_silos.connectors import open_silo  # noqa: E402
+from mesh_silos.connectors.registry import known_schemes  # noqa: E402
+from mesh_silos.connectors.sqlalchemy_connector import SQLAlchemyConnector  # noqa: E402
 
 #: A table name that is simultaneously (a) storable in SQLite and
 #: (b) an injection payload: a bare double quote, a statement
@@ -228,7 +228,7 @@ class TestReadOnlyContract(_SqliteDbCase):
         """Open the same silo through a write-blocked engine and try.
 
         SQLite's ``mode=ro`` is the database's own guarantee, independent
-        of anything silos believes about itself.
+        of anything MESH_SILOS believes about itself.
         """
         c = self.open_readonly_connector()
 
@@ -349,7 +349,7 @@ class TestUntrustedTableNames(_SqliteDbCase):
 
 class TestRegistration(unittest.TestCase):
     def test_known_schemes_include_every_sqlalchemy_dialect(self):
-        import silos_mesh.connectors  # noqa: F401 - import side-effect registers schemes
+        import mesh_silos.connectors  # noqa: F401 - import side-effect registers schemes
 
         schemes = set(known_schemes())
         for expected in (

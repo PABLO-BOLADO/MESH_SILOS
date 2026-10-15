@@ -8,7 +8,7 @@ ctypes open the platform's shared libraries (Windows ``*.dll``, Linux ``*.so``,
 macOS ``*.dylib``). A missing or mismatched library fails here.
 
 Used by ``.github/workflows/ci.yml`` on ubuntu / macos / windows, so the same
-claim is checked on every platform SILOS ships.
+claim is checked on every platform MESH_SILOS ships.
 
     python tools/_verify_baked_engine.py            # engine only
     python tools/_verify_baked_engine.py --model m.gguf   # + one inference
@@ -26,7 +26,7 @@ REPO = Path(__file__).resolve().parents[1]
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 
-from silos_mesh.slm import engine as engine_pkg  # noqa: E402
+from mesh_silos.slm import engine as engine_pkg  # noqa: E402
 
 
 def _fail(msg: str) -> int:
@@ -52,7 +52,7 @@ def main(argv: list[str] | None = None) -> int:
     import llama_cpp
 
     origin = Path(llama_cpp.__file__).resolve()
-    vendor = (REPO / "silos_mesh" / "slm" / "engine" / "vendor").resolve()
+    vendor = (REPO / "mesh_silos" / "slm" / "engine" / "vendor").resolve()
     if vendor not in origin.parents:
         return _fail(f"llama_cpp loaded from {origin}, not the vendored copy under {vendor}")
     print(f"[baked-engine] engine loaded from: {origin}")
@@ -74,7 +74,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.model is not None:
         if not args.model.is_file():
             return _fail(f"model not found: {args.model}")
-        from silos_mesh.slm.reasoner import SemanticReasoner
+        from mesh_silos.slm.reasoner import SemanticReasoner
 
         r = SemanticReasoner(model_path=str(args.model), n_ctx=1024, n_threads=4, lazy=False)
         v = r.reason(

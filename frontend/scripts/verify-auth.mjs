@@ -1,5 +1,5 @@
 /**
- * Verification harness for the SILOS authentication flow.
+ * Verification harness for the MESH_SILOS authentication flow.
  *
  * WHY THIS SHAPE: this workspace has no DOM, no test runner and no browser
  * (node_modules contains neither jsdom, happy-dom, vitest, jest nor playwright —
@@ -163,8 +163,8 @@ const VALID_OVERVIEW = {
   promotion_counts: { MATCH: 1, CANDIDATE_LIKELY: 0, NO: 0, EXCLUDED: 0, REDUCED: 0 },
 };
 
-const SILOS_ERROR_401 = {
-  code: "SILOS_E004",
+const MESH_ERROR_401 = {
+  code: "MESH_E004",
   message: "Token expired",
   details: {},
 };
@@ -235,7 +235,7 @@ check(
 section("(b) Valid token: Authorization is actually sent");
 // ===========================================================================
 browser.reset();
-browser.store.set("silos_token", TOKEN);
+browser.store.set("mesh_silos_token", TOKEN);
 browser.stub(() => json(200, VALID_OVERVIEW));
 
 await api.getOverview();
@@ -253,7 +253,7 @@ check(
 );
 
 browser.reset();
-browser.store.set("silos_token", TOKEN);
+browser.store.set("mesh_silos_token", TOKEN);
 browser.stub(() => json(200, VALID_OVERVIEW));
 installDownloadDom();
 await api.downloadArtifact("crosswalk.csv");
@@ -274,8 +274,8 @@ check(
 section("(c) A 401 with a token present clears it and returns to /login");
 // ===========================================================================
 browser.reset();
-browser.store.set("silos_token", TOKEN);
-browser.stub(() => json(401, SILOS_ERROR_401));
+browser.store.set("mesh_silos_token", TOKEN);
+browser.stub(() => json(401, MESH_ERROR_401));
 
 const after401 = await api.getOverview();
 
@@ -288,8 +288,8 @@ check(
 );
 
 browser.reset();
-browser.store.set("silos_token", TOKEN);
-browser.stub(() => json(401, SILOS_ERROR_401));
+browser.store.set("mesh_silos_token", TOKEN);
+browser.stub(() => json(401, MESH_ERROR_401));
 // `startWeave` is the one call that deliberately does NOT fall back to a
 // fixture: a mutation that did not happen must reject so the caller can say
 // so. It therefore also THROWS here, and the rejection has to be caught —
@@ -315,7 +315,7 @@ check(
 
 // A 401 with NO token must not bounce the browser: that would loop on /login.
 browser.reset();
-browser.stub(() => json(401, SILOS_ERROR_401));
+browser.stub(() => json(401, MESH_ERROR_401));
 await api.getOverview();
 check(
   "a 401 without a token does not redirect (no login loop)",
@@ -327,7 +327,7 @@ check(
 section("Sign out: revokes server-side, then clears locally either way");
 // ===========================================================================
 browser.reset();
-browser.store.set("silos_token", TOKEN);
+browser.store.set("mesh_silos_token", TOKEN);
 browser.stub(() => json(200, { ok: true, sub: "steward" }));
 await api.logout();
 check(
@@ -338,7 +338,7 @@ check(
 );
 
 browser.reset();
-browser.store.set("silos_token", TOKEN);
+browser.store.set("mesh_silos_token", TOKEN);
 browser.stub(() => {
   throw new TypeError("Failed to fetch");
 });
@@ -364,7 +364,7 @@ check(
 section("Login: error mapping, and no fixture fallback on the auth path");
 // ===========================================================================
 browser.reset();
-browser.stub(() => json(401, { code: "SILOS_E004", message: "Invalid credentials" }));
+browser.stub(() => json(401, { code: "MESH_E004", message: "Invalid credentials" }));
 let authError = null;
 try {
   await api.login("steward", "wrong-password");
@@ -422,7 +422,7 @@ check("and is then readable", auth.readToken() === TOKEN);
 section("Data source: 401 is reported as 'not signed in', not 'unhealthy'");
 // ===========================================================================
 browser.reset();
-browser.stub(() => json(401, SILOS_ERROR_401));
+browser.stub(() => json(401, MESH_ERROR_401));
 const anonProbe = await provider.probe("/api");
 check("the probe classifies 401 as unauthenticated", anonProbe.status === "unauthenticated", anonProbe.status);
 check(
@@ -432,8 +432,8 @@ check(
 );
 
 browser.reset();
-browser.store.set("silos_token", TOKEN);
-browser.stub(() => json(401, SILOS_ERROR_401));
+browser.store.set("mesh_silos_token", TOKEN);
+browser.stub(() => json(401, MESH_ERROR_401));
 await provider.probe("/api");
 check("a rejected token ends the session from the probe too", auth.readToken() === null);
 check(
@@ -442,7 +442,7 @@ check(
 );
 
 browser.reset();
-browser.store.set("silos_token", TOKEN);
+browser.store.set("mesh_silos_token", TOKEN);
 browser.stub(() => json(200, VALID_OVERVIEW));
 const goodProbe = await provider.probe("/api");
 check("with a valid token the probe reports connected", goodProbe.status === "connected", goodProbe.status);

@@ -6,11 +6,11 @@ All three made the product *look* fine while being wrong:
    Every request 404'd, ``tryFetch`` swallowed it, and the UI rendered
    demo fixtures forever — so the UI had never actually talked to the
    backend, and the demo-data banner was permanently on.
-2. ``silos_mesh.__version__`` said 0.1.0 while ``pyproject.toml`` said
+2. ``mesh_silos.__version__`` said 0.1.0 while ``pyproject.toml`` said
    0.6.x, and ``GET /version`` reported the stale number to operators.
 3. Counters were named ``..._total`` and the Prometheus writer appends
    ``_total`` itself, so ``/metrics`` exposed
-   ``silos_http_requests_total_total``.
+   ``mesh_silos_http_requests_total_total``.
 """
 
 from __future__ import annotations
@@ -25,13 +25,13 @@ REPO = Path(__file__).resolve().parents[2]
 class TestVersionIsSingleSourced(unittest.TestCase):
 
     def test_pyproject_matches_silos_version(self):
-        import silos_mesh
+        import mesh_silos
         toml = (REPO / "pyproject.toml").read_text(encoding="utf-8")
         m = re.search(r'^version\s*=\s*"([^"]+)"', toml, re.M)
         self.assertIsNotNone(m, "no version key in pyproject.toml")
         self.assertEqual(
-            silos_mesh.__version__, m.group(1),
-            "silos_mesh.__version__ and pyproject.toml have drifted apart; "
+            mesh_silos.__version__, m.group(1),
+            "mesh_silos.__version__ and pyproject.toml have drifted apart; "
             "GET /version would report a version that does not exist",
         )
 
@@ -77,7 +77,7 @@ class TestNoPhantomApiPrefix(unittest.TestCase):
         src = (REPO / "frontend" / "lib" / "api.ts").read_text(
             encoding="utf-8")
         m = re.search(
-            r'NEXT_PUBLIC_SILOS_API_URL\)\s*\|\|\s*"([^"]*)"', src)
+            r'NEXT_PUBLIC_MESH_API_URL\)\s*\|\|\s*"([^"]*)"', src)
         self.assertIsNotNone(
             m, "could not find the BACKEND_BASE default in api.ts")
         self.assertEqual(
@@ -93,7 +93,7 @@ class TestMetricNamesAreWellFormed(unittest.TestCase):
         """The Prometheus writer appends _total; ours must not carry it."""
         src = (REPO / "backend" / "observability.py").read_text(
             encoding="utf-8")
-        offenders = re.findall(r'"(silos_[a-z_]+_total)"', src)
+        offenders = re.findall(r'"(mesh_silos_[a-z_]+_total)"', src)
         # The dict keys (attribute names) legitimately end in _total;
         # only the strings passed to Counter_ must not.
         counter_args = re.findall(
@@ -112,7 +112,7 @@ class TestMetricNamesAreWellFormed(unittest.TestCase):
         m.http_requests_total.inc(1, {
             "method": "GET", "path": "/x", "status": "200"})
         out = m.render()
-        self.assertIn("silos_http_requests_total{", out)
+        self.assertIn("mesh_silos_http_requests_total{", out)
         self.assertNotIn("_total_total", out)
 
 

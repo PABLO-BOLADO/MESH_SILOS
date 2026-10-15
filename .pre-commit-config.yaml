@@ -2,7 +2,7 @@
 #
 # Every hook is `language: system` or `local` — no `repo:` pointing at GitHub.
 # That is not an accident of style: `pre-commit install` normally clones each
-# hook repository, which needs the network. SILOS is an air-gapped product, so
+# hook repository, which needs the network. MESH_SILOS is an air-gapped product, so
 # a contributor working on a disconnected machine must still be able to install
 # and run the hooks. The cost is that the tools themselves come from the
 # project's own environment (`pip install -e ".[dev]"`), which is also the

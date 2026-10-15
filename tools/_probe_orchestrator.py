@@ -4,7 +4,7 @@ import os
 import sys
 import tempfile
 
-os.environ.pop("SILOS_LLM_DISABLED", None)
+os.environ.pop("MESH_LLM_DISABLED", None)
 sys.path.insert(0, ".")
 
 # Use a temp project dir like the bench does.
@@ -12,26 +12,26 @@ import shutil
 from pathlib import Path
 
 project_root = Path(tempfile.mkdtemp(prefix="probe-orch-"))
-(project_root / "silos.json").write_text('{"silos": []}', encoding="utf-8")
+(project_root / "mesh_silos.json").write_text('{"silos": []}', encoding="utf-8")
 
 # Use absolute model path so cwd doesn't matter.
 import os as _os
 
-_os.environ["SILOS_LLM_MODEL_PATH"] = str(
+_os.environ["MESH_LLM_MODEL_PATH"] = str(
     Path(__file__).resolve().parent.parent / "models" / "EuroLLM-1.7B-Instruct.Q4_K_M.gguf"
 )
-_os.environ["SILOS_LLM_MAX_CALLS"] = "4"
+_os.environ["MESH_LLM_MAX_CALLS"] = "4"
 
-import silos_mesh.connectors.csv_connector  # noqa: F401
-import silos_mesh.connectors.json_connector  # noqa: F401
-import silos_mesh.connectors.parquet_connector  # noqa: F401
+import mesh_silos.connectors.csv_connector  # noqa: F401
+import mesh_silos.connectors.json_connector  # noqa: F401
+import mesh_silos.connectors.parquet_connector  # noqa: F401
 
 # Import connectors so they register their schemes.
-import silos_mesh.connectors.sqlite_connector  # noqa: F401
-import silos_mesh.connectors.xlsx_connector  # noqa: F401
-from silos_mesh.connectors import open_silo
-from silos_mesh.connectors.base import SiloAsset
-from silos_mesh.matching.orchestrator import DEFAULT_WORKERS, OrchestratorConfig, weave
+import mesh_silos.connectors.sqlite_connector  # noqa: F401
+import mesh_silos.connectors.xlsx_connector  # noqa: F401
+from mesh_silos.connectors import open_silo
+from mesh_silos.connectors.base import SiloAsset
+from mesh_silos.matching.orchestrator import DEFAULT_WORKERS, OrchestratorConfig, weave
 from tests.fixtures.synthetic_bank.build_fixture import build as build_bank
 
 fx_dir = Path(tempfile.mkdtemp(prefix="probe-fx-"))
@@ -54,7 +54,7 @@ for s in [
 print("no multi_vertical fixture — instead, run real fixtures from out/fixtures_mv")
 fx_dir2 = Path("out/fixtures_mv").resolve()
 project_root2 = Path(tempfile.mkdtemp(prefix="probe-orch2-"))
-(project_root2 / "silos.json").write_text('{"silos": []}', encoding="utf-8")
+(project_root2 / "mesh_silos.json").write_text('{"silos": []}', encoding="utf-8")
 import json
 
 for s in json.loads((fx_dir2 / "fixture.json").read_text())["silos"]:
@@ -63,7 +63,7 @@ for s in json.loads((fx_dir2 / "fixture.json").read_text())["silos"]:
     print(f"  registered {s['name']}")
 
 # Add silos to project.
-from silos_mesh.cli import _register_silo_via_api  # type: ignore
+from mesh_silos.cli import _register_silo_via_api  # type: ignore
 
 print("Running weave...")
 graph = weave(cfg, on_progress=lambda m: print(f"  >> {m}"))

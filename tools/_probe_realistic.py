@@ -19,26 +19,26 @@ from pathlib import Path
 PROJECT = Path(__file__).resolve().parents[1]
 os.chdir(PROJECT)
 sys.path.insert(0, str(PROJECT))
-os.environ.setdefault("SILOS_AUTH_RATELIMIT_DISABLE", "1")
-os.environ.setdefault("SILOS_CSRF_DISABLE", "1")
+os.environ.setdefault("MESH_AUTH_RATELIMIT_DISABLE", "1")
+os.environ.setdefault("MESH_CSRF_DISABLE", "1")
 os.environ.setdefault("PYTHONPATH", str(PROJECT))
-os.environ.setdefault("SILOS_LLM_MODEL_PATH", str(PROJECT / "models" / "EuroLLM-1.7B-Instruct.Q4_K_M.gguf"))
-os.environ.setdefault("SILOS_LLM_MAX_CALLS", "4")
+os.environ.setdefault("MESH_LLM_MODEL_PATH", str(PROJECT / "models" / "EuroLLM-1.7B-Instruct.Q4_K_M.gguf"))
+os.environ.setdefault("MESH_LLM_MAX_CALLS", "4")
 
 PY = str(PROJECT / ".venv" / "Scripts" / "python.exe")
 FIX = (PROJECT / "out" / "fixtures_mv").resolve()
 
 
 def run(label: str) -> int:
-    """Launch silos weave in a temp project and return SEMANTIC evidence count."""
+    """Launch mesh_silos weave in a temp project and return SEMANTIC evidence count."""
     project = Path(tempfile.mkdtemp(prefix=f"probe-{label}-"))
-    (project / "silos.json").write_text('{"silos": []}', encoding="utf-8")
+    (project / "mesh_silos.json").write_text('{"silos": []}', encoding="utf-8")
     # Register every silo.
     fixture_meta = json.loads((FIX / "fixture.json").read_text(encoding="utf-8"))
     for s in fixture_meta["silos"]:
         uri = f"{s['format']}:{FIX / s['path']}"
         subprocess.run(
-            [PY, "-m", "silos_mesh", "silo", "add", uri, "--name", s["name"]],
+            [PY, "-m", "mesh_silos", "silo", "add", uri, "--name", s["name"]],
             cwd=str(project),
             check=True,
             capture_output=True,
@@ -46,11 +46,11 @@ def run(label: str) -> int:
     weave_path = project / "out" / "weave.json"
     env = {**os.environ}
     if label == "off":
-        env["SILOS_LLM_DISABLED"] = "1"
+        env["MESH_LLM_DISABLED"] = "1"
     else:
-        env.pop("SILOS_LLM_DISABLED", None)
+        env.pop("MESH_LLM_DISABLED", None)
     res = subprocess.run(
-        [PY, "-m", "silos_mesh", "weave", "--out", str(weave_path)],
+        [PY, "-m", "mesh_silos", "weave", "--out", str(weave_path)],
         cwd=str(project),
         env=env,
         capture_output=True,

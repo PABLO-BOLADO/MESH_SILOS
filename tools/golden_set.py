@@ -1,8 +1,8 @@
-"""Golden set + precision/recall scoring for SILOS.
+"""Golden set + precision/recall scoring for MESH_SILOS.
 
 ## Why this exists (v0.6.0)
 
-Until now every SILOS bench reported *counts* (how many pairs landed
+Until now every MESH_SILOS bench reported *counts* (how many pairs landed
 in each promotion bucket) but never *accuracy*. A run that promoted
 913 wrong pairs to MATCH looks identical to a run that promoted 913
 right pairs if you only print the histogram. That is unacceptable for

@@ -25,7 +25,7 @@ tree:
   ``measures``), and its measures reference emitted tables.
 
 The invariant is checked over a synthetic crosswalk *and* over the pairs
-a real ``python -m silos_mesh verify --out-dir out/pbi_check`` produced; the
+a real ``python -m mesh_silos verify --out-dir out/pbi_check`` produced; the
 real-data case skips when that (gitignored) artefact is absent.
 
 What is **not** verified
@@ -47,15 +47,15 @@ from typing import Iterator, Sequence
 
 import pytest
 
-from silos_mesh.core import CandidatePair, ColumnRef, Evidence, EvidenceType
-from silos_mesh.fabric.routes_to_powerbi import write_powerbi_model
+from mesh_silos.core import CandidatePair, ColumnRef, Evidence, EvidenceType
+from mesh_silos.fabric.routes_to_powerbi import write_powerbi_model
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-#: Produced by ``python -m silos_mesh verify --out-dir out/pbi_check``.
+#: Produced by ``python -m mesh_silos verify --out-dir out/pbi_check``.
 REAL_WEAVE = REPO_ROOT / "out" / "pbi_check" / "weave.json"
 
 #: The crosswalk fact table the DAX measures aggregate.
-CROSSWALK_TABLE = "SilosCrosswalk"
+CROSSWALK_TABLE = "MeshSilosCrosswalk"
 
 #: The measures both serialisations must carry, in order.
 MEASURE_NAMES = (
@@ -67,7 +67,7 @@ MEASURE_NAMES = (
     "High PII Paired Columns",
 )
 
-#: DAX table reference: ``'SilosCrosswalk'[col]`` / ``COUNTROWS('T')``.
+#: DAX table reference: ``'MeshSilosCrosswalk'[col]`` / ``COUNTROWS('T')``.
 _DAX_TABLE_REF = re.compile(r"'([^']+)'")
 
 #: TMDL object keywords. A line is a block header only when its first
@@ -224,7 +224,7 @@ def declared_tables(model_dir: Path) -> set[str]:
 
 
 def dax_refs(node: Node) -> set[str]:
-    """Tables a measure's DAX names, e.g. ``COUNTROWS('SilosCrosswalk')``.
+    """Tables a measure's DAX names, e.g. ``COUNTROWS('MeshSilosCrosswalk')``.
 
     Only the expression is scanned — the text after ``=`` on the header
     line plus the block's continuation lines. The measure's *name* is
@@ -295,19 +295,19 @@ def hostile_model(tmp_path_factory) -> Path:
 
 @pytest.fixture(scope="module")
 def real_model(tmp_path_factory) -> Path:
-    """The exporter run over a real ``silos verify`` crosswalk.
+    """The exporter run over a real ``mesh_silos verify`` crosswalk.
 
     The CLI loader is imported here, not at module scope, because
-    importing :mod:`silos_mesh.cli` installs the product's socket guard for the
+    importing :mod:`mesh_silos.cli` installs the product's socket guard for the
     whole pytest process — this suite should not change global state for
     tests it has nothing to do with.
     """
-    from silos_mesh.cli import _load_pairs_from_json  # noqa: PLC0415
+    from mesh_silos.cli import _load_pairs_from_json  # noqa: PLC0415
 
     if not REAL_WEAVE.exists():
         pytest.skip(
             f"{REAL_WEAVE} is absent; regenerate it with "
-            "'python -m silos_mesh verify --out-dir out/pbi_check'"
+            "'python -m mesh_silos verify --out-dir out/pbi_check'"
         )
     promoted = [
         p for p in _load_pairs_from_json(REAL_WEAVE)
@@ -345,7 +345,7 @@ def test_every_measure_is_a_direct_child_of_a_table(synthetic_model):
 
 
 def test_every_measure_is_a_direct_child_of_a_table_on_real_data(real_model):
-    """Same invariant over the pairs ``silos verify`` actually promoted."""
+    """Same invariant over the pairs ``mesh_silos verify`` actually promoted."""
     found = measure_nodes(real_model / "model")
     assert found
     for path, node, tree in found:

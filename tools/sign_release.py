@@ -15,7 +15,7 @@ Usage::
     python tools/sign_release.py --version 0.1.0 --key-id <fpr>
 
 The script refuses to sign if no artefact manifest exists. Run
-``silos verify`` first.
+``mesh_silos verify`` first.
 """
 
 from __future__ import annotations
@@ -54,7 +54,7 @@ def main(argv: list[str] | None = None) -> int:
 
     out_dir: Path = args.out_dir
     if not out_dir.exists():
-        print(f"[sign_release] ERROR: {out_dir} does not exist; run 'silos verify' first.", file=sys.stderr)
+        print(f"[sign_release] ERROR: {out_dir} does not exist; run 'mesh_silos verify' first.", file=sys.stderr)
         return 2
 
     manifest = out_dir.parent / f"release-{args.version}.SHA256SUMS"

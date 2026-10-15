@@ -24,33 +24,33 @@ from pathlib import Path
 
 # Tests opt out of the air-gap guard and pin the secret before the
 # backend module is imported.
-os.environ["SILOS_ALLOW_NETWORK"] = "1"
-os.environ.setdefault("SILOS_API_SECRET", "rate-limit-test-secret")
+os.environ["MESH_ALLOW_NETWORK"] = "1"
+os.environ.setdefault("MESH_API_SECRET", "rate-limit-test-secret")
 
-import silos_mesh.connectors  # noqa: F401 - side-effect: registers connectors
-import silos_mesh.connectors.csv_connector  # noqa: F401
+import mesh_silos.connectors  # noqa: F401 - side-effect: registers connectors
+import mesh_silos.connectors.csv_connector  # noqa: F401
 
 from fastapi.testclient import TestClient
 
 import backend.app as live  # noqa: E402 - env must be set first
 from backend.app import _client_ip, _normalise_ip, _trust_forwarded_for  # noqa: E402
 from backend.auth import issue_token  # noqa: E402
-from backend.errors import SilosError  # noqa: E402
+from backend.errors import MeshSilosError  # noqa: E402
 
 # Every limiter knob this module touches. Snapshot / restore around each
 # test so we cannot leak state into the rest of the suite (the limits are
 # read from the environment on every request, by design).
 _RATE_ENV = (
-    "SILOS_RATE_LIMIT_DISABLE",
-    "SILOS_AUTH_RATELIMIT_DISABLE",
-    "SILOS_AUTH_RATELIMIT_MAX",
-    "SILOS_AUTH_RATELIMIT_TOTAL_MAX",
-    "SILOS_AUTH_RATELIMIT_WINDOW",
-    "SILOS_WRITE_RATELIMIT_MAX",
-    "SILOS_WRITE_RATELIMIT_WINDOW",
-    "SILOS_TRUSTED_PROXY",
-    "SILOS_DATA_ROOT",
-    "SILOS_DATA_ROOTS",
+    "MESH_RATE_LIMIT_DISABLE",
+    "MESH_AUTH_RATELIMIT_DISABLE",
+    "MESH_AUTH_RATELIMIT_MAX",
+    "MESH_AUTH_RATELIMIT_TOTAL_MAX",
+    "MESH_AUTH_RATELIMIT_WINDOW",
+    "MESH_WRITE_RATELIMIT_MAX",
+    "MESH_WRITE_RATELIMIT_WINDOW",
+    "MESH_TRUSTED_PROXY",
+    "MESH_DATA_ROOT",
+    "MESH_DATA_ROOTS",
 )
 
 _USER = "rl_steward"
@@ -65,11 +65,11 @@ class RateLimitTestBase(unittest.TestCase):
         cls.client = TestClient(live.app)
         try:
             live._user_store.create_user(_USER, _PASS, "steward")
-        except SilosError:
+        except MeshSilosError:
             pass  # already seeded by an earlier reload of backend.app
         cls.token = issue_token(_USER, "steward")
         cls.auth = {"Authorization": f"Bearer {cls.token}"}
-        cls.data_dir = Path(tempfile.mkdtemp(prefix="silos_ratelimit_"))
+        cls.data_dir = Path(tempfile.mkdtemp(prefix="mesh_silos_ratelimit_"))
         csv_path = cls.data_dir / "crm.csv"
         csv_path.write_text("id,email\n1,a@b.c\n2,d@e.f\n", encoding="utf-8")
         cls.silo_body = {"name": "crm", "uri": "csv:" + str(csv_path)}
@@ -82,7 +82,7 @@ class RateLimitTestBase(unittest.TestCase):
             os.environ.pop(key, None)
         # Our CSV fixture lives outside ./data, and ``_validate_uri``
         # refuses paths outside the configured roots.
-        os.environ["SILOS_DATA_ROOT"] = str(self.data_dir)
+        os.environ["MESH_DATA_ROOT"] = str(self.data_dir)
         live._auth_limiter.reset()
         live._write_limiter.reset()
         # ``_state`` is a module-level singleton shared with the rest of
@@ -123,13 +123,13 @@ class TestClientIdentity(RateLimitTestBase):
 
     def test_xff_is_ignored_by_default(self):
         """The forged header must not move the identity."""
-        os.environ["SILOS_TRUSTED_PROXY"] = "0"
+        os.environ["MESH_TRUSTED_PROXY"] = "0"
         request = _scope_request(peer="203.0.113.9", headers={"x-forwarded-for": "10.0.0.1"})
         self.assertFalse(_trust_forwarded_for())
         self.assertEqual(_client_ip(request), "203.0.113.9")
 
     def test_xff_honoured_only_with_explicit_opt_in(self):
-        os.environ["SILOS_TRUSTED_PROXY"] = "1"
+        os.environ["MESH_TRUSTED_PROXY"] = "1"
         self.assertTrue(_trust_forwarded_for())
         request = _scope_request(peer="203.0.113.9", headers={"x-forwarded-for": "198.51.100.7"})
         self.assertEqual(_client_ip(request), "198.51.100.7")
@@ -140,12 +140,12 @@ class TestClientIdentity(RateLimitTestBase):
         With one trusted proxy the real client address is *appended*, so
         the right-most entry is the one the proxy vouched for.
         """
-        os.environ["SILOS_TRUSTED_PROXY"] = "1"
+        os.environ["MESH_TRUSTED_PROXY"] = "1"
         request = _scope_request(peer="10.0.0.1", headers={"x-forwarded-for": "1.2.3.4, 198.51.100.7"})
         self.assertEqual(_client_ip(request), "198.51.100.7")
 
     def test_missing_or_garbage_xff_falls_back_to_peer(self):
-        os.environ["SILOS_TRUSTED_PROXY"] = "1"
+        os.environ["MESH_TRUSTED_PROXY"] = "1"
         for value in ("", "unknown", "not-an-ip", "999.999.999.999"):
             request = _scope_request(peer="203.0.113.9", headers={"x-forwarded-for": value})
             self.assertEqual(_client_ip(request), "203.0.113.9", msg=value)
@@ -197,13 +197,13 @@ class TestF1RateLimitEvasion(RateLimitTestBase):
     def test_trusted_proxy_opt_in_does_reopen_rotation(self):
         """Documented trade-off, pinned on purpose.
 
-        With ``$SILOS_TRUSTED_PROXY=1`` the operator asserts a reverse
+        With ``$MESH_TRUSTED_PROXY=1`` the operator asserts a reverse
         proxy rewrites XFF. If that assertion is wrong (i.e. the port is
         also directly reachable) rotation works again — which is exactly
         why the flag defaults to off. This test fails if someone silently
         flips the default back on.
         """
-        os.environ["SILOS_TRUSTED_PROXY"] = "1"
+        os.environ["MESH_TRUSTED_PROXY"] = "1"
         codes = [self._login("WRONG", **{"X-Forwarded-For": f"10.0.0.{i}"}).status_code for i in range(10)]
         self.assertEqual(codes, [401] * 10, msg="opt-in must restore per-client buckets for proxied deploys")
 
@@ -247,27 +247,27 @@ class TestF5SuccessFailureSplit(RateLimitTestBase):
 
     def test_total_budget_still_caps_request_volume(self):
         """An unbounded flood must not become a cheap Argon2 CPU DoS."""
-        os.environ["SILOS_AUTH_RATELIMIT_TOTAL_MAX"] = "8"
-        os.environ["SILOS_AUTH_RATELIMIT_MAX"] = "3"
+        os.environ["MESH_AUTH_RATELIMIT_TOTAL_MAX"] = "8"
+        os.environ["MESH_AUTH_RATELIMIT_MAX"] = "3"
         codes = [self._login(_PASS).status_code for _ in range(12)]
         self.assertEqual(codes, [200] * 8 + [429] * 4)
 
     def test_operator_can_retune_limits_without_a_restart(self):
-        os.environ["SILOS_AUTH_RATELIMIT_MAX"] = "2"
+        os.environ["MESH_AUTH_RATELIMIT_MAX"] = "2"
         self.assertEqual([self._login("WRONG").status_code for _ in range(4)], [401, 401, 429, 429])
 
     def test_auth_429_carries_the_retry_after_header(self):
         """RFC 6585: the auth 429 must carry ``Retry-After`` like the write one.
 
         Before: the write-rate-limit middleware set the header itself, but
-        the ``/auth/token`` limiter raised a bare ``SilosError`` that only
+        the ``/auth/token`` limiter raised a bare ``MeshSilosError`` that only
         carried ``details.retry_after`` in the JSON body. So the two 429
         surfaces disagreed, and a client (or backoff library) that honours
         the standard header got nothing from the brute-force limiter —
         exactly the surface where it matters most. The header is now
-        derived once in the ``SilosError`` handler from the same detail.
+        derived once in the ``MeshSilosError`` handler from the same detail.
         """
-        os.environ["SILOS_AUTH_RATELIMIT_MAX"] = "2"
+        os.environ["MESH_AUTH_RATELIMIT_MAX"] = "2"
         responses = [self._login("WRONG") for _ in range(3)]
         self.assertEqual([r.status_code for r in responses], [401, 401, 429])
         r = responses[-1]
@@ -319,7 +319,7 @@ class TestWriteEndpointLimits(RateLimitTestBase):
 
     def test_limit_is_per_route_not_global(self):
         """A silo import must not starve a reviewer on the same host."""
-        os.environ["SILOS_WRITE_RATELIMIT_MAX"] = "3"
+        os.environ["MESH_WRITE_RATELIMIT_MAX"] = "3"
         for _ in range(10):
             self.client.post("/api/silos", json=self.silo_body, headers=self.auth)
         self.assertEqual(self.client.post("/api/silos", json=self.silo_body, headers=self.auth).status_code, 429)
@@ -331,7 +331,7 @@ class TestWriteEndpointLimits(RateLimitTestBase):
 
     def test_path_parameters_do_not_fan_out_the_bucket(self):
         """``/silos/{name}`` must be one bucket, not one per name."""
-        os.environ["SILOS_WRITE_RATELIMIT_MAX"] = "3"
+        os.environ["MESH_WRITE_RATELIMIT_MAX"] = "3"
         codes = [
             self.client.request("DELETE", f"/api/silos/silo-{i}", headers=self.auth).status_code for i in range(10)
         ]
@@ -343,7 +343,7 @@ class TestWriteEndpointLimits(RateLimitTestBase):
         Keying writes by IP alone would let anyone sharing a NAT or a
         reverse proxy with the real user spend their budget.
         """
-        os.environ["SILOS_WRITE_RATELIMIT_MAX"] = "3"
+        os.environ["MESH_WRITE_RATELIMIT_MAX"] = "3"
         anon = [self.client.post("/api/review", json=self.review_body).status_code for _ in range(10)]
         self.assertEqual(anon[:3], [401, 401, 401])
         self.assertEqual(anon.count(429), 7)
@@ -351,16 +351,16 @@ class TestWriteEndpointLimits(RateLimitTestBase):
         self.assertEqual(legit, [201, 201, 201], msg="anon flood spent the honest user's budget")
 
     def test_reads_are_never_rate_limited(self):
-        os.environ["SILOS_WRITE_RATELIMIT_MAX"] = "2"
+        os.environ["MESH_WRITE_RATELIMIT_MAX"] = "2"
         codes = [self.client.get("/api/silos", headers=self.auth).status_code for _ in range(40)]
         self.assertEqual(set(codes), {200}, msg="rate limiting must not touch read traffic")
 
     def test_429_envelope_and_retry_after_header(self):
-        os.environ["SILOS_WRITE_RATELIMIT_MAX"] = "1"
+        os.environ["MESH_WRITE_RATELIMIT_MAX"] = "1"
         self.client.post("/api/review", json=self.review_body, headers=self.auth)
         r = self.client.post("/api/review", json=self.review_body, headers=self.auth)
         self.assertEqual(r.status_code, 429)
-        self.assertEqual(r.json()["code"], "SILOS_E010")
+        self.assertEqual(r.json()["code"], "MESH_E010")
         self.assertIn("retry_after", r.json()["details"])
         self.assertTrue(1 <= int(r.headers["retry-after"]) <= 60)
         # Security headers and CORS must still be present on a 429 so a
@@ -369,14 +369,14 @@ class TestWriteEndpointLimits(RateLimitTestBase):
         self.assertIn("content-security-policy", r.headers)
 
     def test_master_switch_disables_write_limits(self):
-        os.environ["SILOS_RATE_LIMIT_DISABLE"] = "1"
+        os.environ["MESH_RATE_LIMIT_DISABLE"] = "1"
         codes = [self.client.post("/api/review", json=self.review_body, headers=self.auth).status_code for _ in range(50)]
         self.assertEqual(set(codes), {201})
 
     def test_auth_only_switch_does_not_disable_write_limits(self):
-        os.environ["SILOS_AUTH_RATELIMIT_DISABLE"] = "1"
+        os.environ["MESH_AUTH_RATELIMIT_DISABLE"] = "1"
         self.assertEqual([self._login("WRONG").status_code for _ in range(10)], [401] * 10)
-        os.environ["SILOS_WRITE_RATELIMIT_MAX"] = "2"
+        os.environ["MESH_WRITE_RATELIMIT_MAX"] = "2"
         codes = [self.client.post("/api/review", json=self.review_body, headers=self.auth).status_code for _ in range(5)]
         self.assertEqual(codes, [201, 201, 429, 429, 429])
 

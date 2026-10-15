@@ -102,7 +102,7 @@ class TestReadmeNumbers(unittest.TestCase):
         )
 
     def test_worker_count_matches_default_workers(self):
-        from silos_mesh.matching.workers.pipeline import DEFAULT_WORKERS
+        from mesh_silos.matching.workers.pipeline import DEFAULT_WORKERS
 
         n = len(DEFAULT_WORKERS)
         self.assertTrue(
@@ -115,16 +115,16 @@ class TestReadmeNumbers(unittest.TestCase):
         )
 
     def test_version_is_coherent_across_the_three_places_it_lives(self):
-        import silos_mesh
+        import mesh_silos
 
         pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
         declared = re.search(r'^version\s*=\s*"([^"]+)"', pyproject, re.MULTILINE)
         self.assertIsNotNone(declared, msg="pyproject.toml declares no version")
 
         self.assertEqual(
-            silos_mesh.__version__,
+            mesh_silos.__version__,
             declared.group(1),
-            msg="pyproject.toml and silos_mesh.__version__ disagree; the installed "
+            msg="pyproject.toml and mesh_silos.__version__ disagree; the installed "
             "package would understate what it contains",
         )
 

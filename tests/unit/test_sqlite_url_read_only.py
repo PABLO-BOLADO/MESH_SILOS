@@ -49,11 +49,11 @@ from sqlalchemy import text  # noqa: E402
 from sqlalchemy.engine import make_url  # noqa: E402
 from sqlalchemy.exc import OperationalError as SAOperationalError  # noqa: E402
 
-from silos_mesh.connectors.sqlalchemy_connector import (  # noqa: E402
+from mesh_silos.connectors.sqlalchemy_connector import (  # noqa: E402
     SQLAlchemyConnector,
     _force_readonly_sqlite,
 )
-from silos_mesh.connectors.sqlite_connector import ReadOnlyViolationError  # noqa: E402
+from mesh_silos.connectors.sqlite_connector import ReadOnlyViolationError  # noqa: E402
 
 #: SQLite's own sidecars. Their appearance next to a customer silo is
 #: itself a mutation, even when the main file round-trips unchanged.
@@ -285,7 +285,7 @@ class TestEveryModeSpellingIsCovered(_SqliteUrlCase):
     def test_the_override_is_logged_rather_than_silent(self):
         """An operator whose DSN was overridden has to be told."""
         with self.assertLogs(
-            "silos_mesh.connectors.sqlalchemy_connector", level=logging.WARNING
+            "mesh_silos.connectors.sqlalchemy_connector", level=logging.WARNING
         ) as cap:
             self.open_connector("?mode=rwc")
         joined = "\n".join(cap.output)
@@ -295,7 +295,7 @@ class TestEveryModeSpellingIsCovered(_SqliteUrlCase):
 
     def test_an_already_correct_url_is_not_announced_as_overridden(self):
         with self.assertNoLogs(
-            "silos_mesh.connectors.sqlalchemy_connector", level=logging.WARNING
+            "mesh_silos.connectors.sqlalchemy_connector", level=logging.WARNING
         ):
             c = self.open_connector("?mode=ro&uri=true")
         self.assert_engine_url_is_read_only(c)
@@ -349,7 +349,7 @@ class TestOtherDialectsAreUntouched(_SqliteUrlCase):
 class TestInMemorySqlite(_SqliteUrlCase):
     """``:memory:`` was exempt because it has no file to protect.
 
-    Measured: it is just as writable, and a database SILOS may not
+    Measured: it is just as writable, and a database MESH_SILOS may not
     write can never hold anything worth writing, so the exemption was
     a hole with a rationalisation attached. It is read-only now too,
     as ``file::memory:?mode=ro``.
@@ -402,7 +402,7 @@ class TestReadsStillWork(_SqliteUrlCase):
                 self.assertEqual(_sha256(self.db), before, "reading wrote to the silo")
 
     def test_a_database_that_does_not_exist_is_not_created(self):
-        """``mode=ro`` also means SILOS cannot conjure a silo."""
+        """``mode=ro`` also means MESH_SILOS cannot conjure a silo."""
         missing = self.dir / "absent.sqlite"
         c = SQLAlchemyConnector(f"sqlite:///{missing.as_posix()}", "demo")
         self.addCleanup(c.close)

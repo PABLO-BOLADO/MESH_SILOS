@@ -18,11 +18,11 @@
 > **On the name, since this brief is full of `silomap`.** That was a
 > placeholder the brief itself says to keep "until the user renames it"
 > (section 14), and the name has since been settled: the distribution is
-> **`silos-mesh`** -- `silos_mesh` is taken on PyPI by an unrelated Selenium
-> wrapper -- while the import name and the console script are **`silos_mesh`**.
+> **`mesh-silos`** -- `mesh_silos` is taken on PyPI by an unrelated Selenium
+> wrapper -- while the import name and the console script are **`mesh_silos`**.
 > So `python -m silomap` below is not a command that works; `python -m
 > silos` is, and every `silomap/` in the file tree below stands for
-> `silos_mesh/`.
+> `mesh_silos/`.
 
 ---
 
@@ -62,7 +62,7 @@ violates one of them.
 | 7 | **GDPR special categories explicit.** Health, ideology, sexual orientation, biometric, criminal records, racial/ethnic origin — detected by column-name + content and refused or reduced to pseudonymised statistics. |
 | 8 | **EU AI Act transparency.** Every SLM inference is logged: input hash, prompt, output, model version, decision impact. |
 | 9 | **No telemetry.** No analytics, no crash reports, no usage metrics, no auto-update. |
-| 10 | **Verifiable chain of custody.** Every artefact has a SHA-256 of its inputs and outputs. Releases are GPG-signable (`tools/sign_release.py`). Dependencies have a declared **floor** (`>=`, each pinned to the oldest version the repo actually exercises) and the SBOM is regenerable via `tools/gen_sbom.py`. Note what this is *not*: dependencies are **not** pinned to exact versions, and a custody claim needs an external trust anchor (SILOS_AUDIT_PUBLIC_KEY_HEX); without it the audit log is only internally consistent. |
+| 10 | **Verifiable chain of custody.** Every artefact has a SHA-256 of its inputs and outputs. Releases are GPG-signable (`tools/sign_release.py`). Dependencies have a declared **floor** (`>=`, each pinned to the oldest version the repo actually exercises) and the SBOM is regenerable via `tools/gen_sbom.py`. Note what this is *not*: dependencies are **not** pinned to exact versions, and a custody claim needs an external trust anchor (MESH_AUDIT_PUBLIC_KEY_HEX); without it the audit log is only internally consistent. |
 | 11 | **Auditor-first.** Every match decision has an explanation a non-technical compliance officer can read. |
 | 12 | **The user owns everything.** Documents uploaded for the SLM-2 intake, the resulting Knowledge Framework, the audit log, the embeddings cache, and the user-trained model are encrypted at rest on the user's machine and can be wiped with one command. |
 
@@ -199,7 +199,7 @@ silomap/
 │   │   │   ├── framework_worker.py    # 0.3
 │   │   │   └── slm_referee_worker.py  # NEVER BUILT - not on disk; SemanticWorker does this role
 │   │   └── evidence_graph.py
-│   ├── translation/               # code_tables.py planned; shipped as silos_mesh/i18n + silos_mesh/translation/
+│   ├── translation/               # code_tables.py planned; shipped as mesh_silos/i18n + mesh_silos/translation/
 │   │   └── code_tables.py             # enum/enum crosswalk generator
 │   ├── fabric/
 │   │   ├── route_builder.py
@@ -226,13 +226,13 @@ silomap/
 │   │   ├── air_gap.py
 │   │   └── sbom.py
 │   ├── slm/
-│   │   ├── embedded.py                # NEVER BUILT — the wrapper is silos_mesh/slm/reasoner.py
+│   │   ├── embedded.py                # NEVER BUILT — the wrapper is mesh_silos/slm/reasoner.py
 │   │   ├── interpreter.py             # NEVER BUILT — not on disk
 │   │   ├── reasoner.py                # SLM-2 — shipped as OpenEuroLLM-1B-Instruct, NOT DeepSeek (see §5)
 │   │   ├── chat.py                    # NEVER BUILT - not on disk
-│   │   └── fine_tuner.py              # NEVER BUILT — not on disk; see silos_mesh/slm/train/qlora.py
+│   │   └── fine_tuner.py              # NEVER BUILT — not on disk; see mesh_silos/slm/train/qlora.py
 │   ├── embeddings/
-│   │   └── content_embedder.py        # NEVER BUILT — not on disk; no embedding model ships with SILOS
+│   │   └── content_embedder.py        # NEVER BUILT — not on disk; no embedding model ships with MESH_SILOS
 │   ├── viz/
 │   │   └── map_html.py                # static SVG / Cytoscape.js
 │   └── i18n/

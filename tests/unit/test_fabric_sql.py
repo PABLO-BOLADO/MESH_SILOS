@@ -13,10 +13,10 @@ import sqlite3
 
 import pytest
 
-from silos_mesh.core import CandidatePair, ColumnRef, Evidence, EvidenceType
-from silos_mesh.fabric.identifiers import UnsafeIdentifierError
-from silos_mesh.fabric.route_model import build_route_model
-from silos_mesh.fabric.routes_to_sql import (
+from mesh_silos.core import CandidatePair, ColumnRef, Evidence, EvidenceType
+from mesh_silos.fabric.identifiers import UnsafeIdentifierError
+from mesh_silos.fabric.route_model import build_route_model
+from mesh_silos.fabric.routes_to_sql import (
     DIALECTS,
     SqlDialect,
     _header,
@@ -337,7 +337,7 @@ def test_anchor_is_the_best_connected_column():
 def test_sql_executes_and_returns_expected_rows():
     """The real proof: run the generated SQL and check the rows.
 
-    ``silos_id`` joins customers_es to crm_export on the promoted DNI
+    ``mesh_silos_id`` joins customers_es to crm_export on the promoted DNI
     pairs, anchored on customers_es. Expected: three ES rows with two
     matched CRM values and one NULL — a LEFT JOIN, so the ES-only
     customer survives.

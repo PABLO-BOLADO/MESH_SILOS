@@ -11,9 +11,9 @@ from pathlib import Path
 
 import pyarrow.parquet as pq
 
-from silos_mesh.core import CandidatePair, ColumnRef, Evidence, EvidenceType
-from silos_mesh.outputs import write_crosswalk_csv, write_crosswalk_parquet, write_candidates_json
-from silos_mesh.matching.evidence_graph import EvidenceGraph
+from mesh_silos.core import CandidatePair, ColumnRef, Evidence, EvidenceType
+from mesh_silos.outputs import write_crosswalk_csv, write_crosswalk_parquet, write_candidates_json
+from mesh_silos.matching.evidence_graph import EvidenceGraph
 
 
 def _unlink_with_retry(path: Path, attempts: int = 40, delay: float = 0.05) -> None:

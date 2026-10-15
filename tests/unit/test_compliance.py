@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from silos_mesh.compliance.audit_log import AuditLog
+from mesh_silos.compliance.audit_log import AuditLog
 
 
 class TestAuditLog(unittest.TestCase):

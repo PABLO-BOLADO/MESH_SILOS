@@ -1,6 +1,6 @@
-# SILOS frontend
+# MESH_SILOS frontend
 
-The Next.js UI for SILOS. It is a **static export** (`output: "export"`),
+The Next.js UI for MESH_SILOS. It is a **static export** (`output: "export"`),
 served by the Python backend — there is no Node.js at runtime.
 
 ```bash

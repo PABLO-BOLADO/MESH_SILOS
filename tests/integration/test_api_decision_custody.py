@@ -38,7 +38,7 @@ if str(REPO) not in sys.path:
 # It is set at *import* time because backend/app.py installs the air-gap
 # guard when the hatch is unset, and that guard patches
 # ``socket.create_connection`` for the life of the process.
-os.environ["SILOS_ALLOW_NETWORK"] = "1"
+os.environ["MESH_ALLOW_NETWORK"] = "1"
 
 pytest.importorskip("fastapi", reason="fastapi not installed")
 pytest.importorskip("httpx", reason="httpx not installed")
@@ -70,7 +70,7 @@ def _pub_hex(key: Ed25519PrivateKey) -> str:
 #
 # This module sorts first alphabetically in tests/integration, and several
 # siblings depend on being the module that imports ``backend.app`` first:
-# they set env vars (SILOS_AUTH_DB, SILOS_BOOTSTRAP_USER, the air-gap
+# they set env vars (MESH_AUTH_DB, MESH_BOOTSTRAP_USER, the air-gap
 # hatch) and then ``importlib.reload`` it. Whoever imports first wins, so
 # importing at collection time here silently moved that responsibility off
 # test_backend.py and broke test_launcher_e2e and test_f7_exposure in
@@ -85,15 +85,15 @@ REVIEWER = ("f8_rev", "f8-reviewer-pw-01")
 SCRATCH = [STEWARD[0], REVIEWER[0]]
 
 _MANAGED_ENV = (
-    "SILOS_CSRF_DISABLE",
-    "SILOS_DATA_ROOT",
-    "SILOS_DATA_ROOTS",
-    "SILOS_INTAKE_DIR",
-    "SILOS_OUT_DIR",
-    "SILOS_API_SECRET",
-    "SILOS_AUTH_RATELIMIT_DISABLE",
-    "SILOS_AUTH_STATUS_CACHE_TTL",
-    "SILOS_API_AUDIT_LOG",
+    "MESH_CSRF_DISABLE",
+    "MESH_DATA_ROOT",
+    "MESH_DATA_ROOTS",
+    "MESH_INTAKE_DIR",
+    "MESH_OUT_DIR",
+    "MESH_API_SECRET",
+    "MESH_AUTH_RATELIMIT_DISABLE",
+    "MESH_AUTH_STATUS_CACHE_TTL",
+    "MESH_API_AUDIT_LOG",
 )
 
 
@@ -102,23 +102,23 @@ def sandbox(tmp_path_factory) -> dict:
     global app_mod, sal, SignedAuditLog  # noqa: PLW0603 - deliberate late import
     root = tmp_path_factory.mktemp("silos-api-custody")
     saved = {k: os.environ.get(k) for k in _MANAGED_ENV}
-    os.environ["SILOS_CSRF_DISABLE"] = "1"
-    os.environ["SILOS_AUTH_RATELIMIT_DISABLE"] = "1"
-    os.environ["SILOS_API_SECRET"] = "f8-secret-not-for-production"
-    os.environ["SILOS_DATA_ROOT"] = str(root / "data")
-    os.environ["SILOS_DATA_ROOTS"] = str(root / "data")
-    os.environ["SILOS_INTAKE_DIR"] = str(root / "intake")
-    os.environ["SILOS_OUT_DIR"] = str(root / "out")
+    os.environ["MESH_CSRF_DISABLE"] = "1"
+    os.environ["MESH_AUTH_RATELIMIT_DISABLE"] = "1"
+    os.environ["MESH_API_SECRET"] = "f8-secret-not-for-production"
+    os.environ["MESH_DATA_ROOT"] = str(root / "data")
+    os.environ["MESH_DATA_ROOTS"] = str(root / "data")
+    os.environ["MESH_INTAKE_DIR"] = str(root / "intake")
+    os.environ["MESH_OUT_DIR"] = str(root / "out")
     # The API's signed chain, isolated from the repo default so the module
     # does not append into whatever another test left behind.
-    os.environ["SILOS_API_AUDIT_LOG"] = str(root / "api-audit.jsonl")
+    os.environ["MESH_API_AUDIT_LOG"] = str(root / "api-audit.jsonl")
     (root / "data").mkdir(parents=True, exist_ok=True)
 
     # The app is imported here, with the env above in place - see the
     # module header for why this is not a top-level import.
     import backend.app as _app
-    from silos_mesh.compliance import signed_audit_log as _sal
-    from silos_mesh.compliance.signed_audit_log import SignedAuditLog as _Log
+    from mesh_silos.compliance import signed_audit_log as _sal
+    from mesh_silos.compliance.signed_audit_log import SignedAuditLog as _Log
 
     app_mod = _app
     sal = _sal
@@ -138,7 +138,7 @@ def sandbox(tmp_path_factory) -> dict:
         yield {
             "root": root,
             "store": store,
-            "log": Path(os.environ["SILOS_API_AUDIT_LOG"]),
+            "log": Path(os.environ["MESH_API_AUDIT_LOG"]),
         }
     finally:
         for user in SCRATCH:
@@ -263,9 +263,9 @@ class TestReviewDecisionReachesTheSignedChain:
         token = _login(client, *REVIEWER)
         client.post("/api/review", json=REVIEW, headers=_bearer(token))
 
-        honest_pub = SignedAuditLog(Path(os.environ["SILOS_API_AUDIT_LOG"])).public_key_hex
+        honest_pub = SignedAuditLog(Path(os.environ["MESH_API_AUDIT_LOG"])).public_key_hex
         blocks = [
-            b for b in Path(os.environ["SILOS_API_AUDIT_LOG"])
+            b for b in Path(os.environ["MESH_API_AUDIT_LOG"])
             .read_text(encoding="utf-8")
             .split("\n\n")
             if b.strip()
@@ -313,7 +313,7 @@ class TestCompliancePayloadIsMeasured:
         assert app_mod._state.project.audit_entries, "precondition: mirror has entries"
 
         empty = sandbox["root"] / "no-such-chain.jsonl"
-        monkeypatch.setenv("SILOS_API_AUDIT_LOG", str(empty))
+        monkeypatch.setenv("MESH_API_AUDIT_LOG", str(empty))
         payload = client.get("/api/compliance", headers=_bearer(token)).json()
         assert payload["audit_log_signed"] is False
         assert payload["audit_log_signed_entries"] == 0
@@ -329,8 +329,8 @@ class TestCompliancePayloadIsMeasured:
         CLI path and left live here — and the UI draws this field as a
         green tick labelled "signed (Ed25519)".
         """
-        monkeypatch.delenv("SILOS_AUDIT_PUBLIC_KEY_HEX", raising=False)
-        monkeypatch.delenv("SILOS_AUDIT_PRIVATE_KEY_PEM", raising=False)
+        monkeypatch.delenv("MESH_AUDIT_PUBLIC_KEY_HEX", raising=False)
+        monkeypatch.delenv("MESH_AUDIT_PRIVATE_KEY_PEM", raising=False)
         token = _login(client, *REVIEWER)
         client.post("/api/review", json=REVIEW, headers=_bearer(token))
         payload = client.get("/api/compliance", headers=_bearer(token)).json()
@@ -346,11 +346,11 @@ class TestCompliancePayloadIsMeasured:
 
     def test_signed_is_true_once_the_anchor_is_pinned(self, client, sandbox, monkeypatch):
         key = Ed25519PrivateKey.generate()
-        monkeypatch.setenv("SILOS_AUDIT_PRIVATE_KEY_PEM", _pem(key))
-        monkeypatch.setenv("SILOS_AUDIT_PUBLIC_KEY_HEX", _pub_hex(key))
+        monkeypatch.setenv("MESH_AUDIT_PRIVATE_KEY_PEM", _pem(key))
+        monkeypatch.setenv("MESH_AUDIT_PUBLIC_KEY_HEX", _pub_hex(key))
         # A fresh path forces `_signed_api_log()` to rebuild, so the chain
         # is signed by the pinned key rather than a per-process ephemeral.
-        monkeypatch.setenv("SILOS_API_AUDIT_LOG", str(sandbox["root"] / "anchored.jsonl"))
+        monkeypatch.setenv("MESH_API_AUDIT_LOG", str(sandbox["root"] / "anchored.jsonl"))
 
         token = _login(client, *REVIEWER)
         client.post("/api/review", json=REVIEW, headers=_bearer(token))
@@ -377,7 +377,7 @@ class TestCompliancePayloadIsMeasured:
         ours = Ed25519PrivateKey.generate()
         foreign = sandbox["root"] / "foreign-chain.jsonl"
 
-        monkeypatch.setenv("SILOS_AUDIT_PRIVATE_KEY_PEM", _pem(theirs))
+        monkeypatch.setenv("MESH_AUDIT_PRIVATE_KEY_PEM", _pem(theirs))
         writer = sal.SignedAuditLog(foreign)
         writer.append("review.decision", {"decision": "accept"})
         writer.append("review.decision", {"decision": "accept"})
@@ -385,9 +385,9 @@ class TestCompliancePayloadIsMeasured:
         # Sanity: signed by *their* key, the chain verifies as itself.
         assert writer.verify() == (True, 2)
 
-        monkeypatch.setenv("SILOS_AUDIT_PRIVATE_KEY_PEM", _pem(ours))
-        monkeypatch.setenv("SILOS_AUDIT_PUBLIC_KEY_HEX", _pub_hex(ours))
-        monkeypatch.setenv("SILOS_API_AUDIT_LOG", str(foreign))
+        monkeypatch.setenv("MESH_AUDIT_PRIVATE_KEY_PEM", _pem(ours))
+        monkeypatch.setenv("MESH_AUDIT_PUBLIC_KEY_HEX", _pub_hex(ours))
+        monkeypatch.setenv("MESH_API_AUDIT_LOG", str(foreign))
 
         token = _login(client, *REVIEWER)
         payload = client.get("/api/compliance", headers=_bearer(token)).json()
@@ -495,9 +495,9 @@ class TestRevokedPrincipalCannotRecord:
         monkeypatch.setattr(SignedAuditLog, "append", boom)
         r = client.post("/api/review", json=REVIEW, headers=_bearer(token))
         assert r.status_code == 503, f"unwritable chain answered {r.status_code}"
-        # The app's SilosError envelope is flat (see _silos_error_handler),
+        # The app's MeshSilosError envelope is flat (see _silos_error_handler),
         # not FastAPI's {"detail": ...}. The path is redacted there too.
-        assert r.json()["code"] == "SILOS_E503"
+        assert r.json()["code"] == "MESH_E503"
         assert "not recorded" in r.json()["message"].lower()
         assert len(_entries(sandbox["log"])) == chain_before
         assert len(app_mod._state.project.audit_entries) == mirror_before

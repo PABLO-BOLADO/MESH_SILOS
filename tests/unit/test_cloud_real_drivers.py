@@ -28,7 +28,7 @@ import urllib.parse
 
 import pytest
 
-from silos_mesh.connectors.cloud import (
+from mesh_silos.connectors.cloud import (
     BigQueryConnector,
     DatabricksConnector,
     SnowflakeConnector,

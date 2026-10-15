@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .errors import E104_NO_SILOS, make_error
+from .errors import E104_NO_MESH_SILOS, make_error
 
 
 @dataclass
@@ -127,7 +127,7 @@ class ProjectState:
 
     def require_silos(self) -> None:
         if not self.silos:
-            raise make_error(E104_NO_SILOS, "No silos registered", http_status=404)
+            raise make_error(E104_NO_MESH_SILOS, "No silos registered", http_status=404)
 
 
 class StateManager:

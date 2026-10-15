@@ -9,8 +9,8 @@ invisible until real bytes are read through them.
 
 v0.8.19 — the two ``expectedFailure`` tests are not hopeful placeholders.
 They are OPEN defects in files this change does not own
-(``silos_mesh/connectors/registry.py`` and
-``silos_mesh/connectors/sqlite_connector.py``). They are marked rather than
+(``mesh_silos/connectors/registry.py`` and
+``mesh_silos/connectors/sqlite_connector.py``). They are marked rather than
 deleted so the gap stays visible in CI. ``expectedFailure`` is strict
 here: an unexpected success is reported as a failure by unittest, so
 fixing one of them obliges us to remove the marker.
@@ -29,8 +29,8 @@ from typing import Any
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from silos_mesh.connectors import open_silo, registered_schemes
-from silos_mesh.connectors._scheme import PREFIXES
+from mesh_silos.connectors import open_silo, registered_schemes
+from mesh_silos.connectors._scheme import PREFIXES
 
 #: The payload every format is expected to yield, as plain strings.
 #: CSV/parquet/xlsx hand back text; JSON records too.
@@ -111,7 +111,7 @@ class SchemeResolutionTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
-        cls._tmp = tempfile.mkdtemp(prefix="silos_scheme_")
+        cls._tmp = tempfile.mkdtemp(prefix="mesh_silos_scheme_")
         cls.fx = _Fixtures(Path(cls._tmp))
 
     def _rows(self, conn: Any) -> list[dict[str, str]]:
@@ -278,9 +278,9 @@ class SchemeResolutionTest(unittest.TestCase):
 
         A non-database file leaks ``sqlite3.DatabaseError`` /
         ``OperationalError`` straight out of ``assets()`` instead of a
-        SILOS-typed error, which an API caller cannot classify.
+        MESH_SILOS-typed error, which an API caller cannot classify.
         """
-        from silos_mesh.connectors.base import ReadOnlyError
+        from mesh_silos.connectors.base import ReadOnlyError
 
         notdb = self.fx.root / "notadb.sqlite3"
         notdb.write_bytes(b"this is not a database")

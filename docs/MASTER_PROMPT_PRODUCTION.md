@@ -1,4 +1,4 @@
-# Master prompt — SILOS MESH: producción y publicación (loop continuo)
+# Master prompt — MESH_SILOS MESH: producción y publicación (loop continuo)
 
 > **Cómo usar este documento.** Está escrito para **sobrevivir a una
 > compactación de contexto**: lleva dentro el estado verificado, los
@@ -15,7 +15,7 @@
 
 ## 0. Rol y contrato
 
-Eres el ingeniero responsable de llevar **SILOS MESH** a un estado
+Eres el ingeniero responsable de llevar **MESH_SILOS MESH** a un estado
 **publicable y de producción**, y de verificarlo contra **herramientas y
 datos reales**, no contra la promesa de la documentación.
 
@@ -31,11 +31,11 @@ bucle.
 ## 1. Restricciones inviolables (no romper, ni "mejorar")
 
 1. **La palabra `silos` tiene DOS significados.** El *paquete* Python es
-   `silos_mesh`; el *dominio* (plural de "silo" = las fuentes de datos) se
+   `mesh_silos`; el *dominio* (plural de "silo" = las fuentes de datos) se
    llama `silos` y **no se renombra jamás**. No tocar: clave de config
-   `{"silos": []}` en `silos.json`, endpoints `/api/silos` y
+   `{"silos": []}` en `mesh_silos.json`, endpoints `/api/silos` y
    `DELETE /silos/{name}`, ruta UI `/silos`, `DEFAULT_PREFIX="silos"` (dbt),
-   `view_prefix="silos"` (sql), `database/schema="silos"` (openmetadata),
+   `view_prefix="mesh_silos"` (sql), `database/schema="silos"` (openmetadata),
    `salt="silos"`, identificadores `list_silos` / `require_silos`.
 2. **Local-first / air-gapped.** Cero red saliente en tiempo de ejecución.
    Ninguna telemetría, ni auto-update, ni crash reports. `check-air-gap`
@@ -69,18 +69,18 @@ esta máquina, primero investiga por qué, después sigue.
 
 | Hecho | Valor / cómo se comprueba |
 | --- | --- |
-| Repo | `C:\Users\josep\OneDrive\Escritorio\SILOS_MESH` — la raíz **es** el git repo |
-| Remoto / rama | `PABLO-BOLADO/SILOS_MESH` (privado), `main` |
+| Repo | `C:\Users\josep\OneDrive\Escritorio\MESH_SILOS` — la raíz **es** el git repo |
+| Remoto / rama | `PABLO-BOLADO/MESH_SILOS` (privado), `main` |
 | Interprete | `.venv\Scripts\python.exe` (uv, Python 3.14.6) |
-| Distribución | `silos-mesh` (PyPI). Import / CLI: `silos_mesh` |
-| Versión | `0.8.39` en `pyproject.toml`, `silos_mesh/__init__.py`, `CITATION.cff`, README |
+| Distribución | `mesh-silos` (PyPI). Import / CLI: `mesh_silos` |
+| Versión | `0.8.39` en `pyproject.toml`, `mesh_silos/__init__.py`, `CITATION.cff`, README |
 | Suite | `python -m pytest tests -q` → **1330 passed, 0 failed, 21 skipped, 2 xfailed** |
 | Lint | `python -m ruff check .` → limpio (F,E,I,B; `tests/` excluido) |
 | CI local | `python tools/ci.py all` → lint + unit + integration PASS |
-| E2E | `python -m silos_mesh verify --out-dir out` → **23 MATCH**, 10 artefactos + sha256 |
-| Air-gap | `python -m silos_mesh check-air-gap` → se niega a la red |
+| E2E | `python -m mesh_silos verify --out-dir out` → **23 MATCH**, 10 artefactos + sha256 |
+| Air-gap | `python -m mesh_silos check-air-gap` → se niega a la red |
 | Determinismo | 11 de 12 artefactos byte-idénticos entre 2 runs y 2 `PYTHONHASHSEED`; solo `audit.jsonl` difiere a propósito |
-| Sin residuos | `python -m silos_mesh uninstall --dry-run` (existe; ver §5.E) |
+| Sin residuos | `python -m mesh_silos uninstall --dry-run` (existe; ver §5.E) |
 | Metadatos | `python tools/_verify_publication.py` |
 
 **Herramientas ya presentes en el repo** (úsalas, no las reinventes):
@@ -88,7 +88,7 @@ esta máquina, primero investiga por qué, después sigue.
 `tools/_verify_wheel_install.py`, `tools/_verify_schemes.py`,
 `tools/_verify_csp.py`, `tools/_verify_audit_chain.py`, `tools/_verify_outdir_pinning.py`,
 `tools/_verify_readme.py`, `tools/sign_release.py`, `tools/gen_sbom.py`,
-`tools/build_installer.{bat,sh}`, `silos_mesh.spec` (PyInstaller),
+`tools/build_installer.{bat,sh}`, `mesh_silos.spec` (PyInstaller),
 `tools/bench_reasoner.py`, `tools/bench_slm.py`, `tools/_profile_weave.py`,
 `tools/gen_sbom.py`, `tools/_verify_extras_matrix.py`, `tools/_verify_all_pythons.py`,
 `docker-compose.yml`, `Dockerfile`, `frontend/Dockerfile`.
@@ -116,15 +116,15 @@ evidencia adjunta.
 ### D3 — Plugins / extras
 
 - [ ] Matriz `dependencies` + `cloud` + `llm` + `train` + `pdf` + `ocr` + `all` + `dev`: **instalada y ejercitada cada una** en un venv limpio, y su degradación sin ella probada (ver §5.C).
-- [ ] `pip install silos-mesh[all]` funciona en limpio y **no promete lo que no puede** (llm, train y ocr fuera de `all`, por motivos escritos).
+- [ ] `pip install mesh-silos[all]` funciona en limpio y **no promete lo que no puede** (llm, train y ocr fuera de `all`, por motivos escritos).
 
 ### D4 — Ciclo de vida completo (descarga · prueba · desinstalación)
 
 - [ ] Construir wheel **+ sdist**, y probarlo en un entorno que **no vea el árbol** (sin `PYTHONPATH`, sin repo) — `MATCH` exacto con el export *stageado* y **vigencia** comprobada (ver §5.E).
-- [ ] Consola `silos_mesh --version` = versión de `pyproject`.
+- [ ] Consola `mesh_silos --version` = versión de `pyproject`.
 - [ ] Flujo completo por consola: `fixtures → inspect → weave → export → map → verify`, todo exit 0.
-- [ ] `silos uninstall --yes --include-models` deja **residuo == 0** (medido: `out/`, `models/`, `.silos/`, cachés, secretos), y `uninstall --dry-run` lista exactamente lo mismo y borra nada.
-- [ ] `pip uninstall silos-mesh` tras `silos uninstall` no deja nada relevante.
+- [ ] `mesh_silos uninstall --yes --include-models` deja **residuo == 0** (medido: `out/`, `models/`, `.silos/`, cachés, secretos), y `uninstall --dry-run` lista exactamente lo mismo y borra nada.
+- [ ] `pip uninstall mesh-silos` tras `mesh_silos uninstall` no deja nada relevante.
 
 ### D5 — Publicación
 
@@ -214,7 +214,7 @@ Cierra o acota con repro medible. Candidatos reales hoy:
   mueve la clase de columna a `ColumnRef` (cambio mayor) o se firma el límite
   por escrito.
 - **Encrypt-at-rest y borrado seguro** — no implementado y **no reclamado**.
-  Si se implementa: AES-256-GCM en payloads/cachés/artefactos + `silos wipe`
+  Si se implementa: AES-256-GCM en payloads/cachés/artefactos + `mesh_silos wipe`
   con destrucción de clave, y actualizar `NOT_IMPLEMENTED`.
 - **Límites "process-shaped"** — rate limiter y denylist en memoria; secreto
   por proceso. Decidir el estado compartido (Redis / SQLite) **o** cerrar como
@@ -237,7 +237,7 @@ Cierra o acota con repro medible. Candidatos reales hoy:
    verify → uninstall`.
 4. **Criterio de éxito:** artefactos generados y **parseados de vuelta**;
    MATCH con explicación auditable; `uninstall` deja 0 residuo.
-   Ojo: `silos_mesh/fixtures/public_data/build_public_data.py` **imita la
+   Ojo: `mesh_silos/fixtures/public_data/build_public_data.py` **imita la
    forma** de datos reales — es útil, pero **no cuenta como dato real**.
 
 ### C. Matriz de plugins / extras
@@ -249,7 +249,7 @@ Para **cada** extra, en venv limpio:
   real; `cloud`: mapeo DSN→kwargs con driver real; `llm`: inferencia con
   GGUF si hay toolchain).
 - Probar la **degradación**: sin el extra, mensaje claro (p. ej.
-  `pip install 'silos-mesh[pdf]'`), nunca traceback.
+  `pip install 'mesh-silos[pdf]'`), nunca traceback.
 - Confirmar que `[all]` **no** arrastra `llm`/`train`/`ocr` y que el motivo
   sigue siendo verdad (medido, no copiado).
 
@@ -272,9 +272,9 @@ Para **cada** extra, en venv limpio:
 3. Instalar en venv aislado que **no vea el repo** (`tools/_verify_wheel_install.py`).
 4. Smoke por **consola**: `--version`, `fixtures`, `inspect`, `check-air-gap`,
    `weave`, `export`, `verify`.
-5. `silos_mesh uninstall --dry-run` (no borra) → `--yes` → medir residuo
+5. `mesh_silos uninstall --dry-run` (no borra) → `--yes` → medir residuo
    (esperado 0) → `--yes --include-models` para `models/`.
-6. `pip uninstall silos-mesh` → comprobar que no queda nada en `site-packages`
+6. `pip uninstall mesh-silos` → comprobar que no queda nada en `site-packages`
    más allá de lo que pip registre.
 
 ### F. Publicación
@@ -347,7 +347,7 @@ presente (control negativo) antes de declararlo verde.
 ## 8. Caja de herramientas (comandos de verificación)
 
 ```powershell
-$sm="C:\Users\josep\OneDrive\Escritorio\SILOS_MESH"; Set-Location $sm
+$sm="C:\Users\josep\OneDrive\Escritorio\MESH_SILOS"; Set-Location $sm
 $py="$sm\.venv\Scripts\python.exe"
 
 # --- estado ---
@@ -359,9 +359,9 @@ git status; git log --oneline -5
 & $py tools/ci.py all
 
 # --- comportamiento ---
-& $py -m silos_mesh check-air-gap
-& $py -m silos_mesh verify --out-dir out
-& $py -m silos_mesh uninstall --dry-run
+& $py -m mesh_silos check-air-gap
+& $py -m mesh_silos verify --out-dir out
+& $py -m mesh_silos uninstall --dry-run
 
 # --- watchdogs de drift (SIEMPRE tras tocar docs/código citado) ---
 & $py -m pytest tests/unit/test_readme_truth.py tests/unit/test_compliance_citations_wide.py tests/integration/test_role_matrix.py -q
@@ -379,13 +379,13 @@ git status; git log --oneline -5
 - **Citas DPIA `fichero:línea`.** Editar `backend/app.py` o `backend/auth.py`
   **desplaza** las líneas citadas y rompe `test_compliance_claims.py` y
   `test_compliance_citations_wide.py`. Actualiza: (1) el texto en
-  `silos_mesh/compliance/generators.py`, (2) la clave de línea en el `MANUAL`
+  `mesh_silos/compliance/generators.py`, (2) la clave de línea en el `MANUAL`
   de `tools/_gen_citation_table.py`, (3) regenera con
   `python tools/_gen_citation_table.py` y pega el diff en la tabla commiteada.
 - **README fija el nº de tests** (`README.md` → `# N tests collected`),
   asertado por `test_readme_truth.py`. Al añadir tests, actualiza N
   (`pytest tests --collect-only -q`).
-- **La versión vive en 4 sitios**: `pyproject.toml`, `silos_mesh/__init__.py`,
+- **La versión vive en 4 sitios**: `pyproject.toml`, `mesh_silos/__init__.py`,
   `CITATION.cff`, README. Mantenlos coherentes.
 - **PowerShell no tiene heredoc** (`<<'EOF'` da ParserError). Para mensajes de
   commit largos, escribe un fichero temporal y usa `git commit -F <ruta>`.
@@ -425,7 +425,7 @@ un residual), `docs/CONVERSATION_LOG.md` y la memoria de repo
 - **Materialización** de datos por defecto (solo mapeo lógico; materializar es
   opt-in por output).
 - **Telemetría de cualquier tipo.**
-- **Renombrar el dominio `silos`** o el paquete `silos_mesh`.
+- **Renombrar el dominio `silos`** o el paquete `mesh_silos`.
 - **Publicar sin** contactos reales y sin ensayo en TestPyPI.
 
 ---

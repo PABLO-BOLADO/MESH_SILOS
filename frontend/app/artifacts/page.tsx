@@ -38,7 +38,7 @@ function describe(name: string): { description: string; kind: Artifact["kind"]; 
   if (name === "map.html") return { description: "Self-contained interactive evidence map.", kind: "html", signed: false };
   if (name === "weave.json") return { description: "Orchestrator intermediate output.", kind: "json", signed: false };
   // `signed` means "this file's records carry an Ed25519 signature", and it
-  // is set from what `silos verify` actually writes -- measured against a
+  // is set from what `mesh_silos verify` actually writes -- measured against a
   // real run, which produced: artefacts.sha256, audit.jsonl,
   // compliance_readiness.html, executive_summary.html, fk_candidates.csv,
   // golden_records.csv, id_crosswalk.csv, id_crosswalk.parquet, map.html,
@@ -56,7 +56,7 @@ function describe(name: string): { description: string; kind: Artifact["kind"]; 
   // not a signature: anyone who can write the artefacts can recompute it.
   // Calling that custody claimed a control the file does not provide.
   if (name === "artefacts.sha256") return { description: "SHA-256 checksums of the artefacts above. A checksum manifest, not a signature: whoever can write an artefact can recompute it.", kind: "txt", signed: false };
-  if (name === "audit.jsonl") return { description: "Append-only audit log, one JSON object per line, each Ed25519-signed. Tamper-evident; tamper-proof only when $SILOS_AUDIT_PUBLIC_KEY_HEX pins the key.", kind: "json", signed: true };
+  if (name === "audit.jsonl") return { description: "Append-only audit log, one JSON object per line, each Ed25519-signed. Tamper-evident; tamper-proof only when $MESH_AUDIT_PUBLIC_KEY_HEX pins the key.", kind: "json", signed: true };
   if (name.endsWith(".csv")) return { description: "Comma-separated table artefact.", kind: "csv", signed: false };
   if (name.endsWith(".parquet")) return { description: "Columnar binary artefact.", kind: "parquet", signed: false };
   if (name.endsWith(".json")) return { description: "JSON artefact.", kind: "json", signed: false };

@@ -162,7 +162,7 @@ export function Sidebar() {
           </button>
 
           <div className="flex min-w-0 flex-1 flex-col">
-            <span className="t-label truncate">SILOS</span>
+            <span className="t-label truncate">MESH_SILOS</span>
             <span className="t-mono truncate text-muted-foreground">
               {activeLayer.short}
             </span>
@@ -242,7 +242,7 @@ export function Sidebar() {
             S
           </span>
           <div className="flex min-w-0 flex-col">
-            <span className="t-label">SILOS</span>
+            <span className="t-label">MESH_SILOS</span>
             <span className="t-mono truncate text-muted-foreground">
               local-first mapping
             </span>
@@ -462,7 +462,7 @@ function RailBody({
           <dt className="text-muted-foreground">Air-gap</dt>
           {/* Measured, never asserted. This used to render the literal
               string "enforced" in the match-green, which is a compliance
-              claim no code was making: with SILOS_ALLOW_NETWORK=1 the
+              claim no code was making: with MESH_ALLOW_NETWORK=1 the
               backend reports air_gap_enforced=false and probe().blocked is
               false, and the rail still said enforced. The compliance page
               next door binds to the same field correctly; this one did

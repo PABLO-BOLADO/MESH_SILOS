@@ -18,11 +18,11 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
-os.environ.setdefault("SILOS_LLM_DISABLED", "1")
+os.environ.setdefault("MESH_LLM_DISABLED", "1")
 
-import silos_mesh.connectors  # noqa: E402,F401
-from silos_mesh.connectors import open_silo  # noqa: E402
-from silos_mesh.matching import weave  # noqa: E402
+import mesh_silos.connectors  # noqa: E402,F401
+from mesh_silos.connectors import open_silo  # noqa: E402
+from mesh_silos.matching import weave  # noqa: E402
 
 
 def main() -> int:

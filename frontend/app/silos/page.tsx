@@ -3,7 +3,7 @@
 /**
  * Sources — step 1 of the OPERATIONS layer.
  *
- * Read-only with respect to user data (SILOS never writes to a silo), but
+ * Read-only with respect to user data (MESH_SILOS never writes to a silo), but
  * registration is a mutation, so this page carries the only "add" form in the
  * layer. Identifiers are set in mono throughout: a silo URI is an identifier,
  * not prose.
@@ -108,7 +108,7 @@ export default function SilosPage() {
   return (
     <PageShell
       title="Sources"
-      subtitle="Registered silos. SILOS reads them in place — it never copies, moves or writes to user data."
+      subtitle="Registered silos. MESH_SILOS reads them in place — it never copies, moves or writes to user data."
       status={
         silos.loading
           ? { label: "loading", tone: "neutral" }
@@ -173,7 +173,7 @@ export default function SilosPage() {
         <EmptyState
           icon={Database}
           title="No silos registered yet"
-          description="Point SILOS at a CSV, JSON, Parquet, XLSX or SQLite source. It profiles the schema without moving any data."
+          description="Point MESH_SILOS at a CSV, JSON, Parquet, XLSX or SQLite source. It profiles the schema without moving any data."
           action={
             <Button size="sm" onClick={() => setShowForm(true)}>
               <Plus aria-hidden className="h-3.5 w-3.5" />
@@ -380,7 +380,7 @@ function RegisterForm({
                   {i < SCHEMES.length - 1 ? " " : ""}
                 </code>
               ))}
-              . SILOS profiles the schema in place; no rows are moved.
+              . MESH_SILOS profiles the schema in place; no rows are moved.
             </AlertBanner>
           </CardContent>
         </Card>

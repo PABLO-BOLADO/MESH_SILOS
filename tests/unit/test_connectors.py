@@ -13,12 +13,12 @@ from pathlib import Path
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from silos_mesh.connectors import open_silo, register
-from silos_mesh.connectors.base import ReadOnlyError
-from silos_mesh.connectors.csv_connector import CSVConnector
-from silos_mesh.connectors.json_connector import JSONConnector
-from silos_mesh.connectors.parquet_connector import ParquetConnector
-from silos_mesh.connectors.sqlite_connector import SQLiteConnector
+from mesh_silos.connectors import open_silo, register
+from mesh_silos.connectors.base import ReadOnlyError
+from mesh_silos.connectors.csv_connector import CSVConnector
+from mesh_silos.connectors.json_connector import JSONConnector
+from mesh_silos.connectors.parquet_connector import ParquetConnector
+from mesh_silos.connectors.sqlite_connector import SQLiteConnector
 
 
 def _write_csv(rows: list[dict]) -> Path:
@@ -246,10 +246,10 @@ class TestRegistry(unittest.TestCase):
 
     def test_known_schemes_include_core(self):
         # Importing any connector registers its scheme.
-        from silos_mesh.connectors import (  # noqa
+        from mesh_silos.connectors import (  # noqa
             csv_connector, json_connector, parquet_connector, sqlite_connector,
         )
-        from silos_mesh.connectors.registry import known_schemes
+        from mesh_silos.connectors.registry import known_schemes
         schemes = set(known_schemes())
         self.assertIn("sqlite", schemes)
         self.assertIn("csv", schemes)
@@ -290,8 +290,8 @@ class TestRegistry(unittest.TestCase):
         it. A test whose result depends on which drivers are installed
         measures the machine, not the code.
         """
-        import silos_mesh.connectors  # noqa: F401 - side effect: registers
-        from silos_mesh.connectors import registry as reg
+        import mesh_silos.connectors  # noqa: F401 - side effect: registers
+        from mesh_silos.connectors import registry as reg
 
         sentinel = object()
         seen: list[tuple[str, str]] = []
@@ -330,7 +330,7 @@ class TestReadOnlyContract(unittest.TestCase):
     """The connector protocol must not expose write methods."""
 
     def test_no_write_methods(self):
-        from silos_mesh.connectors.base import Connector
+        from mesh_silos.connectors.base import Connector
         forbidden = {"write", "insert", "update", "delete", "execute", "commit"}
         for name in forbidden:
             self.assertFalse(

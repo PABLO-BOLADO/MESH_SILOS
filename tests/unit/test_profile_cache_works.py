@@ -27,11 +27,11 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from silos_mesh.profilers.cache import SignatureCache
+from mesh_silos.profilers.cache import SignatureCache
 
 
 def _sig(*, n: int, n_uniq: int):
-    from silos_mesh.core import CType, DistSignature, PII
+    from mesh_silos.core import CType, DistSignature, PII
 
     return DistSignature(
         n=n, n_null=0, n_uniq_estimate=n_uniq, lang=None, pii=PII.NONE, ctype=CType.NIF_ES
@@ -54,7 +54,7 @@ def _rows(db: Path) -> int:
 class TestSignatureCacheActuallyCaches(unittest.TestCase):
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory(prefix="silos_cache_")
+        self.tmp = tempfile.TemporaryDirectory(prefix="mesh_silos_cache_")
         self.db = Path(self.tmp.name) / "sig.sqlite"
         self._open: list[SignatureCache] = []
 
@@ -109,7 +109,7 @@ class TestCacheFailureIsNotSilent(unittest.TestCase):
 
     def test_a_raising_cache_is_counted_not_swallowed(self):
         """``except Exception: pass`` is how this looked healthy for years."""
-        from silos_mesh.matching import orchestrator
+        from mesh_silos.matching import orchestrator
 
         class ExplodingCache:
             silo_name = "s"

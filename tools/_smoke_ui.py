@@ -64,7 +64,7 @@ be worse than no browser test.
 
 ## Requirements, and why this skips instead of failing
 
-A Chromium or Chrome binary. Found via `$SILOS_CHROME`, then `chrome`/
+A Chromium or Chrome binary. Found via `$MESH_CHROME`, then `chrome`/
 `chromium`/`google-chrome` on `PATH`, then the Playwright browser cache that a
 `playwright install` leaves behind.
 
@@ -144,7 +144,7 @@ def find_chrome() -> str | None:
     working headless Chromium, and that is exactly the machine a developer
     wants this to work on.
     """
-    override = os.environ.get("SILOS_CHROME")
+    override = os.environ.get("MESH_CHROME")
     if override and Path(override).is_file():
         return override
 
@@ -201,7 +201,7 @@ def _wait_for(url: str, *, attempts: int = 60) -> bool:
 
 
 def start_server(workdir: Path) -> tuple[subprocess.Popen, str, dict, Path]:
-    """A real `uvicorn silos_mesh.serve:app`, with a throwaway data root.
+    """A real `uvicorn mesh_silos.serve:app`, with a throwaway data root.
 
     A throwaway root on purpose: a smoke test that appends to the operator's
     real audit chain would make the tool unsafe to run, and a tool nobody dares
@@ -217,20 +217,20 @@ def start_server(workdir: Path) -> tuple[subprocess.Popen, str, dict, Path]:
     user, password = "smoke_admin", "smoke-admin-pw-01"
     env = {
         **os.environ,
-        "SILOS_BOOTSTRAP_USER": user,
-        "SILOS_BOOTSTRAP_PASSWORD": password,
-        "SILOS_AUTH_DB": str(workdir / "auth.sqlite"),
-        "SILOS_OUT_DIR": str(workdir / "out"),
-        "SILOS_DATA_ROOT": str(data),
-        "SILOS_DATA_ROOTS": str(data),
-        "SILOS_INTAKE_DIR": str(workdir / "intake"),
-        "SILOS_API_AUDIT_LOG": str(workdir / "api-audit.jsonl"),
-        "SILOS_API_SECRET": "smoke-secret-not-for-production",
-        "SILOS_CSRF_DISABLE": "1",
-        "SILOS_ALLOW_NETWORK": "1",  # uvicorn needs a real socket
+        "MESH_BOOTSTRAP_USER": user,
+        "MESH_BOOTSTRAP_PASSWORD": password,
+        "MESH_AUTH_DB": str(workdir / "auth.sqlite"),
+        "MESH_OUT_DIR": str(workdir / "out"),
+        "MESH_DATA_ROOT": str(data),
+        "MESH_DATA_ROOTS": str(data),
+        "MESH_INTAKE_DIR": str(workdir / "intake"),
+        "MESH_API_AUDIT_LOG": str(workdir / "api-audit.jsonl"),
+        "MESH_API_SECRET": "smoke-secret-not-for-production",
+        "MESH_CSRF_DISABLE": "1",
+        "MESH_ALLOW_NETWORK": "1",  # uvicorn needs a real socket
     }
     proc = subprocess.Popen(
-        [sys.executable, "-m", "uvicorn", "silos_mesh.serve:app",
+        [sys.executable, "-m", "uvicorn", "mesh_silos.serve:app",
          "--host", "127.0.0.1", "--port", str(port), "--log-level", "warning"],
         cwd=str(REPO), env=env,
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
@@ -289,12 +289,12 @@ def main(argv: list[str] | None = None) -> int:
     if chrome is None:
         print("[smoke] SKIPPED: no Chrome/Chromium found, so the interface was "
               "not rendered and nothing here was verified.")
-        print("[smoke] Set SILOS_CHROME=/path/to/chrome, or install a browser, "
+        print("[smoke] Set MESH_CHROME=/path/to/chrome, or install a browser, "
               "to make this a real check.")
         return 0
 
     proc = None
-    workdir = Path(tempfile.mkdtemp(prefix="silos-smoke-"))
+    workdir = Path(tempfile.mkdtemp(prefix="mesh_silos-smoke-"))
     try:
         if args.base:
             base = args.base.rstrip("/")

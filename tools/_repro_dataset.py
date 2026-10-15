@@ -13,20 +13,20 @@ sys.path.insert(0, str(REPO))
 
 from tests.fixtures.multi_vertical.build_fixture import build  # noqa: E402
 
-td = Path(tempfile.mkdtemp(prefix="silos-mv-"))
+td = Path(tempfile.mkdtemp(prefix="mesh_silos-mv-"))
 fx = td / "fx"
 man = build(fx)
 
 pr = td / "proj"
 pr.mkdir()
-(pr / "silos.json").write_text(json.dumps({"silos": []}, indent=2), encoding="utf-8")
+(pr / "mesh_silos.json").write_text(json.dumps({"silos": []}, indent=2), encoding="utf-8")
 
-env = {**os.environ, "PYTHONPATH": str(REPO), "SILOS_OUT_DIR": str(pr / "out"), "SILOS_LLM_DISABLED": "1"}
+env = {**os.environ, "PYTHONPATH": str(REPO), "MESH_OUT_DIR": str(pr / "out"), "MESH_LLM_DISABLED": "1"}
 
 for s in man["silos"]:
     uri = f"{s['format']}:{(fx / s['path']).resolve()}"
     r = subprocess.run(
-        [sys.executable, "-m", "silos_mesh", "silo", "add", uri, "--name", s["name"]],
+        [sys.executable, "-m", "mesh_silos", "silo", "add", uri, "--name", s["name"]],
         cwd=str(pr),
         env=env,
         capture_output=True,
@@ -36,7 +36,7 @@ for s in man["silos"]:
         print("silo add FAILED:", s["name"], r.stderr[-300:])
 
 r = subprocess.run(
-    [sys.executable, "-m", "silos_mesh", "weave", "--out", str(pr / "out" / "weave.json")],
+    [sys.executable, "-m", "mesh_silos", "weave", "--out", str(pr / "out" / "weave.json")],
     cwd=str(pr),
     env=env,
     capture_output=True,
@@ -69,7 +69,7 @@ r = subprocess.run(
     [
         sys.executable,
         "-m",
-        "silos_mesh",
+        "mesh_silos",
         "train",
         "dataset",
         "--weave",

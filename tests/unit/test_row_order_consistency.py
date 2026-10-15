@@ -27,7 +27,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from silos_mesh.connectors import open_silo
+from mesh_silos.connectors import open_silo
 
 ROWS = [("zeta", "1"), ("alpha", "2"), ("mu", "3"), ("beta", "4")]
 EXPECTED = [r[0] for r in ROWS]
@@ -36,7 +36,7 @@ EXPECTED = [r[0] for r in ROWS]
 class TestReadPathsAgreeOnOrder(unittest.TestCase):
 
     def setUp(self):
-        self._tmp = tempfile.TemporaryDirectory(prefix="silos_order_")
+        self._tmp = tempfile.TemporaryDirectory(prefix="mesh_silos_order_")
         self.root = Path(self._tmp.name)
         self._open = []
 

@@ -21,7 +21,7 @@ from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from silos_mesh.connectors import inferred_schemes, open_silo, registered_schemes
+from mesh_silos.connectors import inferred_schemes, open_silo, registered_schemes
 
 
 def _xlsx_bytes() -> bytes:
@@ -75,7 +75,7 @@ def _xlsx_bytes() -> bytes:
 class TestBarePathInference(unittest.TestCase):
 
     def setUp(self):
-        self._tmp = TemporaryDirectory(prefix="silos_infer_")
+        self._tmp = TemporaryDirectory(prefix="mesh_silos_infer_")
         self.root = Path(self._tmp.name)
 
     def tearDown(self):

@@ -1,6 +1,6 @@
-# SILOS 0.8.45 — production hardening: lifecycle, identifiers, SBOM, profiling
+# MESH_SILOS 0.8.45 — production hardening: lifecycle, identifiers, SBOM, profiling
 
-Released: 2026-10-11 · EUPL-1.2 · <https://github.com/PABLO-BOLADO/SILOS_MESH>
+Released: 2026-10-11 · EUPL-1.2 · <https://github.com/PABLO-BOLADO/MESH_SILOS>
 
 This release is the result of a verification-driven production loop. Every
 change below was driven by a measurement, and each one is pinned by a test
@@ -25,7 +25,7 @@ script gone), and finally installs the sdist. It also compares the wheel's
 UI payload to the staged export **byte for byte**, not by file count.
 
 It had been **red by construction**: its import check ran
-`print(silos.__file__)` after the package was renamed to `silos_mesh`, so
+`print(silos.__file__)` after the package was renamed to `mesh_silos`, so
 the name was never imported and the check raised `NameError`. A release
 gate that can only be red is a gate people stop running.
 
@@ -37,7 +37,7 @@ a space. Measured against Northwind, whose `Order Details` has one — the
 premise is false and the effect was the one the old docstring forbade:
 connected data vanished from the weave. The connector now **quotes**
 identifiers (the SQL standard's own answer) through the canonical
-`silos_mesh.fabric.identifiers.quote_identifier`; SQLAlchemy does the same
+`mesh_silos.fabric.identifiers.quote_identifier`; SQLAlchemy does the same
 through its dialect's preparer (Postgres/SQLite double quotes, MySQL
 backticks, MSSQL brackets). Measured: `northwind.db` registers **13
 assets** where it registered 12, `Order Details` present and readable; a
@@ -106,5 +106,5 @@ documented with their measured reasons rather than skipped silently —
   a warehouse to verify per-dialect escaping against.
 * No external auditor; the compliance documents say so themselves.
 
-Run it: `pip install "silos-mesh[all]"`. Verify it:
-`python -m silos_mesh verify --out-dir out`.
+Run it: `pip install "mesh-silos[all]"`. Verify it:
+`python -m mesh_silos verify --out-dir out`.

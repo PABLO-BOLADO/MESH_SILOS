@@ -10,10 +10,10 @@ An independent security audit took a three-entry chain, flipped every
 decision from ``accept`` to ``REJECT``, **re-signed all three entries
 with a fresh attacker-generated Ed25519 key**, wrote that key into
 ``pub``, and got ``verify() -> (True, 3)``. Pinning
-`$SILOS_AUDIT_PRIVATE_KEY_PEM` did not help, because nothing compared
+`$MESH_AUDIT_PRIVATE_KEY_PEM` did not help, because nothing compared
 against the pinned key.
 
-That matters because `silos_mesh/compliance/generators.py` publishes the
+That matters because `mesh_silos/compliance/generators.py` publishes the
 result as an ENS integrity control. The artefact's central "custody
 verified" claim was therefore false.
 
@@ -39,7 +39,7 @@ from pathlib import Path
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives import serialization
 
-from silos_mesh.compliance.signed_audit_log import SignedAuditLog, _iter_entries
+from mesh_silos.compliance.signed_audit_log import SignedAuditLog, _iter_entries
 
 
 def _forge(entries: list[tuple[str, str]], *, decisions: list[str]) -> str:
@@ -79,12 +79,12 @@ def _forge(entries: list[tuple[str, str]], *, decisions: list[str]) -> str:
 class TestForgedChainIsRejectedByAnAnchor(unittest.TestCase):
 
     def setUp(self):
-        self._tmp = tempfile.TemporaryDirectory(prefix="silos_forge_")
+        self._tmp = tempfile.TemporaryDirectory(prefix="mesh_silos_forge_")
         self.root = Path(self._tmp.name)
-        os.environ.pop("SILOS_AUDIT_PUBLIC_KEY_HEX", None)
+        os.environ.pop("MESH_AUDIT_PUBLIC_KEY_HEX", None)
 
     def tearDown(self):
-        os.environ.pop("SILOS_AUDIT_PUBLIC_KEY_HEX", None)
+        os.environ.pop("MESH_AUDIT_PUBLIC_KEY_HEX", None)
         self._tmp.cleanup()
 
     def _write_honest_chain(self, name: str = "audit.jsonl", n: int = 3) -> tuple[Path, str]:
@@ -135,12 +135,12 @@ class TestForgedChainIsRejectedByAnAnchor(unittest.TestCase):
         path, _pub = self._write_honest_chain(name="anchor.jsonl")
         log = SignedAuditLog(path)
         self.assertFalse(log.is_anchored(), "no key configured, so there is no anchor")
-        os.environ["SILOS_AUDIT_PUBLIC_KEY_HEX"] = _pub
+        os.environ["MESH_AUDIT_PUBLIC_KEY_HEX"] = _pub
         self.assertTrue(log.is_anchored())
 
     def test_the_env_anchor_is_usable_end_to_end(self):
         path, pub = self._write_honest_chain(name="env.jsonl")
-        os.environ["SILOS_AUDIT_PUBLIC_KEY_HEX"] = pub
+        os.environ["MESH_AUDIT_PUBLIC_KEY_HEX"] = pub
         self.assertEqual(SignedAuditLog(path).verify(expected_pub=pub), (True, 3))
 
         forged = self.root / "env_forged.jsonl"

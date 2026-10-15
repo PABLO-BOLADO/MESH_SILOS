@@ -2,7 +2,7 @@
 
 The integration tests in ``tests/integration/test_backend.py`` cover the
 FastAPI surface end-to-end via ``TestClient``. This module targets the
-internal classes (``JobQueue``, ``StateManager``, ``SilosError``,
+internal classes (``JobQueue``, ``StateManager``, ``MeshSilosError``,
 ``make_error``) directly so we can exercise branches the HTTP layer
 can't easily reach — empty state, lock contention, error code mapping.
 """
@@ -17,18 +17,18 @@ import time
 import unittest
 from pathlib import Path
 
-os.environ.setdefault("SILOS_ALLOW_NETWORK", "1")
-os.environ.setdefault("SILOS_API_SECRET", "dev-secret")
+os.environ.setdefault("MESH_ALLOW_NETWORK", "1")
+os.environ.setdefault("MESH_API_SECRET", "dev-secret")
 
-# Importing ``silos_mesh.connectors`` registers the CSV/JSON/Parquet/SQLite
+# Importing ``mesh_silos.connectors`` registers the CSV/JSON/Parquet/SQLite
 # schemes in the connector registry. Without this the JobQueue can't
 # resolve a URI like ``csv:./demo.csv``. The sub-modules register on
 # import; the package ``__init__`` doesn't pull them in automatically.
-import silos_mesh.connectors  # noqa: F401 - side-effect import
-import silos_mesh.connectors.csv_connector      # noqa: F401
-import silos_mesh.connectors.json_connector     # noqa: F401
-import silos_mesh.connectors.parquet_connector  # noqa: F401
-import silos_mesh.connectors.sqlite_connector   # noqa: F401
+import mesh_silos.connectors  # noqa: F401 - side-effect import
+import mesh_silos.connectors.csv_connector      # noqa: F401
+import mesh_silos.connectors.json_connector     # noqa: F401
+import mesh_silos.connectors.parquet_connector  # noqa: F401
+import mesh_silos.connectors.sqlite_connector   # noqa: F401
 
 from backend.errors import (
     E001_INVALID_URI, E002_FILE_NOT_FOUND, E003_PAYLOAD_TOO_LARGE,
@@ -36,9 +36,9 @@ from backend.errors import (
     E007_PROJECT_NOT_FOUND, E008_ALREADY_RUNNING,
     E010_RATE_LIMITED,
     E101_CONNECTOR_TIMEOUT, E102_PROFILE_FAILED, E103_WORKER_CRASHED,
-    E104_NO_SILOS, E201_PAYROLL_DETECTED, E202_AUDIT_TAMPERED,
+    E104_NO_MESH_SILOS, E201_PAYROLL_DETECTED, E202_AUDIT_TAMPERED,
     E203_AIRGAP_VIOLATION,
-    SilosError, http_status_for, make_error,
+    MeshSilosError, http_status_for, make_error,
 )
 from backend.state import JobRecord, ProjectState, StateManager
 
@@ -47,23 +47,23 @@ class TestErrors(unittest.TestCase):
 
     def test_make_error_returns_silos_error(self):
         err = make_error(E008_ALREADY_RUNNING, "busy", http_status=409)
-        self.assertIsInstance(err, SilosError)
-        self.assertEqual(err.code, "SILOS_E008")
+        self.assertIsInstance(err, MeshSilosError)
+        self.assertEqual(err.code, "MESH_E008")
         self.assertEqual(err.message, "busy")
         self.assertEqual(err.http_status, 409)
         self.assertEqual(http_status_for(err.code), 409)
 
     def test_http_status_for_known_codes(self):
-        self.assertEqual(http_status_for("SILOS_E001"), 400)
-        self.assertEqual(http_status_for("SILOS_E004"), 401)
-        self.assertEqual(http_status_for("SILOS_E005"), 403)
-        self.assertEqual(http_status_for("SILOS_E002"), 404)
-        self.assertEqual(http_status_for("SILOS_E008"), 409)
-        self.assertEqual(http_status_for("SILOS_E201"), 422)
-        self.assertEqual(http_status_for("SILOS_E202"), 422)
-        self.assertEqual(http_status_for("SILOS_E203"), 422)
-        self.assertEqual(http_status_for("SILOS_E010"), 429)  # rate limited
-        self.assertEqual(http_status_for("SILOS_E999"), 400)  # unknown -> 400
+        self.assertEqual(http_status_for("MESH_E001"), 400)
+        self.assertEqual(http_status_for("MESH_E004"), 401)
+        self.assertEqual(http_status_for("MESH_E005"), 403)
+        self.assertEqual(http_status_for("MESH_E002"), 404)
+        self.assertEqual(http_status_for("MESH_E008"), 409)
+        self.assertEqual(http_status_for("MESH_E201"), 422)
+        self.assertEqual(http_status_for("MESH_E202"), 422)
+        self.assertEqual(http_status_for("MESH_E203"), 422)
+        self.assertEqual(http_status_for("MESH_E010"), 429)  # rate limited
+        self.assertEqual(http_status_for("MESH_E999"), 400)  # unknown -> 400
 
     def test_rate_limited_error_carries_retry_after(self):
         err = make_error(E010_RATE_LIMITED, "Too many requests", http_status=429, retry_after=42)
@@ -74,14 +74,14 @@ class TestErrors(unittest.TestCase):
     def test_silos_error_to_payload(self):
         err = make_error(E103_WORKER_CRASHED, "boom", http_status=500)
         payload = err.to_payload()
-        self.assertEqual(payload["code"], "SILOS_E103")
+        self.assertEqual(payload["code"], "MESH_E103")
         self.assertEqual(payload["message"], "boom")
         self.assertEqual(payload["http_status"], 500)
 
     def test_silos_error_str(self):
         err = make_error(E201_PAYROLL_DETECTED, "hold")
         s = str(err)
-        self.assertIn("SILOS_E201", s)
+        self.assertIn("MESH_E201", s)
         self.assertIn("hold", s)
 
     def test_make_error_attaches_details(self):
@@ -186,9 +186,9 @@ class TestProjectState(unittest.TestCase):
 
     def test_require_silos_raises_when_empty(self):
         st = ProjectState(name="demo")
-        with self.assertRaises(SilosError) as ctx:
+        with self.assertRaises(MeshSilosError) as ctx:
             st.require_silos()
-        self.assertEqual(ctx.exception.code, "SILOS_E104")
+        self.assertEqual(ctx.exception.code, "MESH_E104")
         self.assertEqual(ctx.exception.http_status, 404)
 
     def test_latest_job_returns_first_inserted(self):
@@ -271,7 +271,7 @@ class TestJobQueue(unittest.TestCase):
             finished = sm.project.jobs[0]
             self.assertEqual(finished.id, job.id)
             self.assertEqual(finished.status, "failed")
-            self.assertEqual(finished.error_code, "SILOS_E104")
+            self.assertEqual(finished.error_code, "MESH_E104")
             self.assertIn("No silos", finished.error_message)
 
     def test_submit_when_busy_returns_409(self):
@@ -283,10 +283,10 @@ class TestJobQueue(unittest.TestCase):
             q._inflight = JobRecord(id="placeholder", status="running",
                                     started_at=time.time())
             try:
-                with self.assertRaises(SilosError) as ctx:
+                with self.assertRaises(MeshSilosError) as ctx:
                     q.submit_weave()
                 self.assertEqual(ctx.exception.http_status, 409)
-                self.assertEqual(ctx.exception.code, "SILOS_E008")
+                self.assertEqual(ctx.exception.code, "MESH_E008")
             finally:
                 q._inflight = None
 
@@ -302,7 +302,7 @@ class TestJobQueue(unittest.TestCase):
                     break
                 time.sleep(0.05)
             finished = sm.project.jobs[0]
-            self.assertIn(finished.error_code, ("SILOS_E001", "SILOS_E103"))
+            self.assertIn(finished.error_code, ("MESH_E001", "MESH_E103"))
             self.assertEqual(finished.status, "failed")
 
     def test_run_with_valid_csv_silo_succeeds_and_writes_artefacts(self):

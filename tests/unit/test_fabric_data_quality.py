@@ -13,7 +13,7 @@ Soda Core is not installed in this environment and there is no network to
 install it, so **no test here claims that Soda parses, accepts or runs the
 generated ``checks.yaml``**. The tests prove the file is valid YAML and that
 no untrusted identifier survives into it as a SodaCL line break. Whether
-Soda's own grammar accepts every construct silos emits remains unverified —
+Soda's own grammar accepts every construct MESH_SILOS emits remains unverified —
 see ``test_fabric_exporters.test_report_documents_unverified_tool_fidelity``,
 which records the same boundary for the other exporters.
 
@@ -25,7 +25,7 @@ starts a new top-level check. ``yaml.safe_dump`` cannot help: it correctly
 quotes a newline, the YAML structure survives, and the *value* still carries
 the break. A column called ``col\\n  must be greater than 0`` reached Soda as
 two lines — a column reference, then a check of the attacker's choosing, in a
-block silos generated. The same class of bug was fixed for SQL comments in
+block MESH_SILOS generated. The same class of bug was fixed for SQL comments in
 ``routes_to_sql``; this is its SodaCL counterpart.
 """
 
@@ -38,9 +38,9 @@ from typing import Any, Iterator
 import pytest
 import yaml
 
-from silos_mesh.core import CandidatePair, ColumnRef, Evidence, EvidenceType
-from silos_mesh.fabric._crosswalk import build_crosswalk
-from silos_mesh.fabric.routes_to_data_quality import (
+from mesh_silos.core import CandidatePair, ColumnRef, Evidence, EvidenceType
+from mesh_silos.fabric._crosswalk import build_crosswalk
+from mesh_silos.fabric.routes_to_data_quality import (
     CROSSWALK_SLUG,
     _comment_text,
     build_soda_document,
@@ -298,13 +298,13 @@ def test_written_checks_yaml_parses_and_carries_no_injected_block(tmp_path):
 
 
 def _real_pairs() -> list[CandidatePair] | None:
-    """Promoted pairs from a real ``silos verify`` run, or ``None``.
+    """Promoted pairs from a real ``mesh_silos verify`` run, or ``None``.
 
     Loaded exactly as the CLI loads them (``cli._load_pairs_from_json``) so
     this exercises the same objects the exporters get in production, not a
     hand-built fixture.
     """
-    from silos_mesh.cli import _load_pairs_from_json
+    from mesh_silos.cli import _load_pairs_from_json
 
     weave = REPO_ROOT / "out" / "dq_check" / "weave.json"
     if not weave.exists():
@@ -318,13 +318,13 @@ def test_real_promoted_pairs_emit_a_checks_document_with_no_embedded_line_break(
     """Real crosswalk, real emitter, parsed result.
 
     Skipped unless ``out/dq_check/weave.json`` exists — run
-    ``python -m silos_mesh verify --out-dir out/dq_check`` to produce it. The
+    ``python -m mesh_silos verify --out-dir out/dq_check`` to produce it. The
     names here come from the synthetic bank's real connectors, so this proves
     the emitter handles a genuine crosswalk, not only the hostile fixture.
     """
     pairs = _real_pairs()
     if pairs is None:
-        pytest.skip("no out/dq_check/weave.json; run `python -m silos_mesh verify --out-dir out/dq_check`")
+        pytest.skip("no out/dq_check/weave.json; run `python -m mesh_silos verify --out-dir out/dq_check`")
 
     out = write_soda(pairs, tmp_path)
     doc = yaml.safe_load(out["checks"].read_text(encoding="utf-8"))

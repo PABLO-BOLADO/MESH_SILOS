@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import unittest
 
-from silos_mesh.connectors.base import SiloAsset
-from silos_mesh.core import (
+from mesh_silos.connectors.base import SiloAsset
+from mesh_silos.core import (
     CType,
     ColumnRef,
     DistSignature,
@@ -13,9 +13,9 @@ from silos_mesh.core import (
     EvidenceType,
     PII,
 )
-from silos_mesh.matching.evidence_graph import EvidenceGraph
-from silos_mesh.matching.workers.base import ColumnMeta
-from silos_mesh.matching.workers.identifier_worker import IdentifierWorker
+from mesh_silos.matching.evidence_graph import EvidenceGraph
+from mesh_silos.matching.workers.base import ColumnMeta
+from mesh_silos.matching.workers.identifier_worker import IdentifierWorker
 
 
 def _sig(ctype: CType, pii: PII = PII.NONE) -> DistSignature:

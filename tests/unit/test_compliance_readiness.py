@@ -1,6 +1,6 @@
 """Readiness scores must be able to fail, and must say when they cannot.
 
-``silos verify`` used to emit four hardcoded scores. The module then grew
+``mesh_silos verify`` used to emit four hardcoded scores. The module then grew
 derived controls, but two escapes survived: a control whose ``passed`` was
 the literal ``True``, and a LOPDGDD score computed from the RGPD control
 list verbatim. Both are the same defect — a number that cannot distinguish
@@ -21,9 +21,9 @@ import inspect
 import unittest
 from pathlib import Path
 
-from silos_mesh.compliance import readiness
-from silos_mesh.compliance.readiness import Control, assess
-from silos_mesh.core import CandidatePair, ColumnRef, Evidence, EvidenceType
+from mesh_silos.compliance import readiness
+from mesh_silos.compliance.readiness import Control, assess
+from mesh_silos.core import CandidatePair, ColumnRef, Evidence, EvidenceType
 
 
 def _pair(*types: EvidenceType) -> CandidatePair:

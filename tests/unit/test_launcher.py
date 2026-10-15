@@ -8,10 +8,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-os.environ.setdefault("SILOS_ALLOW_NETWORK", "1")
-os.environ.setdefault("SILOS_API_SECRET", "dev-secret")
+os.environ.setdefault("MESH_ALLOW_NETWORK", "1")
+os.environ.setdefault("MESH_API_SECRET", "dev-secret")
 
-from silos_mesh.launcher import _find_free_port, _resolve_static_dir, _PORT
+from mesh_silos.launcher import _find_free_port, _resolve_static_dir, _PORT
 
 
 def _app():
@@ -21,7 +21,7 @@ def _app():
     exactly the bug this file also regresses against. Another test module
     reloads ``backend.app``, so the test must resolve late too.
     """
-    from silos_mesh.launcher import _current_app
+    from mesh_silos.launcher import _current_app
     return _current_app()
 
 
@@ -44,7 +44,7 @@ class TestLauncherInternals(unittest.TestCase):
 def _set_env(key: str, value: str | None):
     """Set an env var and return a callable that restores the old value.
 
-    v0.6.1: these tests used to leave ``SILOS_FRONTEND_OUT`` pointing at
+    v0.6.1: these tests used to leave ``MESH_FRONTEND_OUT`` pointing at
     a deleted temp directory. That leaked into the launcher end-to-end
     suite, which then resolved the static root to a vanished path and
     returned 404 on ``/`` — a failure with no connection to the code
@@ -75,10 +75,10 @@ class TestResolveStaticDir(unittest.TestCase):
             r()
 
     def test_resolve_static_dir_returns_none_for_missing(self):
-        self._restorers.append(_set_env("SILOS_FRONTEND_OUT", None))
+        self._restorers.append(_set_env("MESH_FRONTEND_OUT", None))
         with tempfile.TemporaryDirectory() as td:
             self._restorers.append(_set_env(
-                "SILOS_FRONTEND_OUT", str(Path(td) / "no_such_dir")))
+                "MESH_FRONTEND_OUT", str(Path(td) / "no_such_dir")))
             self.assertIsNone(_resolve_static_dir())
 
     def test_resolve_static_dir_returns_path_when_index_present(self):
@@ -87,7 +87,7 @@ class TestResolveStaticDir(unittest.TestCase):
             (td_path / "index.html").write_text(
                 "<html><body>silos</body></html>", encoding="utf-8")
             self._restorers.append(
-                _set_env("SILOS_FRONTEND_OUT", str(td_path)))
+                _set_env("MESH_FRONTEND_OUT", str(td_path)))
             self.assertEqual(_resolve_static_dir(), td_path)
 
     def test_port_global_starts_at_zero(self):
@@ -132,7 +132,7 @@ class TestMountStaticIsIdempotent(unittest.TestCase):
 
     def test_repeated_mounts_do_not_duplicate_routes(self):
         import tempfile
-        from silos_mesh.launcher import _mount_static
+        from mesh_silos.launcher import _mount_static
 
         with tempfile.TemporaryDirectory() as td:
             static = Path(td)
@@ -164,7 +164,7 @@ class TestMountStaticIsIdempotent(unittest.TestCase):
         import asyncio
         import tempfile
 
-        from silos_mesh.launcher import _mount_static
+        from mesh_silos.launcher import _mount_static
         from starlette.routing import Mount
 
         async def _body(mount) -> str:

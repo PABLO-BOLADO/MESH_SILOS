@@ -1,4 +1,4 @@
-"""SILOS backend package — FastAPI REST surface for the Next.js UI."""
+"""MESH_SILOS backend package — FastAPI REST surface for the Next.js UI."""
 
 __all__ = ["app", "errors", "auth", "state", "jobs"]
 
@@ -14,11 +14,11 @@ from .errors import (  # noqa: F401
     E101_CONNECTOR_TIMEOUT,
     E102_PROFILE_FAILED,
     E103_WORKER_CRASHED,
-    E104_NO_SILOS,
+    E104_NO_MESH_SILOS,
     E201_PAYROLL_DETECTED,
     E202_AUDIT_TAMPERED,
     E203_AIRGAP_VIOLATION,
-    SilosError,
+    MeshSilosError,
     http_status_for,
     make_error,
 )

@@ -5,7 +5,7 @@ it should. All three were reproduced against this tree first, and each
 test here fails if the bound is removed again.
 
 1. **The air-gap claim was one vector wider than the control**
-   (``v0.8.38`` audit finding). ``silos_mesh/security/air_gap.py`` patched
+   (``v0.8.38`` audit finding). ``mesh_silos/security/air_gap.py`` patched
    ``connect``/``connect_ex``/``create_connection``/``getaddrinfo`` and
    nothing else, so ``socket.socket.sendto`` was open: a datagram could
    carry the contents of a local file off the machine — stdlib only,
@@ -57,8 +57,8 @@ pytest.importorskip("httpx", reason="httpx not installed")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from silos_mesh.security import air_gap  # noqa: E402
-from silos_mesh.security.air_gap import AirGapViolation  # noqa: E402
+from mesh_silos.security import air_gap  # noqa: E402
+from mesh_silos.security.air_gap import AirGapViolation  # noqa: E402
 
 # RFC 5737 TEST-NET-1: reserved for documentation, never globally
 # routable. The guard refuses every attempt below before the kernel is
@@ -67,15 +67,15 @@ from silos_mesh.security.air_gap import AirGapViolation  # noqa: E402
 UNROUTABLE = ("192.0.2.1", 9)
 
 MANAGED_ENV = (
-    "SILOS_ALLOW_NETWORK",
-    "SILOS_CSRF_DISABLE",
-    "SILOS_DATA_ROOT",
-    "SILOS_DATA_ROOTS",
-    "SILOS_INTAKE_DIR",
-    "SILOS_OUT_DIR",
-    "SILOS_API_SECRET",
-    "SILOS_AUTH_RATELIMIT_DISABLE",
-    "SILOS_API_AUDIT_LOG",
+    "MESH_ALLOW_NETWORK",
+    "MESH_CSRF_DISABLE",
+    "MESH_DATA_ROOT",
+    "MESH_DATA_ROOTS",
+    "MESH_INTAKE_DIR",
+    "MESH_OUT_DIR",
+    "MESH_API_SECRET",
+    "MESH_AUTH_RATELIMIT_DISABLE",
+    "MESH_API_AUDIT_LOG",
 )
 
 
@@ -100,7 +100,7 @@ def guarded():
         "sendto": socket.socket.sendto,
         "sendmsg": getattr(socket.socket, "sendmsg", None),
     }
-    saved_allow = os.environ.pop("SILOS_ALLOW_NETWORK", None)
+    saved_allow = os.environ.pop("MESH_ALLOW_NETWORK", None)
     try:
         assert air_gap.install_air_gap_guard(force=True) is True
         assert air_gap.guard_installed() is True
@@ -114,7 +114,7 @@ def guarded():
         if saved["sendmsg"] is not None:
             socket.socket.sendmsg = saved["sendmsg"]
         if saved_allow is not None:
-            os.environ["SILOS_ALLOW_NETWORK"] = saved_allow
+            os.environ["MESH_ALLOW_NETWORK"] = saved_allow
 
 
 def test_status_reports_the_udp_entry_point(guarded):
@@ -190,15 +190,15 @@ def api(tmp_path_factory):
     """Isolated API: own data root, own audit log, two known users."""
     root = tmp_path_factory.mktemp("silos-disclosure")
     saved = {k: os.environ.get(k) for k in MANAGED_ENV}
-    os.environ["SILOS_ALLOW_NETWORK"] = "1"  # the app's own guard stays off
-    os.environ["SILOS_CSRF_DISABLE"] = "1"
-    os.environ["SILOS_AUTH_RATELIMIT_DISABLE"] = "1"
-    os.environ["SILOS_API_SECRET"] = "disclosure-secret-not-production"
-    os.environ["SILOS_DATA_ROOT"] = str(root / "data")
-    os.environ["SILOS_DATA_ROOTS"] = str(root / "data")
-    os.environ["SILOS_INTAKE_DIR"] = str(root / "intake")
-    os.environ["SILOS_OUT_DIR"] = str(root / "out")
-    os.environ["SILOS_API_AUDIT_LOG"] = str(root / "api-audit.jsonl")
+    os.environ["MESH_ALLOW_NETWORK"] = "1"  # the app's own guard stays off
+    os.environ["MESH_CSRF_DISABLE"] = "1"
+    os.environ["MESH_AUTH_RATELIMIT_DISABLE"] = "1"
+    os.environ["MESH_API_SECRET"] = "disclosure-secret-not-production"
+    os.environ["MESH_DATA_ROOT"] = str(root / "data")
+    os.environ["MESH_DATA_ROOTS"] = str(root / "data")
+    os.environ["MESH_INTAKE_DIR"] = str(root / "intake")
+    os.environ["MESH_OUT_DIR"] = str(root / "out")
+    os.environ["MESH_API_AUDIT_LOG"] = str(root / "api-audit.jsonl")
     (root / "data").mkdir(parents=True, exist_ok=True)
 
     import backend.app as app_mod
@@ -253,7 +253,7 @@ def test_no_body_shape_answers_with_validation_while_unauthenticated(c, shape):
     """Finding 2: 422 must never be observable without a token."""
     r = c.post("/api/review", **BODY_SHAPES[shape])
     assert r.status_code == 401, f"{shape} -> {r.status_code} {r.text}"
-    assert r.json()["detail"]["code"] == "SILOS_E004"
+    assert r.json()["detail"]["code"] == "MESH_E004"
 
 
 def test_malformed_json_also_answers_401_and_not_422(c):
@@ -326,7 +326,7 @@ def test_an_http_exception_detail_cannot_carry_a_server_path(c, api, monkeypatch
     path under the operator's home directory reached a 422. The intake
     route itself is not edited; the handler closes the channel.
     """
-    import silos_mesh.extractors as extractors
+    import mesh_silos.extractors as extractors
 
     def boom(path):
         raise extractors.ExtractionError(f"file not found: {path}")
@@ -357,5 +357,5 @@ def test_routing_shapes_other_code_depends_on_are_unchanged(c):
     unauth = c.post("/api/review", json={"pair_key": "a<->b"})
     assert unauth.status_code == 401
     assert unauth.json() == {
-        "detail": {"code": "SILOS_E004", "message": "Authorization header missing"}
+        "detail": {"code": "MESH_E004", "message": "Authorization header missing"}
     }

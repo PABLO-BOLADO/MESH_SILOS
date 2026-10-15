@@ -517,7 +517,7 @@ export default function ResultsPage() {
         <FileSearch aria-hidden className="mt-px h-3 w-3 shrink-0" />
         <span>
           The exports above cover the rows on this page. For the whole crosswalk,
-          use a route exporter (<code className="t-mono">silos_mesh export --emit all</code>)
+          use a route exporter (<code className="t-mono">mesh_silos export --emit all</code>)
           — the artefacts in <code className="t-mono">out/</code> are complete and
           carry their own chain of custody.
         </span>

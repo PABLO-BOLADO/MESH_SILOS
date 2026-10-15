@@ -1,11 +1,11 @@
-"""End-to-end integration test of the SILOS FastAPI backend.
+"""End-to-end integration test of the MESH_SILOS FastAPI backend.
 
 This is the test that answers "is the backend actually wired to the
 real pipeline, or does it only work against fixtures?". Every endpoint
 is exercised against a real weave produced by the real orchestrator
 over real files on disk.
 
-Unlike the unit tests, this does NOT stub ``silos_mesh.matching.weave``: the
+Unlike the unit tests, this does NOT stub ``mesh_silos.matching.weave``: the
 point is to prove that ``POST /jobs/weave`` actually runs the workers
 and that ``GET /pairs`` then serves the results.
 
@@ -34,22 +34,22 @@ sys.path.insert(0, str(REPO))
 # The backend installs an air-gap guard at import time. We do not need
 # outbound sockets, so we leave the guard on — that is the production
 # configuration and the tests should exercise it.
-os.environ.setdefault("SILOS_CSRF_DISABLE", "1")
-os.environ.setdefault("SILOS_OUT_DIR", str(REPO / "out" / "_integration_api"))
-os.environ.setdefault("SILOS_LLM_DISABLED", "1")
+os.environ.setdefault("MESH_CSRF_DISABLE", "1")
+os.environ.setdefault("MESH_OUT_DIR", str(REPO / "out" / "_integration_api"))
+os.environ.setdefault("MESH_LLM_DISABLED", "1")
 # Deterministic test credentials. Setting these explicitly means the
 # tests never depend on (or trip over) the random bootstrap path.
-os.environ.setdefault("SILOS_BOOTSTRAP_USER", "integration-admin")
-os.environ.setdefault("SILOS_BOOTSTRAP_PASSWORD", "integration-password-9f3a")
-os.environ.setdefault("SILOS_API_SECRET", "integration-secret-not-for-production")
+os.environ.setdefault("MESH_BOOTSTRAP_USER", "integration-admin")
+os.environ.setdefault("MESH_BOOTSTRAP_PASSWORD", "integration-password-9f3a")
+os.environ.setdefault("MESH_API_SECRET", "integration-secret-not-for-production")
 # Isolate the auth DB from any real deployment on this machine.
-os.environ.setdefault("SILOS_AUTH_DB",
+os.environ.setdefault("MESH_AUTH_DB",
                       str(REPO / "out" / "_integration_api" / "auth.sqlite"))
-# v0.6.1: do NOT set SILOS_ALLOW_NETWORK here.
+# v0.6.1: do NOT set MESH_ALLOW_NETWORK here.
 #
 # backend.app installs an air-gap guard at *import* time that patches
 # socket.create_connection. A previous version of this module set
-# SILOS_ALLOW_NETWORK=0 at module scope, which — because integration
+# MESH_ALLOW_NETWORK=0 at module scope, which — because integration
 # tests run before unit tests — armed that guard for the whole pytest
 # process and broke the launcher end-to-end suite (its free-port probe
 # and its HTTP client both need real sockets). The TestClient used
@@ -67,15 +67,15 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 #: Env vars this module sets, restored after the module finishes.
 _MANAGED_ENV = (
-    "SILOS_CSRF_DISABLE",
-    "SILOS_OUT_DIR",
-    "SILOS_LLM_DISABLED",
-    "SILOS_BOOTSTRAP_USER",
-    "SILOS_BOOTSTRAP_PASSWORD",
-    "SILOS_API_SECRET",
-    "SILOS_AUTH_DB",
-    "SILOS_DATA_ROOTS",
-    "SILOS_DATA_ROOT",
+    "MESH_CSRF_DISABLE",
+    "MESH_OUT_DIR",
+    "MESH_LLM_DISABLED",
+    "MESH_BOOTSTRAP_USER",
+    "MESH_BOOTSTRAP_PASSWORD",
+    "MESH_API_SECRET",
+    "MESH_AUTH_DB",
+    "MESH_DATA_ROOTS",
+    "MESH_DATA_ROOT",
 )
 
 
@@ -108,10 +108,10 @@ def world(tmp_path_factory) -> dict:
 
     # The silo files live in a pytest tmpdir, outside ./data. Declare it
     # as an allowed data root — exactly what an operator does with
-    # SILOS_DATA_ROOT / SILOS_DATA_ROOTS. _validate_uri reads this at
+    # MESH_DATA_ROOT / MESH_DATA_ROOTS. _validate_uri reads this at
     # request time, so setting it here (before the first API call) is
     # enough.
-    os.environ["SILOS_DATA_ROOTS"] = str(root)
+    os.environ["MESH_DATA_ROOTS"] = str(root)
 
     dnis = ["12345678A", "23456789B", "34567890C", "45678901D",
             "56789012E", "67890123F", "78901234G", "89012345H",
@@ -161,8 +161,8 @@ def client(world) -> TestClient:
         # authenticate too. Logging in here proves the whole auth path
         # (argon2 verify -> token issue -> bearer auth) works.
         r = c.post("/api/auth/token", json={
-            "username": os.environ["SILOS_BOOTSTRAP_USER"],
-            "password": os.environ["SILOS_BOOTSTRAP_PASSWORD"],
+            "username": os.environ["MESH_BOOTSTRAP_USER"],
+            "password": os.environ["MESH_BOOTSTRAP_PASSWORD"],
         })
         assert r.status_code == 200, f"login failed: {r.status_code} {r.text}"
         token = r.json()["access_token"]
@@ -263,7 +263,7 @@ class TestHealthAndMetrics:
     def test_metrics_endpoint_exposes_prometheus(self, client: TestClient):
         r = client.get("/metrics")
         assert r.status_code == 200
-        assert "silos_" in r.text
+        assert "mesh_silos_" in r.text
 
     def test_deep_healthcheck_reports_structure(self, client: TestClient):
         r = client.get("/healthz/deep")

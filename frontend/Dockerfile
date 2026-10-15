@@ -1,4 +1,4 @@
-# SILOS — frontend Dockerfile.
+# MESH_SILOS — frontend Dockerfile.
 #
 # Multi-stage build that produces a slim Next.js standalone image.
 

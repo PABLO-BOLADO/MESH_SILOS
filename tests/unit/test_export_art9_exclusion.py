@@ -15,7 +15,7 @@ against 58 that were allowed — including all 2146 ``NO`` pairs.
 The fixture here is **not mocked**. Two real CSV silos on disk are run
 through the real orchestrator, so the ``REDUCED`` / ``EXCLUDED``
 promotions are produced by ``gdpr_art9_guard`` and ``payroll_guard`` in
-:mod:`silos_mesh.matching.orchestrator` exactly as they are in production.
+:mod:`mesh_silos.matching.orchestrator` exactly as they are in production.
 Every assertion reads the file the command actually wrote.
 
 What is deliberately NOT blocked is asserted in
@@ -36,28 +36,28 @@ from pathlib import Path
 
 import pyarrow.parquet as pq
 
-from silos_mesh.cli import (
+from mesh_silos.cli import (
     PROMOTED_PROMOTIONS,
     _load_pairs_from_json,
     cmd_export,
     cmd_map,
 )
-from silos_mesh.connectors import open_silo
-from silos_mesh.matching import weave
-from silos_mesh.outputs import write_candidates_json
+from mesh_silos.connectors import open_silo
+from mesh_silos.matching import weave
+from mesh_silos.outputs import write_candidates_json
 
 # ---------------------------------------------------------------------------
 # Fixture.
 # ---------------------------------------------------------------------------
 
-#: Headers that trip ``SPECIAL_PATTERNS`` (GDPR Art. 9) in ``silos_mesh/core.py``.
+#: Headers that trip ``SPECIAL_PATTERNS`` (GDPR Art. 9) in ``mesh_silos/core.py``.
 ART9_COLUMNS = ("orientacion_sexual", "religion")
 
 #: Headers that trip ``EXCLUDED_PATTERNS`` (payroll hard exclusion).
 PAYROLL_COLUMNS = ("nomina_bruta", "irpf_retenido")
 
 #: Every column whose header is itself the compliance signal. None of
-#: these may appear in a single artefact written by ``silos export``.
+#: these may appear in a single artefact written by ``mesh_silos export``.
 BLOCKED_COLUMNS = ART9_COLUMNS + PAYROLL_COLUMNS
 
 #: Promoted, non-sensitive columns. If these stop appearing the export
@@ -231,7 +231,7 @@ class TestFixtureIsGenuine(unittest.TestCase):
 
     def test_promotion_is_derived_not_asserted(self):
         """REDUCED comes from SPECIAL evidence, EXCLUDED from EXCLUSION."""
-        from silos_mesh.core import EvidenceType
+        from mesh_silos.core import EvidenceType
         reduced = self.by_promo["REDUCED"]
         self.assertTrue(all(
             any(e.evidence_type == EvidenceType.SPECIAL for e in p.evidence)
@@ -354,7 +354,7 @@ class TestNoPairsAreDroppedToo(_ExportFixture):
 
 
 # ---------------------------------------------------------------------------
-# 3. `silos map` is the second command that hands pairs to a writer.
+# 3. `mesh_silos map` is the second command that hands pairs to a writer.
 # ---------------------------------------------------------------------------
 
 
@@ -436,7 +436,7 @@ class TestWhereTheControlLives(unittest.TestCase):
         that ``ColumnRef`` does not hold. Re-deriving it here would mean a
         second, header-only implementation that can disagree with
         ``pii_for`` — which requires the content type too."""
-        from silos_mesh.core import CandidatePair, ColumnRef, Evidence, EvidenceType
+        from mesh_silos.core import CandidatePair, ColumnRef, Evidence, EvidenceType
 
         art9 = ColumnRef("rrhh", "rrhh.csv", "orientacion_sexual")
         other = ColumnRef("crm", "crm.csv", "orientacion_sexual")
@@ -459,7 +459,7 @@ class TestWhereTheControlLives(unittest.TestCase):
         )
 
     def test_supplying_the_evidence_is_what_blocks_the_pair(self):
-        from silos_mesh.core import CandidatePair, ColumnRef, Evidence, EvidenceType
+        from mesh_silos.core import CandidatePair, ColumnRef, Evidence, EvidenceType
 
         special = Evidence("gdpr_art9_guard", 1.0, "Art. 9",
                            EvidenceType.SPECIAL)
@@ -476,14 +476,14 @@ class TestWhereTheControlLives(unittest.TestCase):
 
         A ``CandidatePair`` constructed outside ``weave()`` — by a third
         party, or by ``EvidenceGraph.from_json_file`` rehydrating a
-        ``weave.json`` written by an unpatched SILOS — carries no guard
+        ``weave.json`` written by an unpatched MESH_SILOS — carries no guard
         evidence and will promote on its own evidence. The orchestrator
         guard is the control; nothing downstream re-checks the column class.
         The end-to-end blocking is asserted in
         ``tests/unit/test_art9_cross_pair_blocking.py``; this class only
         records that the promotion rule itself is not the control.
         """
-        from silos_mesh.core import CandidatePair, ColumnRef, Evidence, EvidenceType
+        from mesh_silos.core import CandidatePair, ColumnRef, Evidence, EvidenceType
 
         art9 = ColumnRef("rrhh", "rrhh.csv", "nomina_bruta")
         bank = ColumnRef("banco_es", "clientes", "cliente_id")
@@ -499,7 +499,7 @@ class TestWhereTheControlLives(unittest.TestCase):
 
 
 def promoted_pairs_of(pairs: list) -> list:
-    from silos_mesh.cli import promoted_pairs
+    from mesh_silos.cli import promoted_pairs
     return promoted_pairs(pairs)
 
 

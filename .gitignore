@@ -51,7 +51,7 @@ frontend/.turbo/
 next-env.d.ts.bak
 
 # Misc
-silos.json
+mesh_silos.json
 .cache/
 .coverage
 htmlcov/

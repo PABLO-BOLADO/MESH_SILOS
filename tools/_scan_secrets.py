@@ -3,7 +3,7 @@
 
 Why this is a repo script and not a SaaS scanner
 ------------------------------------------------
-SILOS is an air-gapped product. Its whole security story is "no outbound
+MESH_SILOS is an air-gapped product. Its whole security story is "no outbound
 network", and its CI runs the same way the product does. A secret scanner that
 phones home, or that only exists as a hosted GitHub Action, would be the one
 component of this repository that needs the network — and the one component

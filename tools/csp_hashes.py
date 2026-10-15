@@ -29,9 +29,9 @@ visibly broken rather than silently insecure.
 
 ## The hashing itself lives in the package
 
-``silos_mesh/security/csp.py`` owns the one implementation, because the
+``mesh_silos/security/csp.py`` owns the one implementation, because the
 launcher now needs the same answer at startup — it refuses to serve an export
-whose scripts the policy does not cover (``silos_mesh/launcher.py::
+whose scripts the policy does not cover (``mesh_silos/launcher.py::
 _csp_coverage_warning``). Two copies of a security control that can silently
 disagree is the exact failure this whole mechanism exists to prevent, so this
 file is a thin CLI over that module and nothing more.
@@ -59,7 +59,7 @@ _REPO = Path(__file__).resolve().parent.parent
 if str(_REPO) not in sys.path:
     sys.path.insert(0, str(_REPO))
 
-from silos_mesh.security.csp import scan_export  # noqa: E402
+from mesh_silos.security.csp import scan_export  # noqa: E402
 
 
 def main() -> int:

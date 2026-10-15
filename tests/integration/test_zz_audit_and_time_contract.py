@@ -31,7 +31,7 @@ at module level without ever reloading, so they silently depend on being early.
 This module was called `test_audit_and_time_contract.py`, which sorted before
 all of them. It won the race, bound the app to its own temporary sandbox, and
 `test_f7_exposure.py` then failed 14 tests with
-`login failed: 401 {"code":"SILOS_E004"}` — because the store it was logging
+`login failed: 401 {"code":"MESH_E004"}` — because the store it was logging
 into was not the one it had configured. Measured, then fixed by moving this
 module *after* every other importer rather than by changing them.
 
@@ -59,7 +59,7 @@ if str(REPO) not in sys.path:
 # at import time because `backend/app.py` installs the air-gap guard when the
 # hatch is unset, and that guard patches `socket.create_connection` for the
 # life of the process.
-os.environ["SILOS_ALLOW_NETWORK"] = "1"
+os.environ["MESH_ALLOW_NETWORK"] = "1"
 
 pytest.importorskip("fastapi", reason="fastapi not installed")
 pytest.importorskip("httpx", reason="httpx not installed")
@@ -92,16 +92,16 @@ SECONDS_CEILING = 10_000_000_000
 ADMIN = ("contract_admin", "contract-admin-pw-1")
 
 _MANAGED_ENV = (
-    "SILOS_CSRF_DISABLE",
-    "SILOS_AUTH_RATELIMIT_DISABLE",
-    "SILOS_DATA_ROOT",
-    "SILOS_DATA_ROOTS",
-    "SILOS_INTAKE_DIR",
-    "SILOS_OUT_DIR",
-    "SILOS_API_SECRET",
-    "SILOS_API_AUDIT_LOG",
-    "SILOS_BOOTSTRAP_USER",
-    "SILOS_BOOTSTRAP_PASSWORD",
+    "MESH_CSRF_DISABLE",
+    "MESH_AUTH_RATELIMIT_DISABLE",
+    "MESH_DATA_ROOT",
+    "MESH_DATA_ROOTS",
+    "MESH_INTAKE_DIR",
+    "MESH_OUT_DIR",
+    "MESH_API_SECRET",
+    "MESH_API_AUDIT_LOG",
+    "MESH_BOOTSTRAP_USER",
+    "MESH_BOOTSTRAP_PASSWORD",
 )
 
 
@@ -125,16 +125,16 @@ def sandbox(tmp_path_factory) -> dict:
         encoding="utf-8",
     )
 
-    os.environ["SILOS_CSRF_DISABLE"] = "1"
-    os.environ["SILOS_AUTH_RATELIMIT_DISABLE"] = "1"
-    os.environ["SILOS_API_SECRET"] = "contract-secret-not-for-production"
-    os.environ["SILOS_DATA_ROOT"] = str(data)
-    os.environ["SILOS_DATA_ROOTS"] = str(data)
-    os.environ["SILOS_INTAKE_DIR"] = str(root / "intake")
-    os.environ["SILOS_OUT_DIR"] = str(root / "out")
-    os.environ["SILOS_API_AUDIT_LOG"] = str(root / "api-audit.jsonl")
-    os.environ["SILOS_BOOTSTRAP_USER"] = ADMIN[0]
-    os.environ["SILOS_BOOTSTRAP_PASSWORD"] = ADMIN[1]
+    os.environ["MESH_CSRF_DISABLE"] = "1"
+    os.environ["MESH_AUTH_RATELIMIT_DISABLE"] = "1"
+    os.environ["MESH_API_SECRET"] = "contract-secret-not-for-production"
+    os.environ["MESH_DATA_ROOT"] = str(data)
+    os.environ["MESH_DATA_ROOTS"] = str(data)
+    os.environ["MESH_INTAKE_DIR"] = str(root / "intake")
+    os.environ["MESH_OUT_DIR"] = str(root / "out")
+    os.environ["MESH_API_AUDIT_LOG"] = str(root / "api-audit.jsonl")
+    os.environ["MESH_BOOTSTRAP_USER"] = ADMIN[0]
+    os.environ["MESH_BOOTSTRAP_PASSWORD"] = ADMIN[1]
 
     import backend.app as app_mod
 
@@ -314,7 +314,7 @@ def test_audit_rejects_an_order_it_does_not_implement(authed):
     c, headers = authed
     r = c.get("/api/audit?order=sideways", headers=headers)
     assert r.status_code == 400, r.text
-    assert r.json()["code"] == "SILOS_E011"
+    assert r.json()["code"] == "MESH_E011"
 
 
 # ---------------------------------------------------------------------------

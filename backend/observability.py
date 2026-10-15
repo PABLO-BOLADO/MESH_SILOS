@@ -1,4 +1,4 @@
-"""Lightweight observability primitives for the SILOS backend.
+"""Lightweight observability primitives for the MESH_SILOS backend.
 
 Three concerns, no external deps:
 
@@ -11,7 +11,7 @@ Three concerns, no external deps:
 * :class:`RequestTrackerMiddleware` — counts per-endpoint requests,
   latencies, and error rates.
 
-Designed for a single-process SILOS deployment. Multi-worker setups
+Designed for a single-process MESH_SILOS deployment. Multi-worker setups
 should swap this for a Prometheus client with a push gateway.
 """
 
@@ -22,7 +22,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Iterable
 
-from silos_mesh import __version__
+from mesh_silos import __version__
 
 
 @dataclass
@@ -106,28 +106,28 @@ class Metrics:
 
     http_requests_total: Counter_ = field(
         default_factory=lambda: Counter_(
-            "silos_http_requests",
-            "Number of HTTP requests handled by the SILOS backend.",
+            "mesh_silos_http_requests",
+            "Number of HTTP requests handled by the MESH_SILOS backend.",
             ("method", "path", "status"),
         )
     )
     http_request_duration_seconds: Histogram = field(
         default_factory=lambda: Histogram(
-            "silos_http_request_duration_seconds",
-            "Latency of HTTP requests handled by the SILOS backend.",
+            "mesh_silos_http_request_duration_seconds",
+            "Latency of HTTP requests handled by the MESH_SILOS backend.",
             ("method", "path"),
         )
     )
     reasoner_calls_total: Counter_ = field(
         default_factory=lambda: Counter_(
-            "silos_reasoner_calls",
+            "mesh_silos_reasoner_calls",
             "Number of LLM reasoner invocations and their outcome.",
             ("outcome",),  # hit | miss | error | cache_hit
         )
     )
     connector_open_total: Counter_ = field(
         default_factory=lambda: Counter_(
-            "silos_connector_open",
+            "mesh_silos_connector_open",
             "Connector-open outcomes.",
             ("scheme", "outcome"),  # ok | error
         )
@@ -155,7 +155,7 @@ def metrics() -> Metrics:
 
 class RequestTrackerMiddleware:
     """ASGI middleware that times every request and tags the
-    response with ``X-Silos-Request-Id``.
+    response with ``X-MeshSilos-Request-Id``.
 
     Increments :data:`metrics().http_requests_total` and observes
     the latency histogram.
@@ -239,7 +239,7 @@ def healthcheck_deep() -> dict:
 
     # ---- connectors ----------------------------------------------------
     try:
-        from silos_mesh.connectors import registered_schemes, unavailable_schemes
+        from mesh_silos.connectors import registered_schemes, unavailable_schemes
 
         checks["connectors"] = {
             "ok": len(registered_schemes()) > 0,
@@ -251,11 +251,11 @@ def healthcheck_deep() -> dict:
 
     # ---- semantic reasoner ---------------------------------------------
     try:
-        from silos_mesh.slm.reasoner import SemanticReasoner
+        from mesh_silos.slm.reasoner import SemanticReasoner
 
         diag = SemanticReasoner().diagnostics()
         checks["llm"] = {
-            # The LLM is optional: SILOS runs fully without it, so an
+            # The LLM is optional: MESH_SILOS runs fully without it, so an
             # unavailable model is NOT an unhealthy process.
             "ok": True,
             "available": diag["ready"],
@@ -268,21 +268,21 @@ def healthcheck_deep() -> dict:
 
     # ---- air-gap posture -----------------------------------------------
     # v0.6.3 audit finding F3: this section reported
-    # ``enforced: not $SILOS_ALLOW_NETWORK`` — the *intent*, never
+    # ``enforced: not $MESH_ALLOW_NETWORK`` — the *intent*, never
     # checked whether a guard was actually installed. It now asks the
     # guard itself and says so when the escape hatch is open.
-    from silos_mesh.security.air_gap import air_gap_enforced, escape_hatch, guard_installed
+    from mesh_silos.security.air_gap import air_gap_enforced, escape_hatch, guard_installed
 
     checks["air_gap"] = {
         "ok": True,
         "enforced": air_gap_enforced(),
         "guard_installed": guard_installed(),
         "escape_hatch": escape_hatch(),
-        "SILOS_ALLOW_NETWORK": escape_hatch() is not None,
+        "MESH_ALLOW_NETWORK": escape_hatch() is not None,
     }
 
     # ---- filesystem -----------------------------------------------------
-    out_dir = Path(os.environ.get("SILOS_OUT_DIR", "./out"))
+    out_dir = Path(os.environ.get("MESH_OUT_DIR", "./out"))
     try:
         out_dir.mkdir(parents=True, exist_ok=True)
         writable = os.access(out_dir, os.W_OK)
@@ -295,18 +295,18 @@ def healthcheck_deep() -> dict:
     }
 
     # ---- auth -----------------------------------------------------------
-    auth_db = Path(os.environ.get("SILOS_AUTH_DB", "./.silos/auth.sqlite"))
+    auth_db = Path(os.environ.get("MESH_AUTH_DB", "./.silos/auth.sqlite"))
     checks["auth"] = {
         "ok": auth_db.exists(),
         "db": str(auth_db),
         "db_exists": auth_db.exists(),
-        "secret_pinned": bool(os.environ.get("SILOS_API_SECRET")),
+        "secret_pinned": bool(os.environ.get("MESH_API_SECRET")),
         "note": (
-            "SILOS_API_SECRET is unset: a random per-process secret is "
+            "MESH_API_SECRET is unset: a random per-process secret is "
             "generated, so every restart invalidates all issued tokens. "
             "Set it for any deployment that must survive a restart."
         )
-        if not os.environ.get("SILOS_API_SECRET")
+        if not os.environ.get("MESH_API_SECRET")
         else None,
     }
 

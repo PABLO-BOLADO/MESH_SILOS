@@ -8,8 +8,8 @@
 # the difference between a build that starts and one that appears to hang.
 #
 # Nothing here is needed by any COPY in Dockerfile or frontend/Dockerfile.
-# In particular `silos_mesh/` must NOT be excluded: the staged UI lives at
-# silos_mesh/frontend/out and ships as package data.
+# In particular `mesh_silos/` must NOT be excluded: the staged UI lives at
+# mesh_silos/frontend/out and ships as package data.
 
 # Version control and editor noise
 .git

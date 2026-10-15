@@ -1,5 +1,5 @@
 /**
- * Session state — the single owner of the SILOS bearer token.
+ * Session state — the single owner of the MESH_SILOS bearer token.
  *
  * Everything that needs to know "is anyone signed in, and with what" reads it
  * from here: `lib/api.ts` (to build the `Authorization` header),
@@ -15,9 +15,9 @@
  * An HttpOnly cookie is the stronger storage: script cannot read it, so an XSS
  * cannot exfiltrate the token, and the browser attaches it automatically
  * without the app ever handling the credential. It is the right end state, and
- * it is the one SILOS should move to. It is not implementable from here today:
+ * it is the one MESH_SILOS should move to. It is not implementable from here today:
  * `POST /auth/token` returns the token in a JSON body and sets no cookie, so
- * the only way to get one is a backend change (issue `Set-Cookie: silos_session;
+ * the only way to get one is a backend change (issue `Set-Cookie: mesh_silos_session;
  * HttpOnly; Secure; SameSite=Strict`, add `credentials: "include"` to the
  * client and scope CORS accordingly). `backend/**` is out of scope for this
  * change, so the client half of that migration cannot land on its own.
@@ -45,7 +45,7 @@
  * a backend change.
  */
 
-export const TOKEN_STORAGE_KEY = "silos_token";
+export const TOKEN_STORAGE_KEY = "mesh_silos_token";
 
 /**
  * Same-tab session change notifications.

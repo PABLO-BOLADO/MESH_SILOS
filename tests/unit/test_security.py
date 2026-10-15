@@ -13,7 +13,7 @@ The tests below are written so the control has to actually work:
   vectors, against the live guard.
 * :class:`TestProbeCanFail` — the old tautology, reproduced and
   inverted: break the guard on purpose and assert ``probe()`` says so.
-* :class:`TestEscapeHatch` — ``SILOS_ALLOW_NETWORK=1`` is an explicit,
+* :class:`TestEscapeHatch` — ``MESH_ALLOW_NETWORK=1`` is an explicit,
   *reported* opt-out, not an invisible one.
 """
 
@@ -24,8 +24,8 @@ import socket
 
 import pytest
 
-from silos_mesh.security import air_gap
-from silos_mesh.security.air_gap import (
+from mesh_silos.security import air_gap
+from mesh_silos.security.air_gap import (
     AirGapViolation,
     air_gap_enforced,
     escape_hatch,
@@ -55,10 +55,10 @@ def guarded():
         "sendto": socket.socket.sendto,
         "sendmsg": getattr(socket.socket, "sendmsg", None),
     }
-    saved_allow_net = os.environ.get("SILOS_ALLOW_NETWORK")
-    saved_dns = os.environ.get("SILOS_ALLOW_DNS_NAMES")
-    os.environ.pop("SILOS_ALLOW_NETWORK", None)
-    os.environ.pop("SILOS_ALLOW_DNS_NAMES", None)
+    saved_allow_net = os.environ.get("MESH_ALLOW_NETWORK")
+    saved_dns = os.environ.get("MESH_ALLOW_DNS_NAMES")
+    os.environ.pop("MESH_ALLOW_NETWORK", None)
+    os.environ.pop("MESH_ALLOW_DNS_NAMES", None)
 
     assert install_air_gap_guard(force=True) is True
     assert guard_installed() is True
@@ -73,13 +73,13 @@ def guarded():
         if saved["sendmsg"] is not None:
             socket.socket.sendmsg = saved["sendmsg"]
         if saved_allow_net is None:
-            os.environ.pop("SILOS_ALLOW_NETWORK", None)
+            os.environ.pop("MESH_ALLOW_NETWORK", None)
         else:
-            os.environ["SILOS_ALLOW_NETWORK"] = saved_allow_net
+            os.environ["MESH_ALLOW_NETWORK"] = saved_allow_net
         if saved_dns is None:
-            os.environ.pop("SILOS_ALLOW_DNS_NAMES", None)
+            os.environ.pop("MESH_ALLOW_DNS_NAMES", None)
         else:
-            os.environ["SILOS_ALLOW_DNS_NAMES"] = saved_dns
+            os.environ["MESH_ALLOW_DNS_NAMES"] = saved_dns
 
 
 class TestGuardBlocksEveryVector:
@@ -222,9 +222,9 @@ class TestProbeCanFail:
 
     def test_probe_reports_an_open_escape_hatch(self, guarded):
         """An install running with the hatch open must not claim isolation."""
-        os.environ["SILOS_ALLOW_NETWORK"] = "1"
+        os.environ["MESH_ALLOW_NETWORK"] = "1"
         assert install_air_gap_guard() is False  # no-op: hatch is set
-        assert escape_hatch() == "SILOS_ALLOW_NETWORK=1"
+        assert escape_hatch() == "MESH_ALLOW_NETWORK=1"
         assert air_gap_enforced() is False
         assert guard_installed() is True  # guard still installed…
         # …but ``air_gap_enforced`` (what /version publishes) must be False,
@@ -233,24 +233,24 @@ class TestProbeCanFail:
 
 class TestGuardWithNoHatchCannotInstall:
     def test_install_is_skipped_without_force(self):
-        saved = os.environ.get("SILOS_ALLOW_NETWORK")
-        os.environ["SILOS_ALLOW_NETWORK"] = "1"
+        saved = os.environ.get("MESH_ALLOW_NETWORK")
+        os.environ["MESH_ALLOW_NETWORK"] = "1"
         try:
             assert install_air_gap_guard() is False
         finally:
             if saved is None:
-                os.environ.pop("SILOS_ALLOW_NETWORK", None)
+                os.environ.pop("MESH_ALLOW_NETWORK", None)
             else:
-                os.environ["SILOS_ALLOW_NETWORK"] = saved
+                os.environ["MESH_ALLOW_NETWORK"] = saved
 
     def test_dns_allowlist_is_narrow_and_reported(self, guarded):
-        """``SILOS_ALLOW_DNS_NAMES`` re-opens exactly the named hosts.
+        """``MESH_ALLOW_DNS_NAMES`` re-opens exactly the named hosts.
 
         An air-gapped deployment still resolves internal hosts-file
         entries; without this the only options are renaming everything to
         an IP literal or turning the guard off entirely.
         """
-        os.environ["SILOS_ALLOW_DNS_NAMES"] = "db.internal, .svc.cluster.local"
+        os.environ["MESH_ALLOW_DNS_NAMES"] = "db.internal, .svc.cluster.local"
         assert air_gap._dns_allowlist() == ("db.internal", "svc.cluster.local")
 
         # Allowed: the guard must not intercept (the name simply does not

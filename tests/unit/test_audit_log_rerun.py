@@ -2,7 +2,7 @@
 
 ``audit.jsonl`` is a chain of custody: ``signed_audit_log.py`` is
 append-only and every entry is signed and chained, so a second
-``silos verify`` into the same ``--out`` *adds* to the file rather than
+``mesh_silos verify`` into the same ``--out`` *adds* to the file rather than
 replacing it. Measured before this file existed::
 
     run 1 -> 28 entries, compliance report says entries=28
@@ -42,10 +42,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
 
-from silos_mesh.compliance import signed_audit_log as _sal
-from silos_mesh.compliance.readiness import assess
-from silos_mesh.compliance.signed_audit_log import SignedAuditLog, _iter_entries
-from silos_mesh.outputs.real_artefacts import write_compliance_readiness_html
+from mesh_silos.compliance import signed_audit_log as _sal
+from mesh_silos.compliance.readiness import assess
+from mesh_silos.compliance.signed_audit_log import SignedAuditLog, _iter_entries
+from mesh_silos.outputs.real_artefacts import write_compliance_readiness_html
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -93,11 +93,11 @@ def _run_a(path: Path, tag: str) -> None:
 
 def _run_verify(out: Path) -> None:
     proc = subprocess.run(
-        [sys.executable, "-m", "silos_mesh", "verify", "--out", str(out)],
+        [sys.executable, "-m", "mesh_silos", "verify", "--out", str(out)],
         cwd=REPO_ROOT, env=dict(os.environ), capture_output=True, text=True,
     )
     if proc.returncode != 0:
-        raise AssertionError(f"silos verify failed:\n{proc.stdout}\n{proc.stderr}")
+        raise AssertionError(f"mesh_silos verify failed:\n{proc.stdout}\n{proc.stderr}")
 
 
 def _evidence(html: str, control: str) -> str:
@@ -460,7 +460,7 @@ class TestTheReportSaysWhatItCounts(unittest.TestCase):
         self.assertIn("56", data["notes"]["audit_entries"])
 
     def test_the_export_path_is_not_given_a_number_it_cannot_have(self) -> None:
-        """``silos export`` has no signed log: it must report 0 and say
+        """``mesh_silos export`` has no signed log: it must report 0 and say
         the count is not measured here, never inherit a total."""
         data = assess([], audit_entries=0, audit_chain_intact=False).as_dict()
         chain = next(c for c in data["controls"]
@@ -488,12 +488,12 @@ class TestTheReportSaysWhatItCounts(unittest.TestCase):
 
 
 class TestVerifyRerunEndToEnd(unittest.TestCase):
-    """Three real ``silos verify`` runs into one directory, and two into
+    """Three real ``mesh_silos verify`` runs into one directory, and two into
     separate ones. Slow enough to be worth skipping on every edit."""
 
     @classmethod
     def setUpClass(cls) -> None:
-        cls._tmp = TemporaryDirectory(prefix="silos-rerun-")
+        cls._tmp = TemporaryDirectory(prefix="mesh_silos-rerun-")
         base = Path(cls._tmp.name)
         cls.same = base / "same"
         cls.same.mkdir()
@@ -577,7 +577,7 @@ class TestPinnedAnchorsDidNotMove(unittest.TestCase):
     """
 
     def test_the_cited_lines_still_hold_the_symbols_they_claim(self) -> None:
-        lines = (REPO_ROOT / "silos_mesh" / "compliance" / "signed_audit_log.py"
+        lines = (REPO_ROOT / "mesh_silos" / "compliance" / "signed_audit_log.py"
                  ).read_text(encoding="utf-8").splitlines()
 
         def line_of(symbol: str) -> int:
@@ -598,7 +598,7 @@ class TestPinnedAnchorsDidNotMove(unittest.TestCase):
             self.fail(f"{symbol} is no longer in signed_audit_log.py")
 
         self.assertIn(
-            "SILOS_AUDIT_PRIVATE_KEY_PEM", lines[line_of("SILOS_AUDIT_PRIVATE_KEY_PEM") - 1])
+            "MESH_AUDIT_PRIVATE_KEY_PEM", lines[line_of("MESH_AUDIT_PRIVATE_KEY_PEM") - 1])
         self.assertIn(
             "def append", lines[line_of("append") - 1])
 
@@ -606,9 +606,9 @@ class TestPinnedAnchorsDidNotMove(unittest.TestCase):
         """The DPIA's ``file:line`` for the audit log must not dangle."""
         import re
 
-        gen = (REPO_ROOT / "silos_mesh" / "compliance" / "generators.py"
+        gen = (REPO_ROOT / "mesh_silos" / "compliance" / "generators.py"
                ).read_text(encoding="utf-8")
-        target = (REPO_ROOT / "silos_mesh" / "compliance" / "signed_audit_log.py"
+        target = (REPO_ROOT / "mesh_silos" / "compliance" / "signed_audit_log.py"
                   ).read_text(encoding="utf-8").splitlines()
         for m in re.finditer(r"signed_audit_log\.py:(\d+)", gen):
             n = int(m.group(1))

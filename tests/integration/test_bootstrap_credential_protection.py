@@ -49,10 +49,10 @@ _BROAD = {"S-1-1-0", "S-1-5-11", "S-1-5-32-546", "S-1-5-32-545"}
 @pytest.fixture
 def bootstrap(tmp_path: Path, monkeypatch, capsys):
     """Run the real bootstrap and hand back (credentials file, stderr)."""
-    monkeypatch.delenv("SILOS_BOOTSTRAP_USER", raising=False)
-    monkeypatch.delenv("SILOS_BOOTSTRAP_PASSWORD", raising=False)
+    monkeypatch.delenv("MESH_BOOTSTRAP_USER", raising=False)
+    monkeypatch.delenv("MESH_BOOTSTRAP_PASSWORD", raising=False)
     cred = tmp_path / "bootstrap-credentials.txt"
-    monkeypatch.setenv("SILOS_BOOTSTRAP_PASSWORD_FILE", str(cred))
+    monkeypatch.setenv("MESH_BOOTSTRAP_PASSWORD_FILE", str(cred))
     store = UserStore(path=tmp_path / "auth.sqlite")
     assert bootstrap_admin(store) == "admin"
     captured = capsys.readouterr()
@@ -61,7 +61,7 @@ def bootstrap(tmp_path: Path, monkeypatch, capsys):
 
 def _independent_dacl(path: Path) -> set[str]:
     """Principals granted access, measured without the code under test."""
-    tmp = Path(tempfile.mkdtemp(prefix="silos-test-dacl-"))
+    tmp = Path(tempfile.mkdtemp(prefix="mesh_silos-test-dacl-"))
     dump = tmp / "acl.txt"
     try:
         proc = subprocess.run(

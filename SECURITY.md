@@ -2,25 +2,25 @@
 
 ## Local-first
 
-`silos_mesh` makes no outbound network connections. The canonical guard in
-`silos_mesh/security/air_gap.py` patches every egress entry point it can —
+`mesh_silos` makes no outbound network connections. The canonical guard in
+`mesh_silos/security/air_gap.py` patches every egress entry point it can —
 `socket.create_connection`, `socket.socket.connect`,
 `socket.socket.connect_ex`, `socket.socket.sendto` (the UDP transmit
 path), `socket.getaddrinfo`, and `socket.socket.sendmsg` where the
 platform defines it (Windows does not) — and raises
 `AirGapViolation` on any attempt. It is installed by importing
-`silos_mesh.cli`, before any module that could open a socket is loaded.
+`mesh_silos.cli`, before any module that could open a socket is loaded.
 
 To verify:
 
 ```
-silos_mesh check-air-gap
+mesh_silos check-air-gap
 ```
 
 or programmatically:
 
 ```python
-from silos_mesh.security.air_gap import probe
+from mesh_silos.security.air_gap import probe
 
 report = probe()
 assert report.ok          # == report.blocked
@@ -30,7 +30,7 @@ assert report.escape_hatch is None
 **What this guard does not cover, stated so the claim is not read as
 wider than it is.** `socket.gethostbyname`, `gethostbyname_ex`,
 `gethostbyaddr` and `getnameinfo` are **not** patched; they appear in
-`silos_mesh.security.air_gap.UNGUARDED_ENTRY_POINTS`, and both `probe()` and
+`mesh_silos.security.air_gap.UNGUARDED_ENTRY_POINTS`, and both `probe()` and
 `status()` report them so the gap is visible rather than implied away.
 `socket.connect_ex` is patched but cannot be probed behaviourally — it
 signals refusal by returning an errno — so it is verified structurally.
@@ -44,19 +44,19 @@ requires `probe()` to report the escapees.
 
 ## Where the data-root boundary applies — and where it does not
 
-`$SILOS_DATA_ROOT(S)` constrains which files a **remote caller** can make
+`$MESH_DATA_ROOT(S)` constrains which files a **remote caller** can make
 the server open. It is enforced in `POST /api/silos`, and it covers every
 scheme that names a local path — including the ones that look remote: a
 SQLAlchemy DSN with `sslrootcert`/`sslkey`, a `bigquery://` URI with
 `credentials_path`, and a `sqlite:///file:C:/…?uri=true` that reaches
 SQLite as a URI filename rather than a path.
 
-**It is not enforced by the CLI.** `silos_mesh silo add` and `silos_mesh inspect`
+**It is not enforced by the CLI.** `mesh_silos silo add` and `mesh_silos inspect`
 call `open_silo()` directly and will open any file the invoking user can
 read. Measured, both, deliberately:
 
-    silos_mesh silo add   <file outside the root>   -> accepted, and inspect reads it
-    POST /api/silos  <the same file>           -> 400 SILOS_E001
+    mesh_silos silo add   <file outside the root>   -> accepted, and inspect reads it
+    POST /api/silos  <the same file>           -> 400 MESH_E001
 
 That is the intended shape, not an oversight. On the CLI the operator *is*
 the machine's user and could read the file with `cat`; a boundary there
@@ -70,7 +70,7 @@ It is scoped to the API, on purpose, and this is where that is written
 down.
 
 If you need the same containment for a scheduled job, run it through the
-API, or point `$SILOS_DATA_ROOT(S)` at what the job needs and give the
+API, or point `$MESH_DATA_ROOT(S)` at what the job needs and give the
 job account no other filesystem rights.
 
 ## Read-only on user data
@@ -91,7 +91,7 @@ alone does not close the vectors.
   additionally go through a `before_cursor_execute` hook that raises
   `ReadOnlyViolationError`.
 - The CSV / JSON / Parquet connectors have no write path to guard at all,
-  and the connector `Protocol` (`silos_mesh/connectors/base.py`) deliberately
+  and the connector `Protocol` (`mesh_silos/connectors/base.py`) deliberately
   omits any write method.
 
 `mode=ro` is the layer that cannot be argued with -- SQLite itself
@@ -105,15 +105,23 @@ stronger mechanism instead.
 
 ## The escape hatch — and its spelling
 
-To opt out of the network guard for tests, set **`SILOS_ALLOW_NETWORK=1`**
-in the environment **before** importing `silos_mesh.cli`. That exact casing
-matters: the guard reads `SILOS_ALLOW_NETWORK` and nothing else.
+To opt out of the network guard for tests, set **`MESH_ALLOW_NETWORK=1`**
+in the environment **before** importing `mesh_silos.cli`. That exact casing
+matters: the guard reads `MESH_ALLOW_NETWORK` and nothing else.
 
 > This is worth stating because it was the bug. An earlier version of
-> this file documented `Silos_ALLOW_NETWORK`, and `silos_mesh/cli.py` shipped a
-> duplicate guard gated on that same misspelling — so the real guard was
+> this file documented a *misspelled* variant of the hatch — same words,
+> different spelling — and `mesh_silos/cli.py` shipped a
+> duplicate guard gated on that same misspelling, so the real guard was
 > never installed on the console-script path, and `getaddrinfo` performed
 > genuine DNS lookups that left the machine. Fixed in v0.8.8.
+>
+> The correction is a wildcard rather than a corrected spelling.
+> `scripts/run_tests.py` cancels every `<something>_ALLOW_NETWORK` that is
+> not the canonical one, so the *class* of bug cannot come back under a new
+> spelling — and the guard itself still reads exactly one name, because a
+> control that honours several spellings is a control with several ways to
+> be disarmed by accident.
 
 ## Compliance posture (designed for, not certified to)
 
@@ -131,7 +139,7 @@ matters: the guard reads `SILOS_ALLOW_NETWORK` and nothing else.
 ## Payroll hard-exclusion
 
 Payroll data is **always** refused. The `EXCLUDED_PATTERNS`
-catalogue in `silos_mesh/core.py` covers:
+catalogue in `mesh_silos/core.py` covers:
 
 ```
 nomina, nomina_, salario, salary, sueldo, wage,
@@ -145,7 +153,7 @@ trabajador, empleado_rrhh
 ```
 
 Any column whose header matches a pattern is flagged `PAYROLL`. The
-`promotion()` rule in `silos_mesh/core.py` returns `EXCLUDED` for any
+`promotion()` rule in `mesh_silos/core.py` returns `EXCLUDED` for any
 pair containing `EXCLUSION` evidence, and the guard is **column-level**:
 a pair with a payroll column on either side is never promoted, not
 merely a pair of the same column with itself.
@@ -154,8 +162,8 @@ merely a pair of the same column with itself.
 
 Health, ideology, sexual orientation, biometric and criminal-record
 columns, plus racial or ethnic origin, are detected by combined header +
-content heuristics (`SPECIAL_PATTERNS` in `silos_mesh/core.py`, decided by
-`pii_for()` in `silos_mesh/profilers/pii.py`) and promoted as `REDUCED`.
+content heuristics (`SPECIAL_PATTERNS` in `mesh_silos/core.py`, decided by
+`pii_for()` in `mesh_silos/profilers/pii.py`) and promoted as `REDUCED`.
 
 **They are blocked from promotion. They are not pseudonymised.** No
 pseudonymisation routine exists anywhere in the code base, so the only
@@ -163,7 +171,7 @@ available mitigation is exclusion, and the compliance documents say so
 under `NOT_IMPLEMENTED.pseudonymisation` rather than implying a control
 that is not there.
 
-A `REDUCED` pair cannot reach an artefact: `silos_mesh export` and `silos_mesh map`
+A `REDUCED` pair cannot reach an artefact: `mesh_silos export` and `mesh_silos map`
 route every writer through one filter, so a promoted crosswalk contains
 none — and a promoted pair's own column headers are the special-category
 signal, which is why the filter is column-level rather than value-level.
@@ -178,7 +186,7 @@ runs on push reports it whenever someone happens to commit next.
 | Gate | What it is | Run it locally |
 | --- | --- | --- |
 | Secrets | `tools/_scan_secrets.py`, this repository's own scanner | `python tools/_scan_secrets.py` |
-| SAST | `bandit`, medium severity and above, configured by `.bandit` | `bandit -c .bandit -r backend silos_mesh -q -ll` |
+| SAST | `bandit`, medium severity and above, configured by `.bandit` | `bandit -c .bandit -r backend mesh_silos -q -ll` |
 | Dependencies | `pip-audit` over the installed dependency set | `pip-audit --strict` |
 
 All three come from the `[security]` extra —
@@ -200,7 +208,7 @@ one component of this project that could not run while disconnected.
 `pip-audit` reports it, and it is **not fixed here**:
 
 - `diskcache` arrives as a hard *transitive* dependency of `llama-cpp-python`
-  (`Requires-Dist: diskcache>=5.6.1`). SILOS does not choose it and does not
+  (`Requires-Dist: diskcache>=5.6.1`). MESH_SILOS does not choose it and does not
   import it.
 - the advisory has **no fixed version**, so there is nothing to upgrade to. A
   permanently red gate is a gate someone eventually deletes, so the dependency
@@ -216,8 +224,8 @@ the vendored `ctypes` binding alone) or gets written up here properly.
 ### Known gap: unpinned Hugging Face revisions
 
 Bandit B615 fires six times in the `[train]` helpers
-(`silos_mesh/slm/train/qlora.py`, `merge.py`) and
-`silos_mesh/fixtures/download_model.py`: a base model or dataset is fetched
+(`mesh_silos/slm/train/qlora.py`, `merge.py`) and
+`mesh_silos/fixtures/download_model.py`: a base model or dataset is fetched
 without pinning a commit, so a re-tagged `main` changes what is fetched. The
 shipped runtime never calls any of them — the engine loads a local `.gguf` — but
 the exposure is real on the machines that do. The rule is skipped in `.bandit`

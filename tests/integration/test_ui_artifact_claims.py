@@ -3,7 +3,7 @@
 `frontend/app/artifacts/page.tsx` carries a `describe()` map keyed by
 filename, and two of its keys decided whether a green "signed" badge
 appears. Nothing checked those keys against reality, so the map named
-three files that `silos verify` never produces:
+three files that `mesh_silos verify` never produces:
 
   * `candidates.json`  - the evidence graph is written as `weave.json`;
                          `candidates.json` exists only as a comment in
@@ -48,7 +48,7 @@ def _run(*args: str) -> subprocess.CompletedProcess:
     env = os.environ.copy()
     env["PYTHONPATH"] = str(ROOT)
     return subprocess.run(
-        [sys.executable, "-m", "silos_mesh", *args],
+        [sys.executable, "-m", "mesh_silos", *args],
         capture_output=True, text=True, env=env, timeout=1800,
     )
 
@@ -73,7 +73,7 @@ class TestArtifactPageNamesRealFiles(unittest.TestCase):
 
     def setUp(self) -> None:
         if self.cp.returncode != 0:
-            self.skipTest(f"`silos verify` failed here: {self.cp.stderr[-400:]}")
+            self.skipTest(f"`mesh_silos verify` failed here: {self.cp.stderr[-400:]}")
 
     def _entries(self) -> list[tuple[str, bool]]:
         src = ARTIFACTS_PAGE.read_text(encoding="utf-8")
@@ -94,7 +94,7 @@ class TestArtifactPageNamesRealFiles(unittest.TestCase):
         invented = sorted(name for name, _ in entries if name not in self.produced)
         self.assertEqual(
             invented, [],
-            f"the artifacts page describes files `silos verify` never writes: "
+            f"the artifacts page describes files `mesh_silos verify` never writes: "
             f"{invented}\nproduced: {sorted(self.produced)}",
         )
 
@@ -142,7 +142,7 @@ class TestArtifactPageNamesRealFiles(unittest.TestCase):
         """No hardcoded compliance claim in the rail.
 
         The footer rendered the literal string "enforced" in the match
-        green. With `SILOS_ALLOW_NETWORK=1` the backend reports
+        green. With `MESH_ALLOW_NETWORK=1` the backend reports
         `air_gap_enforced: false` and `probe().blocked` is false with four
         escapees -- and the rail still said enforced. The compliance page
         binds to the same field correctly; this one did not.

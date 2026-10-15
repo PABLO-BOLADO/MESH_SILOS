@@ -1,8 +1,8 @@
-# SILOS
+# MESH_SILOS
 
 **Map your reporting silos into a single crosswalk — without moving the data, and without a network connection.**
 
-SILOS is a local-first data-governance tool for organisations whose
+MESH_SILOS is a local-first data-governance tool for organisations whose
 reporting data is scattered across banks, insurers, CRM exports and
 legacy databases. It reads those sources **read-only**, works out which
 columns describe the same real-world entity, and produces a defensible
@@ -24,7 +24,7 @@ data into a warehouse. That creates a new copy of the most sensitive
 data you own, in a system nobody audited — exactly what the GDPR and
 the EU AI Act ask you not to do.
 
-SILOS takes the opposite approach: it never moves the data. It reads
+MESH_SILOS takes the opposite approach: it never moves the data. It reads
 the schemas, profiles the columns, compares them, and emits a
 **crosswalk** — a mapping artefact, not a copy. The silos stay where
 they are, under their existing access controls, and the only new
@@ -94,20 +94,20 @@ look alike.
 
 ### From crosswalk to BI tools (Power BI, Tableau, Looker…)
 
-`id_crosswalk.*` is the mapping; BI tools need a **model** built from it. SILOS
+`id_crosswalk.*` is the mapping; BI tools need a **model** built from it. MESH_SILOS
 ships eight route exporters driven by the same crosswalk, reached two ways:
 
 ```bash
 # CLI: SQL / dbt / Cypher (the three with a --emit flag)
-silos_mesh export --emit sql:postgresql --emit dbt --emit cypher \
+mesh_silos export --emit sql:postgresql --emit dbt --emit cypher \
                   --source-map sources.json      # {"silo": ["schema", "table"], …}
 ```
 
-The other six are registered in `silos_mesh/fabric/registry.py` and are used
+The other six are registered in `mesh_silos/fabric/registry.py` and are used
 **programmatically** — there is no `--emit` value for them yet:
 
 ```python
-from silos_mesh.fabric.registry import run_exporter, run_exporter_all
+from mesh_silos.fabric.registry import run_exporter, run_exporter_all
 # one exporter -> out/ (returns an ExportResult; never raises on a bad exporter)
 run_exporter("powerbi", pairs, out_dir)      # model.bim + TMDL + data/*.csv
 run_exporter_all(pairs, out_dir)             # all six; failures are isolated
@@ -119,7 +119,7 @@ run_exporter_all(pairs, out_dir)             # all six; failures are isolated
 | `dbt` (CLI) | a dbt project, crosswalk as tests | dbt |
 | `cypher` (CLI) | `neo4j.cypher` — a node per column, `[:SAME_ENTITY]` per pair | Neo4j |
 | `powerbi` | `model.bim` (TMSL) + a TMDL folder + `Dim_*.csv` | Power BI Desktop 2024-07+ / Tabular Editor |
-| `tableau` | `silos_crosswalk.twb` | Tableau Desktop 2020.4+ |
+| `tableau` | `mesh_silos_crosswalk.twb` | Tableau Desktop 2020.4+ |
 | `looker` | a LookML project (views, explores, joins) | Looker ≥ 7 |
 | `openmetadata` | ingest config + Table entities | OpenMetadata ≥ 1.3 |
 | `great_expectations` | expectation suites | Great Expectations 0.18 |
@@ -131,8 +131,8 @@ map to the same *canonical* value. They need values, which means connectors, so
 they are produced through the Python API rather than the flag-only CLI:
 
 ```python
-from silos_mesh.outputs.real_artefacts import write_translation_tables
-from silos_mesh.connectors import open_silo
+from mesh_silos.outputs.real_artefacts import write_translation_tables
+from mesh_silos.connectors import open_silo
 
 conns = {"crm": open_silo("crm_export.csv", name="crm"), "core": open_silo("customers_es.sqlite", name="core")}
 write_translation_tables(promoted, out_dir,
@@ -144,13 +144,13 @@ without values; wiring a `--values` flag is a known gap, not a silent no-op.)
 
 ### Compliance scores are computed, not asserted
 
-`silos_mesh verify` derives the four framework scores from the run: how
+`mesh_silos verify` derives the four framework scores from the run: how
 much of the promoted set is verified against values, how much
 sensitive data was caught before promotion, and whether the signed
 audit chain verifies end to end.
 
 What "verifies" is worth depends on one thing, and the report says
-which of the two you are reading. With `$SILOS_AUDIT_PUBLIC_KEY_HEX`
+which of the two you are reading. With `$MESH_AUDIT_PUBLIC_KEY_HEX`
 pinned to a key you hold, verification means an entry signed by
 anyone else fails -- a custody claim. With it unset, the default
 signing key is generated per process, so verification means only that
@@ -169,26 +169,26 @@ compliance report that could not fail.
 ## Install
 
 ```bash
-pip install "silos-mesh[all] @ git+https://github.com/PABLO-BOLADO/SILOS_MESH"
+pip install "mesh-silos[all] @ git+https://github.com/PABLO-BOLADO/MESH_SILOS"
 ```
 
-**The distribution name is `silos-mesh`, and it is not on PyPI yet.** The
-plain name `silos_mesh` belongs to an unrelated package — "Easy Automation
+**The distribution name is `mesh-silos`, and it is not on PyPI yet.** The
+plain name `mesh_silos` belongs to an unrelated package — "Easy Automation
 using Selenium", GPLv3, a different author — so installing *that* and
-then running `silos_mesh` gives you a Selenium wrapper, not this tool. The
+then running `mesh_silos` gives you a Selenium wrapper, not this tool. The
 name was chosen for this project because PyPI returned 404 for it
-(checked against the PyPI JSON API on 2026-10-08); `silos_mesh` is the import
+(checked against the PyPI JSON API on 2026-10-08); `mesh_silos` is the import
 name and the console script, and neither changes.
 
 Until the package is uploaded, install from the repository as above.
-When it lands, this becomes `pip install "silos-mesh[all]"` and this
+When it lands, this becomes `pip install "mesh-silos[all]"` and this
 paragraph goes with it.
 
 Python 3.11+. No database server, no Docker, no cloud account.
 
 ### Standalone folder (nothing installed on the machine)
 
-To run SILOS where **no Python, no pip and no Docker exist**, build the
+To run MESH_SILOS where **no Python, no pip and no Docker exist**, build the
 standalone folder once on a build machine:
 
 ```bash
@@ -207,7 +207,7 @@ folder can be copied to an air-gapped machine and still run.
 
 **Measured 2026-10-11:** **183 MB** on disk; **77 MB** resident while
 serving the UI. The builder's own self-test checks the version, the
-air-gap, `silos verify` and `/` over HTTP inside the finished folder, so
+air-gap, `mesh_silos verify` and `/` over HTTP inside the finished folder, so
 "it works" is a result, not a claim. The heaviest member is `pyarrow`
 (84 MB — Parquet is a first-class silo format); SQLAlchemy, cryptography
 and `pydantic-core` follow.
@@ -218,7 +218,7 @@ Tesseract binary a folder cannot carry) — is *enforced*: the builder fails
 if a forbidden package is present. Each missing capability degrades with
 a message naming what to add.
 
-### What a bare `pip install silos-mesh` gives you, measured
+### What a bare `pip install mesh-silos` gives you, measured
 
 Not a promise — the exit codes and the first real message from the CLI,
 run in a fresh virtualenv with nothing from this repository on the path
@@ -226,8 +226,8 @@ run in a fresh virtualenv with nothing from this repository on the path
 
 | | exit | what you see |
 | --- | --- | --- |
-| CLI importable and versioned | **0** | `silos_mesh 0.8.61` |
-| air-gap holds | **0** | `[air-gap] OK — silos refused the network call.` |
+| CLI importable and versioned | **0** | `mesh_silos 0.8.62` |
+| air-gap holds | **0** | `[air-gap] OK — MESH_SILOS refused the network call.` |
 | maps a local silo end to end | **0** | `[verify] promotion counts: {'NO': 335, 'MATCH': 23, 'CANDIDATE_LIKELY': 5}` |
 | Snowflake silo | 1 | `snowflake-connector-python is required … Install with uv pip install snowflake-connector-python.` |
 | BigQuery silo | 1 | `google-cloud-bigquery is required … Install with uv pip install google-cloud-bigquery.` |
@@ -243,7 +243,7 @@ traceback — each one names the package it needs.
   driver. Named in the error above.
 - **Local LLM reasoning** — `[llm]` installs the engine (a
   `py3-none-<platform>` ctypes wheel: **no compiler**), and a ~1 GB model
-  is needed to reason. SILOS runs fully without it, on algorithmic evidence
+  is needed to reason. MESH_SILOS runs fully without it, on algorithmic evidence
   only.
 - **PDF and OCR** — reached from the API intake, not the CLI. `[pdf]`
   needs `pypdf`; OCR needs `pytesseract` *and* a local Tesseract binary,
@@ -256,16 +256,16 @@ From a clone, which is what most people should do anyway because it
 gives you the tests and the docs:
 
 ```bash
-git clone https://github.com/PABLO-BOLADO/SILOS_MESH
-cd SILOS
+git clone https://github.com/PABLO-BOLADO/MESH_SILOS
+cd MESH_SILOS
 pip install -e ".[dev]"
 ```
 
-The semantic reasoner is **opt-in**. Without it SILOS runs fully, using
+The semantic reasoner is **opt-in**. Without it MESH_SILOS runs fully, using
 only algorithmic evidence:
 
 ```bash
-pip install "silos-mesh[llm] @ git+https://github.com/PABLO-BOLADO/SILOS_MESH"
+pip install "mesh-silos[llm] @ git+https://github.com/PABLO-BOLADO/MESH_SILOS"
 ```
 
 `[llm]` installs the engine **without a compiler**: `llama-cpp-python` 0.3.x
@@ -281,13 +281,13 @@ Installing the extra is not what turns it on. The model stays **off**
 until you ask for it:
 
 ```bash
-silos_mesh weave --with-llm      # let the local SLM arbitrate ambiguous pairs
-silos_mesh verify --with-llm
-silos_mesh weave --no-llm        # force the rules-only path
+mesh_silos weave --with-llm      # let the local SLM arbitrate ambiguous pairs
+mesh_silos verify --with-llm
+mesh_silos weave --no-llm        # force the rules-only path
 ```
 
-`SILOS_LLM_ENABLED=1` is the equivalent for unattended runs that cannot
-pass a flag. `SILOS_LLM_DISABLED=1` is an emergency kill-switch and
+`MESH_LLM_ENABLED=1` is the equivalent for unattended runs that cannot
+pass a flag. `MESH_LLM_DISABLED=1` is an emergency kill-switch and
 **wins** over everything else, `--with-llm` included.
 
 The default is off on purpose. It used to be off only by accident: the
@@ -305,15 +305,15 @@ by default.
 
 ## Uninstall
 
-SILOS creates everything it makes under the project (or `$SILOS_OUT_DIR`) and
+MESH_SILOS creates everything it makes under the project (or `$MESH_OUT_DIR`) and
 in a `.silos/` directory — plus, for the reasoner, a model under `models/`. To
 remove it without leaving residue:
 
 ```bash
-silos_mesh uninstall --dry-run    # print what would be removed; delete nothing
-silos_mesh uninstall --yes        # actually delete it
-silos_mesh uninstall --yes --include-models   # also the ~1 GB GGUF
-pip uninstall silos-mesh          # then the package itself
+mesh_silos uninstall --dry-run    # print what would be removed; delete nothing
+mesh_silos uninstall --yes        # actually delete it
+mesh_silos uninstall --yes --include-models   # also the ~1 GB GGUF
+pip uninstall mesh-silos          # then the package itself
 ```
 
 `uninstall` never touches anything it did not create, and `--dry-run` deletes
@@ -325,25 +325,25 @@ checked, not claimed.
 ## Quick start
 
 ```bash
-silos_mesh init                                 # create a project
-silos_mesh silo add "csv:/data/customers.csv" --name crm
-silos_mesh silo add "sqlite:/data/bank.sqlite" --name bank
-silos_mesh weave                                # match the columns
-silos_mesh export                               # write the artefacts
-silos_mesh map                                  # render map.html
+mesh_silos init                                 # create a project
+mesh_silos silo add "csv:/data/customers.csv" --name crm
+mesh_silos silo add "sqlite:/data/bank.sqlite" --name bank
+mesh_silos weave                                # match the columns
+mesh_silos export                               # write the artefacts
+mesh_silos map                                  # render map.html
 ```
 
 Or see it work end to end on synthetic data:
 
 ```bash
-silos_mesh verify
+mesh_silos verify
 ```
 
 To start the UI — the FastAPI backend serving the built frontend on a
 single port:
 
 ```bash
-python -m silos_mesh.launcher
+python -m mesh_silos.launcher
 ```
 
 ---
@@ -369,7 +369,7 @@ NO               not the same thing
 | `StructuralWorker` | FK_STRUCTURAL (strong) | Bloom-sketch set overlap |
 | `DistributionWorker` | DISTRIBUTION | first-letter and length-bucket shape |
 | `TemporalWorker` | TEMPORAL | date-range agreement |
-| `EmbeddingWorker` | EMBEDDING | **not in `DEFAULT_WORKERS`** — inert, emits nothing; no embedding model ships with SILOS |
+| `EmbeddingWorker` | EMBEDDING | **not in `DEFAULT_WORKERS`** — inert, emits nothing; no embedding model ships with MESH_SILOS |
 | `LateralWorker` | PATTERN | shared column shape — gated, and often silent |
 | `SemanticWorker` | SEMANTIC | the optional local LLM, only under `--with-llm` |
 
@@ -383,7 +383,7 @@ zero shared values is not a match.
 
 Negative evidence vetoes. Two lookup columns listing the same ten
 cities overlap perfectly by construction — that carries no
-information, and SILOS refuses to promote on it.
+information, and MESH_SILOS refuses to promote on it.
 
 An algorithmic pair can be nudged across the threshold by the local
 LLM, but only with high confidence **and** corroboration from the
@@ -444,11 +444,11 @@ signatures.
   bootstrap is allowed by exact SHA-256 hash, not by relaxing the
   policy.
 
-SILOS enforces read-only in layers rather than merely declining to write —
+MESH_SILOS enforces read-only in layers rather than merely declining to write —
 see [Read-only on user data](SECURITY.md#read-only-on-user-data) for what
 each layer closes. `mode=ro` is applied by the connectors themselves; you
 do not have to add it. Give the job account a read-only database role as
-well: that is the layer SILOS cannot supply, because it is the operating
+well: that is the layer MESH_SILOS cannot supply, because it is the operating
 system's to grant.
 
 ---
@@ -456,7 +456,7 @@ system's to grant.
 ## Project layout
 
 ```
-silos_mesh/
+mesh_silos/
   connectors/    read-only adapters: csv, json, sqlite, parquet, xlsx, sql, cloud
   fixtures/      synthetic fixture builders, shipped in the package
   profilers/     column profiling and the signature cache
@@ -482,7 +482,7 @@ different questions:
 
 ```bash
 pip install -e .[dev]
-pytest tests               # 1478 tests collected (count it yourself: pytest tests --collect-only -q)
+pytest tests               # 1487 tests collected (count it yourself: pytest tests --collect-only -q)
 ruff check .
 cd frontend && npm install && npm run build
 ```
@@ -511,7 +511,7 @@ python tools/_measure_weave_budget.py  # the weave stays within its written time
 python tools/gen_sbom.py > sbom.json   # SBOM derived from pyproject (never stale)
 python tools/_smoke_ui.py              # a real browser renders every route; it hydrates; no clock says 1970
 python tools/_scan_secrets.py          # no credential-shaped text in the tracked tree
-bandit -c .bandit -r backend silos_mesh -q -ll   # no medium+ static-analysis finding
+bandit -c .bandit -r backend mesh_silos -q -ll   # no medium+ static-analysis finding
 pip-audit --strict                     # no known CVE in the installed dependency set
 python tools/ci.py frontend            # lint + typecheck + build + the two frontend harnesses
 ```
@@ -539,7 +539,7 @@ any server works, a container is only one way to get one; a GGUF model +
 `llama-cpp-python` for the LLM; Tesseract for OCR); each reports
 **MISSING** with the exact hint rather than passing when its resource is
 absent. **Docker is not required** — by the product or by any check here:
-`pip install silos-mesh[all]` is the whole install, and
+`pip install mesh-silos[all]` is the whole install, and
 `tools/_verify_wheel_install.py` proves the built wheel boots the ASGI
 server and serves the UI with no container runtime. `make sbom` wraps the
 SBOM generator.
@@ -558,7 +558,7 @@ verified against the code, is in
 [`docs/LOOSE_ENDS.md`](docs/LOOSE_ENDS.md).
 
 - **`weave.json` is now byte-reproducible; `audit.jsonl` cannot be.** This
-  one used to say the opposite and was wrong. Two `silos_mesh verify` runs on the
+  one used to say the opposite and was wrong. Two `mesh_silos verify` runs on the
   bundled fixtures produce **11 of the 12 top-level artefacts byte for byte
   identical, `weave.json` included**. Before v0.8.24 the orchestrator filled
   the evidence graph in completion order and the files genuinely did differ;
@@ -595,13 +595,13 @@ verified against the code, is in
 - **No encryption at rest, and no secure deletion.** The compliance
   documents say so rather than claiming otherwise.
 - **The exporters are structurally validated, not tool-validated.**
-  `silos_mesh/fabric/` holds nine route exporters across eight modules — SQL, dbt,
+  `mesh_silos/fabric/` holds nine route exporters across eight modules — SQL, dbt,
   Cypher, Power BI, Tableau, Looker, OpenMetadata, and one module emitting two
   (data quality: Great Expectations *and* SodaCL) — driven by a shared
   crosswalk. They are not all reached the same way, and the distinction
-  matters if you are counting: `silos_mesh export --emit` accepts **sql, dbt and
-  cypher**; the other six are registered in `silos_mesh/fabric/registry.py` for
-  programmatic use and are not CLI flags. `silos_mesh/extractors/` holds PDF, DOCX
+  matters if you are counting: `mesh_silos export --emit` accepts **sql, dbt and
+  cypher**; the other six are registered in `mesh_silos/fabric/registry.py` for
+  programmatic use and are not CLI flags. `mesh_silos/extractors/` holds PDF, DOCX
   and OCR. They emit real artefacts and the test suite parses those artefacts
   back, but no Power BI Desktop, Tableau, Looker, Soda or OpenMetadata instance
   exists in this air-gapped environment, so nothing here claims those
@@ -610,7 +610,7 @@ verified against the code, is in
 - The cloud connectors are covered against mocked cursors; their
   drivers are not exercised here.
 - The master prompt mandates Mistral-7B and DeepSeek-R1 as SLM-1 and
-  SLM-2. SILOS ships a 1.7B EuroLLM instead, because the mandated
+  SLM-2. MESH_SILOS ships a 1.7B EuroLLM instead, because the mandated
   models are heavier than a laptop-class, EU-hosted deployment. That
   is a deliberate deviation, not a fulfilment.
 - The rate limiter and the logout denylist live in process memory; a

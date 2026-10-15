@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# silos — Release signer (GPG, Sprint 2).
+# MESH_SILOS — Release signer (GPG, Sprint 2).
 #
-# Sprint 1 ships the SHA-256 chain via silos verify. The actual
+# Sprint 1 ships the SHA-256 chain via mesh_silos verify. The actual
 # GPG signature is wired in Sprint 2 when the audit-log Ed25519
 # signer lands.
 

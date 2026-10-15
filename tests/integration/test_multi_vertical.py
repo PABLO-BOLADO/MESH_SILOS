@@ -21,16 +21,16 @@ import tempfile
 import unittest
 from pathlib import Path
 
-os.environ.setdefault("SILOS_ALLOW_NETWORK", "1")
-os.environ.setdefault("SILOS_API_SECRET", "dev-secret")
+os.environ.setdefault("MESH_ALLOW_NETWORK", "1")
+os.environ.setdefault("MESH_API_SECRET", "dev-secret")
 
-import silos_mesh.connectors  # noqa: F401
-import silos_mesh.connectors.csv_connector  # noqa: F401
-import silos_mesh.connectors.json_connector  # noqa: F401
-import silos_mesh.connectors.parquet_connector  # noqa: F401
-import silos_mesh.connectors.sqlite_connector  # noqa: F401
+import mesh_silos.connectors  # noqa: F401
+import mesh_silos.connectors.csv_connector  # noqa: F401
+import mesh_silos.connectors.json_connector  # noqa: F401
+import mesh_silos.connectors.parquet_connector  # noqa: F401
+import mesh_silos.connectors.sqlite_connector  # noqa: F401
 
-from silos_mesh.matching import weave
+from mesh_silos.matching import weave
 
 
 def _sha(p: Path) -> str:
@@ -41,14 +41,14 @@ class TestMultiVerticalFixture(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
-        cls.tmp = Path(tempfile.mkdtemp(prefix="silos_mv_"))
+        cls.tmp = Path(tempfile.mkdtemp(prefix="mesh_silos_mv_"))
         from tests.fixtures.multi_vertical.build_fixture import build
         build(cls.tmp)
         cls.sha_before = {f.name: _sha(f) for f in sorted(cls.tmp.iterdir())}
 
     def test_fixture_is_deterministic(self):
         """Re-running the builder yields byte-identical artefacts."""
-        tmp2 = Path(tempfile.mkdtemp(prefix="silos_mv_check_"))
+        tmp2 = Path(tempfile.mkdtemp(prefix="mesh_silos_mv_check_"))
         from tests.fixtures.multi_vertical.build_fixture import build
         build(tmp2)
         for name, sha in self.sha_before.items():
@@ -145,7 +145,7 @@ class TestMultiVerticalFixture(unittest.TestCase):
         asegurados ↔ salud_publica), proving the orchestrator
         resolves the format-different NIFs.
         """
-        from silos_mesh.connectors import open_silo
+        from mesh_silos.connectors import open_silo
         silos = [
             open_silo(f"sqlite:{self.tmp / 'banco_es.sqlite'}",      name="banco_es"),
             open_silo(f"sqlite:{self.tmp / 'banco_pt.sqlite'}",      name="banco_pt"),

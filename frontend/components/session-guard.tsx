@@ -3,7 +3,7 @@
 /**
  * Client-side session guard, and the owner of the authenticated app chrome.
  *
- * WHY CLIENT-SIDE AND NOT `middleware.ts`: SILOS is built with
+ * WHY CLIENT-SIDE AND NOT `middleware.ts`: MESH_SILOS is built with
  * `output: "export"` and the resulting `out/` directory is mounted by Starlette
  * (`silos/launcher.py::_mount_static`). There is no Next.js server process in
  * production, so middleware would never run — it would be dead code that only
@@ -11,7 +11,7 @@
  * The honest consequence, stated plainly: this protects the *UI*, not the
  * data. The enforcement point is and remains `get_principal` in
  * `backend/app.py`, which rejects every request without a valid token. All this
- * guard does is stop SILOS from showing a signed-out operator a dashboard full
+ * guard does is stop MESH_SILOS from showing a signed-out operator a dashboard full
  * of fixtures, and stop it rendering one frame before it navigates away.
  *
  * Two things it deliberately does not do:

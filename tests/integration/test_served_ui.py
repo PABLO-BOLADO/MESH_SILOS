@@ -1,9 +1,9 @@
 """The container/server entry point must serve the UI, not just the API.
 
 ``uvicorn backend.app:app`` mounts no interface: the frontend is mounted by
-:mod:`silos_mesh.launcher`, a *desktop* entry point (localhost, free port,
+:mod:`mesh_silos.launcher`, a *desktop* entry point (localhost, free port,
 opens a browser). A container needs a fixed host/port and the UI at ``/``.
-``silos_mesh/serve.py`` is that middle: it mounts the staged export and
+``mesh_silos/serve.py`` is that middle: it mounts the staged export and
 exposes the same app.
 
 This pins the property that regressed silently in the Docker image — the
@@ -12,7 +12,7 @@ because the ``CMD`` pointed at ``backend.app:app``. The check that matters
 is not "is the UI staged" (that was already tested) but "does the server
 the container runs actually serve it".
 
-**Run in a subprocess, deliberately.** Importing ``silos_mesh.serve``
+**Run in a subprocess, deliberately.** Importing ``mesh_silos.serve``
 mounts the UI onto the shared ``backend.app.app`` singleton — which is
 exactly right for an ASGI entry point and exactly wrong to do inside the
 test process, where it makes an unknown path serve ``index.html`` and
@@ -31,16 +31,16 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 
-#: Import silos_mesh.serve in a clean process and probe the app it exposes.
+#: Import mesh_silos.serve in a clean process and probe the app it exposes.
 _PROBE = r"""
 import json, os, tempfile
-os.environ.setdefault("SILOS_ALLOW_NETWORK", "1")
-os.environ.setdefault("SILOS_API_SECRET", "serve-ui-probe")
-os.environ["SILOS_AUTH_DB"] = tempfile.mktemp(prefix="silos-serve-") + "/auth.sqlite"
+os.environ.setdefault("MESH_ALLOW_NETWORK", "1")
+os.environ.setdefault("MESH_API_SECRET", "serve-ui-probe")
+os.environ["MESH_AUTH_DB"] = tempfile.mktemp(prefix="mesh_silos-serve-") + "/auth.sqlite"
 from fastapi.testclient import TestClient
 from starlette.routing import Mount
-import silos_mesh.serve as serve
-from silos_mesh.launcher import _resolve_static_dir
+import mesh_silos.serve as serve
+from mesh_silos.launcher import _resolve_static_dir
 
 static = _resolve_static_dir()
 mounted = [r for r in serve.app.router.routes
@@ -62,7 +62,7 @@ class TestServeMountsUi(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
-        staged = REPO / "silos_mesh" / "frontend" / "out" / "index.html"
+        staged = REPO / "mesh_silos" / "frontend" / "out" / "index.html"
         if not staged.is_file():
             raise unittest.SkipTest(
                 "no staged UI export (gitignored); run `python scripts/build_ui.py` "

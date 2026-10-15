@@ -1,4 +1,4 @@
-# Coverage configuration for SILOS.
+# Coverage configuration for MESH_SILOS.
 #
 # Source: only the parts of the project we own and ship.
 [run]

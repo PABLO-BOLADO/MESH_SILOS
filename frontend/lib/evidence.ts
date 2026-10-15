@@ -1,13 +1,13 @@
 /**
  * Why a pair got its verdict — the product's central claim, made visible.
  *
- * SILOS promotes a pair only when the evidence justifies it, and stores the
+ * MESH_SILOS promotes a pair only when the evidence justifies it, and stores the
  * evidence. The interface used to show one number (`best_score`) in a column
  * headed "Score", which is unreadable on its own and, worse, misleading:
  * measured on the synthetic bank, `NO` pairs reach 1.340 and `MATCH` pairs sit
  * as low as 1.000, so the score does **not** separate the classes. The
  * evidence *types* do, and the rules below mirror
- * `silos_mesh/core.py::CandidatePair.promotion` exactly.
+ * `mesh_silos/core.py::CandidatePair.promotion` exactly.
  *
  *   EXCLUSION present                  -> EXCLUDED   (payroll; beats everything)
  *   SPECIAL present                    -> REDUCED    (GDPR Art. 9)
@@ -21,7 +21,7 @@
  * matched, with the disagreement kept in the evidence for the auditor. That
  * asymmetry is deliberate and is reproduced here rather than smoothed over.
  *
- * The groupings come from `silos_mesh/core.py` — `STRONG_EVIDENCE`,
+ * The groupings come from `mesh_silos/core.py` — `STRONG_EVIDENCE`,
  * `MEDIUM_EVIDENCE`, `NEGATIVE_EVIDENCE` — and are duplicated here because the
  * API sends type strings, not the classification. If they ever diverge, the
  * tests in `frontend/scripts/verify-evidence.mjs` are what notice.
@@ -29,7 +29,7 @@
 
 import type { CandidatePair, EvidenceRecord, EvidenceType, Promotion } from "./types";
 
-/** Promotes a pair on its own. `silos_mesh/core.py::STRONG_EVIDENCE`. */
+/** Promotes a pair on its own. `mesh_silos/core.py::STRONG_EVIDENCE`. */
 export const STRONG_EVIDENCE: ReadonlySet<EvidenceType> = new Set<EvidenceType>([
     "IDENTIFIER",
     "FK_STRUCTURAL",

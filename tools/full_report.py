@@ -1,4 +1,4 @@
-"""One command that runs every SILOS bench and prints one honest table.
+"""One command that runs every MESH_SILOS bench and prints one honest table.
 
 This is the "is the program actually working?" report. It runs, in
 order:
@@ -100,7 +100,7 @@ def stage_llm() -> dict:
     """Does the semantic worker work, and if not, exactly why not."""
     code = (
         "import json,sys;sys.path.insert(0,'.');"
-        "from silos_mesh.slm.reasoner import SemanticReasoner;"
+        "from mesh_silos.slm.reasoner import SemanticReasoner;"
         "r=SemanticReasoner();print(json.dumps(r.diagnostics()));"
         "print(r.diagnostics_report())"
     )
@@ -155,7 +155,7 @@ def main(argv: list[str] | None = None) -> int:
 
     os.environ["PYTHONIOENCODING"] = "utf-8"
 
-    print("SILOS full report")
+    print("MESH_SILOS full report")
     print("=" * 72)
     stages = [
         stage_smoke(REPO / "out"),

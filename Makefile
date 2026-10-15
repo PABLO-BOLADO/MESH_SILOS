@@ -1,10 +1,10 @@
-# silos Makefile
+# MESH_SILOS Makefile
 #
 # Canonical release check: ``make verify`` runs three targets:
 #   1. ``make test``     - the full test suite (hands off to pytest when
 #                          present; see scripts/run_tests.py)
 #   2. ``make air-gap``  - the orchestrator refuses outbound sockets
-#   3. ``make demo``     - ``silos verify`` end to end, which pulls in
+#   3. ``make demo``     - ``mesh_silos verify`` end to end, which pulls in
 #                          ``make fixtures`` first
 #
 # This list used to be four items and named a "SHA-256 chain-of-custody
@@ -36,12 +36,12 @@ VENV ?= .venv
 
 .PHONY: help
 help:
-	@echo "silos Makefile"
+	@echo "mesh_silos Makefile"
 	@echo ""
 	@echo "Targets:"
 	@echo "  verify   - run the canonical release check (test + air-gap + demo)"
 	@echo "  test     - run the stdlib test suite (with coverage if available)"
-	@echo "  demo     - run 'silos verify' end-to-end into \$$OUT"
+	@echo "  demo     - run 'mesh_silos verify' end-to-end into \$$OUT"
 	@echo "  fixtures - build / rebuild the synthetic bank fixture under \$$OUT/fixtures"
 	@echo "  frontend - install + build the Next.js frontend"
 	@echo "  sbom     - regenerate the CycloneDX SBOM (CycloneDX-lite)"
@@ -66,7 +66,7 @@ fixtures:
 
 .PHONY: demo
 demo: fixtures
-	@$(PY) -m silos_mesh verify --out-dir $(OUT)
+	@$(PY) -m mesh_silos verify --out-dir $(OUT)
 
 .PHONY: test
 test:
@@ -86,7 +86,7 @@ test:
 .PHONY: coverage
 coverage:
 	@$(PY) -m pip install coverage
-	@$(PY) -m coverage run --source=silos_mesh,backend -m pytest tests -q
+	@$(PY) -m coverage run --source=mesh_silos,backend -m pytest tests -q
 	@$(PY) -m coverage report --fail-under=85
 
 .PHONY: frontend
@@ -100,7 +100,7 @@ verify: test air-gap demo
 
 .PHONY: air-gap
 air-gap:
-	@$(PY) -m silos_mesh check-air-gap
+	@$(PY) -m mesh_silos check-air-gap
 
 .PHONY: sbom
 sbom:

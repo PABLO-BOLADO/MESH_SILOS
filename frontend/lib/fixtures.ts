@@ -11,7 +11,7 @@ import type {
 
 const now = () => new Date().toISOString();
 
-export const DEMO_SILOS: SiloSummary[] = [
+export const DEMO_MESH_SILOS: SiloSummary[] = [
   {
     name: "customers_es",
     uri: "file://fixtures/customers_es.sqlite",
@@ -133,7 +133,7 @@ export const DEMO_AUDIT: AuditEntry[] = [
 export const DEMO_JOBS: JobSummary[] = [
   { id: "job-007", status: "succeeded", started_at: "2026-09-16T10:32:01Z", finished_at: "2026-09-16T10:32:08Z", promotion_counts: { MATCH: 23, CANDIDATE_LIKELY: 4, NO: 2, EXCLUDED: 0, REDUCED: 0 }, pair_count: 29 },
   { id: "job-006", status: "succeeded", started_at: "2026-09-15T18:14:55Z", finished_at: "2026-09-15T18:15:02Z", promotion_counts: { MATCH: 23, CANDIDATE_LIKELY: 4, NO: 2, EXCLUDED: 0, REDUCED: 0 }, pair_count: 29 },
-  { id: "job-005", status: "failed", started_at: "2026-09-15T11:01:33Z", finished_at: "2026-09-15T11:01:34Z", error_code: "SILOS_E021", error_message: "Connector parquet timed out after 30s." },
+  { id: "job-005", status: "failed", started_at: "2026-09-15T11:01:33Z", finished_at: "2026-09-15T11:01:34Z", error_code: "MESH_E021", error_message: "Connector parquet timed out after 30s." },
   { id: "job-004", status: "succeeded", started_at: "2026-09-14T22:50:14Z", finished_at: "2026-09-14T22:50:20Z", promotion_counts: { MATCH: 23, CANDIDATE_LIKELY: 4, NO: 2, EXCLUDED: 0, REDUCED: 0 }, pair_count: 29 },
   { id: "job-003", status: "succeeded", started_at: "2026-09-13T09:14:00Z", finished_at: "2026-09-13T09:14:06Z", promotion_counts: { MATCH: 23, CANDIDATE_LIKELY: 4, NO: 2, EXCLUDED: 0, REDUCED: 0 }, pair_count: 29 },
 ];
@@ -144,9 +144,9 @@ export const DEMO_PROMOTION_COUNTS: PromotionCounts = {
 
 export const DEMO_OVERVIEW: ProjectOverview = {
   name: "synthetic-bank-demo",
-  silos: DEMO_SILOS,
-  total_columns: DEMO_SILOS.reduce((acc, s) => acc + s.assets.reduce((a2, x) => a2 + x.columns.length, 0), 0),
-  total_rows: DEMO_SILOS.reduce((acc, s) => acc + s.assets.reduce((a2, x) => a2 + Math.max(x.row_count, 0), 0), 0),
+  silos: DEMO_MESH_SILOS,
+  total_columns: DEMO_MESH_SILOS.reduce((acc, s) => acc + s.assets.reduce((a2, x) => a2 + x.columns.length, 0), 0),
+  total_rows: DEMO_MESH_SILOS.reduce((acc, s) => acc + s.assets.reduce((a2, x) => a2 + Math.max(x.row_count, 0), 0), 0),
   last_run_at: "2026-09-16T10:32:08Z",
   promotion_counts: DEMO_PROMOTION_COUNTS,
   compliance: {

@@ -1,7 +1,7 @@
 # Verification plan — everything that must be true before this is public
 
 > **Qué es.** La lista completa de lo que **aún no está verificado** en
-> SILOS MESH, con el comando exacto que lo cierra y el criterio de
+> MESH_SILOS MESH, con el comando exacto que lo cierra y el criterio de
 > aceptación. Cada casilla se marca solo con la salida real pegada al
 > lado. Un residual sin cerrar se queda aquí con su motivo y con "qué
 > haría falta"; nunca se tacha por optimismo.
@@ -31,7 +31,7 @@ Northwind) + 5 datasets reales E2E, extras base/pdf/ocr/dev, SBOM, tag.
 | `pg_ctl` local | no | Postgres se levantó en Docker para §1 |
 
 > **Docker se desacopla del proyecto (v0.8.51).** El producto **no**
-> requiere Docker en ninguna ruta: `pip install silos-mesh[all]` es la
+> requiere Docker en ninguna ruta: `pip install mesh-silos[all]` es la
 > entrega documentada, y `pyproject.toml`, `Makefile` y `tools/ci.py` no
 > contienen una sola referencia; ningún test lo invoca. `Dockerfile`,
 > `docker-compose.yml` y `frontend/Dockerfile` quedan como **conveniencia
@@ -45,7 +45,7 @@ Northwind) + 5 datasets reales E2E, extras base/pdf/ocr/dev, SBOM, tag.
 > forma agresiva (Storage Sense / agente de endpoint): un keyring temporal
 > y el venv de verificación desaparecieron *a mitad de ejecución*. Las
 > herramientas que construyen en `%TEMP%` aceptan ya un directorio fijo —
-> `SILOS_VERIFY_WORKDIR` en `tools/_verify_wheel_install.py` — y la prueba
+> `MESH_VERIFY_WORKDIR` en `tools/_verify_wheel_install.py` — y la prueba
 > GPG se hizo en un solo comando atómico para que nada pudiera
 > desaparecer entre pasos.
 
@@ -122,7 +122,7 @@ Hoy OCR **degrada** sin el binario. Nunca se ha ejecutado de verdad.
 
 - [x] Tesseract en contenedor (o `winget install tesseract`), + `pytesseract`.
       **CERRADO:** Tesseract 5.4.0 (winget) + `pytesseract` 0.3.13.
-- [x] Extraer texto de una imagen real con `silos_mesh.extractors.ocr`.
+- [x] Extraer texto de una imagen real con `mesh_silos.extractors.ocr`.
       **CERRADO:** el bitmap se lee (`Invoice total one hundred and twenty
       euros`).
 - [x] Verificar que el texto pasa por `redact()`.
@@ -147,19 +147,19 @@ ejecutado una inferencia.**
       `llama-cpp-python` CPU wheels existen en su índice). **CERRADO:**
       instalada la wheel CPU `0.3.36`.
 - [x] Descargar un GGUF pequeño real (EuroLLM-1.7B o Qwen2.5-0.5B).
-      **CERRADO:** `SILOS_EuroLLM-1.7B-Instruct.Q4_K_M.gguf` (996 MB).
+      **CERRADO:** `MESH_EuroLLM-1.7B-Instruct.Q4_K_M.gguf` (996 MB).
 - [x] Correr el reasoner sobre un par real: veredicto `MATCH` 0.95, y la
       inferencia queda **auditada** (registro firmado con `input_sha256`,
       ruta del modelo real, confianza, `impact`).
 - [x] Determinismo del tie-breaker (temp 0: mismo par → mismo veredicto) y
-      el kill-switch `SILOS_LLM_DISABLED=1`.
-- [x] E2E `silos verify --with-llm`: **256 registros SEMANTIC**, 43 MATCH
+      el kill-switch `MESH_LLM_DISABLED=1`.
+- [x] E2E `mesh_silos verify --with-llm`: **256 registros SEMANTIC**, 43 MATCH
       (frente a 23 en modo reglas), 246 s. Todo en
       `tools/_verify_llm_inference.py` (salida 0).
 - [ ] Si el toolchain no está disponible: residual (no aplica — funcionó).
 
 **Aceptación.** Una inferencia real produce un veredicto y una entrada de
-log firmada; `silos weave --with-llm` cambia el resultado de forma
+log firmada; `mesh_silos weave --with-llm` cambia el resultado de forma
 reproducible; sin el modelo, el weave es idéntico al modo reglas.
 
 ## 6. Contenedor, CI y publicación
@@ -169,7 +169,7 @@ reproducible; sin el modelo, el weave es idéntico al modo reglas.
       `tools/_verify_wheel_install.py` construye wheel + sdist, los instala
       en un venv aislado (sin el árbol, sin `PYTHONPATH`), compara la carga
       UI del wheel byte a byte con el export stageado, y **arranca el
-      servidor ASGI del wheel** (`uvicorn silos_mesh.serve:app`):
+      servidor ASGI del wheel** (`uvicorn mesh_silos.serve:app`):
       `/healthz` → 200 `ok`, `/version` → 200 con la versión declarada y
       `outbound_network_blocked: true`, y **`/` → 200 con la UI (HTML, no
       404)**. Ningún camino del producto necesita Docker.
@@ -178,7 +178,7 @@ reproducible; sin el modelo, el weave es idéntico al modo reglas.
       dentro verde) y arrancada; requirió **dos arreglos reales** (a) el guard
       `build_ui.py --check` corría *antes* del `pip install` y moría con
       `ModuleNotFoundError: fastapi`; (b) el `CMD` apuntaba a
-      `backend.app:app`, que sirve **solo la API**. Nuevo `silos_mesh/serve.py`
+      `backend.app:app`, que sirve **solo la API**. Nuevo `mesh_silos/serve.py`
       monta la UI y expone el mismo app; `CMD`, `docker-compose.yml` y el
       verificador clean-room apuntan ahí. Se mantiene como conveniencia
       opcional, no como requisito.
@@ -192,7 +192,7 @@ reproducible; sin el modelo, el weave es idéntico al modo reglas.
       (`%LOCALAPPDATA%\silos-fe-verify`, porque el sync bloquea
       `node_modules`), exit 0, 12 rutas prerenderizadas → **112 ficheros**;
       copiados a `frontend/out` y `scripts/build_ui.py --stage-only`
-      (112 ficheros, 2725.4 KB → `silos_mesh/frontend/out`), que regenera
+      (112 ficheros, 2725.4 KB → `mesh_silos/frontend/out`), que regenera
       `backend/csp_hashes.json`; `tools/_verify_csp.py` → **verde en las 10
       rutas**, `unsafe-inline` ausente. La puerta del wheel
       (`tools/_verify_wheel_install.py`) vuelve a pasar con la UI fresca,
@@ -200,9 +200,9 @@ reproducible; sin el modelo, el weave es idéntico al modo reglas.
 - [ ] **TestPyPI**: residual (credenciales del operador). Comando exacto:
       `python -m build && python -m twine upload --repository testpypi dist/*`,
       luego, en un venv limpio,
-      `pip install --index-url https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple/ silos-mesh`.
+      `pip install --index-url https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple/ mesh-silos`.
 - [x] **Firma GPG**: `tools/sign_release.py` probado end-to-end sobre
-      artefactos reales de `silos_mesh verify`, con una clave desechable en
+      artefactos reales de `mesh_silos verify`, con una clave desechable en
       un keyring temporal (nunca la del operador). **CERRADO 2026-10-11:**
       el manifiesto se escribe y firma en modo detached; `gpg --verify` →
       **Good signature** (exit 0); cada hash del manifiesto re-compone al
@@ -251,7 +251,7 @@ CSP verde; lo demás, residual escrito con el comando que lo cierra.
       sub-cuadrática). Techo: **400 ms/1k filas** (peor medido 133.8) y
       **4.000 KB/1k filas** (peor medido 312). **CERRADO 2026-10-11.**
 - [x] **Reproducibilidad**: re-verificada tras ocho releases de cambios —
-      dos `silos_mesh verify` con `PYTHONHASHSEED` distinto dan **11/12
+      dos `mesh_silos verify` con `PYTHONHASHSEED` distinto dan **11/12
       artefactos byte-idénticos**; solo `audit.jsonl` difiere (timestamps y
       firmas de cadena, por diseño). **CERRADO 2026-10-11.**
 

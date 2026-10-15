@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Data-source provider — makes SILOS' silent demo fallback honest.
+ * Data-source provider — makes MESH_SILOS' silent demo fallback honest.
  *
  * `lib/api.ts` deliberately swallows transport errors and hands back hard-coded
  * fixtures (`tryFetch(path, FALLBACK)`). That keeps the UI renderable, but it
@@ -40,7 +40,7 @@ export type DataSourceStatus =
 
 export interface DataSourceSnapshot {
   status: DataSourceStatus;
-  /** Base URL SILOS talks to, resolved the same way `lib/api.ts` does. */
+  /** Base URL MESH_SILOS talks to, resolved the same way `lib/api.ts` does. */
   baseUrl: string;
   checkedAt: number | null;
   latencyMs: number | null;
@@ -56,7 +56,7 @@ export interface DataSourceContextValue extends DataSourceSnapshot {
 }
 
 const BASE_URL =
-  (typeof process !== "undefined" && process.env.NEXT_PUBLIC_SILOS_API_URL) ||
+  (typeof process !== "undefined" && process.env.NEXT_PUBLIC_MESH_API_URL) ||
   "/api";
 
 const PROBE_TIMEOUT_MS = 6000;
@@ -136,7 +136,7 @@ export async function probe(baseUrl: string): Promise<ProbeResult> {
     if (!isOverviewShaped(body)) {
       return {
         status: "demo",
-        detail: `${baseUrl}/overview returned a payload that does not match the SILOS overview contract`,
+        detail: `${baseUrl}/overview returned a payload that does not match the MESH_SILOS overview contract`,
         latencyMs,
       };
     }

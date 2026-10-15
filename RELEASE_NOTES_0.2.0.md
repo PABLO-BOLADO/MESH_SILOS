@@ -1,9 +1,9 @@
-# SILOS 0.2.0 — security, UX, multi-vertical fixture, European LLM
+# MESH_SILOS 0.2.0 — security, UX, multi-vertical fixture, European LLM
 
 > **EUPL-1.2** · `pip install silos` · zero outbound network calls
 > · 213 tests · 89% coverage · all sprints 0.1.x shipped.
 
-Sprint 0.2 takes SILOS from "0.1.0 works" to "0.2.0 is ready for a
+Sprint 0.2 takes MESH_SILOS from "0.1.0 works" to "0.2.0 is ready for a
 real evaluation on three verticals". Five sprints of work, no
 shortcuts, all four hard-compliance guarantees from the master
 prompt §2 preserved.
@@ -12,7 +12,7 @@ prompt §2 preserved.
 
 ### Security (Sprint 0.1.1)
 - **Real auth** — `/auth/token` requires username + password.
-  Argon2id-hashed multi-user store (SQLite at `$SILOS_AUTH_DB`),
+  Argon2id-hashed multi-user store (SQLite at `$MESH_AUTH_DB`),
   HMAC-SHA256 JWT-shaped tokens with `iat`/`nbf`/`exp`/`aud`/`iss`
   /`jti`, bootstrap admin from env vars.
 - **Security headers** middleware — CSP, HSTS, `X-Content-Type-
@@ -21,8 +21,8 @@ prompt §2 preserved.
 - **Rate limiting** on `/auth/token` (5 / minute / IP, configurable
   via env, disabled in tests).
 - **URI validator** with scheme allowlist + path-traversal block.
-  `$SILOS_DATA_ROOT` is the boundary; paths that escape it return
-  `SILOS_E001`.
+  `$MESH_DATA_ROOT` is the boundary; paths that escape it return
+  `MESH_E001`.
 - **CORS hardening** — refuses the credentials + wildcard
   combination that bites most prod deployments.
 - **Realistic compliance scores** — `_compliance_payload` derives
@@ -73,14 +73,14 @@ prompt §2 preserved.
   fixture is deterministic across runs.
 
 ### Semantic reasoner layer (Sprint 0.3) — European LLM
-- **`silos_mesh/slm/reasoner.py`** — HTTP client to a local llama.cpp
+- **`mesh_silos/slm/reasoner.py`** — HTTP client to a local llama.cpp
   server (`/v1/chat/completions`). Strict, deterministic output
   parser for `VERDICT` / `CONFIDENCE` / `RATIONALE` in Spanish.
 - **`SemanticWorker`** — orchestrates the reasoner for
   `CANDIDATE_LIKELY` pairs; emits `SEMANTIC` evidence records with
   the model's confidence as the score.
 - **`DisabledReasoner`** — no-op fallback when
-  `SILOS_LLM_DISABLED=1` (default during tests).
+  `MESH_LLM_DISABLED=1` (default during tests).
 - **Graceful degradation** — never blocks the pipeline on LLM
   availability; logs once on first unavailability, then falls back
   to algorithmic promotion.
@@ -90,12 +90,12 @@ prompt §2 preserved.
   (EuroHPC, Apache-2.0).
 
 ### QLoRA training pipeline (Sprint 0.4) — slim European LLM
-- **`silos_mesh train dataset`** — turn a weave.json into a balanced
+- **`mesh_silos train dataset`** — turn a weave.json into a balanced
   SFT dataset (chat-format examples, round-robin oversampling).
-- **`silos_mesh train qlora`** — QLoRA fine-tune loop with lazy
+- **`mesh_silos train qlora`** — QLoRA fine-tune loop with lazy
   imports of torch/transformers/peft/bitsandbytes/trl. r=64,
   alpha=128, 4-bit NF4 with double quant + bf16 compute.
-- **`silos_mesh train merge`** — fold the LoRA adapter into the base,
+- **`mesh_silos train merge`** — fold the LoRA adapter into the base,
   then quantise to GGUF Q4_K_M via llama.cpp. Auto-detects
   llama.cpp in common locations; falls back gracefully when
   the binaries aren't on PATH.
@@ -109,7 +109,7 @@ prompt §2 preserved.
   precision / recall / F1 on MATCH, plus a per-class confusion
   matrix and elapsed seconds.
 - **End-to-end test** (`test_e2e_release.py`) — verifies the
-  full release flow: `silos_mesh train dataset --help` works, the
+  full release flow: `mesh_silos train dataset --help` works, the
   fixture → verify → SFT dataset pipeline produces all three
   verdict classes, the compliance bundle is complete,
   `tools/bench_slm.py` runs end-to-end.
@@ -118,8 +118,8 @@ prompt §2 preserved.
 
 | Requirement | How we guarantee it |
 |-------------|---------------------|
-| No outbound network | `socket.create_connection` patched by default; `silos_mesh check-air-gap` proves it; llama.cpp only listens on 127.0.0.1. |
-| No writes back to user data | Every connector inherits `ReadOnlyError`; URI validator blocks traversal outside `$SILOS_DATA_ROOT`. |
+| No outbound network | `socket.create_connection` patched by default; `mesh_silos check-air-gap` proves it; llama.cpp only listens on 127.0.0.1. |
+| No writes back to user data | Every connector inherits `ReadOnlyError`; URI validator blocks traversal outside `$MESH_DATA_ROOT`. |
 | Payroll refusal | `EXCLUDED_PATTERNS` hard-excludes matches; orchestrator's promotion rule gives `EXCLUSION` the highest precedence. |
 | GDPR Art. 9 reduction | `SPECIAL_PATTERNS` reduces to `REDUCED`, never promotes to `MATCH`. |
 | EU AI Act Annex IV transparency | `write_eu_ai_act_annex_iv` writes §1-8 markdown + JSON. |
@@ -133,11 +133,11 @@ prompt §2 preserved.
 ```
 213 tests in 30.1 s — OK
 Coverage: 89% (gate >= 85%)
-silos_mesh verify (multi-vertical fixture)
+mesh_silos verify (multi-vertical fixture)
   promotion counts: {'MATCH': 21, 'CANDIDATE_LIKELY': 1158, 'NO': 1306, 'REDUCED': 2}
   → 11 artefacts + sha256 + compliance bundle
-silos_mesh check-air-gap
-  → [air-gap] OK — silos refused the network call.
+mesh_silos check-air-gap
+  → [air-gap] OK — MESH_SILOS refused the network call.
 tools/bench_slm.py --fixture out/fixtures_mv
   algorithmic baseline: P=0.714 R=0.405 F1=0.517 (4.4 s)
 ```
@@ -148,14 +148,14 @@ tools/bench_slm.py --fixture out/fixtures_mv
 `id_crosswalk.{csv,parquet}`, etc.) and the 0.1.0 CLI surface
 (`init`, `silo`, `weave`, `verify`, …). New in 0.2.0:
 
-- `silos_mesh train dataset|qlora|merge` — new top-level subcommand.
+- `mesh_silos train dataset|qlora|merge` — new top-level subcommand.
 - `POST /auth/token` now requires username + password; the old
   `{"sub": "x", "role": "steward"}` body is gone. Operators must
-  seed a bootstrap user via `SILOS_BOOTSTRAP_USER` /
-  `SILOS_BOOTSTRAP_PASSWORD`.
-- New env vars: `SILOS_AUTH_DB`, `SILOS_DATA_ROOT`,
-  `SILOS_LLM_URL`, `SILOS_LLM_MODEL`, `SILOS_LLM_DISABLED`,
-  `SILOS_AUTH_RATELIMIT_DISABLE`.
+  seed a bootstrap user via `MESH_BOOTSTRAP_USER` /
+  `MESH_BOOTSTRAP_PASSWORD`.
+- New env vars: `MESH_AUTH_DB`, `MESH_DATA_ROOT`,
+  `MESH_LLM_URL`, `MESH_LLM_MODEL`, `MESH_LLM_DISABLED`,
+  `MESH_AUTH_RATELIMIT_DISABLE`.
 - Compliance numbers are derived from real artefacts; if you
   were hard-coding them in dashboards, remove those overrides.
 
@@ -165,7 +165,7 @@ tools/bench_slm.py --fixture out/fixtures_mv
   on a GPU host; the smoke test on this machine only covers the
   dataset builder (the GPU stack isn't installed). When the
   adapter is trained, the orchestrator's `SemanticWorker` will
-  consume it via `SILOS_LLM_URL`.
+  consume it via `MESH_LLM_URL`.
 - **Lateral worker** is still a stub — `needs_lateral_upgrade`
   flag is wired but the actual pattern-miner is Sprint 0.3 work.
 - **Knowledge distillation** of the 7B teacher into the 1B

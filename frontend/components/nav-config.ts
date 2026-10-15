@@ -1,8 +1,8 @@
 /**
- * Two-layer navigation model — the single source of truth for the SILOS
+ * Two-layer navigation model — the single source of truth for the MESH_SILOS
  * information architecture.
  *
- * SILOS has two genuinely different audiences:
+ * MESH_SILOS has two genuinely different audiences:
  *
  *   Layer 1 — OPERATIONS ("where is my data and what got matched?")
  *     Data steward / analyst. Short flow, orientation by action, airy.

@@ -39,13 +39,13 @@ class TestConnectorRegistration:
         """A fresh interpreter must see a populated registry.
 
         This is the exact regression: the API process imported only
-        ``silos_mesh.connectors`` and got an empty registry, so no silo could
+        ``mesh_silos.connectors`` and got an empty registry, so no silo could
         ever be registered.
         """
-        import silos_mesh.connectors as pkg
+        import mesh_silos.connectors as pkg
         schemes = pkg.registered_schemes()
         assert schemes, (
-            "importing silos_mesh.connectors must register the shipped "
+            "importing mesh_silos.connectors must register the shipped "
             "connectors; got an empty registry")
         for expected in ("csv", "sqlite", "json", "parquet", "xlsx"):
             assert expected in schemes, (
@@ -55,16 +55,16 @@ class TestConnectorRegistration:
         """open_silo must work as the sole entry point.
 
         The old error message literally said "Did you forget to import
-        silos_mesh.connectors?" — but importing it was not enough.
+        mesh_silos.connectors?" — but importing it was not enough.
         """
-        import silos_mesh.connectors as pkg
+        import mesh_silos.connectors as pkg
         assert "open_silo" in dir(pkg)
         # The registry is populated purely by the package import above;
         # nothing in this test imports a connector module by hand.
         assert len(pkg.registered_schemes()) >= 5
 
     def test_unavailable_modules_are_reported_not_fatal(self):
-        import silos_mesh.connectors as pkg
+        import mesh_silos.connectors as pkg
         # sqlalchemy may legitimately be absent; that must be reported
         # as data, not raise on import.
         unavailable = pkg.unavailable_schemes()
@@ -86,7 +86,7 @@ class TestDeepHealthcheck:
         assert isinstance(report, dict)
 
     def test_healthcheck_deep_reports_useful_sections(self):
-        from silos_mesh import __version__
+        from mesh_silos import __version__
         from backend.observability import healthcheck_deep
         report = healthcheck_deep()
         assert report["version"] == __version__
@@ -128,7 +128,7 @@ class TestUriPathValidation:
         root.mkdir()
         with pytest.raises(Exception) as exc:
             self._validate("csv:../../etc/passwd", root=root)
-        assert "SILOS_E001" in str(exc.value) or "outside" in str(exc.value).lower()
+        assert "MESH_E001" in str(exc.value) or "outside" in str(exc.value).lower()
 
     def test_absolute_path_inside_root_is_accepted(self, tmp_path: Path):
         """v0.6.1: absolute paths inside a root must work.
@@ -181,8 +181,8 @@ class TestUriPathValidation:
         (a / "one.csv").write_text("a\n1\n", encoding="utf-8")
         (b / "two.csv").write_text("a\n1\n", encoding="utf-8")
 
-        old = os.environ.get("SILOS_DATA_ROOTS")
-        os.environ["SILOS_DATA_ROOTS"] = os.pathsep.join([str(a), str(b)])
+        old = os.environ.get("MESH_DATA_ROOTS")
+        os.environ["MESH_DATA_ROOTS"] = os.pathsep.join([str(a), str(b)])
         try:
             import backend.app as app_mod
             importlib.reload(app_mod)
@@ -192,9 +192,9 @@ class TestUriPathValidation:
             assert Path(r2).name == "two.csv"
         finally:
             if old is None:
-                os.environ.pop("SILOS_DATA_ROOTS", None)
+                os.environ.pop("MESH_DATA_ROOTS", None)
             else:
-                os.environ["SILOS_DATA_ROOTS"] = old
+                os.environ["MESH_DATA_ROOTS"] = old
             import backend.app as app_mod
             importlib.reload(app_mod)
 
@@ -209,11 +209,11 @@ class TestBootstrapCredentialHandling:
         from backend.auth import UserStore, bootstrap_admin
 
         store = UserStore(path=tmp_path / "auth.sqlite")
-        old_user = os.environ.pop("SILOS_BOOTSTRAP_USER", None)
-        old_pw = os.environ.pop("SILOS_BOOTSTRAP_PASSWORD", None)
+        old_user = os.environ.pop("MESH_BOOTSTRAP_USER", None)
+        old_pw = os.environ.pop("MESH_BOOTSTRAP_PASSWORD", None)
         cred_file = tmp_path / "creds.txt"
-        old_file = os.environ.get("SILOS_BOOTSTRAP_PASSWORD_FILE")
-        os.environ["SILOS_BOOTSTRAP_PASSWORD_FILE"] = str(cred_file)
+        old_file = os.environ.get("MESH_BOOTSTRAP_PASSWORD_FILE")
+        os.environ["MESH_BOOTSTRAP_PASSWORD_FILE"] = str(cred_file)
         try:
             bootstrap_admin(store)
             captured = capsys.readouterr()
@@ -230,22 +230,22 @@ class TestBootstrapCredentialHandling:
             assert store.authenticate("admin", pw)
         finally:
             if old_user is not None:
-                os.environ["SILOS_BOOTSTRAP_USER"] = old_user
+                os.environ["MESH_BOOTSTRAP_USER"] = old_user
             if old_pw is not None:
-                os.environ["SILOS_BOOTSTRAP_PASSWORD"] = old_pw
+                os.environ["MESH_BOOTSTRAP_PASSWORD"] = old_pw
             if old_file is not None:
-                os.environ["SILOS_BOOTSTRAP_PASSWORD_FILE"] = old_file
+                os.environ["MESH_BOOTSTRAP_PASSWORD_FILE"] = old_file
             else:
-                os.environ.pop("SILOS_BOOTSTRAP_PASSWORD_FILE", None)
+                os.environ.pop("MESH_BOOTSTRAP_PASSWORD_FILE", None)
 
     def test_explicit_bootstrap_env_is_used(self, tmp_path: Path):
         from backend.auth import UserStore, bootstrap_admin
 
         store = UserStore(path=tmp_path / "auth2.sqlite")
         old = {k: os.environ.get(k) for k in
-               ("SILOS_BOOTSTRAP_USER", "SILOS_BOOTSTRAP_PASSWORD")}
-        os.environ["SILOS_BOOTSTRAP_USER"] = "explicit-admin"
-        os.environ["SILOS_BOOTSTRAP_PASSWORD"] = "explicit-pass-123"
+               ("MESH_BOOTSTRAP_USER", "MESH_BOOTSTRAP_PASSWORD")}
+        os.environ["MESH_BOOTSTRAP_USER"] = "explicit-admin"
+        os.environ["MESH_BOOTSTRAP_PASSWORD"] = "explicit-pass-123"
         try:
             bootstrap_admin(store)
             assert store.authenticate("explicit-admin", "explicit-pass-123")
@@ -260,23 +260,23 @@ class TestBootstrapCredentialHandling:
         """A configured bootstrap that does not take must say so.
 
         ``bootstrap_admin`` used to wrap ``create_user`` in a bare
-        ``except Exception: return None``. Setting ``$SILOS_BOOTSTRAP_USER`` /
+        ``except Exception: return None``. Setting ``$MESH_BOOTSTRAP_USER`` /
         ``_PASSWORD`` with a password below the 12-char floor therefore created
         no admin and reported nothing — the operator was left believing the seed
         had run because they had configured it. Only the already-exists case may
         stay a quiet no-op (idempotency); every other failure has to surface.
         """
         from backend.auth import UserStore, bootstrap_admin
-        from backend.errors import SilosError
+        from backend.errors import MeshSilosError
 
         store = UserStore(path=tmp_path / "auth3.sqlite")
         old = {k: os.environ.get(k) for k in
-               ("SILOS_BOOTSTRAP_USER", "SILOS_BOOTSTRAP_PASSWORD")}
+               ("MESH_BOOTSTRAP_USER", "MESH_BOOTSTRAP_PASSWORD")}
         try:
             # A weak password is a real failure, not an idempotent no-op.
-            os.environ["SILOS_BOOTSTRAP_USER"] = "weak-admin"
-            os.environ["SILOS_BOOTSTRAP_PASSWORD"] = "short"
-            with pytest.raises(SilosError):
+            os.environ["MESH_BOOTSTRAP_USER"] = "weak-admin"
+            os.environ["MESH_BOOTSTRAP_PASSWORD"] = "short"
+            with pytest.raises(MeshSilosError):
                 bootstrap_admin(store)
             assert not any(
                 r["username"] == "weak-admin" for r in store.list_users()
@@ -284,8 +284,8 @@ class TestBootstrapCredentialHandling:
 
             # Re-running for a user that already exists stays a quiet None.
             store.create_user("quiet-admin", "quiet-pass-123456", "steward")
-            os.environ["SILOS_BOOTSTRAP_USER"] = "quiet-admin"
-            os.environ["SILOS_BOOTSTRAP_PASSWORD"] = "quiet-pass-123456"
+            os.environ["MESH_BOOTSTRAP_USER"] = "quiet-admin"
+            os.environ["MESH_BOOTSTRAP_PASSWORD"] = "quiet-pass-123456"
             assert bootstrap_admin(store) is None
         finally:
             for k, v in old.items():

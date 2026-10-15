@@ -1,6 +1,6 @@
 """Reproducibility: the same input must produce the same BYTES, not just the same answers.
 
-SILOS makes a legal claim. ``artefacts.sha256`` is the chain of custody
+MESH_SILOS makes a legal claim. ``artefacts.sha256`` is the chain of custody
 for a DPO who has to be able to re-run the tool and get the same file.
 Before v0.8.22 that claim was false in a way that looked like a pass:
 
@@ -51,8 +51,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Iterator
 
-from silos_mesh.connectors.base import SiloAsset
-from silos_mesh.core import (
+from mesh_silos.connectors.base import SiloAsset
+from mesh_silos.core import (
     SERIALISED_FLOAT_DECIMALS,
     CandidatePair,
     ColumnRef,
@@ -60,11 +60,11 @@ from silos_mesh.core import (
     EvidenceType,
     canonical_float,
 )
-from silos_mesh.matching.orchestrator import OrchestratorConfig, weave
+from mesh_silos.matching.orchestrator import OrchestratorConfig, weave
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
-#: The artefacts ``silos verify`` hashes into ``artefacts.sha256``.
+#: The artefacts ``mesh_silos verify`` hashes into ``artefacts.sha256``.
 _MANIFEST_ARTEFACTS = (
     "id_crosswalk.csv",
     "id_crosswalk.parquet",
@@ -78,14 +78,14 @@ _MANIFEST_ARTEFACTS = (
     "compliance_readiness.html",
 )
 
-#: Written by ``silos verify`` but deliberately NOT byte-reproducible: each
+#: Written by ``mesh_silos verify`` but deliberately NOT byte-reproducible: each
 #: entry/document embeds the wall-clock time of generation.
 #:
-#: * ``audit.jsonl`` -- ``silos_mesh/compliance/signed_audit_log.py`` stamps
+#: * ``audit.jsonl`` -- ``mesh_silos/compliance/signed_audit_log.py`` stamps
 #:   ``datetime.now(timezone.utc).isoformat()`` on every entry, so the
 #:   payload digest, the ``prev`` chain and the Ed25519 signature are all
 #:   run-unique. That is the point of a signed log.
-#: * ``compliance/*`` -- ``silos_mesh/compliance/generators.py`` stamps
+#: * ``compliance/*`` -- ``mesh_silos/compliance/generators.py`` stamps
 #:   ``generated_at``; the DPIA's own SHA-256 follows from it.
 #:
 #: Both modules are outside the v0.8.22 change set. Their *content* is
@@ -460,7 +460,7 @@ class TestCanonicalSerialisation(unittest.TestCase):
 
 
 class TestVerifyArtefactsByteIdentical(unittest.TestCase):
-    """Two ``silos verify`` runs, in processes with different hash seeds.
+    """Two ``mesh_silos verify`` runs, in processes with different hash seeds.
 
     PYTHONHASHSEED is set explicitly per child because that is the
     variable that makes the JSD summation order move. Running in-process
@@ -473,7 +473,7 @@ class TestVerifyArtefactsByteIdentical(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
-        cls._tmp = TemporaryDirectory(prefix="silos-repro-")
+        cls._tmp = TemporaryDirectory(prefix="mesh_silos-repro-")
         base = Path(cls._tmp.name)
         cls.outdirs = []
         for tag, seed in (("a", "0"), ("b", "1")):
@@ -481,12 +481,12 @@ class TestVerifyArtefactsByteIdentical(unittest.TestCase):
             out.mkdir()
             env = dict(os.environ, PYTHONHASHSEED=seed)
             proc = subprocess.run(
-                [sys.executable, "-m", "silos_mesh", "verify", "--out", str(out)],
+                [sys.executable, "-m", "mesh_silos", "verify", "--out", str(out)],
                 cwd=REPO_ROOT, env=env, capture_output=True, text=True,
             )
             if proc.returncode != 0:
                 raise AssertionError(
-                    f"silos verify failed (PYTHONHASHSEED={seed}):\n{proc.stderr}"
+                    f"mesh_silos verify failed (PYTHONHASHSEED={seed}):\n{proc.stderr}"
                 )
             cls.outdirs.append(out)
 
@@ -575,7 +575,7 @@ class TestVerifyArtefactsByteIdentical(unittest.TestCase):
         Flip one byte in one artefact. The manifest must notice.
         """
         src = self.outdirs[0]
-        with TemporaryDirectory(prefix="silos-tamper-") as tmp:
+        with TemporaryDirectory(prefix="mesh_silos-tamper-") as tmp:
             work = Path(tmp) / "copy"
             work.mkdir()
             for name in _MANIFEST_ARTEFACTS:

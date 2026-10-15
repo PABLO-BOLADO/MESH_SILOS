@@ -1,7 +1,7 @@
 """Untrusted table names are quoted, not rejected.
 
 Table names are discovered from ``sqlite_master`` — they come from the
-third-party .sqlite file the operator pointed SILOS at, so they are
+third-party .sqlite file the operator pointed MESH_SILOS at, so they are
 untrusted input.
 
 v0.6.1 met that with a reject-list: any name outside ``[A-Za-z0-9_]`` was
@@ -25,8 +25,8 @@ from __future__ import annotations
 import sqlite3
 import unittest
 
-from silos_mesh.connectors import open_silo
-from silos_mesh.fabric.identifiers import quote_identifier
+from mesh_silos.connectors import open_silo
+from mesh_silos.fabric.identifiers import quote_identifier
 
 #: The name SQLite stores after the fixture's ``ALTER TABLE ... RENAME``:
 #: a bare double quote followed by a space.

@@ -15,8 +15,8 @@ Same command, same input, two different products — because
 found. The operator never asked for an LLM; the filesystem decided.
 
 The rule now: a ``SEMANTIC`` evidence record may only exist if the
-operator explicitly opted in (``--with-llm`` / ``SILOS_LLM_ENABLED=1``,
-and not killed by ``SILOS_LLM_DISABLED=1``) or a reasoner was injected
+operator explicitly opted in (``--with-llm`` / ``MESH_LLM_ENABLED=1``,
+and not killed by ``MESH_LLM_DISABLED=1``) or a reasoner was injected
 explicitly. Everything else is off, including when a perfectly good
 GGUF is sitting right there.
 """
@@ -31,15 +31,15 @@ from tempfile import TemporaryDirectory
 from typing import Iterator
 from unittest import mock
 
-from silos_mesh.connectors.base import SiloAsset
-from silos_mesh.core import EvidenceType
-from silos_mesh.matching.orchestrator import OrchestratorConfig, weave
-from silos_mesh.matching.workers.pipeline import (
+from mesh_silos.connectors.base import SiloAsset
+from mesh_silos.core import EvidenceType
+from mesh_silos.matching.orchestrator import OrchestratorConfig, weave
+from mesh_silos.matching.workers.pipeline import (
     DEFAULT_WORKERS,
     default_workers,
 )
-from silos_mesh.matching.workers.semantic_worker import SemanticWorker
-from silos_mesh.slm.reasoner import (
+from mesh_silos.matching.workers.semantic_worker import SemanticWorker
+from mesh_silos.slm.reasoner import (
     DisabledReasoner,
     SemanticReasoner,
     SemanticVerdict,
@@ -48,7 +48,7 @@ from silos_mesh.slm.reasoner import (
 )
 
 #: Environment cleared to a known state before every decision under test.
-_LLM_ENV = ("SILOS_LLM_ENABLED", "SILOS_LLM_DISABLED", "SILOS_LLM_MODEL_PATH")
+_LLM_ENV = ("MESH_LLM_ENABLED", "MESH_LLM_DISABLED", "MESH_LLM_MODEL_PATH")
 
 
 @contextmanager
@@ -170,7 +170,7 @@ def _semantic_records(graph) -> list:
 
 
 class TestNoSemanticWithoutOptIn(unittest.TestCase):
-    """The central invariant. If any of these fail, SILOS is non-deterministic."""
+    """The central invariant. If any of these fail, MESH_SILOS is non-deterministic."""
 
     def test_weave_emits_no_semantic_by_default(self):
         with env():
@@ -185,13 +185,13 @@ class TestNoSemanticWithoutOptIn(unittest.TestCase):
     def test_gguf_on_disk_does_not_enable_the_llm(self):
         """The exact regression: a model file present must change nothing.
 
-        Points ``SILOS_LLM_MODEL_PATH`` at a real file on disk — the
+        Points ``MESH_LLM_MODEL_PATH`` at a real file on disk — the
         condition that used to flip the worker on by itself.
         """
         with TemporaryDirectory() as tmp:
             gguf = Path(tmp) / "EuroLLM-1.7B-Instruct.Q4_K_M.gguf"
             gguf.write_bytes(b"GGUF" + b"\0" * 64)
-            with env(SILOS_LLM_MODEL_PATH=str(gguf)):
+            with env(MESH_LLM_MODEL_PATH=str(gguf)):
                 self.assertTrue(gguf.exists(), "precondition: model file is on disk")
                 self.assertFalse(llm_opted_in())
                 graph = weave(_connectors())
@@ -201,7 +201,7 @@ class TestNoSemanticWithoutOptIn(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             gguf = Path(tmp) / "model.gguf"
             gguf.write_bytes(b"GGUF")
-            with env(SILOS_LLM_MODEL_PATH=str(gguf)):
+            with env(MESH_LLM_MODEL_PATH=str(gguf)):
                 workers = default_workers()
         semantic = _semantic_of(workers)
         self.assertFalse(semantic.enabled)
@@ -214,7 +214,7 @@ class TestNoSemanticWithoutOptIn(unittest.TestCase):
         asserts the class is never touched, not just that it fails.
         """
         with env(), mock.patch(
-            "silos_mesh.matching.workers.semantic_worker.SemanticReasoner",
+            "mesh_silos.matching.workers.semantic_worker.SemanticReasoner",
             side_effect=AssertionError("SemanticReasoner constructed "
                                        "without an explicit opt-in"),
         ):
@@ -231,12 +231,12 @@ class TestNoSemanticWithoutOptIn(unittest.TestCase):
 class TestExplicitOptIn(unittest.TestCase):
 
     def test_env_opt_in_enables_the_worker(self):
-        with env(SILOS_LLM_ENABLED="1"):
+        with env(MESH_LLM_ENABLED="1"):
             self.assertTrue(llm_opted_in())
             self.assertTrue(_semantic_of(default_workers()).enabled)
 
     def test_no_llm_flag_overrides_a_global_env_opt_in(self):
-        with env(SILOS_LLM_ENABLED="1"):
+        with env(MESH_LLM_ENABLED="1"):
             self.assertFalse(_semantic_of(default_workers(with_llm=False)).enabled)
 
     def test_with_llm_flag_enables_the_worker(self):
@@ -244,23 +244,23 @@ class TestExplicitOptIn(unittest.TestCase):
             self.assertTrue(_semantic_of(default_workers(with_llm=True)).enabled)
 
     def test_kill_switch_beats_the_env_opt_in(self):
-        with env(SILOS_LLM_ENABLED="1", SILOS_LLM_DISABLED="1"):
+        with env(MESH_LLM_ENABLED="1", MESH_LLM_DISABLED="1"):
             self.assertFalse(llm_opted_in())
             self.assertFalse(_semantic_of(default_workers()).enabled)
 
     def test_kill_switch_is_respected_by_the_factory(self):
-        with env(SILOS_LLM_ENABLED="1", SILOS_LLM_DISABLED="1"):
+        with env(MESH_LLM_ENABLED="1", MESH_LLM_DISABLED="1"):
             self.assertIsInstance(make_default_reasoner(), DisabledReasoner)
 
     def test_env_opt_in_alone_builds_a_real_reasoner(self):
-        with env(SILOS_LLM_ENABLED="1"):
+        with env(MESH_LLM_ENABLED="1"):
             self.assertIsInstance(make_default_reasoner(), SemanticReasoner)
 
     def test_no_env_means_disabled_even_with_a_model_present(self):
         with TemporaryDirectory() as tmp:
             gguf = Path(tmp) / "model.gguf"
             gguf.write_bytes(b"GGUF")
-            with env(SILOS_LLM_MODEL_PATH=str(gguf)):
+            with env(MESH_LLM_MODEL_PATH=str(gguf)):
                 self.assertIsInstance(make_default_reasoner(), DisabledReasoner)
 
     def test_injected_reasoner_is_the_opt_in_and_is_used(self):
@@ -283,7 +283,7 @@ class TestExplicitOptIn(unittest.TestCase):
         self.assertGreater(fake.calls, 0, "the injected reasoner was never called")
 
     def test_weave_with_llm_false_ignores_a_global_opt_in(self):
-        with env(SILOS_LLM_ENABLED="1"):
+        with env(MESH_LLM_ENABLED="1"):
             graph = weave(_connectors(), with_llm=False)
         self.assertEqual(_semantic_records(graph), [])
 
@@ -314,7 +314,7 @@ class TestRepeatedRunsAgree(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             gguf = Path(tmp) / "model.gguf"
             gguf.write_bytes(b"GGUF")
-            with env(SILOS_LLM_MODEL_PATH=str(gguf)):
+            with env(MESH_LLM_MODEL_PATH=str(gguf)):
                 with_model = self._fingerprint(weave(_connectors()))
         self.assertEqual(
             baseline, with_model,
@@ -335,8 +335,8 @@ def _semantic_of(workers) -> SemanticWorker:
 
 def _pair_metas():
     """Two metas, enough to exercise the pair-scoring path."""
-    from silos_mesh.core import PII, CType, DistSignature
-    from silos_mesh.matching.workers.base import ColumnMeta
+    from mesh_silos.core import PII, CType, DistSignature
+    from mesh_silos.matching.workers.base import ColumnMeta
 
     def meta(silo: str, col: str) -> ColumnMeta:
         return ColumnMeta(

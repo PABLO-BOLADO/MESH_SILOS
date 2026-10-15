@@ -101,7 +101,7 @@ def test_a_password_literal_is_reported(tmp_path):
     "payload",
     [
         # Reading the value from the environment is the correct pattern.
-        "secret = os.environ['SILOS_API_SECRET']",
+        "secret = os.environ['MESH_API_SECRET']",
         "api_key = os.environ.get('OPENAI_API_KEY')",
         # A short or empty literal is a name, not a credential.
         'password = ""',

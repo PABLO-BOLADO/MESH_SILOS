@@ -2,8 +2,8 @@
 
 The reasoner runs llama.cpp in-process. The engine can be *baked* into the
 package (a release build vendors the ctypes runtime under
-``silos_mesh/slm/engine/vendor/llama_cpp``) or come from the ``[llm]`` extra.
-``silos_mesh.slm.engine`` is the seam that picks between them.
+``mesh_silos/slm/engine/vendor/llama_cpp``) or come from the ``[llm]`` extra.
+``mesh_silos.slm.engine`` is the seam that picks between them.
 
 Measured 2026-10-15, and the reason this module exists: the vendored package
 uses **absolute** internal imports (``from llama_cpp._ctypes_extensions import
@@ -21,7 +21,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from silos_mesh.slm import engine as engine_pkg
+from mesh_silos.slm import engine as engine_pkg
 
 
 class TestBakedEngineDetection(unittest.TestCase):
@@ -109,7 +109,7 @@ class TestLoadLlamaClass(unittest.TestCase):
                 with self.assertRaises(ImportError) as ctx:
                     engine_pkg.load_llama_class()
             msg = str(ctx.exception)
-            self.assertIn("silos-mesh[llm]", msg)
+            self.assertIn("mesh-silos[llm]", msg)
             self.assertIn("vendor/llama_cpp", msg)
         finally:
             sys.meta_path.remove(blocker)

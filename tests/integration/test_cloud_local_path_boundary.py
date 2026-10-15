@@ -1,4 +1,4 @@
-"""The data root over warehouse URIs — ``silos_mesh/connectors/cloud.py``.
+"""The data root over warehouse URIs — ``mesh_silos/connectors/cloud.py``.
 
 ``backend/app.py`` classified ``snowflake`` / ``bigquery`` / ``databricks``
 as ``remote`` and, on the strength of that, skipped the data-root check.
@@ -47,15 +47,15 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 
-_BASE = Path(tempfile.mkdtemp(prefix="silos-cloud-boundary-"))
+_BASE = Path(tempfile.mkdtemp(prefix="mesh_silos-cloud-boundary-"))
 ROOT = _BASE / "root"
 OUTSIDE = _BASE / "outside"
 for _d in (ROOT, OUTSIDE):
     _d.mkdir(parents=True, exist_ok=True)
 
-os.environ.setdefault("SILOS_CSRF_DISABLE", "1")
-os.environ.setdefault("SILOS_LLM_DISABLED", "1")
-os.environ.setdefault("SILOS_AUTH_RATELIMIT_DISABLE", "1")
+os.environ.setdefault("MESH_CSRF_DISABLE", "1")
+os.environ.setdefault("MESH_LLM_DISABLED", "1")
+os.environ.setdefault("MESH_AUTH_RATELIMIT_DISABLE", "1")
 
 pytest.importorskip("fastapi", reason="fastapi not installed")
 pytest.importorskip("httpx", reason="httpx not installed")
@@ -63,8 +63,8 @@ pytest.importorskip("httpx", reason="httpx not installed")
 from fastapi.testclient import TestClient  # noqa: E402
 
 import backend.app as app_mod  # noqa: E402
-import silos_mesh.connectors.cloud as cloud_mod  # noqa: E402
-from silos_mesh.connectors import registry  # noqa: E402
+import mesh_silos.connectors.cloud as cloud_mod  # noqa: E402
+from mesh_silos.connectors import registry  # noqa: E402
 
 #: This module's own account, seeded in the live store (the convention
 #: ``tests/integration/test_backend.py`` uses) so collection order
@@ -73,11 +73,11 @@ _USER = "cloud-boundary-auditor"
 _PASSWORD = "cloud-boundary-auditor-passphrase"
 
 _MANAGED_ENV = (
-    "SILOS_CSRF_DISABLE",
-    "SILOS_LLM_DISABLED",
-    "SILOS_RATE_LIMIT_DISABLE",
-    "SILOS_AUTH_RATELIMIT_DISABLE",
-    "SILOS_DATA_ROOT",
+    "MESH_CSRF_DISABLE",
+    "MESH_LLM_DISABLED",
+    "MESH_RATE_LIMIT_DISABLE",
+    "MESH_AUTH_RATELIMIT_DISABLE",
+    "MESH_DATA_ROOT",
 )
 
 
@@ -85,11 +85,11 @@ _MANAGED_ENV = (
 def _own_the_environment():
     """Own the environment for this module's duration."""
     saved = {k: os.environ.get(k) for k in _MANAGED_ENV}
-    os.environ["SILOS_DATA_ROOT"] = str(ROOT)
-    os.environ["SILOS_RATE_LIMIT_DISABLE"] = "1"
-    os.environ["SILOS_CSRF_DISABLE"] = "1"
-    os.environ["SILOS_LLM_DISABLED"] = "1"
-    os.environ["SILOS_AUTH_RATELIMIT_DISABLE"] = "1"
+    os.environ["MESH_DATA_ROOT"] = str(ROOT)
+    os.environ["MESH_RATE_LIMIT_DISABLE"] = "1"
+    os.environ["MESH_CSRF_DISABLE"] = "1"
+    os.environ["MESH_LLM_DISABLED"] = "1"
+    os.environ["MESH_AUTH_RATELIMIT_DISABLE"] = "1"
     yield
     for k, v in saved.items():
         if v is None:
@@ -165,7 +165,7 @@ def opened(monkeypatch):
 def _assert_refused_by_the_boundary(r, uri: str, opened: list[str]) -> None:
     assert r.status_code == 400, f"{uri!r} -> {r.status_code} {r.text[:300]}"
     body = r.json()
-    assert body["code"] == "SILOS_E001", body
+    assert body["code"] == "MESH_E001", body
     message = body["message"]
     assert "data root" in message.lower(), f"not a boundary refusal: {body}"
     assert "is required for the" not in message, (

@@ -15,14 +15,14 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import silos_mesh.connectors  # noqa: F401 - side-effect registration
-import silos_mesh.connectors.csv_connector  # noqa: F401
-import silos_mesh.connectors.json_connector  # noqa: F401
-import silos_mesh.connectors.parquet_connector  # noqa: F401
-import silos_mesh.connectors.sqlite_connector  # noqa: F401
+import mesh_silos.connectors  # noqa: F401 - side-effect registration
+import mesh_silos.connectors.csv_connector  # noqa: F401
+import mesh_silos.connectors.json_connector  # noqa: F401
+import mesh_silos.connectors.parquet_connector  # noqa: F401
+import mesh_silos.connectors.sqlite_connector  # noqa: F401
 
-from silos_mesh.matching import weave
-from silos_mesh.slm.train.dataset import (
+from mesh_silos.matching import weave
+from mesh_silos.slm.train.dataset import (
     PROMOTION_TO_VERDICT, _promotion_to_score, balance_dataset,
     build_dataset_from_weave, weave_json_to_examples, write_dataset,
 )
@@ -54,7 +54,7 @@ def _build_mini_graph(out_dir: Path):
         w.writerow(["dni_cliente", "telefono"])
         for i in range(10):
             w.writerow([f"1234567{i}A", f"+34 600 000 00{i}"])
-    from silos_mesh.connectors import open_silo
+    from mesh_silos.connectors import open_silo
     silos = [
         open_silo(f"sqlite:{db}", name="banco"),
         open_silo(f"csv:{csv_path}", name="kyc"),

@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from silos_mesh.core import CandidatePair, ColumnRef, Evidence, EvidenceType
-from silos_mesh.fabric.route_model import build_route_model
-from silos_mesh.fabric.routes_to_cypher import _escape, _s, build_cypher, write_cypher
+from mesh_silos.core import CandidatePair, ColumnRef, Evidence, EvidenceType
+from mesh_silos.fabric.route_model import build_route_model
+from mesh_silos.fabric.routes_to_cypher import _escape, _s, build_cypher, write_cypher
 
 
 def _pair(
@@ -93,7 +93,7 @@ def test_one_node_per_column_and_one_edge_per_promoted_pair():
     assert body.count("MERGE (b:Column {uid:") == promoted
     # Node creation block: one node per distinct column.
     assert body.count(f"MERGE (c:Column {{uid:") == len(model.columns)
-    assert "CREATE CONSTRAINT silos_column_uid" in body
+    assert "CREATE CONSTRAINT mesh_silos_column_uid" in body
 
 
 def test_column_nodes_carry_their_provenance():

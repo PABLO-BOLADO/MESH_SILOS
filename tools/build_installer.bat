@@ -1,6 +1,6 @@
 @echo off
 REM ============================================================
-REM SILOS one-click installer builder (Windows)
+REM MESH_SILOS one-click installer builder (Windows)
 REM ============================================================
 REM Produces dist\silos.exe — a single-file executable that boots
 REM the API on 127.0.0.1 and opens the UI in the default browser.
@@ -39,7 +39,7 @@ call npm run build
 cd ..
 
 echo [installer] running PyInstaller...
-pyinstaller silos_mesh.spec --clean --noconfirm
+pyinstaller mesh_silos.spec --clean --noconfirm
 
 if errorlevel 1 (
     echo [installer] PyInstaller failed.

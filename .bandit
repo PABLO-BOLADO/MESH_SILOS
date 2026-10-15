@@ -17,17 +17,17 @@
 # B608 (hardcoded_sql_expressions) — 13 sites, all of them an *identifier*.
 # A table or column name is interpolated into SQL text; a value never is.
 # Every site is one of three shapes:
-#   * silos_mesh/connectors/sqlite_connector.py and
-#     silos_mesh/connectors/sqlalchemy_connector.py pass each name through the
-#     single canonical helper silos_mesh/fabric/identifiers.py::
+#   * mesh_silos/connectors/sqlite_connector.py and
+#     mesh_silos/connectors/sqlalchemy_connector.py pass each name through the
+#     single canonical helper mesh_silos/fabric/identifiers.py::
 #     quote_identifier, which refuses a name no quoting can express (empty,
 #     whitespace-only, a NUL byte, over the dialect length) and then quotes it
 #     with the dialect's own preparer. There is one definition of "safe
 #     identifier" in the tree and these call it.
-#   * silos_mesh/connectors/cloud.py calls _safe(name) first, which accepts
+#   * mesh_silos/connectors/cloud.py calls _safe(name) first, which accepts
 #     only [A-Za-z0-9_]. Quoting is therefore unnecessary rather than omitted:
 #     there is no SQL syntax an accepted name could carry.
-#   * silos_mesh/fabric/routes_to_dbt.py builds text for a generated dbt model
+#   * mesh_silos/fabric/routes_to_dbt.py builds text for a generated dbt model
 #     file. Nothing executes it. Bandit sees string formatting and cannot tell
 #     the difference.
 # A config-level skip rather than 13 inline `# nosec` comments: the reason is
@@ -39,13 +39,13 @@
 # quoting) plus code review.
 #
 # B615 (huggingface_unsafe_download) — 6 sites, development-only helpers.
-# silos_mesh/slm/train/qlora.py, silos_mesh/slm/train/merge.py and
-# silos_mesh/fixtures/download_model.py fetch a base model or dataset from the
+# mesh_silos/slm/train/qlora.py, mesh_silos/slm/train/merge.py and
+# mesh_silos/fixtures/download_model.py fetch a base model or dataset from the
 # Hub without pinning a commit revision, so a re-tagged `main` changes what is
 # fetched. That is a real supply-chain exposure — on the machines that have
 # network access, which is exactly what the [train] extra is for.
 # The shipped runtime never calls any of them: the engine is vendored into the
-# wheel and loads a local .gguf, and `silos check-air-gap` refuses egress.
+# wheel and loads a local .gguf, and `mesh_silos check-air-gap` refuses egress.
 # Pinning a revision is the fix, and it needs the commit SHA of each artifact;
 # that is a change to the fine-tuning path, which cannot be exercised on a
 # machine without torch. Recorded here as a known gap rather than deleted or

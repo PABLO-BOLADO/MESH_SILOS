@@ -19,15 +19,15 @@ Usage::
 
 It copies:
 
-    <site-packages>/llama_cpp/  ->  silos_mesh/slm/engine/_llama_cpp/
-    <model.gguf>                ->  silos_mesh/slm/engine/model/<name>.gguf
+    <site-packages>/llama_cpp/  ->  mesh_silos/slm/engine/_llama_cpp/
+    <model.gguf>                ->  mesh_silos/slm/engine/model/<name>.gguf
 
 Both destinations are gitignored and are declared as package data in
 ``pyproject.toml``, so a wheel/standalone build that runs this first ships a
 program whose reasoner works with nothing else installed.
 
 This tool is meant for the RELEASE pipeline. It does not download anything:
-point ``--model`` at a GGUF you already have (or run ``silos model download``
+point ``--model`` at a GGUF you already have (or run ``mesh_silos model download``
 first). It refuses to run if the host has no ``llama_cpp`` to vendor.
 """
 
@@ -41,7 +41,7 @@ import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-ENGINE_DIR = REPO / "silos_mesh" / "slm" / "engine"
+ENGINE_DIR = REPO / "mesh_silos" / "slm" / "engine"
 # The vendored package KEEPS the name `llama_cpp`: its own modules import each
 # other absolutely (`from llama_cpp._ctypes_extensions import ...`), so a copy
 # under any other name only works while the real package is installed too. The
@@ -58,7 +58,7 @@ def _source_package() -> Path:
     if spec is None or not spec.origin:
         raise SystemExit(
             "llama_cpp is not installed, so there is nothing to bake. "
-            "Install it first: pip install 'silos-mesh[llm]'"
+            "Install it first: pip install 'mesh-silos[llm]'"
         )
     return Path(spec.origin).resolve().parent
 

@@ -4,15 +4,15 @@ from __future__ import annotations
 
 import unittest
 
-from silos_mesh.connectors.base import SiloAsset
-from silos_mesh.core import CType, DistSignature, PII
-from silos_mesh.matching.workers.base import ColumnMeta
-from silos_mesh.matching.workers.distribution_worker import DistributionWorker
-from silos_mesh.matching.workers.embedding_worker import EmbeddingWorker
-from silos_mesh.matching.workers.structural_worker import (
+from mesh_silos.connectors.base import SiloAsset
+from mesh_silos.core import CType, DistSignature, PII
+from mesh_silos.matching.workers.base import ColumnMeta
+from mesh_silos.matching.workers.distribution_worker import DistributionWorker
+from mesh_silos.matching.workers.embedding_worker import EmbeddingWorker
+from mesh_silos.matching.workers.structural_worker import (
     _BLOOM_K, _BLOOM_M, _bloom_for, _overlap, StructuralWorker,
 )
-from silos_mesh.matching.workers.temporal_worker import TemporalWorker
+from mesh_silos.matching.workers.temporal_worker import TemporalWorker
 
 
 def _sig(ctype: CType, pii: PII = PII.NONE, samples: tuple = ()) -> DistSignature:
@@ -155,7 +155,7 @@ class TestLateral(unittest.TestCase):
         meaningless. It now emits only when the two columns actually
         share a shape signal. See ``test_lateral_gating.py``.
         """
-        from silos_mesh.matching.workers.lateral_worker import LateralWorker
+        from mesh_silos.matching.workers.lateral_worker import LateralWorker
         w = LateralWorker()
         a = _meta("a", "t", "iban", CType.IBAN)
         b = _meta("b", "t", "prima_anual_eur", CType.AMOUNT)

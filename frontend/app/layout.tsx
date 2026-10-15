@@ -9,7 +9,7 @@ import { MotionConfig } from "framer-motion";
 
 /**
  * Two families, and only two: Inter for prose/UI, JetBrains Mono for every
- * identifier, score, hash and timestamp. SILOS is a tool for reading data, so
+ * identifier, score, hash and timestamp. MESH_SILOS is a tool for reading data, so
  * numbers are the primary content and they get a real typeface rather than
  * inherited `font-mono` platform defaults.
  */
@@ -27,10 +27,10 @@ const mono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "SILOS — Local-first silo mapping",
+  title: "MESH_SILOS — Local-first silo mapping",
   description:
     "Consolidate reporting across silos without moving data. Designed for RGPD · LOPDGDD · EU AI Act · ENS-media.",
-  applicationName: "SILOS",
+  applicationName: "MESH_SILOS",
 };
 
 export default function RootLayout({

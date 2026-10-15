@@ -1,7 +1,7 @@
-# SILOS — Dockerfile for production deployment.
+# MESH_SILOS — Dockerfile for production deployment.
 #
 # OPTIONAL. The product does not require Docker: `pip install
-# silos-mesh[all]` is the documented install and a container is one
+# mesh-silos[all]` is the documented install and a container is one
 # packaging option among several. Docker was decoupled from the project in
 # v0.8.51 — nothing in `pyproject.toml`, `Makefile` or `tools/ci.py`
 # references it, and the "the shipped artefact serves the UI" check runs
@@ -15,11 +15,11 @@
 #
 # The container is air-gapped by default: outbound sockets are blocked
 # at the Python interpreter level. The operator can flip
-# ``SILOS_ALLOW_NETWORK=1`` for *test* deployments only.
+# ``MESH_ALLOW_NETWORK=1`` for *test* deployments only.
 #
-# Build:    docker build -t silos_mesh:local .
-# Run:      docker run --rm -p 8000:8000 -v $PWD/out:/app/out silos_mesh:local
-# Verify:   docker run --rm -v $PWD/out:/app/out silos_mesh:local python -m silos_mesh verify --out-dir /app/out
+# Build:    docker build -t mesh_silos:local .
+# Run:      docker run --rm -p 8000:8000 -v $PWD/out:/app/out mesh_silos:local
+# Verify:   docker run --rm -v $PWD/out:/app/out mesh_silos:local python -m mesh_silos verify --out-dir /app/out
 #
 # The tag is deliberately not versioned. These examples said `0.8.26` while
 # the project was at 0.8.38, and would have said so again at the next
@@ -29,14 +29,14 @@
 #
 # Two things worth knowing before you build this:
 #
-#   * ``SILOS_API_SECRET=""`` below is NOT a hardcoded secret. An empty
+#   * ``MESH_API_SECRET=""`` below is NOT a hardcoded secret. An empty
 #     value makes ``backend/auth.py`` generate a random 32-byte secret
 #     for the lifetime of the process. That is safe but it means every
 #     restart invalidates live tokens; set a real one for anything that
 #     has to survive a bounce.
 #   * The web UI is **not** built here. Node is not in this image by
 #     design. Run ``python scripts/build_ui.py`` on the host before
-#     ``docker build`` so the staged export lands in ``silos_mesh/frontend/out``
+#     ``docker build`` so the staged export lands in ``mesh_silos/frontend/out``
 #     and ships as package data; the launcher then mounts it at ``/``.
 #
 # [unverified] These commands were NOT executed when this file was last
@@ -61,7 +61,7 @@ RUN apt-get update -qq && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 COPY pyproject.toml ./
-COPY silos_mesh/ ./silos_mesh/
+COPY mesh_silos/ ./mesh_silos/
 # `backend` is a top-level package (pyproject declares it), and
 # `pip install .` compiles from source -- so the directory has to be here
 # or the build dies with "package directory 'backend' does not exist".
@@ -97,7 +97,7 @@ COPY LICENSE README.md ./
 COPY MANIFEST.in ./
 
 # The web UI is a build artefact that git never carries: `frontend/out/` is
-# gitignored, so `COPY silos_mesh/ ./silos_mesh/` above brings whatever the host has
+# gitignored, so `COPY mesh_silos/ ./mesh_silos/` above brings whatever the host has
 # staged and nothing at all otherwise. That failure mode is silent in the
 # worst way -- the image builds, installs, starts, and serves an API with no
 # interface, which is exactly what `tests/unit/test_ui_packaging.py` was
@@ -133,7 +133,7 @@ RUN python scripts/run_tests.py && \
 
 # The web UI is NOT built here -- Node is absent by design. Run
 # `python scripts/build_ui.py` on the host first so the staged export
-# lands in silos_mesh/frontend/out and ships as package data.
+# lands in mesh_silos/frontend/out and ships as package data.
 
 
 # ---------------------------------------------------------------------------
@@ -146,32 +146,32 @@ WORKDIR /app
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    SILOS_ALLOW_NETWORK=0 \
-    SILOS_OUT_DIR=/app/out \
-    SILOS_API_SECRET=""
+    MESH_ALLOW_NETWORK=0 \
+    MESH_OUT_DIR=/app/out \
+    MESH_API_SECRET=""
 
 # Non-root user for the orchestrator process.
-RUN useradd --create-home --shell /usr/sbin/nologin silos_mesh
+RUN useradd --create-home --shell /usr/sbin/nologin mesh_silos
 
 COPY --from=builder /usr/local/lib/python3.11/site-packages /usr/local/lib/python3.11/site-packages
 COPY --from=builder /usr/local/bin /usr/local/bin
-COPY --from=builder /app/silos_mesh /app/silos_mesh
+COPY --from=builder /app/mesh_silos /app/mesh_silos
 COPY --from=builder /app/scripts /app/scripts
 COPY --from=builder /app/tools /app/tools
 COPY --from=builder /app/pyproject.toml /app/pyproject.toml
 COPY --from=builder /app/LICENSE /app/LICENSE
 COPY --from=builder /app/README.md /app/README.md
 
-RUN mkdir -p /app/out && chown -R silos_mesh:silos_mesh /app
+RUN mkdir -p /app/out && chown -R mesh_silos:mesh_silos /app
 
-USER silos_mesh
+USER mesh_silos
 WORKDIR /app
 
 EXPOSE 8000
 
 # Default: serve the product — the REST surface AND the bundled UI at /.
 #
-# ``silos_mesh.serve:app`` mounts the staged Next.js export the same way the
+# ``mesh_silos.serve:app`` mounts the staged Next.js export the same way the
 # desktop launcher does, then exposes the FastAPI app. Pointing CMD at
 # ``backend.app:app`` instead served the API alone: the wheel shipped 112 UI
 # files, the build checked them, and ``/`` returned 404, because the UI is
@@ -179,5 +179,5 @@ EXPOSE 8000
 # the whole staging step exists to prevent, so the container must not have it.
 #
 # Operators who want the CLI instead override CMD:
-#   docker run --rm silos_mesh:local python -m silos_mesh verify --out-dir /app/out
-CMD ["uvicorn", "silos_mesh.serve:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]
+#   docker run --rm mesh_silos:local python -m mesh_silos verify --out-dir /app/out
+CMD ["uvicorn", "mesh_silos.serve:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]

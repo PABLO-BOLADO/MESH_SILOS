@@ -30,18 +30,18 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
-os.environ["SILOS_ALLOW_NETWORK"] = "1"
-os.environ["SILOS_AUTH_DB"] = str(
+os.environ["MESH_ALLOW_NETWORK"] = "1"
+os.environ["MESH_AUTH_DB"] = str(
     Path(tempfile.mkdtemp(prefix="csp-")) / "auth.sqlite")
-os.environ["SILOS_BOOTSTRAP_USER"] = "csp"
-os.environ["SILOS_BOOTSTRAP_PASSWORD"] = "csp-password-123"
-os.environ["SILOS_API_SECRET"] = "csp-secret"
-os.environ["SILOS_LLM_DISABLED"] = "1"
+os.environ["MESH_BOOTSTRAP_USER"] = "csp"
+os.environ["MESH_BOOTSTRAP_PASSWORD"] = "csp-password-123"
+os.environ["MESH_API_SECRET"] = "csp-secret"
+os.environ["MESH_LLM_DISABLED"] = "1"
 
 from fastapi.testclient import TestClient  # noqa: E402
 
 from backend.app import _CSP_SCRIPT_HASHES, app  # noqa: E402
-from silos_mesh.launcher import _mount_static  # noqa: E402
+from mesh_silos.launcher import _mount_static  # noqa: E402
 
 _INLINE_RE = re.compile(
     r"<script(?P<attrs>[^>]*?)>(?P<body>.*?)</script>", re.DOTALL | re.I)

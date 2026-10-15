@@ -13,17 +13,17 @@ from __future__ import annotations
 import os
 import tempfile
 
-_AUTH_DB = tempfile.mktemp(prefix="silos_launcher_e2e_") + "/auth.sqlite"
-os.environ.setdefault("SILOS_ALLOW_NETWORK", "1")
-os.environ.setdefault("SILOS_API_SECRET", "dev-secret")
-os.environ["SILOS_AUTH_DB"] = _AUTH_DB
+_AUTH_DB = tempfile.mktemp(prefix="mesh_silos_launcher_e2e_") + "/auth.sqlite"
+os.environ.setdefault("MESH_ALLOW_NETWORK", "1")
+os.environ.setdefault("MESH_API_SECRET", "dev-secret")
+os.environ["MESH_AUTH_DB"] = _AUTH_DB
 # Bootstrap an admin so we can log in via /auth/token. The bootstrap
 # function reads these env vars at module import; setting them here
 # means the reloaded backend.app will create the user with our exact
 # credentials (instead of a random password).
-os.environ["SILOS_BOOTSTRAP_USER"] = "admin"
-os.environ["SILOS_BOOTSTRAP_PASSWORD"] = "admin-passphrase-1"
-os.environ["SILOS_AUTH_RATELIMIT_DISABLE"] = "1"
+os.environ["MESH_BOOTSTRAP_USER"] = "admin"
+os.environ["MESH_BOOTSTRAP_PASSWORD"] = "admin-passphrase-1"
+os.environ["MESH_AUTH_RATELIMIT_DISABLE"] = "1"
 
 import json
 import socket
@@ -80,7 +80,7 @@ class TestLauncherEndToEnd(unittest.TestCase):
         import uvicorn  # type: ignore
 
         from backend.app import app
-        from silos_mesh.launcher import _mount_static
+        from mesh_silos.launcher import _mount_static
 
         cls.port = _free_port()
         cls.base = f"http://127.0.0.1:{cls.port}"
@@ -140,7 +140,7 @@ class TestLauncherEndToEnd(unittest.TestCase):
 
     def test_auth_token_then_overview(self):
         # The bootstrap_admin() at module import already seeded the
-        # admin user with the SILOS_BOOTSTRAP_PASSWORD we set above.
+        # admin user with the MESH_BOOTSTRAP_PASSWORD we set above.
         status, payload = _http_post(
             f"{self.base}/api/auth/token",
             {"username": "admin", "password": "admin-passphrase-1"},
@@ -165,7 +165,7 @@ class TestLauncherEndToEnd(unittest.TestCase):
     def test_static_index_returns_html(self):
         if not self.has_static:
             self.skipTest("frontend/out/ not built in this environment")
-        from silos_mesh.launcher import _mount_static
+        from mesh_silos.launcher import _mount_static
         frontend_out = REPO / "frontend" / "out"
         _mount_static(frontend_out)
 

@@ -12,10 +12,10 @@ from pathlib import Path
 import pytest
 import yaml
 
-from silos_mesh.core import CandidatePair, ColumnRef, Evidence, EvidenceType
-from silos_mesh.fabric.identifiers import slugify
-from silos_mesh.fabric.routes_to_dbt import build_dbt_project, build_model_sql, write_dbt_project
-from silos_mesh.fabric.route_model import build_route_model
+from mesh_silos.core import CandidatePair, ColumnRef, Evidence, EvidenceType
+from mesh_silos.fabric.identifiers import slugify
+from mesh_silos.fabric.routes_to_dbt import build_dbt_project, build_model_sql, write_dbt_project
+from mesh_silos.fabric.route_model import build_route_model
 
 
 def _pair(
@@ -59,21 +59,21 @@ def test_expected_files_exist():
     assert "profiles.yml" in files
     assert "models/schema.yml" in files
     # One route model per concept, plus one staging model per asset.
-    assert "models/silos_contact_nif.sql" in files or "models/silos_dni.sql" in files
+    assert "models/mesh_silos_contact_nif.sql" in files or "models/mesh_silos_dni.sql" in files
     assert any(p.startswith("models/staging/stg_") for p in files)
-    assert any(p.startswith("models/silos_") for p in files)
+    assert any(p.startswith("models/mesh_silos_") for p in files)
 
 
 def test_project_and_profile_yaml_parse():
     proj = yaml.safe_load(_project()["dbt_project.yml"])
-    assert proj["name"] == "silos_fabric"
-    assert proj["profile"] == "silos_fabric"
+    assert proj["name"] == "mesh_silos_fabric"
+    assert proj["profile"] == "mesh_silos_fabric"
     assert proj["config-version"] == 2
     assert proj["model-paths"] == ["models"]
     # The profile the project points at must actually exist.
     prof = yaml.safe_load(_project()["profiles.yml"])
-    assert "silos_fabric" in prof
-    assert prof["silos_fabric"]["target"] == "dev"
+    assert "mesh_silos_fabric" in prof
+    assert prof["mesh_silos_fabric"]["target"] == "dev"
 
 
 def test_schema_yaml_parses_and_declares_sources_per_silo():
@@ -118,7 +118,7 @@ def test_every_route_model_renders_and_runs_against_staging():
 
     ran = 0
     for rel, body in files.items():
-        if not rel.startswith("models/silos_"):
+        if not rel.startswith("models/mesh_silos_"):
             continue
         sql = re.sub(r"\{\{\s*config\([^)]*\)\s*\}\}", "", body)
         sql = re.sub(r"\{\{\s*ref\(\s*'([^']+)'\s*\)\s*\}\}", r'"\1"', sql)
@@ -139,7 +139,7 @@ def test_accented_column_cannot_become_a_model_name():
     """A crosswalk column may be ``dni español``; dbt would not accept it."""
     pairs = [_pair("crm", "crm_export.csv", "dni español", "kyc", "kyc.json", "nif")]
     files = build_dbt_project(pairs)
-    model_paths = [p for p in files if p.startswith("models/silos_")]
+    model_paths = [p for p in files if p.startswith("models/mesh_silos_")]
     assert model_paths
     for path in model_paths:
         # The file name is a legal dbt model name.
@@ -148,7 +148,7 @@ def test_accented_column_cannot_become_a_model_name():
         assert '"dni español"' in files[path]
     schema = yaml.safe_load(files["models/schema.yml"])
     for m in schema["models"]:
-        if m["name"].startswith("silos_"):
+        if m["name"].startswith("mesh_silos_"):
             assert m["name"].replace("_", "").isalnum()
 
 
@@ -184,7 +184,7 @@ def test_key_column_gets_unique_and_not_null():
     schema = yaml.safe_load(_project()["models/schema.yml"])
     model = build_route_model(_pairs())
     for concept in model.concepts:
-        name = f"silos_{concept.key}"
+        name = f"mesh_silos_{concept.key}"
         entry = _model_entry(schema, name)
         tests = entry["data_tests"]
         kinds = [next(iter(t)) for t in tests]
@@ -196,13 +196,13 @@ def test_relationships_tests_cover_every_joined_column():
     schema = yaml.safe_load(_project()["models/schema.yml"])
     model = build_route_model(_pairs())
     for concept in model.concepts:
-        entry = _model_entry(schema, f"silos_{concept.key}")
+        entry = _model_entry(schema, f"mesh_silos_{concept.key}")
         rel = [t["relationships"] for t in entry["data_tests"] if "relationships" in t]
         # One drift test per joined column, each pointing back at the key.
         assert len(rel) == len(concept.followers)
         for r in rel:
             # `to:` is Jinja, evaluated by dbt — not a quoted string.
-            assert r["to"] == f"ref('silos_{concept.key}')"
+            assert r["to"] == f"ref('mesh_silos_{concept.key}')"
             assert r["field"]
             assert r["column_name"]
 
@@ -229,7 +229,7 @@ def test_match_tests_are_hard_and_candidate_tests_only_warn():
 
     seen_unique_as_hard = False
     for concept in model.concepts:
-        entry = _model_entry(schema, f"silos_{concept.key}")
+        entry = _model_entry(schema, f"mesh_silos_{concept.key}")
         for t in entry["data_tests"]:
             (name, body), = t.items()
             severity = (body.get("config") or {}).get("severity")
@@ -292,4 +292,4 @@ def test_empty_crosswalk_still_yields_a_parseable_project(bad):
     yaml.safe_load(files["dbt_project.yml"])
     yaml.safe_load(files["profiles.yml"])
     yaml.safe_load(files["models/schema.yml"])
-    assert not [p for p in files if p.startswith("models/silos_")]
+    assert not [p for p in files if p.startswith("models/mesh_silos_")]

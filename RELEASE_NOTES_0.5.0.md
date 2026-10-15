@@ -1,6 +1,6 @@
-# SILOS 0.5.0 — Hardening + observability + bench harness
+# MESH_SILOS 0.5.0 — Hardening + observability + bench harness
 
-Released: 2026-09-16 · EUPL-1.2 · https://github.com/PABLO-BOLADO/SILOS
+Released: 2026-09-16 · EUPL-1.2 · https://github.com/PABLO-BOLADO/MESH_SILOS
 
 This release is a wide-audit follow-up to 0.4.0. Nothing user-facing
 breaks, but the codebase is measurably safer, more debuggable, and
@@ -11,11 +11,11 @@ more efficient on multi-million-row fixtures.
 ## Hardening (Mejora 1)
 
 * **CSRF double-submit token** — every state-changing endpoint requires
-  ``X-CSRF-Token`` to match the ``silos_csrf`` cookie when the request
+  ``X-CSRF-Token`` to match the ``mesh_silos_csrf`` cookie when the request
   carries an ``Origin`` header. Programmatic clients (no Origin)
   bypass the check; they're protected by the JWT bearer token.
 * **Request size limit** — `RequestSizeLimitMiddleware` rejects any
-  request whose body exceeds ``$SILOS_REQUEST_MAX_BYTES`` (default
+  request whose body exceeds ``$MESH_REQUEST_MAX_BYTES`` (default
   5 MiB) with ``413``. Catches a single curl that would otherwise
   exhaust memory.
 * **YAML intake schema validation** — `IntakeSaveRequest` blocks
@@ -27,7 +27,7 @@ more efficient on multi-million-row fixtures.
 
 ## Connector resilience (Mejora 2)
 
-* `silos_mesh/connectors/resilience.py` ships `with_timeout`,
+* `mesh_silos/connectors/resilience.py` ships `with_timeout`,
   `with_retry`, and `validate_columns` — small, pure-stdlib
   primitives every connector can use.
 * `SQLiteConnector` now wraps `assets()` in retry-with-timeout so a
@@ -41,7 +41,7 @@ more efficient on multi-million-row fixtures.
 
 * **LRU cache** — repeated pair calls short-circuit to a cached
   verdict. Default 256 entries, configurable via
-  ``$SILOS_LLM_CACHE_SIZE``. Cache hit ratio is exposed via
+  ``$MESH_LLM_CACHE_SIZE``. Cache hit ratio is exposed via
   `reasoner.cache_stats()`.
 * **i18n parser** — accepts Spanish, English, and Portuguese yes/no
   signals. New tests prove the multilingual coverage.
@@ -61,7 +61,7 @@ more efficient on multi-million-row fixtures.
 ## Bench harness (Mejora 4)
 
 * `tools/bench_reasoner.py` runs the orchestrator twice on the
-  multi-vertical fixture: once with ``$SILOS_LLM_DISABLED=1`` and
+  multi-vertical fixture: once with ``$MESH_LLM_DISABLED=1`` and
   once with the European model loaded in-process. The output JSON
   lands in `out/bench/reasoner-comparison.json` with promotion
   distribution, latency percentiles, and cache hit ratios.
@@ -104,7 +104,7 @@ non-trivial fraction of those UNCERTAIN pairs.
   registry with HTTP request counters, latency histograms,
   reasoner outcome counters, and connector open outcomes.
 * `RequestTrackerMiddleware` increments every counter on every
-  request and tags each response with `X-Silos-Request-Id`.
+  request and tags each response with `X-MeshSilos-Request-Id`.
 * `GET /metrics` returns the standard Prometheus text exposition
   format — no auth, scrape-friendly.
 * `GET /healthz/deep` (auth required) reports model path, file
@@ -113,14 +113,14 @@ non-trivial fraction of those UNCERTAIN pairs.
 
 ## OpenAPI tags (Mejora 7)
 
-* Every endpoint is now tagged (`health`, `auth`, `silos_mesh`, `pairs`,
+* Every endpoint is now tagged (`health`, `auth`, `mesh_silos`, `pairs`,
   `audit`, `jobs`, `compliance`, `artifacts`, `review`, `intake`,
   `air-gap`). The `/docs` page renders an organised table of
   contents instead of a flat URL list.
 
 ## Code quality (Mejora 8)
 
-* `pyproject.toml` declares the SILOS ruff policy: `F` (pyflakes),
+* `pyproject.toml` declares the MESH_SILOS ruff policy: `F` (pyflakes),
   `E` (pycodestyle), `I` (isort), `B` (bugbear) — with
   FastAPI-specific ignores (`B008`/`B904`/`B905`/`B007`) and tool
   leniency (`PLW1510`/`S603`/`S607`). 88 issues auto-fixed.
@@ -146,12 +146,12 @@ tools/audit.py → 4/4 OK
 ```
 backend/observability.py               # NEW: metrics + tracker + deep healthcheck
 backend/app.py                        # CSRF, size-limit, YAML validator, OpenAPI tags
-silos_mesh/connectors/resilience.py        # NEW: with_timeout, with_retry, validate_columns
-silos_mesh/connectors/sqlite_connector.py  # retry + schema validation
-silos_mesh/slm/reasoner.py                 # LRU cache, i18n parser, inference lock
-silos_mesh/matching/workers/semantic_worker.py  # real candidate pairs + UNCERTAIN drop
+mesh_silos/connectors/resilience.py        # NEW: with_timeout, with_retry, validate_columns
+mesh_silos/connectors/sqlite_connector.py  # retry + schema validation
+mesh_silos/slm/reasoner.py                 # LRU cache, i18n parser, inference lock
+mesh_silos/matching/workers/semantic_worker.py  # real candidate pairs + UNCERTAIN drop
 tools/bench_reasoner.py               # NEW: orchestrator on/off bench harness
 pyproject.toml                        # ruff config
 ```
 
-— The SILOS team
+— The MESH_SILOS team

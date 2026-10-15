@@ -1,4 +1,4 @@
-"""Build a standalone SILOS: one folder, no Python, no pip, no Docker, no network.
+"""Build a standalone MESH_SILOS: one folder, no Python, no pip, no Docker, no network.
 
 KISS, in the military sense: the operator unzips one folder, double-clicks
 one file, and the product works. No interpreter to install, no packages to
@@ -21,7 +21,7 @@ Deliberately NOT bundled, because KISS is also about what you leave out:
     a clear message naming the extra if one is ever needed.
   * ``llm`` (llama-cpp-python) - publishes no wheels, so it cannot be
     bundled from a build machine without a C/C++ toolchain, and it drags a
-    GGUF model with it. ``silos reasoner`` names the extra.
+    GGUF model with it. ``mesh_silos reasoner`` names the extra.
   * ``train`` (torch/bitsandbytes) - GPU-only authoring path, multi-GB.
   * ``ocr`` (pytesseract) - needs the Tesseract *binary* on the machine,
     which a folder cannot carry. OCR is the one capability a folder bundle
@@ -41,7 +41,7 @@ so the whole thing can be moved or zipped and still runs.
 
 Run:  python tools/build_standalone.py
       python tools/build_standalone.py --zip
-Env:  SILOS_STANDALONE_PYTHON   override the runtime version (default 3.12)
+Env:  MESH_STANDALONE_PYTHON   override the runtime version (default 3.12)
 """
 
 from __future__ import annotations
@@ -76,7 +76,7 @@ FORBIDDEN = ("torch", "snowflake", "google", "databricks", "llama_cpp",
 #: stdlib globals that must be present and importable in the shipped runtime.
 PROBE_IMPORTS = ("fastapi", "uvicorn", "pyarrow", "openpyxl", "sqlalchemy",
                  "cryptography", "argon2", "yaml", "pydantic", "starlette",
-                 "pypdf", "silos_mesh", "backend")
+                 "pypdf", "mesh_silos", "backend")
 
 
 def _run(cmd: list[str], *, cwd: Path | None = None, env: dict | None = None,
@@ -92,10 +92,10 @@ def _fail(msg: str) -> int:
 
 
 def _version() -> str:
-    text = (REPO / "silos_mesh" / "__init__.py").read_text(encoding="utf-8")
+    text = (REPO / "mesh_silos" / "__init__.py").read_text(encoding="utf-8")
     m = re.search(r'__version__\s*=\s*"([^"]+)"', text)
     if not m:
-        raise SystemExit("cannot read __version__ from silos_mesh/__init__.py")
+        raise SystemExit("cannot read __version__ from mesh_silos/__init__.py")
     return m.group(1)
 
 
@@ -113,7 +113,7 @@ def _site_packages(runtime: Path) -> Path:
 
 
 def _ui_staged() -> bool:
-    out = REPO / "silos_mesh" / "frontend" / "out"
+    out = REPO / "mesh_silos" / "frontend" / "out"
     return all((out / r).exists() for r in
                ("index.html", "login/index.html", "map/index.html", "_next/static"))
 
@@ -166,24 +166,24 @@ def _write_launchers(out: Path, version: str, *, with_slm: bool = False) -> None
             "  anaden compilando la carpeta con  --with-slm ."
         )
     bat = f"""@echo off
-REM SILOS {version} -- standalone launcher. Double-click this file.
+REM MESH_SILOS {version} -- standalone launcher. Double-click this file.
 REM Boots the API on 127.0.0.1, opens the UI in your browser. Ctrl+C to stop.
 setlocal
 cd /d "%~dp0"
-set "SILOS_OUT_DIR=%~dp0out"
-if not exist "%SILOS_OUT_DIR%" mkdir "%SILOS_OUT_DIR%"
-"%~dp0runtime\\python.exe" -m silos_mesh %*
+set "MESH_OUT_DIR=%~dp0out"
+if not exist "%MESH_OUT_DIR%" mkdir "%MESH_OUT_DIR%"
+"%~dp0runtime\\python.exe" -m mesh_silos %*
 endlocal
 """
     (out / "Start.bat").write_text(bat, encoding="ascii")
 
     sh = f"""#!/bin/sh
-# SILOS {version} -- standalone launcher.
+# MESH_SILOS {version} -- standalone launcher.
 # Boots the API on 127.0.0.1, opens the UI in your browser. Ctrl+C to stop.
 cd "$(dirname "$0")" || exit 1
-export SILOS_OUT_DIR="$PWD/out"
-mkdir -p "$SILOS_OUT_DIR"
-exec "$(dirname "$0")/runtime/bin/python3" -m silos_mesh "$@"
+export MESH_OUT_DIR="$PWD/out"
+mkdir -p "$MESH_OUT_DIR"
+exec "$(dirname "$0")/runtime/bin/python3" -m mesh_silos "$@"
 """
     p = out / "start.sh"
     p.write_text(sh, encoding="ascii")
@@ -194,13 +194,13 @@ exec "$(dirname "$0")/runtime/bin/python3" -m silos_mesh "$@"
 
     (out / "VERIFY.bat").write_text(
         '@echo off\r\ncd /d "%~dp0"\r\n'
-        '"%~dp0runtime\\python.exe" -m silos_mesh verify --out-dir "%~dp0out"\r\n'
+        '"%~dp0runtime\\python.exe" -m mesh_silos verify --out-dir "%~dp0out"\r\n'
         "pause\r\n", encoding="ascii")
 
     (out / "VERSION").write_text(version + "\n", encoding="ascii")
 
     (out / "README.txt").write_text(
-        f"""SILOS {version} -- standalone
+        f"""MESH_SILOS {version} -- standalone
 ================================
 
 QUE ES
@@ -215,12 +215,12 @@ COMO ARRANCAR
 
 PROBAR QUE FUNCIONA (recomendado la primera vez)
   Windows : doble clic en  VERIFY.bat
-  Consola : runtime\\python.exe -m silos_mesh verify --out-dir out
+  Consola : runtime\\python.exe -m mesh_silos verify --out-dir out
   Deja los artefactos (mapa, cruces, auditoria) en la carpeta  out\\ .
 
 LINEA DE COMANDOS
-  runtime\\python.exe -m silos_mesh --help
-  runtime\\python.exe -m silos_mesh verify --help
+  runtime\\python.exe -m mesh_silos --help
+  runtime\\python.exe -m mesh_silos verify --help
 
 QUE INCLUYE / QUE NO
   Incluye: lectura de CSV/TSV/JSON/Parquet/SQLite/XLSX/Excel y bases SQL,
@@ -236,9 +236,9 @@ QUE INCLUYE / QUE NO
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="Build a standalone SILOS folder.")
+    ap = argparse.ArgumentParser(description="Build a standalone MESH_SILOS folder.")
     ap.add_argument("--out", type=Path, default=REPO / "dist" / "silos-standalone")
-    ap.add_argument("--python", default=os.environ.get("SILOS_STANDALONE_PYTHON", "3.12"))
+    ap.add_argument("--python", default=os.environ.get("MESH_STANDALONE_PYTHON", "3.12"))
     ap.add_argument("--zip", action="store_true", help="also write a distributable .zip")
     ap.add_argument("--no-verify", action="store_true", help="skip the self-test")
     ap.add_argument("--extra", action="append", default=list(DEFAULT_EXTRAS),
@@ -249,7 +249,7 @@ def main(argv: list[str] | None = None) -> int:
                          "runs with nothing else installed")
     ap.add_argument("--slm-model", type=Path, default=None,
                     help="GGUF to bake in with --with-slm (default: engine only, "
-                         "no weights; the reasoner then needs `silos model download`)")
+                         "no weights; the reasoner then needs `mesh_silos model download`)")
     args = ap.parse_args(argv)
 
     uv = shutil.which("uv")
@@ -264,7 +264,7 @@ def main(argv: list[str] | None = None) -> int:
     version = _version()
     out: Path = args.out
     build = out.parent / f"{out.name}.build"
-    print(f"[standalone] SILOS {version} -> {out}")
+    print(f"[standalone] MESH_SILOS {version} -> {out}")
     print(f"[standalone] runtime python {args.python}, extras: {', '.join(args.extra)}")
 
     # Scratch lives next to the output, NOT in %TEMP% -- this host's cleaner
@@ -387,7 +387,7 @@ def main(argv: list[str] | None = None) -> int:
         heavies.sort(key=lambda t: t[1], reverse=True)
 
     (out / "MANIFEST.txt").write_text(
-        f"SILOS {version} standalone\n"
+        f"MESH_SILOS {version} standalone\n"
         f"runtime: python {args.python}\n"
         f"total size: {total_mb:.1f} MB (runtime {runtime_mb:.1f} MB)\n"
         f"bundled extras: {', '.join(args.extra)}\n"
@@ -408,24 +408,24 @@ def main(argv: list[str] | None = None) -> int:
         neutral = build / "neutral"
         neutral.mkdir(parents=True, exist_ok=True)
         clean = {k: v for k, v in env.items() if k != "PYTHONPATH"}
-        clean["SILOS_OUT_DIR"] = str(neutral / "out")
+        clean["MESH_OUT_DIR"] = str(neutral / "out")
 
-        rc, log = _run([runtime_py, "-m", "silos_mesh", "--version"], cwd=neutral, env=clean)
+        rc, log = _run([runtime_py, "-m", "mesh_silos", "--version"], cwd=neutral, env=clean)
         if rc != 0 or version not in log:
             return _fail(f"`--version` failed in the bundle:\n{log[-400:]}")
 
-        rc, log = _run([runtime_py, "-m", "silos_mesh", "check-air-gap"], cwd=neutral, env=clean)
+        rc, log = _run([runtime_py, "-m", "mesh_silos", "check-air-gap"], cwd=neutral, env=clean)
         if rc != 0 or "refused" not in log.lower():
             return _fail(f"the air-gap does not hold in the bundle:\n{log[-400:]}")
 
-        rc, log = _run([runtime_py, "-m", "silos_mesh", "verify", "--out-dir", "out"],
+        rc, log = _run([runtime_py, "-m", "mesh_silos", "verify", "--out-dir", "out"],
                        cwd=neutral, env=clean, timeout=1800)
         if rc != 0 or not (neutral / "out" / "weave.json").exists():
             return _fail(f"`verify` failed in the bundle:\n{log[-800:]}")
 
         port = 8791
         server = subprocess.Popen(
-            [str(runtime_py), "-m", "uvicorn", "silos_mesh.serve:app",
+            [str(runtime_py), "-m", "uvicorn", "mesh_silos.serve:app",
              "--host", "127.0.0.1", "--port", str(port), "--log-level", "warning"],
             cwd=str(neutral), env=clean,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)

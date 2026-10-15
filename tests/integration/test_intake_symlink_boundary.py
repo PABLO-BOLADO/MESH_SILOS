@@ -45,17 +45,17 @@ import pytest
 pytest.importorskip("fastapi", reason="fastapi not installed")
 pytest.importorskip("httpx", reason="httpx not installed")
 
-os.environ.setdefault("SILOS_ALLOW_NETWORK", "1")
-os.environ.setdefault("SILOS_API_SECRET", "intake-symlink-boundary-secret")
-os.environ.setdefault("SILOS_CSRF_DISABLE", "1")
-os.environ.setdefault("SILOS_LLM_DISABLED", "1")
-os.environ.setdefault("SILOS_RATE_LIMIT_DISABLE", "1")
-os.environ.setdefault("SILOS_AUTH_RATELIMIT_DISABLE", "1")
+os.environ.setdefault("MESH_ALLOW_NETWORK", "1")
+os.environ.setdefault("MESH_API_SECRET", "intake-symlink-boundary-secret")
+os.environ.setdefault("MESH_CSRF_DISABLE", "1")
+os.environ.setdefault("MESH_LLM_DISABLED", "1")
+os.environ.setdefault("MESH_RATE_LIMIT_DISABLE", "1")
+os.environ.setdefault("MESH_AUTH_RATELIMIT_DISABLE", "1")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
 import backend.app as app_mod  # noqa: E402
-from backend.errors import SilosError  # noqa: E402
+from backend.errors import MeshSilosError  # noqa: E402
 
 #: ``steward`` is allowed ``POST /intake/save``; so is ``engineer``. The
 #: point of the boundary is that *no* allowed role gets a write outside
@@ -115,7 +115,7 @@ def test_planted_symlink_is_refused(client, sandbox, monkeypatch):
     r = client.post("/api/intake/save", json={"framework_yaml": _YAML})
 
     assert r.status_code == 400, f"symlink was followed: {r.status_code} {r.text}"
-    assert r.json().get("code") == "SILOS_E001"
+    assert r.json().get("code") == "MESH_E001"
     assert victim.read_text(encoding="utf-8") == _SENTINEL, (
         "the payload escaped through the symlink")
     assert os.path.islink(intake / "framework.yml"), (
@@ -137,10 +137,10 @@ def test_symlinked_parent_directory_is_refused(sandbox):
     link = intake / "planted"
     _symlink_or_skip(link, decoy, directory=True)
 
-    with pytest.raises(SilosError) as excinfo:
+    with pytest.raises(MeshSilosError) as excinfo:
         app_mod._refuse_symlink_target(link / "framework.yml", intake.resolve())
 
-    assert excinfo.value.code == "SILOS_E001"
+    assert excinfo.value.code == "MESH_E001"
     assert (decoy / "framework.yml").read_text(encoding="utf-8") == "decoy\n"
 
 
@@ -175,7 +175,7 @@ def test_relative_target_cannot_climb_out_of_the_intake_dir(client, sandbox, mon
     _root, intake, victim = sandbox
     monkeypatch.setattr(app_mod, "_INTAKE_DIR", intake)
 
-    with pytest.raises(SilosError):
+    with pytest.raises(MeshSilosError):
         app_mod._refuse_symlink_target(
             intake / ".." / "outside" / "victim.txt", intake.resolve()
         )
@@ -191,7 +191,7 @@ def test_the_write_never_opens_the_destination_name(monkeypatch, tmp_path):
     disagree. A symlink planted on the destination name is therefore
     replaced rather than followed, even when the guard is bypassed.
     """
-    target_dir = Path(tempfile.mkdtemp(prefix="silos-nofollow-"))
+    target_dir = Path(tempfile.mkdtemp(prefix="mesh_silos-nofollow-"))
     victim = target_dir / "victim.txt"
     victim.write_text(_SENTINEL, encoding="utf-8")
     target = target_dir / "framework.yml"

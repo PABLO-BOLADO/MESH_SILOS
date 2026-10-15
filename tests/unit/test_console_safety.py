@@ -1,10 +1,10 @@
 """The CLI must never exit non-zero because of a character it printed.
 
-`silos inspect` exited 1 with no output on a default Windows console: the
+`mesh_silos inspect` exited 1 with no output on a default Windows console: the
 line printed `rows≈`, the console was cp1252, and `UnicodeEncodeError`
 killed the command. The user saw a traceback instead of an answer.
 
-Two `≈` and two `≥` became ASCII, and `silos_mesh/cli.py` now reconfigures
+Two `≈` and two `≥` became ASCII, and `mesh_silos/cli.py` now reconfigures
 stdout/stderr with `errors="replace"`. This test asserts the property
 rather than the fix: every subcommand is run in a child process whose
 stdout is a real cp1252 stream and whose output is decoded **strictly**,
@@ -27,8 +27,8 @@ import unittest
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-CLI = REPO / "silos_mesh" / "cli.py"
-LAUNCHER = REPO / "silos_mesh" / "launcher.py"
+CLI = REPO / "mesh_silos" / "cli.py"
+LAUNCHER = REPO / "mesh_silos" / "launcher.py"
 
 
 def console_safe(ch: str) -> bool:
@@ -89,7 +89,7 @@ class TestNoConsoleUnsafeCharacters(unittest.TestCase):
             offenders,
             [],
             "these literals cannot be printed on a default Windows console; "
-            "use ASCII, or rely on the stdout guard in silos_mesh/cli.py:\n"
+            "use ASCII, or rely on the stdout guard in mesh_silos/cli.py:\n"
             + "\n".join(offenders),
         )
 
@@ -106,7 +106,7 @@ class TestCliSurvivesAnAsciiConsole(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls._tmp = tempfile.TemporaryDirectory(prefix="silos_console_")
+        cls._tmp = tempfile.TemporaryDirectory(prefix="mesh_silos_console_")
         cls.work = Path(cls._tmp.name)
         cls.project = cls.work / "proj"
         cls.project.mkdir()
@@ -122,12 +122,12 @@ class TestCliSurvivesAnAsciiConsole(unittest.TestCase):
     @staticmethod
     def _run(args, cwd: Path):
         env = dict(os.environ)
-        env["SILOS_ALLOW_NETWORK"] = "1"
-        env["SILOS_API_SECRET"] = "dev-secret"
+        env["MESH_ALLOW_NETWORK"] = "1"
+        env["MESH_API_SECRET"] = "dev-secret"
         env["PYTHONIOENCODING"] = "cp1252"
         env["PYTHONPATH"] = str(REPO)
         proc = subprocess.run(
-            [sys.executable, "-m", "silos_mesh", *args],
+            [sys.executable, "-m", "mesh_silos", *args],
             cwd=str(cwd),
             capture_output=True,
             env=env,

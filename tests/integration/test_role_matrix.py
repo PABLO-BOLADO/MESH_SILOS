@@ -54,14 +54,14 @@ PASSWORDS = {
 ADMIN = ("mx_admin", "mx-admin-pw-0001")
 
 _MANAGED_ENV = (
-    "SILOS_CSRF_DISABLE",
-    "SILOS_AUTH_DB",
-    "SILOS_DATA_ROOT",
-    "SILOS_DATA_ROOTS",
-    "SILOS_INTAKE_DIR",
-    "SILOS_OUT_DIR",
-    "SILOS_API_SECRET",
-    "SILOS_AUTH_RATELIMIT_DISABLE",
+    "MESH_CSRF_DISABLE",
+    "MESH_AUTH_DB",
+    "MESH_DATA_ROOT",
+    "MESH_DATA_ROOTS",
+    "MESH_INTAKE_DIR",
+    "MESH_OUT_DIR",
+    "MESH_API_SECRET",
+    "MESH_AUTH_RATELIMIT_DISABLE",
 )
 
 #: Accounts this module creates in the shared store, purged afterwards.
@@ -80,13 +80,13 @@ def sandbox(tmp_path_factory) -> dict:
     """
     root = tmp_path_factory.mktemp("silos-role-matrix")
     saved = {k: os.environ.get(k) for k in _MANAGED_ENV}
-    os.environ["SILOS_CSRF_DISABLE"] = "1"  # programmatic client, no browser
-    os.environ["SILOS_AUTH_RATELIMIT_DISABLE"] = "1"
-    os.environ["SILOS_API_SECRET"] = "matrix-secret-not-for-production"
-    os.environ["SILOS_DATA_ROOT"] = str(root / "data")
-    os.environ["SILOS_DATA_ROOTS"] = str(root / "data")
-    os.environ["SILOS_INTAKE_DIR"] = str(root / "intake")
-    os.environ["SILOS_OUT_DIR"] = str(root / "out")
+    os.environ["MESH_CSRF_DISABLE"] = "1"  # programmatic client, no browser
+    os.environ["MESH_AUTH_RATELIMIT_DISABLE"] = "1"
+    os.environ["MESH_API_SECRET"] = "matrix-secret-not-for-production"
+    os.environ["MESH_DATA_ROOT"] = str(root / "data")
+    os.environ["MESH_DATA_ROOTS"] = str(root / "data")
+    os.environ["MESH_INTAKE_DIR"] = str(root / "intake")
+    os.environ["MESH_OUT_DIR"] = str(root / "out")
     (root / "data").mkdir(parents=True, exist_ok=True)
 
     store = app_mod._user_store
@@ -388,11 +388,11 @@ class TestMatrixCannotBeBypassed:
         """A typo in a key must deny, never allow."""
         import time
 
-        from backend.errors import SilosError
+        from backend.errors import MeshSilosError
 
         principal = auth_mod.Principal(
             sub="mx_steward", role="steward", expires_at=time.time() + 60, issued_at=0.0, jti="x"
         )
-        with pytest.raises(SilosError) as ctx:
+        with pytest.raises(MeshSilosError) as ctx:
             auth_mod.require_role(principal, "GET /nonexistent")
         assert ctx.value.http_status == 403

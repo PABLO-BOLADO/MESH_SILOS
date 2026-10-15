@@ -15,7 +15,7 @@ python tools/_measure_weave_budget.py --rows 10000     # default
 python tools/_measure_weave_budget.py --rows 100000    # scaling check
 ```
 
-The tool builds the synthetic fixture (`silos_mesh.fixtures.massive`,
+The tool builds the synthetic fixture (`mesh_silos.fixtures.massive`,
 deterministic, seed `20260516`), weaves four silos, and reports wall time
 and peak memory. Time and memory are measured in **two separate passes**
 on purpose: `tracemalloc` tracks every allocation and slows execution by
@@ -60,7 +60,7 @@ trips them is a signal to look, not automatically a broken build.
 ## Related numbers
 
 * `tools/bench_reasoner.py` and `tools/bench_slm.py` cover the LLM side;
-  the tie-breaker's cost is dominated by the local model, not by SILOS.
+  the tie-breaker's cost is dominated by the local model, not by MESH_SILOS.
 * `tools/_profile_weave.py` is the cProfile breakdown of the same weave,
   for when a ceiling is tripped and the question becomes *which stage*.
 
@@ -77,7 +77,7 @@ used), 2026-10-14:
 | Per-call latency | 6–9 s (one column pair) |
 | Prompt size | ~1–2 k tokens (2 columns + 5 samples each) |
 | Model `n_ctx_train` | **8192** |
-| Runtime `n_ctx` | `SILOS_LLM_CTX` (default **2048**) |
+| Runtime `n_ctx` | `MESH_LLM_CTX` (default **2048**) |
 | YaRN / rope scaling | **none** — and none is needed |
 
 The reasoner is a **tie-breaker**, not a data reader. It is shown two
@@ -89,12 +89,51 @@ a long context is the *wrong* instrument and would not fit a 6 GB laptop.
 
 Scale comes from the **profile**, not the prompt. Every column is reduced
 to a fixed-size signature by **reservoir sampling** (never more than the
-sample size in memory — see `silos_mesh/profilers/reservoir.py`), so a
+sample size in memory — see `mesh_silos/profilers/reservoir.py`), so a
 silo of ten rows and a silo of a billion rows cost the same per column:
 the pipeline streams and samples, it does not materialise. That is why
 "parse millions/billions without crashing" is a property of the profiler
 and the blocking, not of the LLM. See the ceilings above.
 
-The reasoner is **off by default** (`--with-llm` / `SILOS_LLM_ENABLED=1`;
-`SILOS_LLM_DISABLED=1` is the kill-switch). With it off — the default —
+The reasoner is **off by default** (`--with-llm` / `MESH_LLM_ENABLED=1`;
+`MESH_LLM_DISABLED=1` is the kill-switch). With it off — the default —
 the run is fully deterministic and depends on no model at all.
+
+---
+
+## A measured non-decision: the backend is not going to be rewritten
+
+**Asked 2026-10-15:** should the backend move to Rust (or similar) "so it is
+much faster"? This section exists so the question does not have to be
+re-litigated from memory, and so the answer can be checked rather than
+believed.
+
+**Measured on this machine, on the synthetic bank (6 silos, 35 columns,
+308 rows, 335 candidate pairs):**
+
+| What | Measured | Budget or point of reference |
+| --- | --- | --- |
+| `/api/pairs` — the heaviest read, 335 pairs / 257 KB of JSON | **4 ms** to parse, **2 ms** to serialise | — |
+| `weave` end to end | **133.8 ms / 1,000 rows** | 400 ms / 1,000 rows ceiling, 3.0x headroom |
+| `weave` peak heap | **312 KB / 1,000 rows** | 4,000 KB ceiling, 12.8x headroom |
+
+An API that answers in **6 ms** and a pipeline that runs **three times under
+its written ceiling** are not bound by the interpreter. A Rust rewrite would
+be attacking the 6 ms, and it would cost the property that makes this thing
+deployable at all: today it installs as **one Python wheel, with no compiler
+and no per-platform binary**, which is what `tools/_verify_wheel_install.py`
+proves end to end. It would also add a second implementation of every
+security control the DPIA cites — the air-gap guard, the identifier quoting,
+the signed chain — and two copies of a security control that can silently
+disagree is the exact failure this codebase keeps finding and fixing.
+
+**If it ever does become slow, the order is:** measure which stage, then fix
+that stage. `python tools/_measure_weave_budget.py --rows 100000` already
+reports per-stage time and memory in two separate passes, so the answer to
+"which stage" is one command away. Replacing the language is the last step,
+not the first, and it is only justified by a number this file would have to
+record first.
+
+**What would change this decision:** a workload where the API responds in
+hundreds of milliseconds, or the weave exceeds its ceiling on realistic data
+with the blocking already tightened. Neither has been observed.

@@ -1,7 +1,7 @@
 """End-to-end: the real crosswalk from the synthetic bank, exported three ways.
 
 This is the acceptance test for the route exporters. It runs the actual
-pipeline (``silos verify``'s own fixture builder + weave), exports SQL,
+pipeline (``mesh_silos verify``'s own fixture builder + weave), exports SQL,
 dbt and Cypher, then **executes the generated SQL against SQLite** and
 checks the rows against ``id_crosswalk.csv`` — the promotion decision the
 crosswalk recorded, checked against the rows the join actually returns.
@@ -17,12 +17,12 @@ from pathlib import Path
 import pytest
 import yaml
 
-from silos_mesh.connectors import open_silo
-from silos_mesh.fabric.route_export import ROUTE_EXPORTERS, run_route_exporters
-from silos_mesh.fabric.route_model import build_route_model
-from silos_mesh.fabric.routes_to_sql import DIALECTS, build_route_model_sql, view_name
-from silos_mesh.matching import weave
-from silos_mesh.outputs import write_candidates_json
+from mesh_silos.connectors import open_silo
+from mesh_silos.fabric.route_export import ROUTE_EXPORTERS, run_route_exporters
+from mesh_silos.fabric.route_model import build_route_model
+from mesh_silos.fabric.routes_to_sql import DIALECTS, build_route_model_sql, view_name
+from mesh_silos.matching import weave
+from mesh_silos.outputs import write_candidates_json
 
 N_CUSTOMERS = 60
 
@@ -30,7 +30,7 @@ N_CUSTOMERS = 60
 @pytest.fixture(scope="module")
 def woven(tmp_path_factory):
     """Weave the synthetic-bank fixture once for the whole module."""
-    from silos_mesh.fixtures.synthetic_bank.build_fixture import build
+    from mesh_silos.fixtures.synthetic_bank.build_fixture import build
 
     root = tmp_path_factory.mktemp("fabric_e2e")
     fx = root / "fixtures"
@@ -56,7 +56,7 @@ def woven(tmp_path_factory):
     write_candidates_json(graph, weave_path)
     payload = json.loads(weave_path.read_text(encoding="utf-8"))
     pairs = []
-    from silos_mesh.core import CandidatePair
+    from mesh_silos.core import CandidatePair
 
     for group in payload.get("by_promotion", {}).values():
         for raw in group:
@@ -240,8 +240,8 @@ def test_route_rows_agree_with_the_crosswalk(woven, sqlite_world, tmp_path):
     promoted = _promoted(woven["pairs"])
     model = build_route_model(promoted)
 
-    # Persist the crosswalk exactly as `silos export` writes it.
-    from silos_mesh.outputs import write_crosswalk_csv
+    # Persist the crosswalk exactly as `mesh_silos export` writes it.
+    from mesh_silos.outputs import write_crosswalk_csv
 
     crosswalk_path = write_crosswalk_csv(promoted, tmp_path / "id_crosswalk.csv")
     rows = list(csv.DictReader(crosswalk_path.open(encoding="utf-8", newline="")))
@@ -283,13 +283,13 @@ def test_route_rows_agree_with_the_crosswalk(woven, sqlite_world, tmp_path):
 
 
 def build_view_sql_for(concept, sources):
-    from silos_mesh.fabric.routes_to_sql import build_view_sql
+    from mesh_silos.fabric.routes_to_sql import build_view_sql
 
     return build_view_sql(concept, dialect="sqlite", sources=sources)
 
 
 def _slug(name: str) -> str:
-    from silos_mesh.fabric.identifiers import slugify
+    from mesh_silos.fabric.identifiers import slugify
 
     return slugify(name)
 
@@ -345,14 +345,14 @@ def test_dbt_project_from_the_real_crosswalk_parses(woven, tmp_path):
     schema = yaml.safe_load((root / "models" / "schema.yml").read_text(encoding="utf-8"))
     project = yaml.safe_load((root / "dbt_project.yml").read_text(encoding="utf-8"))
 
-    assert project["name"] == "silos_fabric"
+    assert project["name"] == "mesh_silos_fabric"
     model_names = {m["name"] for m in schema["models"]}
-    route_models = {n for n in model_names if n.startswith("silos_")}
+    route_models = {n for n in model_names if n.startswith("mesh_silos_")}
     assert route_models, "no route models in the generated schema"
 
     # Every declared test names a column the model actually selects.
     model_sql = {}
-    for sql_file in (root / "models").glob("silos_*.sql"):
+    for sql_file in (root / "models").glob("mesh_silos_*.sql"):
         model_sql[sql_file.stem] = sql_file.read_text(encoding="utf-8")
 
     for m in schema["models"]:
@@ -370,7 +370,7 @@ def test_dbt_project_from_the_real_crosswalk_parses(woven, tmp_path):
 
 
 def test_cypher_from_the_real_crosswalk_loads_every_promoted_pair(woven):
-    from silos_mesh.fabric.routes_to_cypher import build_cypher
+    from mesh_silos.fabric.routes_to_cypher import build_cypher
 
     promoted = _promoted(woven["pairs"])
     model = build_route_model(promoted)
@@ -403,14 +403,14 @@ def test_every_registered_dialect_renders(woven):
         sql = build_route_model_sql(
             build_route_model(_promoted(woven["pairs"])), dialect=name, materialized=True
         )
-        assert "silos_" in sql
+        assert "mesh_silos_" in sql
         assert f"Dialect: {name}" in sql
 
 
 def test_untrusted_names_survive_a_full_export(woven, tmp_path, monkeypatch):
     """A customer's column named with quotes and spaces must not break
     the exporters or produce unquoted SQL."""
-    from silos_mesh.core import CandidatePair, ColumnRef, Evidence, EvidenceType
+    from mesh_silos.core import CandidatePair, ColumnRef, Evidence, EvidenceType
 
     hostile = 'nif "ES" 2024; --'
     pair = CandidatePair(
@@ -427,6 +427,6 @@ def test_untrusted_names_survive_a_full_export(woven, tmp_path, monkeypatch):
     assert f'"{hostile.replace(chr(34), chr(34) * 2)}"' in text
     dbt = next(p for p in written if p.is_dir())
     schema = yaml.safe_load((dbt / "models" / "schema.yml").read_text(encoding="utf-8"))
-    route = [m for m in schema["models"] if m["name"].startswith("silos_")]
+    route = [m for m in schema["models"] if m["name"].startswith("mesh_silos_")]
     assert route, "the hostile pair produced no model"
     assert route[0]["name"].replace("_", "").isalnum()

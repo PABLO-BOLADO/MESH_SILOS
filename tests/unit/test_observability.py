@@ -42,8 +42,8 @@ class TestMetricsRender(unittest.TestCase):
         m.http_requests_total.inc(1, {"method": "GET", "path": "/", "status": "200"})
         m.http_request_duration_seconds.observe(0.1, {"method": "GET", "path": "/"})
         out = m.render()
-        self.assertIn("silos_http_requests_total", out)
-        self.assertIn("silos_http_request_duration_seconds", out)
+        self.assertIn("mesh_silos_http_requests_total", out)
+        self.assertIn("mesh_silos_http_request_duration_seconds", out)
         self.assertIn('status="200"', out)
 
 

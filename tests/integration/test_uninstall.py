@@ -1,12 +1,12 @@
-"""End-to-end check of `silos uninstall`, including its refusals.
+"""End-to-end check of `mesh_silos uninstall`, including its refusals.
 
 The objective is explicit: installing and running the product leaves
 4.65 GB behind (`out/` 3.65 GB, `models/` 997 MB, `.silos/` 7.3 MB), and
-`pip uninstall silos-mesh` removes none of it. This drives the new
+`pip uninstall mesh-silos` removes none of it. This drives the new
 command the way an evaluator would -- in a scratch project, never in the
 repository -- and asserts the three properties that make it safe:
 
-  * it deletes only what SILOS created, and leaves `data/` alone;
+  * it deletes only what MESH_SILOS created, and leaves `data/` alone;
   * it refuses to act without `--yes`, and `--dry-run` deletes nothing;
   * it refuses a target that resolves outside the project root, which is
     what a symlinked `out/` would produce.
@@ -29,7 +29,7 @@ def silos(*args: str, cwd: Path) -> subprocess.CompletedProcess[str]:
     env = os.environ.copy()
     env["PYTHONPATH"] = str(ROOT)
     return subprocess.run(
-        [sys.executable, "-m", "silos_mesh", "uninstall", *args],
+        [sys.executable, "-m", "mesh_silos", "uninstall", *args],
         cwd=str(cwd), capture_output=True, text=True, env=env, timeout=300,
     )
 
@@ -45,7 +45,7 @@ def make_project(base: Path, *, models: bool = False) -> Path:
     (root / ".silos" / "bootstrap-credentials.txt").write_text("secret", encoding="utf-8")
     (root / "data").mkdir()
     (root / "data" / "customers.csv").write_text("nif,salary", encoding="utf-8")
-    (root / "silos.json").write_text('{"silos": []}', encoding="utf-8")
+    (root / "mesh_silos.json").write_text('{"silos": []}', encoding="utf-8")
     if models:
         (root / "models").mkdir()
         (root / "models" / "m.gguf").write_bytes(b"\0" * 4096)
@@ -56,7 +56,7 @@ class TestUninstall(unittest.TestCase):
     def setUp(self) -> None:
         import tempfile
 
-        self._tmp = tempfile.TemporaryDirectory(prefix="silos-uninstall-")
+        self._tmp = tempfile.TemporaryDirectory(prefix="mesh_silos-uninstall-")
         self.base = Path(self._tmp.name)
 
     def tearDown(self) -> None:
@@ -91,7 +91,7 @@ class TestUninstall(unittest.TestCase):
                         "models/ removed without --include-models")
         self.assertTrue((root / "data" / "customers.csv").exists(),
                         "data/ is the operator's, never ours to delete")
-        self.assertTrue((root / "silos.json").exists(), "the project itself was deleted")
+        self.assertTrue((root / "mesh_silos.json").exists(), "the project itself was deleted")
 
     def test_include_models_is_opt_in(self):
         root = make_project(self.base, models=True)

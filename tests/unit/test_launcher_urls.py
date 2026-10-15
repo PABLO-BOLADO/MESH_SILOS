@@ -1,6 +1,6 @@
 """The launcher must not print an instruction that 404s.
 
-`silos_mesh/launcher.py` is the first thing an operator sees. It told them to
+`mesh_silos/launcher.py` is the first thing an operator sees. It told them to
 open ``/docs`` -- a route the F7 fix deliberately removed, because a
 browser-hosted docs page fetches the whole OpenAPI schema without a
 bearer token -- and to POST a token to ``/auth/token``, which lives under
@@ -26,7 +26,7 @@ import unittest
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-LAUNCHER = REPO / "silos_mesh" / "launcher.py"
+LAUNCHER = REPO / "mesh_silos" / "launcher.py"
 
 #: Paths the launcher is allowed to name, with how each answers.
 #: A 401 is a route that exists and demands a token, which is the point.
@@ -72,13 +72,13 @@ class TestLauncherNamesOnlyRealRoutes(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        os.environ.setdefault("SILOS_ALLOW_NETWORK", "1")
-        os.environ.setdefault("SILOS_API_SECRET", "dev-secret")
-        os.environ.setdefault("SILOS_CSRF_DISABLE", "1")
+        os.environ.setdefault("MESH_ALLOW_NETWORK", "1")
+        os.environ.setdefault("MESH_API_SECRET", "dev-secret")
+        os.environ.setdefault("MESH_CSRF_DISABLE", "1")
 
         from fastapi.testclient import TestClient
 
-        import silos_mesh.connectors  # noqa: F401
+        import mesh_silos.connectors  # noqa: F401
         from backend.app import app
 
         cls.client = TestClient(app)

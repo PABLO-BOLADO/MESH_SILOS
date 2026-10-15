@@ -24,11 +24,11 @@ from pathlib import Path
 
 import pytest
 
-from silos_mesh.launcher import _csp_coverage_warning
-from silos_mesh.security.csp import hashes_for_html, scan_export, uncovered_hashes
+from mesh_silos.launcher import _csp_coverage_warning
+from mesh_silos.security.csp import hashes_for_html, scan_export, uncovered_hashes
 
 REPO = Path(__file__).resolve().parents[2]
-EXPORT = REPO / "silos_mesh" / "frontend" / "out"
+EXPORT = REPO / "mesh_silos" / "frontend" / "out"
 HASH_FILE = REPO / "backend" / "csp_hashes.json"
 
 
@@ -143,7 +143,7 @@ def test_it_never_raises_on_startup(tmp_path, monkeypatch):
     """A launcher that dies because it could not measure a UI is worse than one
     that starts and says nothing."""
     monkeypatch.setattr(
-        "silos_mesh.security.csp.scan_export",
+        "mesh_silos.security.csp.scan_export",
         lambda *_a, **_k: (_ for _ in ()).throw(RuntimeError("boom")),
     )
     assert _csp_coverage_warning(tmp_path) is None
@@ -155,7 +155,7 @@ def test_the_committed_hash_file_is_well_formed():
     else it drops. A malformed file would silently weaken the policy."""
     import json
 
-    from silos_mesh.security.csp import SHA256_EXPRESSION_RE
+    from mesh_silos.security.csp import SHA256_EXPRESSION_RE
 
     data = json.loads(HASH_FILE.read_text(encoding="utf-8"))
     hashes = data.get("unique_hashes") or []
@@ -173,7 +173,7 @@ def test_the_staged_export_is_complete():
 
 
 def test_the_scan_is_fast_enough_for_the_startup_path():
-    """It runs inside every `python -m silos_mesh`, so it cannot be expensive.
+    """It runs inside every `python -m mesh_silos`, so it cannot be expensive.
 
     Not a micro-benchmark: a guard that takes a second on startup is one
     somebody removes.

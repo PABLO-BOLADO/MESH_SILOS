@@ -8,10 +8,10 @@ import unittest
 from datetime import datetime, date
 from pathlib import Path
 
-os.environ.setdefault("SILOS_ALLOW_NETWORK", "1")
+os.environ.setdefault("MESH_ALLOW_NETWORK", "1")
 
-from silos_mesh.connectors.xlsx_connector import XlsxConnector
-import silos_mesh.connectors.xlsx_connector  # noqa: F401 - registers scheme
+from mesh_silos.connectors.xlsx_connector import XlsxConnector
+import mesh_silos.connectors.xlsx_connector  # noqa: F401 - registers scheme
 
 
 def _build_minimal_xlsx(path: Path, sheets: dict[str, list[list]] | None = None) -> Path:
@@ -45,7 +45,7 @@ def _build_minimal_xlsx(path: Path, sheets: dict[str, list[list]] | None = None)
 class TestXlsxConnector(unittest.TestCase):
 
     def setUp(self):
-        self.tmp = Path(tempfile.mkdtemp(prefix="silos_xlsx_"))
+        self.tmp = Path(tempfile.mkdtemp(prefix="mesh_silos_xlsx_"))
 
     def tearDown(self):
         import shutil

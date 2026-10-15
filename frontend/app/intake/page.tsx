@@ -222,7 +222,7 @@ ${excludeList.length > 0 ? excludeList.map((x) => `  - "${x}"`).join("\n") : "  
                        value={excluded}
                        onChange={setExcluded} />
                 <p className="text-xs text-muted-foreground mt-2">
-                  SILOS ships a built-in payroll catalogue (master prompt §2.6). Override it here for
+                  MESH_SILOS ships a built-in payroll catalogue (master prompt §2.6). Override it here for
                   organisation-specific exclusions.
                 </p>
               </CardContent>

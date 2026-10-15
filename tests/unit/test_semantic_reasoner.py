@@ -18,12 +18,12 @@ from unittest import mock
 
 # Disable the LLM model during the test process so the worker
 # uses the DisabledReasoner by default.
-os.environ.setdefault("SILOS_LLM_DISABLED", "1")
+os.environ.setdefault("MESH_LLM_DISABLED", "1")
 
-from silos_mesh.core import CType, DistSignature, EvidenceType, PII
-from silos_mesh.matching.workers.base import ColumnMeta
-from silos_mesh.matching.workers.semantic_worker import SemanticWorker
-from silos_mesh.slm.reasoner import (
+from mesh_silos.core import CType, DistSignature, EvidenceType, PII
+from mesh_silos.matching.workers.base import ColumnMeta
+from mesh_silos.matching.workers.semantic_worker import SemanticWorker
+from mesh_silos.slm.reasoner import (
     DisabledReasoner, ReasonerUnavailable, SemanticReasoner,
     SemanticVerdict, VALID_VERDICTS, build_reasoning_prompt,
     parse_reasoner_output,
@@ -39,7 +39,7 @@ def _sig(ctype: CType = CType.NAME, samples=("Ana", "Bruno", "Carla")) -> DistSi
 
 def _meta(silo: str, asset: str, col: str, header: str,
           ctype: CType = CType.NAME) -> ColumnMeta:
-    from silos_mesh.connectors.base import SiloAsset
+    from mesh_silos.connectors.base import SiloAsset
     return ColumnMeta(
         asset=SiloAsset(silo=silo, name=asset, kind="table", columns=(col,),
                         location="mem", row_count=100),
@@ -293,15 +293,15 @@ class TestSemanticWorker(unittest.TestCase):
 class TestDefaultFactory(unittest.TestCase):
 
     def test_disabled_env_returns_disabled_reasoner(self):
-        with mock.patch.dict(os.environ, {"SILOS_LLM_DISABLED": "1"}):
-            from silos_mesh.slm.reasoner import make_default_reasoner
+        with mock.patch.dict(os.environ, {"MESH_LLM_DISABLED": "1"}):
+            from mesh_silos.slm.reasoner import make_default_reasoner
             r = make_default_reasoner()
         self.assertIsInstance(r, DisabledReasoner)
 
     def test_kill_switch_beats_the_enable_flag(self):
         with mock.patch.dict(os.environ,
-                             {"SILOS_LLM_ENABLED": "1", "SILOS_LLM_DISABLED": "1"}):
-            from silos_mesh.slm.reasoner import make_default_reasoner
+                             {"MESH_LLM_ENABLED": "1", "MESH_LLM_DISABLED": "1"}):
+            from mesh_silos.slm.reasoner import make_default_reasoner
             r = make_default_reasoner()
         self.assertIsInstance(r, DisabledReasoner)
 
@@ -312,17 +312,17 @@ class TestDefaultFactory(unittest.TestCase):
         build a live reasoner — i.e. that a GGUF found on disk would
         be loaded by default. That made the same command produce 23
         MATCH on one machine and 143 on another. The opt-in is now
-        ``SILOS_LLM_ENABLED=1``.
+        ``MESH_LLM_ENABLED=1``.
         """
         with mock.patch.dict(os.environ,
-                             {"SILOS_LLM_ENABLED": "1", "SILOS_LLM_DISABLED": ""}):
-            from silos_mesh.slm.reasoner import make_default_reasoner
+                             {"MESH_LLM_ENABLED": "1", "MESH_LLM_DISABLED": ""}):
+            from mesh_silos.slm.reasoner import make_default_reasoner
             r = make_default_reasoner()
         self.assertIsInstance(r, SemanticReasoner)
 
     def test_no_env_vars_returns_disabled_reasoner(self):
         with mock.patch.dict(os.environ, {}, clear=True):
-            from silos_mesh.slm.reasoner import make_default_reasoner
+            from mesh_silos.slm.reasoner import make_default_reasoner
             r = make_default_reasoner()
         self.assertIsInstance(r, DisabledReasoner)
 
@@ -331,9 +331,9 @@ class TestDefaultModelPathResolution(unittest.TestCase):
     """The resolver must find the model the repository actually ships.
 
     Measured 2026-10-14: the shipped file is
-    ``models/SILOS_EuroLLM-1.7B-Instruct.Q4_K_M.gguf`` (996 MB), but the
+    ``models/MESH_EuroLLM-1.7B-Instruct.Q4_K_M.gguf`` (996 MB), but the
     resolver only checked exact names that did NOT include the
-    ``SILOS_`` prefix. So ``silos weave --with-llm`` reported the model
+    ``MESH_`` prefix. So ``mesh_silos weave --with-llm`` reported the model
     as missing on a checkout that plainly had it. These tests pin the
     fix: the exact shipped name resolves, and a GGUF under any other
     name is still found by the glob fallback.
@@ -343,13 +343,13 @@ class TestDefaultModelPathResolution(unittest.TestCase):
         """Run the resolver with cwd = tmp_root and env cleared."""
         import os as _os
 
-        from silos_mesh.slm.reasoner import _default_model_path
+        from mesh_silos.slm.reasoner import _default_model_path
         cwd = _os.getcwd()
         try:
             _os.chdir(tmp_root)
             with mock.patch.dict(_os.environ, {}, clear=True):
                 # Clear env, then re-add only what the process needs to
-                # not explode; SILOS_* are what we are testing.
+                # not explode; MESH_* are what we are testing.
                 return _default_model_path()
         finally:
             _os.chdir(cwd)
@@ -361,11 +361,11 @@ class TestDefaultModelPathResolution(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             models = Path(td) / "models"
             models.mkdir()
-            (models / "SILOS_EuroLLM-1.7B-Instruct.Q4_K_M.gguf").write_bytes(b"GGUF")
+            (models / "MESH_EuroLLM-1.7B-Instruct.Q4_K_M.gguf").write_bytes(b"GGUF")
             got = self._resolve_in(td)
             self.assertTrue(
                 got.replace("\\", "/").endswith(
-                    "models/SILOS_EuroLLM-1.7B-Instruct.Q4_K_M.gguf"
+                    "models/MESH_EuroLLM-1.7B-Instruct.Q4_K_M.gguf"
                 ),
                 msg=f"the shipped filename did not resolve; got {got!r}",
             )
@@ -385,8 +385,8 @@ class TestDefaultModelPathResolution(unittest.TestCase):
             )
 
     def test_env_override_wins(self):
-        from silos_mesh.slm.reasoner import _default_model_path
-        with mock.patch.dict(os.environ, {"SILOS_LLM_MODEL_PATH": "/x/y/custom.gguf"}):
+        from mesh_silos.slm.reasoner import _default_model_path
+        with mock.patch.dict(os.environ, {"MESH_LLM_MODEL_PATH": "/x/y/custom.gguf"}):
             self.assertEqual(_default_model_path(), "/x/y/custom.gguf")
 
     def test_empty_models_dir_falls_through_to_the_default_candidate(self):

@@ -55,16 +55,16 @@ REPO = Path(__file__).resolve().parents[2]
 # Deterministic, isolated, and the rate limiter stays out of the way: this
 # module drives far more writes than an operator ever would, and a 429
 # would masquerade as a refusal.
-_BASE = Path(tempfile.mkdtemp(prefix="silos-boundary-"))
+_BASE = Path(tempfile.mkdtemp(prefix="mesh_silos-boundary-"))
 ROOT = _BASE / "root"
 OUTSIDE = _BASE / "outside"
 API = _BASE / "api"
 for _d in (ROOT, OUTSIDE, API):
     _d.mkdir(parents=True, exist_ok=True)
 
-os.environ.setdefault("SILOS_CSRF_DISABLE", "1")
-os.environ.setdefault("SILOS_LLM_DISABLED", "1")
-os.environ.setdefault("SILOS_AUTH_RATELIMIT_DISABLE", "1")
+os.environ.setdefault("MESH_CSRF_DISABLE", "1")
+os.environ.setdefault("MESH_LLM_DISABLED", "1")
+os.environ.setdefault("MESH_AUTH_RATELIMIT_DISABLE", "1")
 
 pytest.importorskip("fastapi", reason="fastapi not installed")
 pytest.importorskip("httpx", reason="httpx not installed")
@@ -72,7 +72,7 @@ pytest.importorskip("httpx", reason="httpx not installed")
 from fastapi.testclient import TestClient  # noqa: E402
 
 import backend.app as app_mod  # noqa: E402
-from silos_mesh.connectors import registry  # noqa: E402
+from mesh_silos.connectors import registry  # noqa: E402
 
 #: Warehouse schemes whose *real* driver is importable in this
 #: environment. Registering such a DSN is not a mocked call: the driver
@@ -94,7 +94,7 @@ for _mod, _schemes in {
 #: This module's own account. The bootstrap admin is seeded once, when
 #: ``backend.app`` is first imported — by whichever integration module got
 #: there first, into its own auth database — so relying on
-#: ``$SILOS_BOOTSTRAP_USER`` here would make the test depend on collection
+#: ``$MESH_BOOTSTRAP_USER`` here would make the test depend on collection
 #: order. Seeding an account in the live store (the convention
 #: ``tests/integration/test_backend.py`` uses) keeps the login real and the
 #: ordering irrelevant.
@@ -102,11 +102,11 @@ _USER = "boundary-auditor"
 _PASSWORD = "boundary-auditor-passphrase"
 
 _MANAGED_ENV = (
-    "SILOS_CSRF_DISABLE",
-    "SILOS_LLM_DISABLED",
-    "SILOS_RATE_LIMIT_DISABLE",
-    "SILOS_AUTH_RATELIMIT_DISABLE",
-    "SILOS_DATA_ROOT",
+    "MESH_CSRF_DISABLE",
+    "MESH_LLM_DISABLED",
+    "MESH_RATE_LIMIT_DISABLE",
+    "MESH_AUTH_RATELIMIT_DISABLE",
+    "MESH_DATA_ROOT",
 )
 
 
@@ -115,15 +115,15 @@ def _own_the_environment():
     """Own the environment for this module's duration.
 
     Re-asserted at fixture setup rather than only at import: sibling
-    integration modules set and restore ``$SILOS_DATA_ROOT`` and the auth
+    integration modules set and restore ``$MESH_DATA_ROOT`` and the auth
     settings, and their teardown can run before this module's first test.
     """
     saved = {k: os.environ.get(k) for k in _MANAGED_ENV}
-    os.environ["SILOS_DATA_ROOT"] = str(ROOT)
-    os.environ["SILOS_RATE_LIMIT_DISABLE"] = "1"
-    os.environ["SILOS_CSRF_DISABLE"] = "1"
-    os.environ["SILOS_LLM_DISABLED"] = "1"
-    os.environ["SILOS_AUTH_RATELIMIT_DISABLE"] = "1"
+    os.environ["MESH_DATA_ROOT"] = str(ROOT)
+    os.environ["MESH_RATE_LIMIT_DISABLE"] = "1"
+    os.environ["MESH_CSRF_DISABLE"] = "1"
+    os.environ["MESH_LLM_DISABLED"] = "1"
+    os.environ["MESH_AUTH_RATELIMIT_DISABLE"] = "1"
     yield
     for k, v in saved.items():
         if v is None:
@@ -249,7 +249,7 @@ def _register(client: TestClient, uri: str, name: str):
 def _assert_data_root_refusal(r, uri: str) -> None:
     assert r.status_code == 400, f"{uri!r} -> {r.status_code} {r.text[:300]}"
     body = r.json()
-    assert body["code"] == "SILOS_E001", body
+    assert body["code"] == "MESH_E001", body
     assert "data root" in body["message"].lower(), body
     assert SENTINEL not in r.text, "the refusal leaked the file it refused"
 
@@ -493,12 +493,12 @@ def test_malformed_in_root_file_is_a_typed_4xx(client):
     """A connector that blows up must not answer 500.
 
     ``conn.assets()`` used to run outside the handler that maps connector
-    errors to ``SILOS_E001``, so a truncated SQLite file — an entirely
+    errors to ``MESH_E001``, so a truncated SQLite file — an entirely
     ordinary operator mistake — surfaced as an unhandled server error.
     """
     r = _register(client, "sqlite:broken.sqlite", "broken")
     assert r.status_code == 400, r.text[:300]
-    assert r.json()["code"] == "SILOS_E001", r.json()
+    assert r.json()["code"] == "MESH_E001", r.json()
 
 
 # ---------------------------------------------------------------------------
@@ -561,7 +561,7 @@ def test_a_newly_registered_scheme_inherits_the_boundary():
     registry.register("boundary-test-only", _factory)
     try:
         assert "boundary-test-only" not in app_mod._remote_dsn_schemes()
-        with pytest.raises(app_mod.SilosError) as refused:
+        with pytest.raises(app_mod.MeshSilosError) as refused:
             app_mod._validate_uri(
                 "boundary-test-only:" + _w(OUTSIDE / "people.csv"), root=ROOT
             )

@@ -8,9 +8,9 @@ is now a full JWT-shaped object with ``iat``, ``nbf``, ``exp``,
 ``aud``, ``iss``, ``jti`` claims.
 
 User accounts are stored in a small SQLite file under
-``$SILOS_AUTH_DB`` (default ``./.silos/auth.sqlite``). On first run
+``$MESH_AUTH_DB`` (default ``./.silos/auth.sqlite``). On first run
 a ``bootstrap`` CLI command seeds an initial admin from
-``$SILOS_BOOTSTRAP_USER`` / ``$SILOS_BOOTSTRAP_PASSWORD`` (random
+``$MESH_BOOTSTRAP_USER`` / ``$MESH_BOOTSTRAP_PASSWORD`` (random
 if unset). Subsequent accounts are created via the steward-only
 ``POST /auth/users`` endpoint.
 
@@ -113,12 +113,12 @@ class Principal:
 def _secret() -> bytes:
     """Resolve the HMAC secret once per process.
 
-    Reads ``$SILOS_API_SECRET``; if unset, generates a random secret
+    Reads ``$MESH_API_SECRET``; if unset, generates a random secret
     bound to the lifetime of this Python interpreter — good enough
     for dev, never good enough for prod. Operators must set this
     env var in any deployment that survives a restart.
     """
-    s = os.environ.get("SILOS_API_SECRET")
+    s = os.environ.get("MESH_API_SECRET")
     if not s:
         # 32 random bytes encoded as base64 — survives env-var round-trips
         # through shells that mangle non-printable chars.
@@ -129,10 +129,10 @@ def _secret() -> bytes:
         # operator who never calls that endpoint would otherwise learn
         # about it only when every session dies on the next restart.
         logging.getLogger("silos.api").warning(
-            "SILOS_API_SECRET is unset: this process minted a random API "
+            "MESH_API_SECRET is unset: this process minted a random API "
             "secret. Every token it issues becomes invalid the moment the "
             "process restarts, and a second worker process will reject "
-            "them. Set SILOS_API_SECRET to a fixed value in any deployment "
+            "them. Set MESH_API_SECRET to a fixed value in any deployment "
             "that outlives a single process (see /healthz/deep -> "
             "checks.auth)."
         )
@@ -157,7 +157,7 @@ def _hasher() -> PasswordHasher:
 # that with one SQLite SELECT per request costs a connection setup per
 # request (we open a fresh connection each time), which is real latency
 # on the hot path for a cheap boolean. We therefore memoise
-# "exists && !disabled" for ``$SILOS_AUTH_STATUS_CACHE_TTL`` seconds
+# "exists && !disabled" for ``$MESH_AUTH_STATUS_CACHE_TTL`` seconds
 # (default 30) and invalidate the entry on every write path we own, so
 # the supported way to change an account (the API) is effective
 # immediately. Rows edited by hand straight into the SQLite file are
@@ -172,7 +172,7 @@ _STATUS_CACHE: dict[tuple[str, str], tuple[float, bool]] = {}
 
 def status_cache_ttl() -> float:
     """Seconds to memoise an account's enabled flag. ``0`` disables it."""
-    raw = os.environ.get("SILOS_AUTH_STATUS_CACHE_TTL", "30")
+    raw = os.environ.get("MESH_AUTH_STATUS_CACHE_TTL", "30")
     try:
         return max(0.0, float(raw))
     except (TypeError, ValueError):
@@ -257,7 +257,7 @@ class UserStore:
     """
 
     def __init__(self, path: Path | None = None) -> None:
-        self._path = Path(path or os.environ.get("SILOS_AUTH_DB", "./.silos/auth.sqlite"))
+        self._path = Path(path or os.environ.get("MESH_AUTH_DB", "./.silos/auth.sqlite"))
         self._path.parent.mkdir(parents=True, exist_ok=True)
         # Resolved once: ``is_active`` runs on every authenticated
         # request and ``Path.resolve()`` is a real filesystem call
@@ -280,7 +280,7 @@ class UserStore:
 
         Exposed so callers (e.g. :func:`bootstrap_admin`) can place
         bootstrap secrets next to it without duplicating the
-        ``$SILOS_AUTH_DB`` resolution logic.
+        ``$MESH_AUTH_DB`` resolution logic.
         """
         return self._path
 
@@ -318,7 +318,7 @@ class UserStore:
         invalidate_status_cache(self._cache_key, username)
 
     def authenticate(self, username: str, password: str) -> str:
-        """Return the user's role on success; raise :class:`SilosError` on failure."""
+        """Return the user's role on success; raise :class:`MeshSilosError` on failure."""
         with self._lock, self._conn() as c:
             row = c.execute(
                 "SELECT password_hash, role, disabled FROM users WHERE username = ?",
@@ -441,7 +441,7 @@ def issue_token(sub: str, role: str, ttl_seconds: int = 3600) -> str:
 def verify_token(token: str, *, store: UserStore | None = None) -> Principal:
     """Verify a token's signature, time claims and *revocation state*.
 
-    Raises :class:`SilosError` on any failure. We don't pull PyJWT
+    Raises :class:`MeshSilosError` on any failure. We don't pull PyJWT
     just for HS256 — 30 lines of stdlib does the job.
 
     A valid signature is not sufficient. The subject must still be an
@@ -750,7 +750,7 @@ def _windows_dacl(path: Path) -> tuple[set[str], bool] | None:
     at all, which is *not* the same answer as "nobody can read it", so
     callers must treat it as unverified.
     """
-    tmp = Path(tempfile.mkdtemp(prefix="silos-dacl-"))
+    tmp = Path(tempfile.mkdtemp(prefix="mesh_silos-dacl-"))
     dump = tmp / "acl.txt"
     try:
         proc = subprocess.run(
@@ -865,7 +865,7 @@ def _restrict_credentials_file(path: Path) -> str:
 
 
 def bootstrap_admin(store: UserStore) -> str | None:
-    """Seed an initial admin from $SILOS_BOOTSTRAP_USER / _PASSWORD.
+    """Seed an initial admin from $MESH_BOOTSTRAP_USER / _PASSWORD.
 
     Idempotent: if the username already exists, returns None without
     touching it. Returns the username on first-time creation so the
@@ -882,12 +882,12 @@ def bootstrap_admin(store: UserStore) -> str | None:
     mode bits are not enforced — and the log line reports which of those
     is actually in force, measured after the write rather than assumed
     (see :func:`_restrict_credentials_file`). Set
-    ``$SILOS_BOOTSTRAP_PASSWORD_FILE`` to control
-    that path, or set ``$SILOS_BOOTSTRAP_USER`` / ``_PASSWORD`` to
+    ``$MESH_BOOTSTRAP_PASSWORD_FILE`` to control
+    that path, or set ``$MESH_BOOTSTRAP_USER`` / ``_PASSWORD`` to
     manage the first admin yourself.
     """
-    user = os.environ.get("SILOS_BOOTSTRAP_USER")
-    pw = os.environ.get("SILOS_BOOTSTRAP_PASSWORD")
+    user = os.environ.get("MESH_BOOTSTRAP_USER")
+    pw = os.environ.get("MESH_BOOTSTRAP_PASSWORD")
     if not user or not pw:
         # Generate a random admin so we never ship a known default.
         if any(r["username"] for r in store.list_users()):
@@ -900,7 +900,7 @@ def bootstrap_admin(store: UserStore) -> str | None:
         # 0600 file the operator must delete after first login.
         out_path = Path(
             os.environ.get(
-                "SILOS_BOOTSTRAP_PASSWORD_FILE",
+                "MESH_BOOTSTRAP_PASSWORD_FILE",
                 str(store.path.parent / "bootstrap-credentials.txt"),
             )
         )
@@ -936,7 +936,7 @@ def bootstrap_admin(store: UserStore) -> str | None:
     # exists is a no-op, not an error. Every OTHER failure - a password below
     # the 12-char floor, an unwritable database, a duplicate race - must
     # surface here rather than be swallowed. The operator sets
-    # $SILOS_BOOTSTRAP_USER to seed a known admin; the previous bare
+    # $MESH_BOOTSTRAP_USER to seed a known admin; the previous bare
     # ``except Exception: return None`` left them believing the account
     # existed when it did not, and there was nothing to tell them otherwise.
     if any(r["username"] == user for r in store.list_users()):

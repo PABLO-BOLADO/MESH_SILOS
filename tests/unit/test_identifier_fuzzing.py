@@ -1,6 +1,6 @@
 """Fuzz the identifier handling: no hostile name reaches SQL as code.
 
-The identifier path is the one place SILOS interpolates third-party text
+The identifier path is the one place MESH_SILOS interpolates third-party text
 into SQL (it cannot bind an identifier as a parameter). Three connectors
 carry a copy of the guard, and v0.8.41/0.8.42 changed two of them from
 *reject* to *quote*. A single hand-written example would not tell you the
@@ -25,8 +25,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from silos_mesh.connectors.sqlite_connector import SQLiteConnector
-from silos_mesh.fabric.identifiers import UnsafeIdentifierError, quote_identifier
+from mesh_silos.connectors.sqlite_connector import SQLiteConnector
+from mesh_silos.fabric.identifiers import UnsafeIdentifierError, quote_identifier
 
 #: Pieces an injection tries to use. Combined randomly into table names.
 _PIECES = [
@@ -56,7 +56,7 @@ def _clone_seed(path: Path) -> None:
 class TestIdentifierFuzzing(unittest.TestCase):
 
     def setUp(self) -> None:
-        self._td = tempfile.TemporaryDirectory(prefix="silos-fuzz-")
+        self._td = tempfile.TemporaryDirectory(prefix="mesh_silos-fuzz-")
         self.db = Path(self._td.name) / "s.sqlite"
         _clone_seed(self.db)
 

@@ -1,4 +1,4 @@
-# SILOS source distribution contents.
+# MESH_SILOS source distribution contents.
 #
 # Goal: ship the Python package plus the docs needed to build/use it, and
 # nothing else. The repo working tree holds ~1.7 GB of things that must never
@@ -18,13 +18,13 @@ include docker-compose.yml
 # Docs travel with the sdist so `pip install` users get the runbook.
 recursive-include docs *.md
 
-# The FastAPI surface is a real runtime package (silos_mesh/launcher.py imports it).
+# The FastAPI surface is a real runtime package (mesh_silos/launcher.py imports it).
 recursive-include backend *.py *.json
 
 # Optional extras' toolchain (bench / sign / model download helpers).
 recursive-include tools *.py *.sh
 
-# CI + tests: shipped so `pip install silos-mesh[dev]` can actually run the suite.
+# CI + tests: shipped so `pip install mesh-silos[dev]` can actually run the suite.
 recursive-include tests *.py
 recursive-include .github *.yml *.yaml
 include .coveragerc
