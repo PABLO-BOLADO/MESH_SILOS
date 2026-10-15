@@ -81,6 +81,13 @@ cloud = [
     "google-cloud-bigquery>=3.0",
     "databricks-sql-connector>=3.0",
 ]
+# MongoDB source (mesh_silos/connectors/mongo_connector.py). ``pymongo`` is a
+# pure-Python-plus-C wheel on every platform we support, so - unlike `train` -
+# this can safely be part of `all`: `pip install mesh-silos[all]` really does
+# deliver `mongodb://` silos.
+mongo = [
+    "pymongo>=4.0",
+]
 # Local LLM inference (`mesh_silos reasoner`) - the ENGINE only.
 #
 # Correction (2026-10-15): this extra used to carry huggingface-hub / gguf /
@@ -197,6 +204,7 @@ all = [
     "snowflake-connector-python>=3.0",
     "google-cloud-bigquery>=3.0",
     "databricks-sql-connector>=3.0",
+    "pymongo>=4.0",              # MongoDB source
     "llama-cpp-python>=0.3",   # the engine: wheel-based, no compiler (0.3.x)
     "huggingface-hub>=0.20",   # `mesh_silos model download`
     "gguf>=0.6",               # GGUF merge/convert

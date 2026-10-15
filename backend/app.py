@@ -1125,7 +1125,9 @@ _SAFE_SCHEME_PATH = re.compile(r"^([a-z][a-z0-9+.\-]*):(.*)$", re.IGNORECASE)
 #: remote module must publish ``LOCAL_FILE_PARAMS`` (a scheme -> query
 #: parameter mapping) naming every parameter it reads as a local file,
 #: and those files are then checked like any other.
-_REMOTE_DSN_MODULES = frozenset({"mesh_silos.connectors.cloud"})
+_REMOTE_DSN_MODULES = frozenset(
+    {"mesh_silos.connectors.cloud", "mesh_silos.connectors.mongo_connector"}
+)
 
 #: Modules whose factories take a DSN that may embed a local file
 #: (SQLAlchemy). Checked through :func:`_dsn_database`.

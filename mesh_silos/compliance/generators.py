@@ -166,7 +166,7 @@ VERIFIED_CONTROLS: dict[str, str] = {
     "knowledge_framework": (
         "`FrameworkWorker` (`mesh_silos/matching/workers/framework_worker.py:42`) "
         "reads the analyst's draft written by `POST /api/intake/save` "
-        "(`backend/app.py:2711`), resolves the `entidades_criticas` / "
+        "(`backend/app.py:2713`), resolves the `entidades_criticas` / "
         "`identificadores_esperados` map "
         "(`mesh_silos/matching/workers/framework_worker.py:122`) and emits "
         "`FRAMEWORK_GUIDED` strong evidence "

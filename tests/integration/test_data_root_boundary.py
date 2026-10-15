@@ -233,6 +233,8 @@ REMOTE_SCHEMES: dict[str, str] = {
     "snowflake": "snowflake://user@acct.invalid/db/schema?warehouse=WH",
     "bigquery": "bigquery://proj.invalid/dataset",
     "databricks": "databricks://token@ws.invalid/sql/1.0/warehouses/a",
+    "mongodb": "mongodb://user:pw@db.invalid:27017/app",
+    "mongo": "mongo://user:pw@db.invalid:27017/app",
     "sqlalchemy+postgresql": "sqlalchemy+postgresql://user:pw@db.invalid/app",
     "sqlalchemy+mysql": "sqlalchemy+mysql://user:pw@db.invalid/app",
     "sqlalchemy+mssql": "sqlalchemy+mssql://user:pw@db.invalid/app",

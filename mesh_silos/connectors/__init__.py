@@ -44,6 +44,7 @@ for _mod in (
     "parquet_connector",
     "xlsx_connector",
     "sqlalchemy_connector",
+    "mongo_connector",
     "cloud",
 ):
     try:

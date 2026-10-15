@@ -57,7 +57,8 @@ A URI is `<scheme>:<target>`. The scheme picks the connector:
 | --- | --- |
 | `csv` `tsv` `json` `jsonl` `ndjson` `parquet` `xlsx` | files on this machine |
 | `sqlite` | a `.sqlite` / `.db` file |
-| `sqlalchemy+postgresql` `sqlalchemy+mysql` `sqlalchemy+mssql` `sqlalchemy+oracle` | a database server |
+| `sqlalchemy+postgresql` `sqlalchemy+mysql` `sqlalchemy+mssql` `sqlalchemy+oracle` | a database server. Any `sqlalchemy+<dialect>[+<driver>]` works as long as the dialect's DBAPI driver is installed — e.g. `sqlalchemy+trino://`, `sqlalchemy+duckdb:///x.db` |
+| `mongodb` (`mongo`) | a MongoDB server. A collection is the asset; nested documents contribute dotted columns (`address.city`). Needs `pip install 'mesh-silos[mongo]'` |
 | `snowflake` `bigquery` `databricks` | a warehouse (see the caveat below) |
 
 Local paths must sit inside `$MESH_DATA_ROOT` (or `$MESH_DATA_ROOTS`,
@@ -185,7 +186,7 @@ Nothing below needs the network.
 | --- | --- |
 | `mesh_silos check-air-gap` | the process refuses an outbound call |
 | `mesh_silos verify` | fixtures → weave → export → map, end to end |
-| `pytest tests -q` | the Python suite (1522 tests collected) |
+| `pytest tests -q` | the Python suite (1537 tests collected) |
 | `ruff check .` | the lint policy |
 | `bandit -c .bandit -r backend mesh_silos -q -ll` | no medium+ static-analysis finding |
 | `python tools/_scan_secrets.py` | no credential-shaped text in the tree |
