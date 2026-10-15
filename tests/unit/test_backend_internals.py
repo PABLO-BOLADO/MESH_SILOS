@@ -127,11 +127,62 @@ class TestProjectState(unittest.TestCase):
                        finished_at=0, promotion_counts={"MATCH": 3, "CANDIDATE_LIKELY": 7})
         st.append_job(j1)
         st.append_job(j2)
-        counts = st.promotion_counts()
+        counts = st.cumulative_promotion_counts()
         self.assertEqual(counts["MATCH"], 8)
         self.assertEqual(counts["CANDIDATE_LIKELY"], 7)
         self.assertEqual(counts["NO"], 10)
         self.assertEqual(counts["EXCLUDED"], 0)
+        self.assertEqual(st.runs_with_counts(), 2)
+
+    def test_the_single_run_figure_is_the_newest_run(self):
+        """`/api/pairs` serves the newest run's crosswalk, so the Overview's
+        headline verdict counts must be that run's — not the lifetime sum.
+
+        `append_job` inserts at position 0, so `jobs[0]` is the newest. With
+        both figures summed, the Overview reported twice the pairs the
+        Crosswalk listed and the review queue disagreed with the link to it.
+        """
+        st = ProjectState(name="demo")
+        older = JobRecord(id="j1", status="succeeded", started_at=0,
+                          finished_at=0, promotion_counts={"MATCH": 5, "NO": 10})
+        newer = JobRecord(id="j2", status="succeeded", started_at=1,
+                          finished_at=1, promotion_counts={"MATCH": 3, "CANDIDATE_LIKELY": 7})
+        st.append_job(older)
+        st.append_job(newer)
+        latest = st.latest_run_promotion_counts()
+        self.assertEqual(latest["MATCH"], 3)
+        self.assertEqual(latest["CANDIDATE_LIKELY"], 7)
+        self.assertEqual(latest["NO"], 0, "the older run's NO must not leak in")
+        self.assertEqual(latest["EXCLUDED"], 0)
+        # And the two really do differ, which is the whole reason both exist.
+        self.assertNotEqual(latest, st.cumulative_promotion_counts())
+
+    def test_single_run_figures_match_the_cumulative_one_run_deep(self):
+        """With one run the two scopes coincide — the common case."""
+        st = ProjectState(name="demo")
+        st.append_job(JobRecord(id="j1", status="succeeded", started_at=0,
+                                finished_at=0, promotion_counts={"MATCH": 2, "NO": 1}))
+        self.assertEqual(st.latest_run_promotion_counts(), st.cumulative_promotion_counts())
+        self.assertEqual(st.runs_with_counts(), 1)
+
+    def test_a_job_without_counts_is_skipped_by_both(self):
+        """A failed run records no verdicts and must not blank the figures."""
+        st = ProjectState(name="demo")
+        st.append_job(JobRecord(id="j0", status="failed", started_at=0, finished_at=0))
+        st.append_job(JobRecord(id="j1", status="succeeded", started_at=1,
+                                finished_at=1, promotion_counts={"MATCH": 2}))
+        self.assertEqual(st.latest_run_promotion_counts()["MATCH"], 2)
+        self.assertEqual(st.runs_with_counts(), 1)
+
+    def test_no_runs_yields_a_zeroed_shape(self):
+        """Every key present, so the interface never has to guard for it."""
+        st = ProjectState(name="demo")
+        for fn in (st.latest_run_promotion_counts, st.cumulative_promotion_counts):
+            counts = fn()
+            self.assertEqual(
+                set(counts), {"MATCH", "CANDIDATE_LIKELY", "NO", "EXCLUDED", "REDUCED"}
+            )
+            self.assertTrue(all(v == 0 for v in counts.values()))
 
     def test_require_silos_raises_when_empty(self):
         st = ProjectState(name="demo")

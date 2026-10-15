@@ -23,6 +23,7 @@ import json
 import os
 import sqlite3
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -179,6 +180,47 @@ def _register_silos(c: TestClient, world: dict) -> None:
     assert r.status_code in (200, 201), r.text
 
 
+def _weave_and_wait(c: TestClient, timeout: float = 120) -> None:
+    """Kick off a weave and block until it settles.
+
+    Raises rather than returning a status, so a caller cannot go on to assert
+    things about a graph that was never built.
+    """
+    r = c.post("/api/jobs/weave")
+    assert r.status_code in (200, 202), r.text
+    job_id = r.json()["id"]
+
+    deadline = time.time() + timeout
+    state = None
+    while time.time() < deadline:
+        j = c.get(f"/api/jobs/{job_id}")
+        if j.status_code == 200:
+            state = j.json().get("status")
+            if state in {"succeeded", "failed", "error", "done"}:
+                break
+        time.sleep(0.25)
+    assert state in {"succeeded", "done"}, f"weave did not succeed, latest status={state}"
+
+
+@pytest.fixture(scope="module")
+def woven(client: TestClient, world: dict) -> TestClient:
+    """A registered, woven graph — shared by every test that reads pairs.
+
+    Module-scoped so the weave happens once, and *explicitly* depended on so
+    the pair tests do not inherit state from whichever test happened to run
+    first. The module previously relied on that ordering: `TestWeavePipeline`
+    registered and wove, and `TestNoFixtureLeakage` below it asserted over the
+    leftovers.
+    """
+    _register_silos(client, world)
+    _weave_and_wait(client)
+
+    r = client.get("/api/pairs?limit=1000")
+    assert r.status_code == 200, r.text
+    assert r.json()["total"] > 0, "the weave produced no candidate pairs"
+    return client
+
+
 # ---------------------------------------------------------------------------
 # Tests
 # ---------------------------------------------------------------------------
@@ -233,33 +275,16 @@ class TestHealthAndMetrics:
 class TestWeavePipeline:
     """The core claim: the API runs the real orchestrator."""
 
-    def test_register_then_weave_then_pairs(self, client: TestClient, world):
-        _register_silos(client, world)
-
+    def test_register_then_weave_then_pairs(self, woven: TestClient, world):
+        client = woven
         r = client.get("/api/silos")
         assert r.status_code == 200
         names = {s["name"] for s in r.json()}
         assert {"bank_a", "crm"} <= names, names
 
-        # Kick off a weave and wait for it to finish.
-        r = client.post("/api/jobs/weave")
-        assert r.status_code in (200, 202), r.text
-        job_id = r.json()["id"]
-
-        import time
-        deadline = time.time() + 120
-        state = None
-        while time.time() < deadline:
-            j = client.get(f"/api/jobs/{job_id}")
-            if j.status_code == 200:
-                state = j.json().get("status")
-                if state in {"succeeded", "failed", "error", "done"}:
-                    break
-            time.sleep(0.5)
-        assert state not in (None, "failed", "error"), (
-            f"weave did not succeed, last status={state}")
-
-        # Now the pairs endpoint must return REAL pairs — not fixtures.
+        # The `woven` fixture has already run a weave to completion. What
+        # this test adds is the assertion that the endpoint serves REAL pairs
+        # produced by it — not fixtures.
         r = client.get("/api/pairs?limit=200")
         assert r.status_code == 200
         body = r.json()
@@ -273,9 +298,9 @@ class TestWeavePipeline:
             assert isinstance(it.get("evidence"), list)
             assert "left" in it and "right" in it
 
-    def test_dni_columns_are_promoted_to_match(self, client: TestClient, world):
+    def test_dni_columns_are_promoted_to_match(self, woven: TestClient):
         """The join we know is real must actually be promoted."""
-        r = client.get("/api/pairs?limit=500&promotion=MATCH")
+        r = woven.get("/api/pairs?limit=500&promotion=MATCH")
         assert r.status_code == 200
         matches = r.json()["items"]
         assert matches, "no MATCH pairs promoted for a known-good join"
@@ -292,13 +317,111 @@ class TestWeavePipeline:
         assert joined, (
             f"dni<->nif not promoted to MATCH; saw {pairs_seen}")
 
+    # -----------------------------------------------------------------------
+    # The verdict filter takes a SET, not one value.
+    #
+    # The review queue's unit of work is "everything a human still has to look
+    # at", which is three promotions. Asking one at a time and concatenating
+    # pages would put the caller back to arithmetic on `offset` — the exact
+    # reasoning recorded in `backend/app.py::pairs`.
+    # -----------------------------------------------------------------------
+
+    def test_promotion_filter_accepts_a_comma_separated_set(self, woven: TestClient):
+        body = woven.get("/api/pairs?limit=1000&promotion=MATCH,CANDIDATE_LIKELY,NO").json()
+        singles = sum(
+            woven.get(f"/api/pairs?limit=1000&promotion={p}").json()["total"]
+            for p in ("MATCH", "CANDIDATE_LIKELY", "NO")
+        )
+        assert body["total"] == singles, (
+            "filtering on the set must equal the sum of the members — a set "
+            "filter that drops or duplicates rows is worse than no filter"
+        )
+        assert body["items"], "the filter matched nothing, so it proved nothing"
+        assert all(
+            item["promotion"] in ("MATCH", "CANDIDATE_LIKELY", "NO")
+            for item in body["items"]
+        )
+
+    def test_the_promotion_set_is_a_subset_of_the_unfiltered_total(self, woven: TestClient):
+        unfiltered = woven.get("/api/pairs?limit=1000").json()["total"]
+        filtered = woven.get("/api/pairs?limit=1000&promotion=MATCH,NO").json()["total"]
+        assert 0 < filtered <= unfiltered
+
+    def test_one_promotion_still_means_exactly_that_one(self, woven: TestClient):
+        """Back-compat: adding set support must not widen a single value."""
+        one = woven.get("/api/pairs?limit=1000&promotion=MATCH").json()
+        assert one["total"] == woven.get("/api/pairs?limit=1000&promotion=MATCH,").json()["total"]
+        assert one["items"], "no MATCH pairs — the assertion below would be vacuous"
+        assert all(item["promotion"] == "MATCH" for item in one["items"])
+
+    def test_limit_is_clamped_to_the_documented_cap(self, woven: TestClient):
+        """`limit` is clamped at 1000, which is what makes callers' 1000 meaningful.
+
+        Every screen asks for `limit=1000` to mean "all of it". If the cap
+        moved, those screens would silently go back to showing a fraction —
+        which is the defect this whole section exists to catch.
+        """
+        body = woven.get("/api/pairs?limit=99999").json()
+        assert body["limit"] == 1000, body["limit"]
+
+    # -----------------------------------------------------------------------
+    # The Overview and the Crosswalk must count the SAME set of pairs.
+    #
+    # `/api/overview` used to publish `promotion_counts` summed over every job
+    # the process had run, while `/api/pairs` serves only the latest run's
+    # crosswalk (each job overwrites `candidates_json_path`). With two runs the
+    # Overview reported twice the pairs the Crosswalk listed, and "N pairs the
+    # orchestrator would not commit on" contradicted the review queue one click
+    # away. Nothing threw; both screens were internally consistent.
+    # -----------------------------------------------------------------------
+
+    def test_overview_verdict_counts_agree_with_the_crosswalk(self, woven: TestClient):
+        overview = woven.get("/api/overview").json()
+        pairs_total = woven.get("/api/pairs?limit=1000").json()["total"]
+        counted = sum(overview["promotion_counts"].values())
+        assert counted == pairs_total, (
+            f"the Overview counts {counted} pairs and the Crosswalk lists "
+            f"{pairs_total}. One of them is describing a different run."
+        )
+
+    def test_a_second_run_does_not_inflate_the_overview(self, woven: TestClient):
+        """Re-woven, the pairs are the same set — the counts must not grow."""
+        before = woven.get("/api/overview").json()
+        before_pairs = woven.get("/api/pairs?limit=1000").json()["total"]
+
+        _weave_and_wait(woven)
+
+        after = woven.get("/api/overview").json()
+        after_pairs = woven.get("/api/pairs?limit=1000").json()["total"]
+
+        assert after_pairs == before_pairs, (
+            "the same silos over the same files produced a different number of "
+            "pairs on the second run"
+        )
+        assert sum(after["promotion_counts"].values()) == after_pairs, (
+            "the headline figures drifted from the crosswalk after a re-run — "
+            "this is the cumulative-vs-latest confusion coming back"
+        )
+        assert after["runs_counted"] > before["runs_counted"], (
+            "runs_counted did not advance, so the two scopes cannot be told apart"
+        )
+        # The lifetime figure is larger on purpose: a pair scored twice counts
+        # twice. It is a measure of work done, not of pairs found.
+        assert after["promotion_counts_cumulative"]["MATCH"] == (
+            before["promotion_counts_cumulative"]["MATCH"]
+            + after["promotion_counts"]["MATCH"]
+        ), "the cumulative figure stopped accumulating"
+        assert (
+            after["promotion_counts_scope"]
+            and "latest run" in after["promotion_counts_scope"]
+        ), "the endpoint no longer names the scope of its headline figure"
+
 
 class TestNoFixtureLeakage:
     """The API must never serve demo data pretending to be real."""
 
-    def test_pairs_come_from_the_graph_not_fixtures(self, client: TestClient,
-                                                    world):
-        r = client.get("/api/pairs?limit=500")
+    def test_pairs_come_from_the_graph_not_fixtures(self, woven: TestClient):
+        r = woven.get("/api/pairs?limit=500")
         items = r.json()["items"]
         silos = set()
         for it in items:

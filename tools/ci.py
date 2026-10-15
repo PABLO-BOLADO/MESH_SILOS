@@ -227,7 +227,11 @@ def step_frontend() -> int:
     # called it unguarded. Nothing noticed, because nothing executed it. They
     # are cheap (a second each) and they cover the layer the Python suite
     # cannot reach: the shipped TypeScript, evaluated for real.
-    for harness in ("scripts/verify-auth.mjs", "scripts/verify-time.mjs"):
+    for harness in (
+        "scripts/verify-auth.mjs",
+        "scripts/verify-time.mjs",
+        "scripts/verify-evidence.mjs",
+    ):
         if (rc := node_script(harness)) != 0:
             return rc
 

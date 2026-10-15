@@ -45,6 +45,7 @@ from __future__ import annotations
 import importlib
 import os
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -74,6 +75,7 @@ EXPECTED_AUDIT_KEYS = {
     "total",
     "offset",
     "limit",
+    "order",                # which end of the retained window this page is from
     "scope",                # what the mirror is, in words
     "durable",              # how many entries also reached the signed chain
     "path",
@@ -188,6 +190,24 @@ def authed(sandbox, client) -> tuple[TestClient, dict]:
     return client, headers
 
 
+@pytest.fixture
+def several_entries(sandbox, client) -> tuple[TestClient, dict]:
+    """At least four durable audit entries.
+
+    `authed` registers one silo, which lands one entry on the chain — not
+    enough for the two orders to be distinguishable, and a test that asserts
+    `a >= b` over a single element passes without testing anything.
+    """
+    headers = _login(client)
+    uri = "csv:" + str(sandbox["csv"]).replace("\\", "/")
+    for name in ("clientes", "crm", "cuentas"):
+        r = client.post("/api/silos", json={"name": name, "uri": uri}, headers=headers)
+        assert r.status_code == 201, r.text
+    body = client.get("/api/audit?limit=1", headers=headers).json()
+    assert body["total"] >= 2, f"only {body['total']} audit entries to compare"
+    return client, headers
+
+
 # ---------------------------------------------------------------------------
 # Contract 1: /api/audit is a page, not an array.
 # ---------------------------------------------------------------------------
@@ -238,6 +258,63 @@ def test_a_narrower_limit_returns_no_more_than_the_wider_one(authed):
     narrow = c.get("/api/audit?limit=1", headers=headers).json()
     assert narrow["total"] == wide["total"]
     assert len(narrow["items"]) <= len(wide["items"])
+
+
+# ---------------------------------------------------------------------------
+# Contract 1b: the audit page can reach the tail of the chain.
+#
+# The mirror is bounded and evicts from the FRONT, so it retains the most
+# recent entries. Paging from offset 0 in insertion order therefore hands back
+# the oldest surviving events, and `app/audit/page.tsx` used to call the
+# endpoint with no arguments at all — one page of 100, from the wrong end,
+# labelled "N entries". An operator who had just signed a decision through the
+# review queue could not find it: it sat on the last page of a log the screen
+# never paged past.
+# ---------------------------------------------------------------------------
+
+
+def test_audit_order_newest_puts_the_most_recent_first(several_entries):
+    c, headers = several_entries
+    newest = c.get("/api/audit?order=newest&limit=1", headers=headers).json()
+    oldest = c.get("/api/audit?order=oldest&limit=1", headers=headers).json()
+    assert newest["order"] == "newest"
+    assert oldest["order"] == "oldest"
+    assert newest["total"] == oldest["total"] >= 2, (
+        "need at least two entries for the two orders to differ"
+    )
+    assert newest["items"][0]["ts"] >= oldest["items"][0]["ts"], (
+        "order=newest did not reverse the page"
+    )
+
+
+def test_audit_order_newest_is_the_reverse_of_oldest(several_entries):
+    """The two orders must partition the same set, not two different ones."""
+    c, headers = several_entries
+    total = c.get("/api/audit?limit=1", headers=headers).json()["total"]
+    oldest = [
+        e["id"]
+        for e in c.get(f"/api/audit?limit={total}", headers=headers).json()["items"]
+    ]
+    newest = [
+        e["id"]
+        for e in c.get(
+            f"/api/audit?order=newest&limit={total}", headers=headers
+        ).json()["items"]
+    ]
+    assert len(oldest) == total, "the page did not cover the whole mirror"
+    assert newest == list(reversed(oldest))
+
+
+def test_audit_rejects_an_order_it_does_not_implement(authed):
+    """An unrecognised order is refused, not silently ignored.
+
+    Silently defaulting is how the screen came to show the wrong end of the
+    log: the request looked successful and the answer was plausible.
+    """
+    c, headers = authed
+    r = c.get("/api/audit?order=sideways", headers=headers)
+    assert r.status_code == 400, r.text
+    assert r.json()["code"] == "SILOS_E011"
 
 
 # ---------------------------------------------------------------------------
