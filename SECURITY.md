@@ -117,16 +117,16 @@ matters: the guard reads `SILOS_ALLOW_NETWORK` and nothing else.
 
 ## Compliance posture (designed for, not certified to)
 
-* **RGPD + LOPDGDD**: purpose limitation (artefacts are user-chosen),
+- **RGPD + LOPDGDD**: purpose limitation (artefacts are user-chosen),
   minimisation (nothing beyond the promoted crosswalk is written),
   auditor-first explanations on every match.
-* **EU AI Act**: every SLM inference is logged with input hash, prompt,
+- **EU AI Act**: every SLM inference is logged with input hash, prompt,
   output, model label and decision impact. The reasoner is **opt-in** —
   no model, no `SEMANTIC` evidence, and every promotion decided by the
   deterministic workers alone.
-* **ENS-media**: outbound network blocked, signed hash-chained audit log
+- **ENS-media**: outbound network blocked, signed hash-chained audit log
   shipped in 0.2.
-* **ENS-alto**, **ISO 27001**, **SOC 2**: future work.
+- **ENS-alto**, **ISO 27001**, **SOC 2**: future work.
 
 ## Payroll hard-exclusion
 
@@ -199,10 +199,10 @@ one component of this project that could not run while disconnected.
 
 `pip-audit` reports it, and it is **not fixed here**:
 
-* `diskcache` arrives as a hard *transitive* dependency of `llama-cpp-python`
+- `diskcache` arrives as a hard *transitive* dependency of `llama-cpp-python`
   (`Requires-Dist: diskcache>=5.6.1`). SILOS does not choose it and does not
   import it.
-* the advisory has **no fixed version**, so there is nothing to upgrade to. A
+- the advisory has **no fixed version**, so there is nothing to upgrade to. A
   permanently red gate is a gate someone eventually deletes, so the dependency
   job ignores this one ID — with the reason written into the workflow rather
   than left implicit.

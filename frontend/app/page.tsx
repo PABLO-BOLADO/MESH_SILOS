@@ -75,10 +75,10 @@ export default function OverviewPage() {
 
   const totals: PromotionCounts | null = o
     ? (() => {
-        const c = o.promotion_counts;
-        const total = c.MATCH + c.CANDIDATE_LIKELY + c.NO + c.EXCLUDED + c.REDUCED;
-        return total ? c : null;
-      })()
+      const c = o.promotion_counts;
+      const total = c.MATCH + c.CANDIDATE_LIKELY + c.NO + c.EXCLUDED + c.REDUCED;
+      return total ? c : null;
+    })()
     : null;
   const pairTotal = totals
     ? totals.MATCH + totals.CANDIDATE_LIKELY + totals.NO + totals.EXCLUDED + totals.REDUCED
@@ -262,7 +262,7 @@ export default function OverviewPage() {
                             o.compliance.eu_ai_act_score +
                             o.compliance.ens_media_score) /
                             4) *
-                            100,
+                          100,
                         )}
                         %
                       </span>

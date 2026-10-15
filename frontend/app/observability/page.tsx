@@ -90,9 +90,9 @@ export default function ObservabilityPage() {
         res.loading
           ? { label: "loading", tone: "neutral" }
           : {
-              label: `${list.length} runs`,
-              tone: stats.failed > 0 ? "excluded" : list.length ? "match" : "neutral",
-            }
+            label: `${list.length} runs`,
+            tone: stats.failed > 0 ? "excluded" : list.length ? "match" : "neutral",
+          }
       }
       showRunWeave={false}
       eyebrow="Runs"

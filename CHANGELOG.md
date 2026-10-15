@@ -28,6 +28,101 @@ installed package understated what it contained.
 
 ## [Unreleased]
 
+### 0.8.60
+
+Four defects found by *running* the product rather than reading it, and the
+documentation pass that came out of asking "would a stranger be able to use
+this?". All four were invisible to 1393 passing tests.
+
+#### Fixed
+
+* **A stale CSP allow-list made the whole interface dead, silently.**
+  `backend/csp_hashes.json` is derived from a build — Next.js writes a fresh
+  build-id into every export — and nothing compared the policy a running server
+  had *loaded* against the export it was *serving*. Measured while auditing:
+  **12 of 14** hashes matched nothing in the build on disk. `script-src` then
+  blocks Next's hydration bootstrap, React never hydrates, and **every route
+  stays on "Checking your session…" forever** while `/healthz` answers 200 and
+  no log says why. `silos_mesh/launcher.py::_csp_coverage_warning` now hashes
+  the export it is about to mount, compares it with the loaded policy, and
+  prints an `ERROR` naming the count and the exact fixing command — from both
+  entry points (`launcher.main` and `silos_mesh.serve`). It does not refuse to
+  start: an API-only deployment is legitimate. The hashing itself moved to
+  `silos_mesh/security/csp.py`, because the runtime now needs the same answer
+  as the build tool and two copies of a security control that can silently
+  disagree is the failure being fixed.
+* **An audit response shape drifted and the page crashed.** `/api/audit`
+  answers a page (`{items, total, offset, limit, …}`) and `frontend/lib/api.ts`
+  typed it as a bare `AuditEntry[]`, so `entries.filter(…)` threw
+  `TypeError: g.filter is not a function`: the Audit screen rendered blank and
+  the topbar's audit drawer failed behind a toast. Both callers read `.items`
+  now, and `tests/integration/test_zz_audit_and_time_contract.py` pins the key
+  set in both directions.
+* **Every clock in the interface read 21 January 1970.** The API sends epoch
+  seconds; JavaScript's `Date` takes milliseconds. `new Date(1792058029.68)` is
+  1970-01-21, not October 2026. All formatting goes through
+  `frontend/lib/time.ts`, which decides the unit by magnitude rather than
+  trusting the caller.
+* **`frontend/scripts/verify-auth.mjs` was failing on `main`.** It was written,
+  committed and run by nothing. A later change made `startWeave` reject on a
+  401 — so a mutation cannot report a success that did not happen — and the
+  harness still called it unguarded; the unawaited rejection killed the
+  process. It now catches and **asserts** the rejection, because the throw is
+  half of the documented contract, and both frontend harnesses run in CI.
+
+#### Added
+
+* **`tools/_smoke_ui.py`** — renders the real interface in a real browser and
+  fails if it is not working. Dependency-free by design: `chrome --headless
+  --dump-dom` prints the DOM *after* JavaScript has run, so no test runner and
+  no `playwright` package are needed. The signal is a *silence* rather than a
+  string — the prerendered HTML of `/` already contains the session splash, so
+  what the splash means is "JavaScript did not run" — plus a password field on
+  `/login/` that only exists once the client component renders. It skips with a
+  loud message when no browser is present, because an air-gapped CI must not
+  need a download to build. Verified in both directions: against a deliberately
+  corrupted policy the DOMs fell from ~31 000 to ~12 000 characters and it
+  exited 1; restored, it exited 0.
+* **`frontend/scripts/verify-time.mjs`** — 23 assertions on the shipped
+  timestamp module, including the historical value, the 1e12 boundary in both
+  directions, ISO strings, absent values and durations.
+* **`tests/integration/test_zz_audit_and_time_contract.py`** — the two
+  contracts above, asserted where they can be true.
+* **`tests/unit/test_csp_export_match.py`** — 12 tests on the CSP guard, in
+  both directions, so it cannot become noise an operator learns to scroll past.
+
+#### Documentation
+
+* **`docs/USER_GUIDE.md` rewritten.** It was titled *"Sprint 1"* and quoted
+  numbers from **0.8.37** — sixteen releases stale, and the first document a
+  user reads. It now describes 0.8.59: the five things you actually do, the CLI
+  surface verified against `--help`, the artefact table, and a "what it does
+  not do" section.
+* **The README gained a Documentation index**, and the reason is not
+  decoration: **five documents were linked from nowhere**, so nothing pointed a
+  reader at them and nothing noticed when they rotted. Every file in `docs/` is
+  now reachable from the README.
+* **`docs/RUNBOOK.md`** current-state examples updated (historical mentions left
+  alone, because they are history). **`docs/ANTI_SLOP.md`** rules 6 and 8
+  corrected — they still described shipped features as "Sprint 2" — and two
+  rules added: every `file:line` citation must resolve to the symbol it names,
+  and a user-visible defect found by running the product gets a check at the
+  layer that can see it.
+* **`docs/ROADMAP.md` rewritten to record execution**, not intentions: six
+  items done with the check that proves each one.
+
+#### Notes for whoever touches the test suite next
+
+`tests/integration/test_zz_audit_and_time_contract.py` is named that way on
+purpose. Several siblings use `os.environ.setdefault(...)` and then import
+`backend.app` at module level without reloading, so they depend on being the
+first importer — `test_api_decision_custody.py` documents this. This module was
+called `test_audit_and_time_contract.py`, sorted ahead of all of them, won the
+race, bound the app to its own temporary sandbox, and made
+`test_f7_exposure.py` fail 14 tests with a 401. Moving it after every other
+importer fixed it; the reload-and-restore in its fixture makes it correct even
+if the ordering changes again.
+
 ### 0.8.59
 
 Three bugs that the test suite could not see, because all three only appear

@@ -96,12 +96,12 @@ export function Topbar({
           const p = e.payload as Record<string, unknown> | undefined;
           const summary = p
             ? Object.entries(p)
-                .slice(0, 2)
-                .map(
-                  ([k, v]) =>
-                    `${k}=${typeof v === "string" ? v.slice(0, 24) : JSON.stringify(v)}`,
-                )
-                .join(", ")
+              .slice(0, 2)
+              .map(
+                ([k, v]) =>
+                  `${k}=${typeof v === "string" ? v.slice(0, 24) : JSON.stringify(v)}`,
+              )
+              .join(", ")
             : "";
           return { ts: e.ts, kind: e.kind, summary };
         });
