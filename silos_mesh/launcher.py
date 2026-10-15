@@ -29,6 +29,7 @@ from __future__ import annotations
 import os
 import re
 import socket
+import sys
 import threading
 import time
 import webbrowser
@@ -253,6 +254,83 @@ _BAD_FRONTEND_OUT = """\
         http://127.0.0.1:{port}/  (the API serves under /api; there is no browsable
                 reference: the OpenAPI shells are deliberately not public)"""
 
+#: Printed when the export on disk contains inline scripts the loaded CSP does
+#: not allow. This is the one failure that used to be invisible: the server
+#: starts, every route answers 200, and the page is dead.
+#:
+#: Measured, before this check existed: 12 of 14 hashes in the committed
+#: `backend/csp_hashes.json` matched nothing in the export being served. Next.js
+#: writes a fresh build-id into every build, so the inline hydration bootstrap
+#: changes bytes on every `npm run build`, and the hash file is only rewritten
+#: by `scripts/build_ui.py`. Serving a stale pair blocks that bootstrap; React
+#: never hydrates; every route sits on the session splash forever. No server
+#: error, no warning — only a CSP violation in the browser console.
+#:
+#: It does NOT refuse to start. Serving an API with no working UI is a
+#: legitimate deployment (`uvicorn silos_mesh.serve:app` behind an ingress that
+#: terminates auth), and killing the process to protect a browser page would be
+#: the wrong trade. It names the exact command that fixes it instead.
+_CSP_DRIFT = """\
+[silos] ERROR: the web UI will not work — {uncovered} of {total} inline \
+script hash(es)
+        in the export are NOT allowed by the Content-Security-Policy this
+        process loaded. The browser will block Next.js's hydration bootstrap,
+        so every page stays on "Checking your session…" with no server-side
+        error at all.
+
+        Export:  {export}
+        Policy:  backend/csp_hashes.json ({total} hash(es), read at import)
+
+        To fix it, re-stage the UI, which rewrites the hashes from the export
+        that is actually being served:
+
+          python scripts/build_ui.py --stage-only
+
+        (Next.js writes a new build-id on every build, so this file goes stale
+        on every `npm run build`. That is expected and the reason this check
+        exists.)"""
+
+
+def _csp_coverage_warning(static_dir: Path) -> str | None:
+    """A message when the loaded CSP does not cover the export, else ``None``.
+
+    Compares the inline scripts of ``static_dir`` against the hashes the
+    backend loaded into ``script-src``. Any script present in the export but
+    absent from the policy will be blocked, and for Next's hydration bootstrap
+    that means an interface that never becomes interactive.
+
+    Returns ``None`` — never a warning — when the policy is empty on purpose.
+    An empty list is what `backend/app.py::_load_csp_script_hashes` returns
+    when `backend/csp_hashes.json` is absent, and the documented behaviour is
+    to degrade to the stricter `script-src 'self'` rather than silently add
+    `unsafe-inline`. Reporting that as drift would be wrong: the operator has
+    an obvious, visible broken page and a different fix.
+
+    Never raises. This runs on the startup path, and a launcher that dies
+    because it could not *measure* a UI is worse than one that starts and says
+    nothing.
+    """
+    try:
+        from backend.app import _CSP_SCRIPT_HASHES
+        from silos_mesh.security.csp import scan_export
+
+        if not _CSP_SCRIPT_HASHES:
+            return None
+        export_hashes = scan_export(static_dir)["unique_hashes"]
+        if not export_hashes:
+            return None
+        uncovered = sorted(set(export_hashes) - set(_CSP_SCRIPT_HASHES))
+        if not uncovered:
+            return None
+        return _CSP_DRIFT.format(
+            uncovered=len(uncovered),
+            total=len(export_hashes),
+            export=static_dir,
+        )
+    except Exception:  # noqa: BLE001 - startup must not fail on a diagnostic
+        return None
+
+
 
 def _open_browser_when_ready(url: str) -> None:
     def _worker():
@@ -279,6 +357,12 @@ def main() -> int:
         _mount_static(static_dir)
         url = f"http://127.0.0.1:{_PORT}/"
         print(f"[silos] UI mounted from {static_dir}")
+        # A mounted UI is not a working UI. If the policy does not cover the
+        # scripts in the export the page is dead on arrival, and that used to
+        # be reported nowhere at all — see `_CSP_DRIFT`.
+        drift = _csp_coverage_warning(static_dir)
+        if drift:
+            print(drift, file=sys.stderr)
     else:
         # v0.8.30: this pointed the browser at ``/docs``, which the F7
         # fix REMOVED -- the OpenAPI shells are deliberately not public,

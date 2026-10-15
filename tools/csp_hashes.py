@@ -26,61 +26,44 @@ Usage::
 Run it after ``npm run build``. The backend picks the file up at
 startup; without it, ``script-src 'self'`` stands and the UI is
 visibly broken rather than silently insecure.
+
+## The hashing itself lives in the package
+
+``silos_mesh/security/csp.py`` owns the one implementation, because the
+launcher now needs the same answer at startup — it refuses to serve an export
+whose scripts the policy does not cover (``silos_mesh/launcher.py::
+_csp_coverage_warning``). Two copies of a security control that can silently
+disagree is the exact failure this whole mechanism exists to prevent, so this
+file is a thin CLI over that module and nothing more.
+
+Importing rather than re-implementing means the tool needs the package on the
+path. ``scripts/build_ui.py`` invokes it with ``sys.executable``, the same
+interpreter that runs the build, and CI installs the package before running
+it, so that holds at both call sites. The explicit ``sys.path`` insert below
+keeps it working from a bare source checkout as well, where ``sys.path[0]``
+is ``tools/`` and the repository root would otherwise be missing.
 """
 
 from __future__ import annotations
 
 import argparse
-import base64
-import hashlib
 import json
-import re
+import sys
 from pathlib import Path
 
-# Matches a <script> element whose body is inline (no src attribute).
-# Deliberately narrow: it requires no attributes at all between the tag
-# name and the closing ">", so any external script is skipped.
-_INLINE_SCRIPT_RE = re.compile(
-    r"<script(?P<attrs>[^>]*?)>(?P<body>.*?)</script>",
-    re.DOTALL | re.IGNORECASE,
-)
+# `python tools/csp_hashes.py` puts `tools/` on sys.path, not the repository
+# root, so the package is found only because it is installed. The insert makes
+# the tool work from a source checkout that has not been installed, which is
+# how a contributor first runs it.
+_REPO = Path(__file__).resolve().parent.parent
+if str(_REPO) not in sys.path:
+    sys.path.insert(0, str(_REPO))
 
-
-def _is_external(attrs: str) -> bool:
-    return "src=" in attrs.lower()
-
-
-def hashes_for_html(html: str) -> list[str]:
-    out: list[str] = []
-    for m in _INLINE_SCRIPT_RE.finditer(html):
-        if _is_external(m.group("attrs")):
-            continue
-        body = m.group("body").encode("utf-8")
-        digest = hashlib.sha256(body).digest()
-        out.append("'sha256-"
-                   + base64.b64encode(digest).decode("ascii") + "'")
-    return out
-
-
-def scan(out_dir: Path) -> dict:
-    all_hashes: set[str] = set()
-    files = 0
-    inline_scripts = 0
-    for page in sorted(out_dir.rglob("*.html")):
-        files += 1
-        html = page.read_text(encoding="utf-8", errors="replace")
-        hs = hashes_for_html(html)
-        inline_scripts += len(hs)
-        all_hashes.update(hs)
-    return {
-        "html_files_scanned": files,
-        "inline_scripts_found": inline_scripts,
-        "unique_hashes": sorted(all_hashes),
-    }
+from silos_mesh.security.csp import scan_export  # noqa: E402
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__)
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out-dir", type=Path, default=Path("frontend/out"))
     ap.add_argument("--write", type=Path, default=None,
                     help="write the hash list here (JSON)")
@@ -91,7 +74,7 @@ def main() -> int:
         print(f"[csp] no build found at {args.out_dir}", flush=True)
         return 2
 
-    result = scan(args.out_dir)
+    result = scan_export(args.out_dir)
     print(f"[csp] scanned {result['html_files_scanned']} html file(s), "
           f"{result['inline_scripts_found']} inline script(s), "
           f"{len(result['unique_hashes'])} unique hash(es)")

@@ -30,12 +30,19 @@ logger = logging.getLogger("silos.serve")
 # Importing the app is what registers every route and middleware.
 import backend.app as _backend_app  # noqa: E402
 
-from .launcher import _mount_static, _resolve_static_dir  # noqa: E402
+from .launcher import _csp_coverage_warning, _mount_static, _resolve_static_dir  # noqa: E402
 
 _static = _resolve_static_dir()
 if _static is not None:
     _mount_static(_static)
     logger.info("SILOS UI mounted from %s", _static)
+    # Mounted is not working. A stale `backend/csp_hashes.json` blocks Next's
+    # hydration bootstrap, and the page then sits on the session splash forever
+    # with nothing in the server log — this is the line that says so. See
+    # `_CSP_DRIFT` in launcher.py for the measurement behind it.
+    _drift = _csp_coverage_warning(_static)
+    if _drift:
+        logger.error("%s", _drift)
 else:
     # Never silent: an API-only process must say so, with the reason.
     logger.warning(
