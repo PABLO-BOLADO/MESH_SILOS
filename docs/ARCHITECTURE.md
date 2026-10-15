@@ -63,7 +63,7 @@ graph (§3) makes every claim traceable instead of asking you to trust a score.
                        │
                        ▼
                 ┌──────────────┐
-                │ EvidenceGraph│  CandidatePair = (left, right, [Evidence])
+                │ EvidenceGraph│  CandidatePair = (left, right, [Evidence], direction)
                 │              │  append-only, hash-chained audit log
                 └──────┬───────┘
                        │
@@ -98,11 +98,11 @@ Four record types, all in `mesh_silos/core.py`, all `@dataclass(frozen=True)`.
 |---|---|---|
 | `DistSignature` | `ctype`, `null_ratio`, `min`, `max`, `sample_values`, extras | It is a *claim about a column*. If it can change, nothing downstream can be trusted. |
 | `Evidence` | `evidence_type`, `score`, `rationale`, `worker_id`, extras | Evidence is append-only. Mutating evidence would silently rewrite the audit history. |
-| `CandidatePair` | `left`, `right`, `evidence[]`, `confidence` | The unit of promotion. Its `promotion` is *derived*, never stored. |
+| `CandidatePair` | `left`, `right`, `evidence[]`, `direction` | The unit of promotion. Its `promotion` is *derived*, never stored; `direction` is inferred from the two columns' uniqueness (or set by hand). |
 | `ColumnMeta` | `asset`, `column`, `header`, `signature`, `extras` | Frozen, but `extras` is a mutable dict by design — the documented escape hatch for pre-computed artefacts (`workers/base.py:18-23`). |
 
 **Promotion is a property, not a field.** `CandidatePair.promotion`
-(`mesh_silos/core.py:267-299`) is computed from the evidence list every time it is
+(`mesh_silos/core.py:362-452`) is computed from the evidence list every time it is
 read. There is no `promotion="MATCH"` sitting in a JSON file that could have
 been written by something else. That is the single most important structural
 decision in the project: the answer cannot drift from the reasoning, because
@@ -164,7 +164,7 @@ promote them; the veto exists exactly so it does not.
 
 ## 5. Promotion
 
-`mesh_silos/core.py:267-299`. Evaluated in strict precedence order:
+`mesh_silos/core.py:362-452`. Evaluated in strict precedence order:
 
 | Result | Condition |
 |---|---|
@@ -175,25 +175,41 @@ promote them; the veto exists exactly so it does not.
 | `NO` | everything else |
 
 **Exclusion beats everything.** A payroll column can never reach `MATCH`, no
-matter how strong the structural evidence (`core.py:270-273`). The compliance
+matter how strong the structural evidence (`core.py:376-379`). The compliance
 officer must never be handed a payroll column as a match.
 
-**The veto.** `CandidatePair._vetoed` (`core.py:301-311`) is true when any
+**The veto.** `CandidatePair._vetoed` (`core.py:397-406`) is true when any
 `NEGATIVE_EVIDENCE` record is present. It blocks `MATCH` and
 `CANDIDATE_LIKELY` outright. The docstring claims negative evidence "never
 *downgrades* an existing strong-evidence match" — that sentence is stale
-(`core.py:275-279`); the code below it does exactly the opposite, and the
+(`core.py:365-370`); the code below it does exactly the opposite, and the
 downgrade is the intended behaviour. The comment has not caught up with the
 0.6.0 fix.
 
 ### 5.1 The LLM tie-breaker cannot run the show
 
-`_semantic_promotion()` (`core.py:293-296, 313`) lets a high-confidence
+`_semantic_promotion()` (`core.py:408-452`) lets a high-confidence
 `SEMANTIC` verdict promote an under-supported pair, **but only if at least one
 non-`SEMANTIC` medium corroborates it.** A noisy model cannot promote a pair the
 algorithm rejected entirely. Combined with the fact that the whole pipeline runs
 with the reasoner disabled, this is why MESH_SILOS can claim to be air-gap-capable
 and LLM-optional at the same time.
+
+### 5.2 Match direction (cardinality)
+
+Promotion says *whether* two columns match; direction says *how many rows on one
+side a row on the other relates to*. It is inferred from the two columns'
+profiled uniqueness — `column_is_unique` (`core.py`) is true when the profiler
+counted as many distinct values as rows — and mapped by
+`cardinality_from_uniqueness` to `1:1`, `1:X`, `X:1` or `X:X` (`?` is the honest
+"could not measure" state, when the profiler saw no rows).
+
+The orchestrator attaches it in one pass after every pair exists
+(`EvidenceGraph.annotate_direction`, `mesh_silos/matching/orchestrator.py`),
+because the workers score pairs but never see the signatures. It is a
+measurement, not a verdict, so it never changes `promotion`; it travels in
+`weave.json`, the API and `id_crosswalk.*`, and it can be overridden by hand
+(`POST /api/pairs/direction`, signed and role-gated) when the sample misleads.
 
 ---
 

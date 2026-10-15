@@ -96,7 +96,7 @@ Writes into `out/`:
 
 | Artefact | For |
 | --- | --- |
-| `id_crosswalk.csv` / `.parquet` | one row per unified identity, with the evidence |
+| `id_crosswalk.csv` / `.parquet` | one row per unified identity, with the evidence and the **direction** (`1:1` / `1:X` / `X:1` / `X:X`) |
 | `golden_records.csv` | the surviving values chosen per entity |
 | `fk_candidates.csv` | column pairs that look like a foreign key |
 | `temporal_windows.csv` | when each source's data is valid |
@@ -112,6 +112,21 @@ Writes into `out/`:
 The BI-tool models (`powerbi`, `tableau`, `looker`, `openmetadata`,
 `great_expectations`, `soda`) come from the same registry — see the table in the
 [README](../README.md#from-crosswalk-to-bi-tools).
+
+### 3b. Set the match direction on the Model screen
+
+Each promoted pair is a *relationship*, and the **Model** screen (in the
+Operations layer) lists them the way a Power BI model tab does: the two columns,
+the verdict, and the cardinality between them. The cardinality is inferred from
+how many distinct values the profiler saw in each column — `1:1` both unique,
+`1:X` left unique, `X:1` right unique, `X:X` both repeat — and `?` when the
+profiler saw no rows to measure.
+
+A small sample can read as unique when the full column repeats, so you can set
+the direction by hand. That is a governed act, not a preference: it is recorded
+in the signed audit log with your identity (roles `steward` / `reviewer`), and
+the screen shows `inferred` or `manual` next to each value so a measurement is
+never mistaken for a judgement.
 
 ### 4. Answer the auditor
 
@@ -170,7 +185,7 @@ Nothing below needs the network.
 | --- | --- |
 | `mesh_silos check-air-gap` | the process refuses an outbound call |
 | `mesh_silos verify` | fixtures → weave → export → map, end to end |
-| `pytest tests -q` | the Python suite (1487 tests collected) |
+| `pytest tests -q` | the Python suite (1503 tests collected) |
 | `ruff check .` | the lint policy |
 | `bandit -c .bandit -r backend mesh_silos -q -ll` | no medium+ static-analysis finding |
 | `python tools/_scan_secrets.py` | no credential-shaped text in the tree |

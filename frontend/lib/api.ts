@@ -5,7 +5,7 @@
  */
 
 import type {
-  AuditEntry, CandidatePair, ComplianceReadiness, JobSummary,
+  AuditEntry, CandidatePair, ComplianceReadiness, Direction, JobSummary,
   ProjectOverview, Promotion, PromotionCounts, SiloAsset, SiloSummary,
 } from "./types";
 export type { SiloAsset, SiloSummary };
@@ -418,6 +418,31 @@ export async function submitReview(pairKey: string, decision: "accept" | "reject
     method: "POST",
     headers: { "Content-Type": "application/json", ...authHeaders() },
     body: JSON.stringify({ pair_key: pairKey, decision, rationale }),
+  });
+  if (r.status === 401) noteUnauthorized();
+  if (!r.ok) {
+    const err = await r.json().catch(() => ({ message: `HTTP ${r.status}` }));
+    throw new Error(err.message ?? `HTTP ${r.status}`);
+  }
+}
+
+/**
+ * Set the cardinality of a promoted pair by hand.
+ *
+ * The inferred direction is only as good as the profiler's sample; a steward
+ * often knows better. Recorded in the signed audit chain with the reviewer's
+ * identity, exactly like a review decision — the override is a governed act,
+ * not a preference — and the backend role-gates it to steward/reviewer.
+ */
+export async function setPairDirection(
+  pairKey: string,
+  direction: Direction,
+  rationale = "",
+): Promise<void> {
+  const r = await fetch(`${BACKEND_BASE}/pairs/direction`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...authHeaders() },
+    body: JSON.stringify({ pair_key: pairKey, direction, rationale }),
   });
   if (r.status === 401) noteUnauthorized();
   if (!r.ok) {

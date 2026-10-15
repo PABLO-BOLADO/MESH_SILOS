@@ -665,12 +665,13 @@ float rounding in `mesh_silos/core.py` remains as a second line of defence.
 
 * No screen reader was available on this host; ARIA was verified
   structurally, never by listening to it.
-* The GitHub Actions workflow has never executed — it needs a Linux
-  runner. It was also wrong on paper: as of v0.8.35 the `frontend` job ran
-  `python tools/ci.py frontend` under `working-directory: frontend`, so
-  Python looked for `frontend/tools/ci.py` and exited 2 before doing any
-  work. Fixed in v0.8.35 by pinning that one step back to the repo root;
-  verified locally, the workflow itself is still unexecuted.
+* **There is no hosted CI.** The GitHub Actions workflows were removed on
+  request (the maintainer's account is flagged), so every gate is run by hand:
+  `python tools/ci.py all` and `python tools/ci.py frontend` locally, plus
+  `tools/_scan_secrets.py`, `bandit` and `pip-audit`. The consequence is real
+  and stated plainly: **nothing runs automatically on push**, and the
+  multi-Python unit matrix (3.11–3.14) is no longer exercised by a machine — it
+  is verified on the interpreter you happen to have installed.
 * **The built wheel has been inspected** — 223 entries, 1.31 MiB, all
   112 staged UI files present, zero leaks by a segment-anchored scan
   (no `.venv`, `node_modules`, `__pycache__`, `models/`, `data/`,

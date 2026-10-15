@@ -48,7 +48,26 @@ export interface CandidatePair {
   promotion: Promotion;
   best_score: number;
   evidence: EvidenceRecord[];
+  /**
+   * Cardinality of the relation, inferred from the two columns' profiled
+   * uniqueness or set by hand on the Model screen. `null`/absent means "never
+   * computed"; `"?"` means "computed and unmeasurable". The two differ on
+   * purpose — see `mesh_silos/core.py::Cardinality`.
+   */
+  direction?: Direction | null;
+  /** Who owns the direction: the profiler (`inferred`) or a human (`manual`). */
+  direction_source?: "inferred" | "manual";
 }
+
+/**
+ * How many rows on one side a row on the other relates to.
+ *
+ * The notation is Power BI's, with `X` for "many" (a value that repeats):
+ * `1:1` both unique, `1:X` left unique / right repeats, `X:1` the reverse,
+ * `X:X` both repeat. `"?"` is a real state — computed, but unmeasurable
+ * because the profiler saw no rows.
+ */
+export type Direction = "1:1" | "1:X" | "X:1" | "X:X" | "?";
 
 export interface SiloAsset {
   silo: string;

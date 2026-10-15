@@ -2017,6 +2017,73 @@ def remove_silo(name: str, _: Principal = Depends(get_principal)) -> None:
     record_audit("silo.remove", {"name": name})
 
 
+def _pair_key_of(raw: dict[str, Any]) -> str:
+    """The crosswalk's stable identity for a pair, in the frontend's format.
+
+    ``silo.asset.column<->silo.asset.column`` — the same string the review
+    queue and the evidence map build client-side and post back. Written out
+    here rather than shared, because this is the wire contract between two
+    languages and a helper neither side owns would hide it.
+    """
+
+    def side(ref: dict[str, Any]) -> str:
+        return f"{ref.get('silo', '')}.{ref.get('asset', '')}.{ref.get('column', '')}"
+
+    return f"{side(raw.get('left') or {})}<->{side(raw.get('right') or {})}"
+
+
+def _direction_overrides_path() -> Path | None:
+    """Where hand-set match directions live: beside the weave, not inside it.
+
+    ``weave.json`` is rewritten by every weave, so an override cannot live
+    there or the next run would erase it. It lives beside it instead, in
+    ``pair_directions.json`` keyed by ``pair_key`` — the same directory the
+    artefacts API lists, so an operator can see it and back it up.
+    """
+    path = _state.project.candidates_json_path
+    if not path:
+        return None
+    return Path(path).parent / "pair_directions.json"
+
+
+def _load_direction_overrides() -> dict[str, dict[str, Any]]:
+    path = _direction_overrides_path()
+    if path is None or not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _save_direction_overrides(overrides: dict[str, dict[str, Any]]) -> None:
+    path = _direction_overrides_path()
+    if path is None:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(
+        json.dumps(overrides, indent=2, sort_keys=True, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    os.replace(tmp, path)
+
+
+def _with_direction(raw: dict[str, Any], overrides: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    """Merge a hand-set direction over the inferred one, and label the source.
+
+    ``direction_source`` is ``"manual"`` when a reviewer overrode it and
+    ``"inferred"`` otherwise, so the interface can show which value a human
+    owns. The item is returned *copied* — a caller must not be able to mutate
+    the loaded override map by editing a response object.
+    """
+    override = overrides.get(_pair_key_of(raw))
+    if override and override.get("direction"):
+        return {**raw, "direction": override["direction"], "direction_source": "manual"}
+    return {**raw, "direction_source": "inferred"}
+
+
 @app.get("/api/pairs")
 def pairs(
     promotion: str | None = None,
@@ -2123,8 +2190,9 @@ def pairs(
         )
     )
     matched = [raw for raw in search_matched if _keep(raw)]
+    overrides = _load_direction_overrides()
     return {
-        "items": matched[offset : offset + limit],
+        "items": [_with_direction(raw, overrides) for raw in matched[offset : offset + limit]],
         "total": len(matched),
         "matched": len(search_matched),
         "offset": offset,
@@ -2339,6 +2407,81 @@ def submit_review(req: ReviewRequest, principal: Principal = Depends(get_princip
         "ok": True,
         "reviewer": principal.sub,
         "decision": req.decision,
+        "audit": receipt,
+    }
+
+
+class DirectionOverrideRequest(BaseModel):
+    pair_key: str = Field(..., min_length=1, max_length=512)
+    # The four measured directions only. ``?`` (unmeasurable) is deliberately
+    # not settable here: a reviewer asserts a known cardinality, they do not
+    # assert "I do not know". Clearing an override is a separate gesture.
+    direction: str = Field(..., pattern=r"^(1:1|1:X|X:1|X:X)$")
+    rationale: str = Field("", max_length=2000)
+
+    @field_validator("pair_key")
+    @classmethod
+    def _safe_pair_key(cls, v: str) -> str:
+        if any(ord(c) < 32 for c in v):
+            raise ValueError("pair_key contains control characters")
+        if "<->" not in v:
+            raise ValueError("pair_key must contain '<->'")
+        return v
+
+
+@app.post("/api/pairs/direction", status_code=201)
+def set_pair_direction(
+    req: DirectionOverrideRequest, principal: Principal = Depends(get_principal)
+) -> dict[str, Any]:
+    """Record a hand-set cardinality for a promoted pair.
+
+    The inferred direction (``mesh_silos/core.py::cardinality_from_uniqueness``)
+    is only as good as the profiler's sample, and a data steward often knows
+    better — the header table and its lines, a lookup and its users. This
+    endpoint is how that knowledge is asserted, and it is recorded exactly
+    like a review decision: in the Ed25519-signed, hash-chained log with the
+    reviewer's identity, so the override has *custody* and not merely
+    authority. It is then persisted beside the weave, in
+    ``pair_directions.json``, because ``weave.json`` is rewritten on every run
+    and would otherwise erase it.
+
+    Role-gate: steward + reviewer only. An engineer builds the candidate
+    pairs, so letting an engineer also declare the cardinality would defeat
+    the separation of duties this trail exists to evidence — the same reason
+    engineers are kept out of ``POST /review``.
+    """
+    require_role(principal, "POST /pairs/direction")
+    receipt = record_audit(
+        "pair.direction",
+        {
+            "pair_key": req.pair_key,
+            "direction": req.direction,
+            "rationale": req.rationale,
+            "reviewer": principal.sub,
+        },
+    )
+    overrides = _load_direction_overrides()
+    overrides[req.pair_key] = {
+        "direction": req.direction,
+        "rationale": req.rationale,
+        "reviewer": principal.sub,
+        "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    }
+    try:
+        _save_direction_overrides(overrides)
+    except OSError as exc:
+        # The decision is already in custody above; say plainly that it was
+        # recorded but not applied, so nobody believes the screen.
+        raise MeshSilosError(
+            "MESH_E010",
+            f"The decision was recorded in the signed audit log but the override "
+            f"could not be applied ({type(exc).__name__}: {exc}). Re-apply it.",
+            http_status=500,
+        ) from exc
+    return {
+        "ok": True,
+        "reviewer": principal.sub,
+        "direction": req.direction,
         "audit": receipt,
     }
 

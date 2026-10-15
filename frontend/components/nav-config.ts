@@ -24,6 +24,7 @@ import {
   FileSearch,
   FileSpreadsheet,
   ListChecks,
+  Network,
   ScrollText,
   ShieldCheck,
   Sparkles,
@@ -83,6 +84,12 @@ export const LAYERS: LayerDef[] = [
         label: "Results",
         description: "Promoted crosswalk",
         icon: FileSpreadsheet,
+      },
+      {
+        href: "/model",
+        label: "Model",
+        description: "Relationships & cardinality",
+        icon: Network,
       },
       {
         href: "/review",
@@ -189,17 +196,17 @@ export function layerAccentClasses(id: LayerId): {
 } {
   return id === "ops"
     ? {
-        text: "text-layer-ops",
-        bg: "bg-layer-ops",
-        softBg: "bg-layer-ops/10",
-        border: "border-layer-ops/40",
-        rail: "bg-layer-ops",
-      }
+      text: "text-layer-ops",
+      bg: "bg-layer-ops",
+      softBg: "bg-layer-ops/10",
+      border: "border-layer-ops/40",
+      rail: "bg-layer-ops",
+    }
     : {
-        text: "text-layer-gov",
-        bg: "bg-layer-gov",
-        softBg: "bg-layer-gov/10",
-        border: "border-layer-gov/40",
-        rail: "bg-layer-gov",
-      };
+      text: "text-layer-gov",
+      bg: "bg-layer-gov",
+      softBg: "bg-layer-gov/10",
+      border: "border-layer-gov/40",
+      rail: "bg-layer-gov",
+    };
 }

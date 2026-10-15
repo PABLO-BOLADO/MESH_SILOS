@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from collections import defaultdict
 from pathlib import Path
-from typing import Iterator
+from typing import Iterator, Mapping
 
 from ..core import CandidatePair, ColumnRef, Evidence
 
@@ -52,6 +52,37 @@ class EvidenceGraph:
 
     def audit_log(self) -> tuple[Evidence, ...]:
         return tuple(self._audit)
+
+    def annotate_direction(self, ref_sig: Mapping[ColumnRef, object]) -> None:
+        """Attach an inferred cardinality to every pair from its columns.
+
+        The direction of a relationship is a property of the two columns'
+        *uniqueness*, which only the profiler knows. The graph is where the
+        pair lives, so this is where the two are brought together. It is a
+        separate pass because the workers score pairs but never see the
+        signatures — a worker is handed two ``ColumnMeta`` and returns
+        evidence, and the pair it belongs to is assembled afterwards.
+
+        ``ref_sig`` maps every participating :class:`ColumnRef` to its
+        :class:`DistSignature`. A pair whose side is missing from the map is
+        left as ``None`` (never computed) rather than ``"?"`` (computed,
+        unmeasurable): the map is the orchestrator's, so an absent key is an
+        upstream bug, not a column with no measurable values.
+        """
+        import dataclasses
+
+        from ..core import cardinality_from_uniqueness, column_is_unique
+
+        for key, pair in list(self._pairs.items()):
+            left_sig = ref_sig.get(pair.left)
+            right_sig = ref_sig.get(pair.right)
+            if left_sig is None or right_sig is None:
+                continue
+            direction = cardinality_from_uniqueness(
+                column_is_unique(left_sig),  # type: ignore[arg-type]
+                column_is_unique(right_sig),  # type: ignore[arg-type]
+            )
+            self._pairs[key] = dataclasses.replace(pair, direction=direction.value)
 
     def to_dict(self) -> dict[str, object]:
         return {

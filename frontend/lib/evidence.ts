@@ -27,7 +27,7 @@
  * tests in `frontend/scripts/verify-evidence.mjs` are what notice.
  */
 
-import type { CandidatePair, EvidenceRecord, EvidenceType, Promotion } from "./types";
+import type { CandidatePair, Direction, EvidenceRecord, EvidenceType, Promotion } from "./types";
 
 /** Promotes a pair on its own. `mesh_silos/core.py::STRONG_EVIDENCE`. */
 export const STRONG_EVIDENCE: ReadonlySet<EvidenceType> = new Set<EvidenceType>([
@@ -187,6 +187,33 @@ export const PROMO_GLOSS: Record<Promotion, string> = {
     NO: "Not promoted: compared, and the evidence did not support it.",
     REDUCED: "Degraded on purpose: special-category data (GDPR Art. 9).",
     EXCLUDED: "Blocked outright: a column that must never be joined.",
+};
+
+/**
+ * Match directions a reviewer can choose, in a fixed order.
+ *
+ * `"?"` is deliberately absent: it is not a direction anyone selects, it is
+ * the profiler reporting it could not measure one. It is rendered, never
+ * offered — which is why the Model screen iterates this and not the type.
+ */
+export const DIRECTIONS: readonly Direction[] = ["1:1", "1:X", "X:1", "X:X"];
+
+/** Plain-language name for a direction, for a tooltip or an aria-label. */
+export const DIRECTION_LABEL: Record<Direction, string> = {
+    "1:1": "one to one",
+    "1:X": "one to many",
+    "X:1": "many to one",
+    "X:X": "many to many",
+    "?": "unmeasured",
+};
+
+/** One clause explaining a direction, so a reader never has to guess. */
+export const DIRECTION_GLOSS: Record<Direction, string> = {
+    "1:1": "Both columns are unique — one value on each side matches one on the other.",
+    "1:X": "The left column is unique and the right repeats: one left row relates to many right rows.",
+    "X:1": "The left column repeats and the right is unique: many left rows relate to one right row.",
+    "X:X": "Both columns repeat — many-to-many.",
+    "?": "The profiler saw no rows, so uniqueness could not be measured.",
 };
 
 function presentTypes(evidence: EvidenceRecord[]): EvidenceType[] {

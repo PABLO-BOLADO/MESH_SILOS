@@ -205,6 +205,81 @@ VERDICT_NO = "NO"
 VERDICT_UNCERTAIN = "UNCERTAIN"
 
 
+# ---------------------------------------------------------------------------
+# Match direction — the cardinality of a promoted relation.
+# ---------------------------------------------------------------------------
+
+
+class Cardinality(str, Enum):
+    """How many rows on one side a row on the other side relates to.
+
+    The notation is the one Power BI and ER modellers use, with ``X`` for
+    "many" (a value that repeats):
+
+      * ``1:1`` — both columns are unique. One left value matches one
+        right value: a bijection over the overlap.
+      * ``1:X`` — the left column is unique, the right repeats. One left
+        row relates to many right rows (a header row and its lines).
+      * ``X:1`` — the left repeats, the right is unique. Many left rows
+        relate to one right row (the common foreign-key direction).
+      * ``X:X`` — both repeat: many-to-many.
+
+    ``UNKNOWN`` is a real, expected state and not a failure: a column the
+    profiler saw no rows for (all-null, or an empty sample) has no
+    measured uniqueness, and claiming ``1:1`` for it would be a guess
+    dressed up as a fact. It renders as ``?`` so it can never be mistaken
+    for a measured verdict.
+    """
+
+    ONE_TO_ONE = "1:1"
+    ONE_TO_MANY = "1:X"
+    MANY_TO_ONE = "X:1"
+    MANY_TO_MANY = "X:X"
+    UNKNOWN = "?"
+
+
+#: Every value :class:`Cardinality` can take, for validation at the edges.
+CARDINALITIES: frozenset[str] = frozenset(c.value for c in Cardinality)
+
+
+def column_is_unique(sig: "DistSignature") -> bool | None:
+    """Whether every value the profiler saw in a column is distinct.
+
+    ``True`` when the profiler counted as many distinct values as rows
+    (``n_uniq_estimate >= n``), ``False`` when values repeat, ``None`` when
+    there is nothing to measure (``n <= 0``).
+
+    It measures the *profiled* values, which are whatever the connector
+    handed the profiler — not necessarily the whole table. A column read as
+    a fixed-size sample can read as unique when the full column repeats.
+    That is a real limit of the inference, and it is exactly why a
+    direction can be overridden by hand; see :class:`Cardinality`.
+    """
+    n = getattr(sig, "n", 0)
+    if n <= 0:
+        return None
+    return getattr(sig, "n_uniq_estimate", 0) >= n
+
+
+def cardinality_from_uniqueness(
+    left_unique: bool | None, right_unique: bool | None
+) -> Cardinality:
+    """Map each side's uniqueness to a :class:`Cardinality`.
+
+    Side order is preserved: ``1:X`` means the **left** is the "1" and the
+    right is the "X". Swapping the arguments swaps to ``X:1``.
+    """
+    if left_unique is None or right_unique is None:
+        return Cardinality.UNKNOWN
+    if left_unique and right_unique:
+        return Cardinality.ONE_TO_ONE
+    if left_unique:
+        return Cardinality.ONE_TO_MANY
+    if right_unique:
+        return Cardinality.MANY_TO_ONE
+    return Cardinality.MANY_TO_MANY
+
+
 @dataclass(frozen=True)
 class Evidence:
     """One atomic piece of evidence supporting a ``CandidatePair``."""
@@ -258,10 +333,16 @@ class CandidatePair:
     left: ColumnRef
     right: ColumnRef
     evidence: tuple[Evidence, ...] = field(default_factory=tuple)
+    #: Cardinality of the relationship, inferred from the two columns'
+    #: profiled uniqueness by the orchestrator (see
+    #: :func:`cardinality_from_uniqueness`), or set by hand through the API.
+    #: ``None`` means "never computed"; ``"?"`` means "computed and
+    #: unmeasurable". The two are distinct on purpose.
+    direction: str | None = None
 
     def add(self, ev: Evidence) -> "CandidatePair":
         """Return a new CandidatePair with ``ev`` appended."""
-        return CandidatePair(self.left, self.right, (*self.evidence, ev))
+        return CandidatePair(self.left, self.right, (*self.evidence, ev), self.direction)
 
     @property
     def has_strong(self) -> bool:
@@ -376,6 +457,7 @@ class CandidatePair:
             "evidence": [e.to_dict() for e in self.evidence],
             "promotion": self.promotion,
             "best_score": canonical_float(self.best_score),  # v0.8.22; promotion above uses the UNrounded score.
+            "direction": self.direction,
         }
 
     @classmethod
@@ -384,6 +466,7 @@ class CandidatePair:
             left=ColumnRef.from_dict(payload["left"]),
             right=ColumnRef.from_dict(payload["right"]),
             evidence=tuple(Evidence.from_dict(e) for e in payload.get("evidence", [])),
+            direction=payload.get("direction"),
         )
 
 

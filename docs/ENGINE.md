@@ -69,11 +69,11 @@ macOS `*.dylib` — and the upstream wheel is tagged `py3-none-<platform>`. So:
   `sys.path`, and llama.cpp finds its own libraries relative to the package it
   was imported from — the vendored one.
 
-`.github/workflows/ci.yml` has a `baked engine` job that runs on
-**ubuntu + macos + windows**, vendors the engine, and proves with
-`tools/_verify_baked_engine.py` that the vendored copy is the one that loads and
-its shared libraries resolve (importing `llama_cpp` is what opens them). No
-model is downloaded in CI; `--model` runs a real inference when a fixture is
+There is no hosted CI. Bake and verify on the platform you are shipping to: run
+`python tools/vendor_llm_engine.py` and then `python tools/_verify_baked_engine.py`
+on **ubuntu, macos and windows** to prove the vendored copy is the one that
+loads and its shared libraries resolve (importing `llama_cpp` is what opens
+them). No model is downloaded; `--model` runs a real inference when a fixture is
 present.
 
 ## The trap: the vendored package must keep the name `llama_cpp`

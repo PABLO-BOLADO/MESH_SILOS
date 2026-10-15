@@ -6,7 +6,7 @@
 # API on 2026-10-08: /pypi/mesh-silos/json returns 404, so the name is
 # free.
 name = "mesh-silos"
-version = "0.8.62"
+version = "0.8.63"
 description = "Local-first, offline-only virtual mapping of reporting silos into crosswalks, golden records, code tables, and BI/SQL/dbt artefacts."
 readme = "README.md"
 license = { text = "EUPL-1.2" }
@@ -160,8 +160,9 @@ dev = [
     "ruff>=0.4",
     "pypdf>=5.0",
 ]
-# The three gates `.github/workflows/security.yml` runs, installable so the
-# same commands can be run on a machine with no CI. `pre-commit` is here rather
+# The three security gates — `python tools/_scan_secrets.py`, `bandit` and
+# `pip-audit` — installable so they can be run on a machine with no CI.
+# `pre-commit` is here rather
 # than in `dev` on purpose: it is only useful to someone who intends to commit,
 # and it is the only dependency in this file that a normal install does not
 # need. `bandit` is pinned to the major that parses `.bandit` as YAML — an

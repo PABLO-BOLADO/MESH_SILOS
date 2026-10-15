@@ -219,6 +219,14 @@ def weave(
     # Runs after the workers, so it sees every pair any worker proposed.
     _guard_protected_columns(graph, metas)
 
+    # ---- 7. match direction -------------------------------------------
+    # The cardinality of each promoted relation (1:1 / 1:X / X:1 / X:X) is a
+    # property of the two columns' profiled uniqueness, which only the
+    # signatures carry — and the workers never see them. So it is attached
+    # here, once, after every pair exists. A pair is never re-opened after
+    # this point, so setting the field completes the pair's public shape.
+    graph.annotate_direction({_ref(m): m.signature for m in metas})
+
     if cache is not None:
         cache.close()
     return graph

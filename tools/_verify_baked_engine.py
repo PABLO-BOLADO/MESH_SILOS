@@ -7,8 +7,8 @@ last is a real check because importing the vendored ``llama_cpp`` is what makes
 ctypes open the platform's shared libraries (Windows ``*.dll``, Linux ``*.so``,
 macOS ``*.dylib``). A missing or mismatched library fails here.
 
-Used by ``.github/workflows/ci.yml`` on ubuntu / macos / windows, so the same
-claim is checked on every platform MESH_SILOS ships.
+Run it on ubuntu / macos / windows, so the same claim is checked on every
+platform MESH_SILOS ships. There is no hosted CI to do it for you.
 
     python tools/_verify_baked_engine.py            # engine only
     python tools/_verify_baked_engine.py --model m.gguf   # + one inference

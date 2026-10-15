@@ -51,6 +51,14 @@ def probe(key: str, token: str, sandbox: dict) -> tuple[str, str, dict]:
         return "POST", "/api/jobs/weave", {}
     if key == "POST /review":
         return "POST", "/api/review", {"json": {"pair_key": "crm.email<->erp.mail", "decision": "accept"}}
+    if key == "POST /pairs/direction":
+        # ``require_role`` runs before the body is applied, so a well-formed
+        # body keeps a denied role at 403 and an allowed one at 201. The
+        # override write is a no-op in the probe sandbox (no weave, so no
+        # ``candidates_json_path``), which is exactly what a role probe wants.
+        return "POST", "/api/pairs/direction", {
+            "json": {"pair_key": "crm.email<->erp.mail", "direction": "1:X", "rationale": "role probe"}
+        }
     if key == "POST /intake/save":
         return "POST", "/api/intake/save", {"json": {"framework_yaml": "empresa:\n  nombre: Test\n"}}
     if key == "POST /intake/document":

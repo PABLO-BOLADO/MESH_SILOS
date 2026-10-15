@@ -178,10 +178,10 @@ signal, which is why the filter is column-level rather than value-level.
 
 ## Automated checks
 
-Three gates run in `.github/workflows/security.yml`: on every push that touches
-code, on every pull request, and on a weekly schedule. The schedule matters most
-— a CVE is published against code that has not changed, so a workflow that only
-runs on push reports it whenever someone happens to commit next.
+Three gates, all runnable **locally and offline**. There is no hosted CI: a
+CVE is published against code that has not changed, so a gate that only fires
+when someone happens to commit is a gate you cannot rely on — run these before
+you ship.
 
 | Gate | What it is | Run it locally |
 | --- | --- | --- |
@@ -212,8 +212,8 @@ one component of this project that could not run while disconnected.
   import it.
 - the advisory has **no fixed version**, so there is nothing to upgrade to. A
   permanently red gate is a gate someone eventually deletes, so the dependency
-  job ignores this one ID — with the reason written into the workflow rather
-  than left implicit.
+  check ignores this one ID — with the reason recorded next to the command
+  rather than left implicit.
 
 It affects only installations using the `[llm]` extra, and the code path is a
 cache layer for *remote* model downloads, which the air-gap guard forbids. That

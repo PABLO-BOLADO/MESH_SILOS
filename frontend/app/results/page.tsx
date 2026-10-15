@@ -68,6 +68,7 @@ import { DataSourceCallout } from "@/components/data-source-notice";
 import { useResource } from "@/components/use-resource";
 import { getPairs } from "@/lib/api";
 import {
+  DIRECTION_GLOSS,
   EVIDENCE_PRESENTATION,
   PROMOTIONS,
   PROMO_GLOSS,
@@ -83,6 +84,32 @@ const PAGE_SIZE = 50;
 /** Every pair is the same two column references in a canonical order. */
 function pairKey(p: CandidatePair): string {
   return `${p.left.silo}.${p.left.asset}.${p.left.column}~${p.right.silo}.${p.right.asset}.${p.right.column}`;
+}
+
+/**
+ * The cardinality of the relation, with its provenance.
+ *
+ * `inferred` comes from the two columns' profiled uniqueness; `manual` means a
+ * reviewer set it on the Model screen and it is in the signed audit log. The
+ * gloss is the tooltip, so `1:X` never has to be decoded from memory, and a
+ * human-owned value is never mistaken for a measurement.
+ */
+function DirectionCell({ pair }: { pair: CandidatePair }) {
+  const value = pair.direction ?? "?";
+  const manual = pair.direction_source === "manual";
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <Badge
+        size="sm"
+        variant={value === "?" ? "neutral" : "soft"}
+        className="t-mono"
+        title={DIRECTION_GLOSS[value]}
+      >
+        {value}
+      </Badge>
+      {manual && <span className="t-meta text-muted-foreground">manual</span>}
+    </span>
+  );
 }
 
 export default function ResultsPage() {
@@ -396,13 +423,14 @@ export default function ResultsPage() {
                     <TableHead>Verdict</TableHead>
                     <TableHead>Left column</TableHead>
                     <TableHead>Right column</TableHead>
+                    <TableHead>Direction</TableHead>
                     <TableHead className="pr-5">Why</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {list.length === 0 ? (
                     <EmptyRow
-                      colSpan={5}
+                      colSpan={6}
                       title="No pairs match these filters"
                       description={
                         matched > 0
@@ -457,13 +485,16 @@ export default function ResultsPage() {
                               <span className="mx-1 text-muted-foreground/50">·</span>
                               {p.right.column}
                             </TableCell>
+                            <TableCell>
+                              <DirectionCell pair={p} />
+                            </TableCell>
                             <TableCell className="pr-5">
                               <EvidenceChips pair={p} />
                             </TableCell>
                           </TableRow>
                           {open && (
                             <TableRow className="bg-surface-1/60 hover:bg-surface-1/60">
-                              <TableCell colSpan={5} className="p-0">
+                              <TableCell colSpan={6} className="p-0">
                                 <PairDossier pair={p} />
                               </TableCell>
                             </TableRow>

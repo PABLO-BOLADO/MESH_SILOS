@@ -1,11 +1,9 @@
 """Run the suite on every supported CPython and report one line each.
 
-The classifiers and ``requires-python`` claim 3.11 through 3.14, and the CI
-matrix is meant to prove it — but a GitHub Actions runner has never
-executed here, so the claim rested on a matrix nobody ran. This tool
-closes that locally: it builds one venv per interpreter, installs the
-project the same way CI does, runs the whole suite, and prints the summary
-line for each.
+The classifiers and ``requires-python`` claim 3.11 through 3.14. There is no
+hosted CI, so the claim rests on this tool: it builds one venv per interpreter,
+installs the project the way CI would, runs the whole suite, and prints the
+summary line for each.
 
 It is deliberately a manual gate, not part of ``tools/ci.py``: four venvs
 and four full-suite runs are far too slow for every push.

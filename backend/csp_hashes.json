@@ -1,20 +1,21 @@
 {
-  "html_files_scanned": 14,
-  "inline_scripts_found": 42,
+  "html_files_scanned": 15,
+  "inline_scripts_found": 45,
   "unique_hashes": [
-    "'sha256-/3xMaYaM+EX2rgTwHYi5uJBsfP3aCs4Gs1pyCgx5/Rc='",
-    "'sha256-6WYSd9Lz7ddjopsvmze4qHo3jj2C3a+lLoLA/8H3kZ8='",
-    "'sha256-8nw/ihGvxybDeihivmyv3UAR48aW6ArlarBa0KpMS6E='",
-    "'sha256-A0fF4WeONJFr9oJFqlHbQs9PCKVOyPxFYzCrWA83LQI='",
+    "'sha256-2CkrFWgrBCPdaS0OqgZtxIQWyU2pZBF00fE7+N2/GTw='",
+    "'sha256-52/W4YH9HTt/hREEcUcSMf2bNXh3OoXPSX0fVmEn6mY='",
+    "'sha256-6sglMmF/N5cH3mlHZQaQ0z33Ossk2/zYoKgKxtBq56w='",
+    "'sha256-BSoEN2w2ecWN8ZWjTh6sQ46Dztz8PT6rocgETZMLeY8='",
+    "'sha256-HC6DREDTPM2j+waF58IC38FhkKn2ytQfpC5E5cqgJ+E='",
     "'sha256-J9cZHZf5nVZbsm7Pqxc8RsURv1AIXkMgbhfrZvoOs/A='",
+    "'sha256-LjZOLvfFt4XCESqaifWxmjrNQnKRqFWyKEjobgSG4Xo='",
+    "'sha256-NBYJAQqK1nnOLwDhkThHhLn2hUn6Z91KBL5ifLh2iPQ='",
     "'sha256-OBTN3RiyCV4Bq7dFqZ5a2pAXjnCcCYeTJMO2I/LYKeo='",
-    "'sha256-RWpAnplbDjJZlsSUKJ0jRdJ8KIrWQsNjTRYffMYPONo='",
-    "'sha256-Wd030Fk3WCJ+TbHBgTIhXPpJqnJQHQXTkc5rh83JZW4='",
-    "'sha256-YGtIb4a+LIQdhVYwvCnBwOkTbmNUm8+auKzYmvezCFM='",
-    "'sha256-YvBr59JZjobSiOlrwNKYo4KFKGVwF+qxHzP6ys2n4F8='",
-    "'sha256-Z+FX2KoegIyAAFezLWffnQ1UsV0lOJ75hp5CWeDBc1c='",
-    "'sha256-dFM3e1LKBibwcZMzq2bbc/WKxRthV0C1t+R7n1lU9W0='",
-    "'sha256-flEEXja88Ngitm8Tqg4wSfDllU+XvxSZRqt95j6L/bc='",
-    "'sha256-kzALBcMxlfqv7/vD/Iv117Rup+onTqypssXVMovEOz0='"
+    "'sha256-PpQzh7O7hhk2gfFNLRk3W21Vf8Qb2cKqehQ9LBHlQBM='",
+    "'sha256-RhDJ5z+DSONzpejjYuOX3a1ShpIU4HLWOirVsNuKL18='",
+    "'sha256-UlKcobpkwu9lZZcgWWH5WC7asV4nCP5paXN6iujDJo4='",
+    "'sha256-tgUE5cOeG3tT1+/i9wM7aLQ93szeNchNNgGOVdO9Gko='",
+    "'sha256-uN2hjbLwqiIJ+BAxiXCmmXcLeX5n8XFGcSxHs8gI77M='",
+    "'sha256-wM1Y68nOzRnSBkbxpxGfhx/jkC0J/vXKcZkHzFppzUk='"
   ]
 }

@@ -83,8 +83,8 @@ standalone folder with `--with-slm`.
 
 If it is missing:
 
-* MESH_SILOS still runs; only the semantic (LLM) worker is skipped.
-* `python tools/ci.py unit` automatically deselects the 4 unit tests that
+- MESH_SILOS still runs; only the semantic (LLM) worker is skipped.
+- `python tools/ci.py unit` automatically deselects the 4 unit tests that
   `mock.patch("llama_cpp.Llama")` — `mock.patch` must import the module to
   resolve the target, so without it those tests error with
   `ModuleNotFoundError` instead of skipping.
@@ -432,14 +432,14 @@ token is a real one from `POST /api/auth/token`, and paths are elided:
 
 How to read it (`backend/observability.py:205-297`):
 
-* `status` is `degraded` only when the **connector registry is empty** or
+- `status` is `degraded` only when the **connector registry is empty** or
   **the out-dir is not writable**. An absent LLM is *not* degraded.
-* `llm.available=false` with `model_present=true` means the GGUF is on disk
+- `llm.available=false` with `model_present=true` means the GGUF is on disk
   and the Python binding is missing. `model_present=false` means the file is
   missing too.
-* `auth.note` is the warning you most want in an alert: it is non-null when
+- `auth.note` is the warning you most want in an alert: it is non-null when
   `MESH_API_SECRET` is unset, i.e. tokens die on every restart.
-* Every probe degrades to data; the endpoint never 500s.
+- Every probe degrades to data; the endpoint never 500s.
 
 ### 4.4 `GET /metrics` — Prometheus text, **no auth**
 
@@ -612,18 +612,18 @@ again with a fresh `admin` + a new password file.
 
 ### 7.1 What is already enforced
 
-* Air-gap by default: outbound sockets are blocked at import unless
+- Air-gap by default: outbound sockets are blocked at import unless
   `MESH_ALLOW_NETWORK=1`.
-* Argon2id password hashing (`time_cost=3`, `memory_cost=64 MiB`,
+- Argon2id password hashing (`time_cost=3`, `memory_cost=64 MiB`,
   `parallelism=4` — `backend/auth.py:91-93`).
-* HS256 tokens with `iat`/`nbf`/`exp`/`aud`/`iss`/`jti`.
-* Security headers on every response: CSP, HSTS, `nosniff`,
+- HS256 tokens with `iat`/`nbf`/`exp`/`aud`/`iss`/`jti`.
+- Security headers on every response: CSP, HSTS, `nosniff`,
   `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`,
   `Permissions-Policy`, COOP, CORP (`backend/app.py:86-135`).
-* URI scheme allow-list + path-traversal containment via
+- URI scheme allow-list + path-traversal containment via
   `Path.resolve()`/`relative_to` (`backend/app.py:451-553`).
-* 5 MiB request cap; rate-limited login; CSRF double-submit for browsers.
-* SHA-256 chain-of-custody over emitted artefacts (`*.sha256`), optional
+- 5 MiB request cap; rate-limited login; CSRF double-submit for browsers.
+- SHA-256 chain-of-custody over emitted artefacts (`*.sha256`), optional
   Ed25519 signing of the audit log.
 
 ### 7.2 Known limits — read before you promise this to anyone
@@ -703,23 +703,23 @@ python tools/ci.py all           # lint + unit + integration
 python tools/ci.py all --keep-going
 ```
 
-The same script is what `.github/workflows/ci.yml` runs, so a green laptop
-run is the same computation as a green CI run. It exits non-zero on the first
-failing step; there is no `|| true` and no `continue-on-error`.
+This script **is** the gate. There is no hosted CI to run it for you, so a
+green run here is the whole of the check. It exits non-zero on the first failing
+step; there is no `|| true` and no `continue-on-error`.
 
 Verified on this machine:
 
-* `python tools/ci.py unit integration` → `PASS unit (exit 0)`,
+- `python tools/ci.py unit integration` → `PASS unit (exit 0)`,
   `PASS integration (exit 0)`.
-* `.venv\Scripts\python.exe -m pytest tests/unit -q` (Python 3.11.15, with
+- `.venv\Scripts\python.exe -m pytest tests/unit -q` (Python 3.11.15, with
   `llama_cpp` 0.3.35 installed) → `928 passed, 11 skipped, 2 xfailed`.
   The skips are absent optional drivers (snowflake, databricks, bigquery,
   `psycopg`) plus one Windows-only env-casing test — not LLM tests.
-* `.venv\Scripts\python.exe -m pytest tests/integration -q` → `389 passed,
+- `.venv\Scripts\python.exe -m pytest tests/integration -q` → `389 passed,
   4 skipped`.
-* The `make test` equivalent (`python scripts/run_tests.py -v`) →
+- The `make test` equivalent (`python scripts/run_tests.py -v`) →
   `1317 passed, 15 skipped, 2 xfailed`.
-* `npx tsc --noEmit` → exit 0. `npm run build` → exit 0, 13 static routes
+- `npx tsc --noEmit` → exit 0. `npm run build` → exit 0, 13 static routes
   prerendered.
-* `npm run lint` → **exit 1**, 13 problems (5 errors, 8 warnings).
+- `npm run lint` → **exit 1**, 13 problems (5 errors, 8 warnings).
   The gate reports this as a failure; that is the gate working.

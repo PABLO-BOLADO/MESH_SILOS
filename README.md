@@ -74,7 +74,7 @@ description of the current build — the code is.
 
 | Artefact | What it is |
 | --- | --- |
-| `id_crosswalk.csv` / `.parquet` | Promoted column pairs with their score and evidence |
+| `id_crosswalk.csv` / `.parquet` | Promoted column pairs with their score, evidence and **direction** (`1:1` / `1:X` / `X:1` / `X:X`) |
 | `golden_records.csv` | The reviewable subset — what a human signed off |
 | `fk_candidates.csv` | Foreign-key candidates, scored |
 | `validation_rules.yaml` | Reusable rules extracted from the run |
@@ -91,6 +91,24 @@ description of the current build — the code is.
 Every promotion carries the evidence that produced it. Two columns
 reach `MATCH` only when values actually overlap — not because they
 look alike.
+
+### Match direction (cardinality)
+
+A promoted pair is a *relationship*, and every relationship has a cardinality:
+how many rows on one side a row on the other relates to. MESH_SILOS measures it
+from the two columns' profiled **uniqueness** — if every value the profiler saw
+is distinct the column is a `1`, if values repeat it is an `X` — and records the
+pair as `1:1`, `1:X`, `X:1` or `X:X`. The direction is written into
+`id_crosswalk.*`, `weave.json` and the API, and shown on the **Model** screen
+(the relationships view, shaped like a Power BI model tab).
+
+The inference is only as good as the profiler's sample: a column read as a
+fixed-size sample can look unique when the full column repeats. So the direction
+can be **overridden by hand** on the Model screen — and because that is a
+governed judgement, not a preference, the override is recorded in the signed
+audit chain with the reviewer's identity (`POST /api/pairs/direction`, roles
+`steward` / `reviewer`). The interface labels a measured value `inferred` and a
+hand-set one `manual`, so the two can never be confused.
 
 ### From crosswalk to BI tools (Power BI, Tableau, Looker…)
 
@@ -226,7 +244,7 @@ run in a fresh virtualenv with nothing from this repository on the path
 
 | | exit | what you see |
 | --- | --- | --- |
-| CLI importable and versioned | **0** | `mesh_silos 0.8.62` |
+| CLI importable and versioned | **0** | `mesh_silos 0.8.63` |
 | air-gap holds | **0** | `[air-gap] OK — MESH_SILOS refused the network call.` |
 | maps a local silo end to end | **0** | `[verify] promotion counts: {'NO': 335, 'MATCH': 23, 'CANDIDATE_LIKELY': 5}` |
 | Snowflake silo | 1 | `snowflake-connector-python is required … Install with uv pip install snowflake-connector-python.` |
@@ -482,7 +500,7 @@ different questions:
 
 ```bash
 pip install -e .[dev]
-pytest tests               # 1487 tests collected (count it yourself: pytest tests --collect-only -q)
+pytest tests               # 1503 tests collected (count it yourself: pytest tests --collect-only -q)
 ruff check .
 cd frontend && npm install && npm run build
 ```

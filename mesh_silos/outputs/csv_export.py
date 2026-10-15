@@ -9,6 +9,7 @@ from ..core import CandidatePair
 
 _FIELDS = [
     "promotion",
+    "direction",
     "best_score",
     "left_silo",
     "left_asset",
@@ -33,6 +34,7 @@ def write_crosswalk_csv(pairs: list[CandidatePair], out_path: Path) -> Path:
             w.writerow(
                 {
                     "promotion": p.promotion,
+                    "direction": p.direction or "",
                     "best_score": f"{p.best_score:.3f}",
                     "left_silo": p.left.silo,
                     "left_asset": p.left.asset,

@@ -18,7 +18,7 @@
 #     with a Windows/OneDrive checkout. Not worth it.
 #   * `gitleaks` via a hosted hook — it would be the one component that needs
 #     the network, and `tools/_scan_secrets.py` already covers the same shapes
-#     offline (see `.github/workflows/security.yml`).
+#     offline.
 
 repos:
   - repo: local

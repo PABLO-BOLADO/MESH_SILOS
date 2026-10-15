@@ -28,6 +28,49 @@ installed package understated what it contained.
 
 ## [Unreleased]
 
+### 0.8.63
+
+#### Added — match direction (cardinality)
+
+A promoted pair is a *relationship*, and the product never said how many rows on
+one side a row on the other relates to. That is now a first-class property:
+
+* **Inferred.** `mesh_silos/core.py::cardinality_from_uniqueness` maps each
+  column's profiled uniqueness (`DistSignature.n_uniq_estimate >= n`) to one of
+  `1:1`, `1:X`, `X:1`, `X:X`, or `?` when the profiler saw no rows. The
+  orchestrator attaches it to every pair (`EvidenceGraph.annotate_direction`), so
+  it travels in `weave.json`, the API, and `id_crosswalk.csv` / `.parquet`.
+* **Overridable.** `POST /api/pairs/direction` sets the direction by hand,
+  role-gated to `steward` / `reviewer`, recorded in the signed audit chain, and
+  persisted in `pair_directions.json` beside the weave (which is rewritten on
+  every run). The API labels each value `inferred` or `manual`.
+* **Visible.** A new **Model** screen renders the relationships with their
+  cardinality and a selector to change it; the Crosswalk (Results) gains a
+  **Direction** column. Both say that a change is auditable before you click.
+
+`CandidatePair` gained a `direction` field and `id_crosswalk` gained a
+`direction` column. `tests/unit/test_match_direction.py` pins the mapping, the
+`?` state, and the serialisation.
+
+#### Fixed — `backend/csp_hashes.json` was not reproducible
+
+Next writes a random build id into the inline hydration bootstrap on every
+build, so 12 of the 14 CSP hashes changed on each `npm run build`. The committed
+manifest could then never correspond to a rebuild: the tree went dirty after
+every local build, and on a clean checkout `tools/_verify_csp.py` reported the
+policy did not cover 10 of the routes — every page would have stayed on
+"Checking your session…". Fixed with a constant `generateBuildId` in
+`frontend/next.config.ts`; three consecutive builds now write the same file.
+
+#### Removed — GitHub Actions CI
+
+The hosted workflows (`.github/workflows/ci.yml`, `security.yml`) and
+`dependabot.yml` were removed on request. Every gate is now run by hand —
+`python tools/ci.py all`, `python tools/ci.py frontend`, `tools/_scan_secrets.py`,
+`bandit`, `pip-audit` — and every document that pointed at a workflow was
+updated. The consequence is stated plainly in `docs/LOOSE_ENDS.md`: nothing runs
+automatically on push.
+
 ### 0.8.62
 
 **The project was renamed from `SILOS_MESH` to `MESH_SILOS`.** This is the one

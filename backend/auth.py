@@ -56,6 +56,7 @@ The authoritative roles x endpoints matrix is :data:`ROLE_MATRIX`
 | DELETE /silos/{name}              | yes     | yes      | -        | -       | Unregister a silo. |
 | POST /jobs/weave                  | yes     | yes      | -        | -       | Launch a weave. |
 | POST /review                      | yes     | -        | yes      | -       | Record an accept/reject decision. Engineers are excluded on purpose: they build the candidate pairs, a reviewer grades them. |
+| POST /pairs/direction             | yes     | -        | yes      | -       | Override the cardinality of a promoted pair. Engineers are excluded for the same reason as POST /review: they build the pairs. |
 | POST /intake/save                 | yes     | yes      | -        | -       | Persist the framework draft. |
 | POST /intake/document             | yes     | yes      | -        | -       | Extract text from a local PDF/DOCX/image and persist the redacted result. Analysts do not get to read the raw document, only the redacted text. |
 | GET /intake/capabilities          | yes     | yes      | yes      | yes     | Which document formats this installation can actually decode right now. |
@@ -615,6 +616,14 @@ _POLICIES: tuple[EndpointPolicy, ...] = (
         ("steward", "reviewer"),
         "Record an accept/reject decision. Engineers are excluded on purpose: "
         "they build the candidate pairs, a reviewer grades them.",
+    ),
+    EndpointPolicy(
+        "POST /pairs/direction",
+        "POST",
+        "/api/pairs/direction",
+        ("steward", "reviewer"),
+        "Override the cardinality of a promoted pair. Engineers are excluded "
+        "for the same reason as POST /review: they build the pairs.",
     ),
     EndpointPolicy(
         "POST /intake/save", "POST", "/api/intake/save", ("steward", "engineer"), "Persist the framework draft."

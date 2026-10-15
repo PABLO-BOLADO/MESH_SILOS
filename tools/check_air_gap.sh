@@ -2,7 +2,7 @@
 # MESH_SILOS — Air-gap CI guard.
 #
 # This script asserts the interpreter refuses outbound sockets.
-# Used by ``make air-gap`` and from GitHub Actions.
+# Used by ``make air-gap``.
 
 set -euo pipefail
 

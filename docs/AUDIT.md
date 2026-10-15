@@ -40,7 +40,7 @@ gap.
 ## What's actually working (green)
 
 | Capability | Evidence |
-|---|---|
+| --- | --- |
 | `make verify` is the canonical release check | `scripts/run_tests.py` 90 tests OK; `mesh_silos verify` writes 4 artefacts + `artefacts.sha256`. |
 | Match-by-content is enforced | `IdentifierWorker` only promotes pairs whose content-derived `CType` matches; header alone never promotes. |
 | Payroll hard-exclusion works | `EXCLUDED_PATTERNS` + `promotion()` short-circuit `EXCLUDED` before `MATCH`. |
@@ -55,7 +55,7 @@ gap.
 ### P0 — correctness / security (fix before claiming 0.1)
 
 | ID | Where | Issue | Fix |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | B-01 | `mesh_silos/cli.py:cmd_init` (lines 131-134) | `init` overwrites any pre-existing `README.md` in the cwd with a 3-line stub. The integration test runs `init` in the repo root and silently destroys our rich README on every CI run. | Only write `README.md` if it does not exist; print a hint if it does. Update `test_init_creates_project` to use a `Temporary``. (`. |
 | B-02 | `mesh_silos/connectors/sqlite_connector.py:_count` | `_count` runs `COUNT(*)` on every table on every `assets()` call — for a 100M-row table this is a slow blocking call before any user opt-in. | Lazy-load row counts only on first profiling pass; cache. Add a `--skip-row-count` flag for very large tables. |
 | B-03 | `mesh_silos/connectors/registry.py` | `_REGISTRY` is a plain dict with no thread-safety; `register()` twice silently overwrites. | Add a `threading.Lock` and a `WARN_ON_REPLACE` toggle (default warn-on-replace). |
@@ -68,7 +68,7 @@ gap.
 ### P1 — robustness / scalability (fix in Sprint 2)
 
 | ID | Where | Issue | Fix |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | R-01 | `mesh_silos/matching/orchestrator.py` | Orchestrator materialises *every* column (up to 5000 rows) into memory before profiling. With 50 columns × 5000 rows × N silos, you can OOM. | Stream values; profile on a reservoir sample. Add `max_rows_per_column` to `OrchestratorConfig` (default 10_000). |
 | R-02 | `mesh_silos/connectors/parquet_connector.py` | `pq.read_table(self._path)` materialises the *entire* Parquet file at connector construction time. A 10 GB file will not load. | Switch to `pq.ParquetFile` + row-group iteration. |
 | R-03 | `mesh_silos/cli.py:cmd_weave` | The `weave.json` is rewritten wholesale on every run. There is no incremental mode. For long-running data catalogues this is wasted work. | Persist signatures to `out/cache.sqlite` keyed by `(silo, asset, column, file_mtime, file_sha256)`. Skip profiles whose inputs have not changed. |
@@ -83,14 +83,14 @@ gap.
 ### P2 — DX / operability
 
 | ID | Where | Issue | Fix |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | D-01 | `mesh_silos/cli.py` | Every sub-command defaults to `cwd`-relative paths. Users running `mesh_silos weave` from anywhere get a `weave.json` in the wrong place. | Print the absolute resolved path on success. |
 | D-02 | `tests/integration/test_cli.py:test_fixtures_then_verify` | The test uses `subprocess.run(...)` to spawn `python -m mesh_silos verify` and checks return code. This couples the test to stdout text. | Parse the JSON payload from `weave.json` to assert ≥ 6 MATCH. |
 | D-03 | `mesh_silos/cli.py:cmd_weave` | The CLI prints `[weave] N candidate pair(s); M MATCH.` but the orchestrator already has `by_promotion()`. | Print the full promotion histogram. |
 | D-04 | `mesh_silos/cli.py:cmd_init` | The "init" command creates `mesh_silos.json` *and* a stub README. If the user is not in a fresh dir, this writes noise. | Detect a pre-existing `mesh_silos.json` and refuse unless `--force`. |
 | D-05 | `Makefile` | The `fixtures` target uses `$(PYTEST) -c "..."` which doesn't run anything — `-c` is "execute a string" but the string doesn't call `build()`. The `make fixtures` target is **broken**. | Replace with a tiny `scripts/build_fixtures.py` invoked via `$(PY) scripts/build_fixtures.py --out-dir $(OUT)/fixtures`. |
 | D-06 | `Makefile` | `make demo` depends on `fixtures` but the recipe also calls `mesh_silos verify` and `mesh_silos check-air-gap` directly. Order is correct; description is not. | Add `make demo` that mirrors `verify`. |
-| D-07 | `.github/workflows/ci.yml` | CI claims "network off" (master prompt §13.7) but actually installs `pyarrow pyyaml` from PyPI — full internet access. | Pin deps to a local `vendor/` cache in CI, or document that CI * install is * allowed and the runtime is the one that must be offline. The distinction matters for the auditor. |
+| D-07 | `.github/workflows/ci.yml` (**removed**) | CI claimed "network off" (master prompt §13.7) but actually installed `pyarrow pyyaml` from PyPI — full internet access. | Resolved by removal: the hosted workflow is gone rather than fixed. The runtime air-gap is what ships and what the auditor checks; see `docs/LOOSE_ENDS.md`. |
 | D-08 | `tests/integration/test_synthetic_bank.py` | `test_payroll_columns_are_excluded` extends the fixture with a payroll table but never cleans up its temporary dir before the test class. | Wrap with `tempfile.TemporaryDirectory()` as a context. |
 | D-09 | All tests | No coverage measurement. We don't know whether the orchestration path is exercised at all by the test suite. | Add `coverage run scripts/run_tests.py && coverage report`; gate PRs on ≥ 85% line coverage on `mesh_silos/`. |
 | D-10 | `mesh_silos/matching/orchestrator.py` | The orchestrator's on_progress callback prints `[weave] profiling 200 columns` etc. to stdout, but if a user pipes `weave.json` to `jq` the stdout noise breaks the pipe. | Send progress to **stderr**; keep stdout clean for data. |
@@ -98,7 +98,7 @@ gap.
 ### P3 — strategic / roadmap gaps
 
 | ID | Where | Issue | Fix |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | S-01 | master prompt §14 / Sprint 2 | Only `IdentifierWorker` is implemented. The matching-by-content rule §2.4 demands name / address / amount / date workers. Until they ship, MESH_SILOS only finds identifier matches. | Implement `DistributionWorker` + `TemporalWorker` + `LateralWorker` + `StructuralWorker` in Sprint 2. |
 | S-02 | master prompt §9 / Sprint 4 | The `id_crosswalk.csv` is a flat crosswalk. The brief asks for `golden_records.csv`, `translation_tables/{concept}.csv`, `validation_rules.yaml`, `temporal_windows.csv`, `fk_candidates.csv`. None shipped. | Build them in Sprint 2 once `LateralWorker` is in. |
 | S-03 | master prompt §9 / Sprint 4 | No `dbt_project/`, no `federated_*.sql`, no `neo4j.cypher`, no Power BI / Tableau / Looker exporters. | Sprint 4. |
@@ -113,7 +113,7 @@ gap.
 ### Bugs the integration test caught (and we accepted)
 
 | ID | Where | Symptom | Status |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | F-01 | `mesh_silos/connectors/registry.py` | `urlparse("C:\\foo.csv").scheme` returns `"c"` — Windows drive letters mistaken for URI schemes. | Fixed (D-05 in current codebase). |
 | F-02 | `mesh_silos/cli.py:cmd_verify` | Subprocess reports "No connector registered for scheme='sqlite'" because the CLI subprocess never imports the connector modules. | Fixed (added import-side-effect statements in `cli.py`). |
 | F-03 | `mesh_silos/cli.py` | First version patched `socket.socket` (the class); broke `import ssl` because `ssl.py` subclasses it. | Fixed (now patches `socket.create_connection`). |
@@ -124,7 +124,7 @@ gap.
 ## Coverage vs master prompt §16 acceptance
 
 | §16 item | Status | Comment |
-|---|---|---|
+| --- | --- | --- |
 | `mkdir` + `git init` | ✅ | |
 | `pyproject.toml` | ✅ | with `[project.urls]` placeholders; Sprint 2 should fill |
 | Package skeleton | ✅ | Sprint 1 modules complete; Sprint 2-6 stubs present |
@@ -139,7 +139,7 @@ gap.
 | `Makefile` with verify/test/demo/fixtures/clean | ⚠️ | `fixtures` target is broken (D-05) |
 | `CONVERSATION_LOG.md` | ✅ | |
 | `SETUP.bat` + `setup.sh` | ✅ | with one minor shell portability glitch (`-c` in Makefile) |
-| `.github/workflows/ci.yml` | ⚠️ | not actually offline (D-07) |
+| `.github/workflows/ci.yml` | ➖ | removed (D-07); the gates run locally |
 
 ## Suggested 0.1 release checklist
 

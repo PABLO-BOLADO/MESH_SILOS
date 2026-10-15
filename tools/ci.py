@@ -5,11 +5,11 @@ One entry point, usable from three places:
 
   * locally, from a checkout:      ``python tools/ci.py all``
   * from the Makefile-style habit: ``python tools/ci.py lint unit``
-  * from CI (GitHub Actions):      ``python tools/ci.py lint``
+  * there is no hosted CI:         you run these by hand
 
 The script deliberately shells out to the *real* tools (ruff, pytest,
-npm) instead of re-implementing them, so a green local run and a green
-CI run execute byte-for-byte the same commands.
+npm) instead of re-implementing them, so it runs exactly the commands a
+reviewer would run by hand.
 
 Design rules for this gate:
 
