@@ -16,7 +16,7 @@ from __future__ import annotations
 from typing import Iterable
 
 from ...core import CType, Evidence, EvidenceType
-from .base import ColumnMeta
+from .base import ColumnMeta, pairs_with_equal_key
 
 #: CTypes strong enough that *content alone* is enough to promote.
 STRONG_CTYPES: frozenset[CType] = frozenset(
@@ -42,11 +42,18 @@ class IdentifierWorker:
         return "identifier_worker_v1"
 
     def candidates(self, metas: list[ColumnMeta]) -> Iterable[tuple[int, int]]:
-        # Suggest every unordered pair whose ctype is in STRONG_CTYPES.
+        # Pairs within one strong CType, not all pairs among strong columns.
+        #
+        # Soundness: :meth:`evidence` promotes only when ``lc == rc`` — the two
+        # columns must profile as the *same* strong type. So a cross-type pair
+        # can never yield evidence, and skipping it loses nothing. The old loop
+        # proposed every pair of strong columns and let ``evidence`` discard the
+        # cross-type ones, which on a warehouse is C(n_strong, 2) proposals to
+        # answer a question that needs sum(C(n_type, 2)) — and the discarded
+        # majority is where the run's time went.
         strong_idx = [i for i, m in enumerate(metas) if m.signature.ctype in STRONG_CTYPES]
-        for a in range(len(strong_idx)):
-            for b in range(a + 1, len(strong_idx)):
-                yield strong_idx[a], strong_idx[b]
+        for a, b in pairs_with_equal_key([metas[i].signature.ctype for i in strong_idx]):
+            yield strong_idx[a], strong_idx[b]
 
     @staticmethod
     def _ref(m: ColumnMeta) -> str:

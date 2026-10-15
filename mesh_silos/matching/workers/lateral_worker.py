@@ -47,7 +47,7 @@ from __future__ import annotations
 from typing import Iterable, Optional
 
 from ...core import CType, Evidence, EvidenceType
-from .base import ColumnMeta
+from .base import ColumnMeta, pairs_with_equal_key
 
 
 class LateralWorker:
@@ -69,11 +69,24 @@ class LateralWorker:
         inside :meth:`evidence`) keeps the worker honest: the type check
         is a property of the pair, known before scoring, so there is no
         reason to submit pairs that provably cannot pass the gate.
+
+        The narrowing is now done by an inverted index on the CType rather
+        than by testing every pair, because :func:`_shared_shape` requires
+        ``left.signature.ctype is right.signature.ctype`` **and neither to be
+        ``UNKNOWN``** — both are properties of a single column, so a pair whose
+        two columns sit in different buckets cannot pass the gate and cannot
+        be lost by never being proposed. The length-range part of the gate is
+        deliberately *not* used to narrow: it is applied per pair inside the
+        gate, and folding a tolerance into the index is how a sound filter
+        quietly becomes an unsound one.
+
+        ``UNKNOWN`` columns are dropped up front for the same reason —
+        ``_shared_shape`` refuses them even against another ``UNKNOWN``.
         """
-        for i in range(len(metas)):
-            for j in range(i + 1, len(metas)):
-                if _shared_shape(metas[i], metas[j]) is not None:
-                    yield i, j
+        eligible = [i for i, m in enumerate(metas) if m.signature.ctype is not CType.UNKNOWN]
+        keys = [metas[i].signature.ctype for i in eligible]
+        for a, b in pairs_with_equal_key(keys):
+            yield eligible[a], eligible[b]
 
     def evidence(self, left: ColumnMeta, right: ColumnMeta) -> Iterable[Evidence]:
         # The same gate the candidate filter uses. Re-checking here is

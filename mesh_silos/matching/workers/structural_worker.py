@@ -25,6 +25,31 @@ from .base import ColumnMeta
 _BLOOM_M = 1 << 20  # 1 MB
 _BLOOM_K = 7
 
+#: The CTypes this worker compares.
+#:
+#: **This set must stay equal to the orchestrator's ``_BLOOM_CTYPES``**, and
+#: there is a test that asserts it (``test_candidate_soundness.py``). The two
+#: are not the same kind of thing — this one narrows ``candidates()``, that one
+#: decides which columns get a sketch — but they are *coupled* through the
+#: candidate invariant: ``evidence()`` gates on sketch presence, not on CType, so
+#: a column the orchestrator gives a sketch but this set omits would be scored by
+#: ``evidence()`` and never proposed by ``candidates()``. The matches would be
+#: lost with nothing logged. Adding a CType to one of the two and not the other
+#: is the mistake; the test names it.
+_STRUCTURAL_CTYPES: frozenset[CType] = frozenset(
+    {
+        CType.EMAIL,
+        CType.PHONE_E164,
+        CType.NIF_ES,
+        CType.NIF_PT,
+        CType.CIF_ES,
+        CType.IBAN,
+        CType.BIC,
+        CType.EIN,
+        CType.ID_STRONG,
+    }
+)
+
 
 def _bloom_for(values: Iterable[str]) -> bytearray:
     bits = bytearray(_BLOOM_M // 8)
@@ -70,20 +95,7 @@ class StructuralWorker:
 
     def candidates(self, metas: list[ColumnMeta]) -> Iterable[tuple[int, int]]:
         strong = {
-            i
-            for i, m in enumerate(metas)
-            if m.signature.ctype
-            in (
-                CType.EMAIL,
-                CType.PHONE_E164,
-                CType.NIF_ES,
-                CType.NIF_PT,
-                CType.CIF_ES,
-                CType.IBAN,
-                CType.BIC,
-                CType.EIN,
-                CType.ID_STRONG,
-            )
+            i for i, m in enumerate(metas) if m.signature.ctype in _STRUCTURAL_CTYPES
         }
         for i in strong:
             for j in strong:

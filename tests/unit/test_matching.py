@@ -84,13 +84,53 @@ class TestIdentifierWorker(unittest.TestCase):
             _meta("b", "t", "weak", CType.ID_WEAK),
         ]
         pairs = list(w.candidates(metas))
-        # ID_WEAK at index 3 must NOT participate; emails and phones do.
-        self.assertIn((0, 2), pairs)  # email ↔ email
-        self.assertIn((0, 1), pairs)  # email ↔ phone (will not promote later)
-        self.assertIn((1, 2), pairs)  # phone ↔ email (mirror)
-        self.assertNotIn((0, 3), pairs)
-        self.assertNotIn((2, 3), pairs)
-        self.assertNotIn((1, 3), pairs)
+        # ID_WEAK at index 3 must not participate, at either end.
+        for pair in pairs:
+            self.assertNotIn(3, pair, f"{pair} proposes a weak-ctype column")
+        # The two emails are proposed.
+        self.assertIn((0, 2), pairs)
+
+    def test_candidates_are_exactly_the_pairs_that_can_promote(self):
+        """The candidate set is a *sound and minimal* description, not a guess.
+
+        This replaces an assertion that ``email↔phone`` be proposed "even though
+        it will not promote later". That was an over-approximation: allowed, but
+        not required — and on a warehouse it is C(n_strong, 2) proposals to
+        answer a question that needs the same-ctype pairs only. What actually
+        matters is the invariant, so it is asserted directly and by brute force:
+
+            {(i, j) : candidates()} == {(i, j) : evidence(metas[i], metas[j])}
+
+        Equality, not containment, because ``IdentifierWorker.evidence``
+        promotes only on ``lc == rc`` and that is a property of single columns.
+        If ``evidence`` ever gains a condition this loop does not, this test
+        fails and says so — which is the point of writing the invariant down
+        instead of the old enumeration.
+        """
+        w = IdentifierWorker()
+        metas = [
+            _meta("a", "t", "email", CType.EMAIL),
+            _meta("a", "t", "phone", CType.PHONE_E164),
+            _meta("b", "t", "email", CType.EMAIL),
+            _meta("b", "t", "iban", CType.IBAN),
+            _meta("b", "t", "iban_2", CType.IBAN),
+            _meta("b", "t", "weak", CType.ID_WEAK),
+            _meta("b", "t", "nif", CType.NIF_ES),
+        ]
+        proposed = list(w.candidates(metas))
+        self.assertEqual(proposed, sorted(proposed), "candidate order is not ascending")
+
+        brute = {
+            (i, j)
+            for i in range(len(metas))
+            for j in range(i + 1, len(metas))
+            if list(w.evidence(metas[i], metas[j]))
+        }
+        self.assertEqual(set(proposed), brute)
+        # And it is genuinely narrower than all-pairs: the cross-type pairs the
+        # old loop submitted are gone.
+        self.assertNotIn((0, 1), proposed)  # email vs phone
+        self.assertNotIn((0, 3), proposed)  # email vs iban
 
 
 class TestEvidenceGraph(unittest.TestCase):

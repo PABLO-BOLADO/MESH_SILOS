@@ -17,6 +17,52 @@ from ...core import Evidence, EvidenceType
 from ..divergence import jensen_shannon
 from .base import ColumnMeta
 
+#: CTypes whose columns are IdentifierWorker's job, not this worker's. Named
+#: once so the candidate filter and its docstring cannot drift apart.
+_EVIDENCE_CTYPES = frozenset(
+    {
+        "email",
+        "phone_e164",
+        "nif_es",
+        "nif_pt",
+        "iban",
+        "bic",
+        "ein",
+        "id_strong",
+    }
+)
+
+#: The old candidate filter refused pairs below this row count. It is not the
+#: evidence gate — ``evidence`` never looks at ``n`` — so it is a deliberate
+#: narrowing that lives here, unchanged, because removing it would *widen* the
+#: candidate set and change the produced artefacts.
+_MIN_ROWS = 3
+
+#: Key under which a column's cached first-letter histogram is stashed in
+#: ``ColumnMeta.extras``. Namespaced so it cannot collide with the orchestrator's
+#: ``bloom`` entry.
+_FIRST_LETTER_CACHE = "distribution_first_letter_hist"
+
+
+def _first_letter_histogram(meta: ColumnMeta) -> Counter[str]:
+    """The first-letter histogram of a column's sample, computed once.
+
+    ``evidence`` compares every pair, and it used to rebuild both histograms for
+    every pair — O(pairs x samples) of pure recomputation. A column's histogram
+    is a property of the column, so it is cached in ``extras`` on first use.
+
+    This is a speed change and nothing else: the Histogram is built by exactly
+    the same expression as before, from the same ``sample_values``, which are
+    set once when the column is profiled and never mutated afterwards.
+    """
+    cached = meta.extras.get(_FIRST_LETTER_CACHE)
+    if cached is None:
+        cached = Counter(
+            s[0].lower() for s in meta.signature.sample_values if isinstance(s, str) and s
+        )
+        meta.extras[_FIRST_LETTER_CACHE] = cached
+    return cached
+
 
 def _normalised_entropy(samples: Iterable[str]) -> float:
     counts: Counter[str] = Counter()
@@ -75,45 +121,55 @@ class DistributionWorker:
         # Distribution is medium-strength; we propose pairs only when both
         # columns are string-like. Skip numeric-only and identifier-only —
         # those are the IdentifierWorker's job.
+        #
+        # ## Why this loop is NOT narrowed by an index
+        #
+        # It looks like the obvious place to invert on the first-character
+        # histogram: two columns whose sampled values share no first character
+        # have a Jensen-Shannon divergence of exactly 1.0, so surely they can
+        # never score. **They can.** The evidence gate is
+        #
+        #     score = 1 - (jsd + ljsd) / 2,   emit when score >= 0.5
+        #
+        # so ``jsd + ljsd <= 1.0`` is admissible, and ``jsd = 1.0`` with
+        # ``ljsd = 0.0`` gives ``score = 0.5`` — which is **emitted**, not
+        # rejected. Disjoint-support pairs therefore *do* produce evidence
+        # whenever their length-bucket distributions happen to be identical,
+        # and an index on first-character support would silently delete them.
+        #
+        # That is not a hypothetical: the synthetic fixture in
+        # ``tests/unit/test_reproducibility.py`` is exactly that shape — five
+        # columns whose values are ``a0..a39``, ``b0..b39``, … — and the first
+        # attempt at this optimisation emptied its graph. The suite caught it;
+        # the reasoning had not.
+        #
+        # A *sound* index would have to reproduce the exact inequality above,
+        # i.e. propose overlapping-support pairs plus disjoint-support pairs
+        # with identical length buckets. That is a second implementation of the
+        # scoring rule, which is the one thing this codebase refuses to do — and
+        # it would buy nothing anyway, because in a real warehouse practically
+        # every text column starts with a letter, so the supports all overlap
+        # and the index degenerates to the full pair set.
+        #
+        # The cost that *is* safe to remove is per-pair work, and that lives in
+        # ``evidence`` (see ``_histogram``): recomputing a column's histogram
+        # once per pair is O(pairs x samples) of pure waste.
         for i, a in enumerate(metas):
-            if a.signature.ctype.value in (
-                "email",
-                "phone_e164",
-                "nif_es",
-                "nif_pt",
-                "iban",
-                "bic",
-                "ein",
-                "id_strong",
-            ):
+            if a.signature.ctype.value in _EVIDENCE_CTYPES:
                 continue
             for j in range(i + 1, len(metas)):
                 b = metas[j]
-                if b.signature.ctype.value in (
-                    "email",
-                    "phone_e164",
-                    "nif_es",
-                    "nif_pt",
-                    "iban",
-                    "bic",
-                    "ein",
-                    "id_strong",
-                ):
+                if b.signature.ctype.value in _EVIDENCE_CTYPES:
                     continue
-                if a.signature.n < 3 or b.signature.n < 3:
+                if a.signature.n < _MIN_ROWS or b.signature.n < _MIN_ROWS:
                     continue
                 yield i, j
 
     def evidence(self, left: ColumnMeta, right: ColumnMeta) -> Iterable[Evidence]:
-        # First-letter histograms.
-        p: Counter[str] = Counter()
-        q: Counter[str] = Counter()
-        for s in left.signature.sample_values:
-            if isinstance(s, str) and s:
-                p[s[0].lower()] += 1
-        for s in right.signature.sample_values:
-            if isinstance(s, str) and s:
-                q[s[0].lower()] += 1
+        # First-letter histograms, computed once per column and cached on the
+        # column rather than once per pair.
+        p = _first_letter_histogram(left)
+        q = _first_letter_histogram(right)
         if not p or not q:
             return
 
