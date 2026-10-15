@@ -56,7 +56,7 @@ closed** — installing the distribution alone gives you a package that can
 serve the API.
 
 That is `pip install "silos-mesh[all]"`, or from the repository,
-`pip install "silos-mesh[all] @ git+https://github.com/PABLO-BOLADO/SILOS"`.
+`pip install "silos-mesh[all] @ git+https://github.com/PABLO-BOLADO/SILOS_MESH"`.
 The bare name `pip install silos` **must not be used**: it resolves on
 PyPI to an unrelated Selenium wrapper, and this line used to tell an
 operator to run exactly that.

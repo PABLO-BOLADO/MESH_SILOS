@@ -264,8 +264,8 @@ def build_parser() -> argparse.ArgumentParser:
             "  a JSON object {\"silo\": [\"schema\", \"table\"], ...} .\n"
             "\n"
             "examples:\n"
-            "  silos export --emit dbt --emit sql:postgresql --emit cypher\n"
-            "  silos export --emit all --source-map map.json\n"
+            "  silos_mesh export --emit dbt --emit sql:postgresql --emit cypher\n"
+            "  silos_mesh export --emit all --source-map map.json\n"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -389,7 +389,7 @@ def cmd_init(args: argparse.Namespace) -> int:
     else:
         readme.write_text(
             "# silos project\n\n"
-            "Run `silos fixtures` then `silos verify`.\n",
+            "Run `silos_mesh fixtures` then `silos_mesh verify`.\n",
             encoding="utf-8",
         )
 
@@ -462,7 +462,7 @@ def cmd_weave(args: argparse.Namespace) -> int:
     root = Path(args.project).resolve()
     config_path = root / "silos.json"
     if not config_path.exists():
-        print(f"No silos.json in {root}; run `silos silo add` first.", file=sys.stderr)
+        print(f"No silos.json in {root}; run `silos_mesh silo add` first.", file=sys.stderr)
         return 2
 
     cfg = json.loads(config_path.read_text(encoding="utf-8"))
@@ -606,7 +606,7 @@ def _readiness_for_pairs(pairs: list) -> dict:
         "Computed from weave.json only. Column-level PII flags and the "
         "signed audit chain are not present in the serialised graph, so "
         "the RGPD PII and ENS integrity controls are reported as unmet "
-        "rather than assumed. Run `silos verify` for the full assessment."
+        "rather than assumed. Run `silos_mesh verify` for the full assessment."
     )
     return data
 
@@ -705,7 +705,7 @@ def cmd_export(args: argparse.Namespace) -> int:
     from .viz import write_map_html
 
     if not args.src.exists():
-        print(f"Missing source {args.src}; run `silos weave` first.", file=sys.stderr)
+        print(f"Missing source {args.src}; run `silos_mesh weave` first.", file=sys.stderr)
         return 2
     pairs = _load_pairs_from_json(args.src)
     out_dir = _pin_out_dir(args.out_dir)
@@ -808,7 +808,7 @@ def cmd_map(args: argparse.Namespace) -> int:
     from .viz import write_map_html
 
     if not args.src.exists():
-        print(f"Missing source {args.src}; run `silos weave` first.", file=sys.stderr)
+        print(f"Missing source {args.src}; run `silos_mesh weave` first.", file=sys.stderr)
         return 2
     pairs = _load_pairs_from_json(args.src)
     promoted = promoted_pairs(pairs)

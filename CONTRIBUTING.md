@@ -39,7 +39,7 @@ The extras are deliberately split (`pyproject.toml:68-168`):
 | `.[all]` | everything installable on any platform | used by `make venv` |
 
 `[all]` **deliberately excludes two things**, because including either makes
-`pip install "silos-mesh[all] @ git+https://github.com/PABLO-BOLADO/SILOS"` fail on
+`pip install "silos-mesh[all] @ git+https://github.com/PABLO-BOLADO/SILOS_MESH"` fail on
 a clean machine (`pyproject.toml:145-158`):
 
 `[all]` **deliberately excludes `train`** — the GPU-only authoring path, where

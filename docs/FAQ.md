@@ -229,24 +229,6 @@ re-signing fails verification. Without the pin, whoever can write the file
 can re-sign the whole chain. The report prints which of the two you have;
 it does not silently take the stronger reading.
 
-One qualification, because "signature-backed" is worth two different things
-depending on one setting. The signing key is generated per process by
-default, so the signature proves nobody re-signed the log inconsistently —
-tamper-*evident*. Pin `$SILOS_AUDIT_PUBLIC_KEY_HEX` to a key you hold and it
-becomes tamper-*proof* for anyone who does not have that key: a wholesale
-re-signing fails verification. Without the pin, whoever can write the file
-can re-sign the whole chain. The report prints which of the two you have;
-it does not silently take the stronger reading.
-
-One qualification, because "signature-backed" is worth two different things
-depending on one setting. The signing key is generated per process by
-default, so the signature proves nobody re-signed the log inconsistently —
-tamper-*evident*. Pin `$SILOS_AUDIT_PUBLIC_KEY_HEX` to a key you hold and it
-becomes tamper-*proof* for anyone who does not have that key: a wholesale
-re-signing fails verification. Without the pin, whoever can write the file
-can re-sign the whole chain. The report prints which of the two you have;
-it does not silently take the stronger reading.
-
 ---
 
 ## 7. Can I run this in an air-gapped environment?

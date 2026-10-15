@@ -104,9 +104,9 @@ def main() -> int:
           url.startswith("http") and placeholder(url) is None,
           f"url={url!r}")
     check("url points at the same repository the README installs from",
-          "PABLO-BOLADO/SILOS" in url,
+          "PABLO-BOLADO/SILOS_MESH" in url,
           f"url={url!r}; README and CONTRIBUTING install from "
-          f"git+https://github.com/PABLO-BOLADO/SILOS")
+          f"git+https://github.com/PABLO-BOLADO/SILOS_MESH")
     lic = cff_field("license")
     check("license is declared and matches pyproject", lic == "EUPL-1.2",
           f"CITATION license={lic!r}")

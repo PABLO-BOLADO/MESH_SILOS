@@ -51,10 +51,61 @@ and refuses outbound connections and DNS resolution.
 | `compliance_readiness.html` | RGPD / LOPDGDD / EU AI Act / ENS scores |
 | `executive_summary.html` | One-page summary for a non-technical reader |
 | `artefacts.sha256` | Checksums of everything above |
+| `translation_tables/` | Per-concept code mappings (`canonical,silo,observed`). The CLI writes the directory; it is **populated only when a value provider is supplied** — see *From crosswalk to BI tools* below |
 
 Every promotion carries the evidence that produced it. Two columns
 reach `MATCH` only when values actually overlap — not because they
 look alike.
+
+### From crosswalk to BI tools (Power BI, Tableau, Looker…)
+
+`id_crosswalk.*` is the mapping; BI tools need a **model** built from it. SILOS
+ships eight route exporters driven by the same crosswalk, reached two ways:
+
+```bash
+# CLI: SQL / dbt / Cypher (the three with a --emit flag)
+silos_mesh export --emit sql:postgresql --emit dbt --emit cypher \
+                  --source-map sources.json      # {"silo": ["schema", "table"], …}
+```
+
+The other six are registered in `silos_mesh/fabric/registry.py` and are used
+**programmatically** — there is no `--emit` value for them yet:
+
+```python
+from silos_mesh.fabric.registry import run_exporter, run_exporter_all
+# one exporter -> out/ (returns an ExportResult; never raises on a bad exporter)
+run_exporter("powerbi", pairs, out_dir)      # model.bim + TMDL + data/*.csv
+run_exporter_all(pairs, out_dir)             # all six; failures are isolated
+```
+
+| Exporter | Emits | Opens in |
+| --- | --- | --- |
+| `sql` (CLI) | `federated_<dialect>.sql` — one view per concept | any SQL engine (sqlite/duckdb/postgresql) |
+| `dbt` (CLI) | a dbt project, crosswalk as tests | dbt |
+| `cypher` (CLI) | `neo4j.cypher` — a node per column, `[:SAME_ENTITY]` per pair | Neo4j |
+| `powerbi` | `model.bim` (TMSL) + a TMDL folder + `Dim_*.csv` | Power BI Desktop 2024-07+ / Tabular Editor |
+| `tableau` | `silos_crosswalk.twb` | Tableau Desktop 2020.4+ |
+| `looker` | a LookML project (views, explores, joins) | Looker ≥ 7 |
+| `openmetadata` | ingest config + Table entities | OpenMetadata ≥ 1.3 |
+| `great_expectations` | expectation suites | Great Expectations 0.18 |
+| `soda` | `checks.yaml` | Soda Core 3.x |
+
+**Transition tables** (`translation_tables/`) are the value-level companion to
+the crosswalk: for each promoted concept, which *observed* values in each silo
+map to the same *canonical* value. They need values, which means connectors, so
+they are produced through the Python API rather than the flag-only CLI:
+
+```python
+from silos_mesh.outputs.real_artefacts import write_translation_tables
+from silos_mesh.connectors import open_silo
+
+conns = {"crm": open_silo("crm_export.csv", name="crm"), "core": open_silo("customers_es.sqlite", name="core")}
+write_translation_tables(promoted, out_dir,
+                         fetch_values=lambda silo, asset, col: conns[silo].values(asset, col))
+```
+
+Each file is `canonical,silo,observed`. (The CLI currently creates the folder
+without values; wiring a `--values` flag is a known gap, not a silent no-op.)
 
 ### Compliance scores are computed, not asserted
 
@@ -62,36 +113,6 @@ look alike.
 much of the promoted set is verified against values, how much
 sensitive data was caught before promotion, and whether the signed
 audit chain verifies end to end.
-
-What "verifies" is worth depends on one thing, and the report says
-which of the two you are reading. With `$SILOS_AUDIT_PUBLIC_KEY_HEX`
-pinned to a key you hold, verification means an entry signed by
-anyone else fails -- a custody claim. With it unset, the default
-signing key is generated per process, so verification means only that
-nobody re-signed the chain inconsistently: tamper-*evident*, not
-tamper-*proof*, because whoever can write the file can re-sign it.
-The generated artefacts print that distinction rather than picking
-the flattering reading.
-
-What "verifies" is worth depends on one thing, and the report says
-which of the two you are reading. With `$SILOS_AUDIT_PUBLIC_KEY_HEX`
-pinned to a key you hold, verification means an entry signed by
-anyone else fails -- a custody claim. With it unset, the default
-signing key is generated per process, so verification means only that
-nobody re-signed the chain inconsistently: tamper-*evident*, not
-tamper-*proof*, because whoever can write the file can re-sign it.
-The generated artefacts print that distinction rather than picking
-the flattering reading.
-
-What "verifies" is worth depends on one thing, and the report says
-which of the two you are reading. With `$SILOS_AUDIT_PUBLIC_KEY_HEX`
-pinned to a key you hold, verification means an entry signed by
-anyone else fails -- a custody claim. With it unset, the default
-signing key is generated per process, so verification means only that
-nobody re-signed the chain inconsistently: tamper-*evident*, not
-tamper-*proof*, because whoever can write the file can re-sign it.
-The generated artefacts print that distinction rather than picking
-the flattering reading.
 
 What "verifies" is worth depends on one thing, and the report says
 which of the two you are reading. With `$SILOS_AUDIT_PUBLIC_KEY_HEX`
@@ -113,7 +134,7 @@ compliance report that could not fail.
 ## Install
 
 ```bash
-pip install "silos-mesh[all] @ git+https://github.com/PABLO-BOLADO/SILOS"
+pip install "silos-mesh[all] @ git+https://github.com/PABLO-BOLADO/SILOS_MESH"
 ```
 
 **The distribution name is `silos-mesh`, and it is not on PyPI yet.** The
@@ -200,7 +221,7 @@ From a clone, which is what most people should do anyway because it
 gives you the tests and the docs:
 
 ```bash
-git clone https://github.com/PABLO-BOLADO/SILOS
+git clone https://github.com/PABLO-BOLADO/SILOS_MESH
 cd SILOS
 pip install -e ".[dev]"
 ```
@@ -218,6 +239,8 @@ shared libraries (the earlier "no Windows wheel" note was true of older
 releases). The **model** is the heavy part and is a separate ~1 GB download —
 or bake engine *and* weights into a self-contained build with
 `python tools/build_standalone.py --with-slm --slm-model <file.gguf>`.
+See [docs/ENGINE.md](docs/ENGINE.md) for how the engine is carried inside the
+program and baked per platform (Windows / Linux / macOS).
 
 Installing the extra is not what turns it on. The model stays **off**
 until you ask for it:
@@ -244,6 +267,25 @@ synthetic run takes ~5 minutes instead of ~2 seconds — about a hundred
 times the wall time, on CPU alone. That is a defensible price for
 arbitrating pairs you cannot otherwise promote, and an absurd one to pay
 by default.
+
+## Uninstall
+
+SILOS creates everything it makes under the project (or `$SILOS_OUT_DIR`) and
+in a `.silos/` directory — plus, for the reasoner, a model under `models/`. To
+remove it without leaving residue:
+
+```bash
+silos_mesh uninstall --dry-run    # print what would be removed; delete nothing
+silos_mesh uninstall --yes        # actually delete it
+silos_mesh uninstall --yes --include-models   # also the ~1 GB GGUF
+pip uninstall silos-mesh          # then the package itself
+```
+
+`uninstall` never touches anything it did not create, and `--dry-run` deletes
+nothing. The release gate (`tools/_verify_wheel_install.py`) asserts the
+full lifecycle — build → install → `uninstall --dry-run` (residue untouched) →
+`uninstall --yes` → residue `0` → `pip uninstall` — so "removes cleanly" is
+checked, not claimed.
 
 ## Quick start
 
@@ -292,7 +334,7 @@ NO               not the same thing
 | `StructuralWorker` | FK_STRUCTURAL (strong) | Bloom-sketch set overlap |
 | `DistributionWorker` | DISTRIBUTION | first-letter and length-bucket shape |
 | `TemporalWorker` | TEMPORAL | date-range agreement |
-| `EmbeddingWorker` | EMBEDDING | **inert — emits nothing; no embedding model ships with SILOS** |
+| `EmbeddingWorker` | EMBEDDING | **not in `DEFAULT_WORKERS`** — inert, emits nothing; no embedding model ships with SILOS |
 | `LateralWorker` | PATTERN | shared column shape — gated, and often silent |
 | `SemanticWorker` | SEMANTIC | the optional local LLM, only under `--with-llm` |
 
