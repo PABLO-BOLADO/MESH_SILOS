@@ -1150,6 +1150,36 @@ def _connector_factories() -> dict[str, Callable[[str, str], Any]]:
     return dict(factories) if isinstance(factories, dict) else {}
 
 
+def _scheme_family(scheme: str) -> str:
+    """Collapse a driver-augmented SQLAlchemy scheme to ``sqlalchemy``.
+
+    The connector's own docstring and the CLI both accept
+    ``sqlalchemy+mysql+pymysql://`` and ``sqlalchemy+postgresql+psycopg://``
+    (``registry.open_silo`` routes any ``sqlalchemy+…`` to the generic
+    factory). The HTTP allow-list and the data-root classifier looked up
+    only the exact registry key, so the API answered **400** for a URI the
+    CLI accepted and the connector documented. Both now resolve through
+    here, so the three spellings behave identically — and, because
+    ``_scheme_kind`` uses this too, a driver-augmented DSN is classified
+    ``dsn`` (its local files still checked) instead of falling through to
+    the ``path`` default, which would have treated the whole DSN as a
+    filename.
+    """
+    if scheme.startswith("sqlalchemy+") and "sqlalchemy" in _connector_factories():
+        return "sqlalchemy"
+    return scheme
+
+
+def _scheme_allowed(scheme: str) -> bool:
+    """Whether this install can open ``scheme``.
+
+    The registry keys, plus the ``sqlalchemy+<dialect>[+<driver>]`` family,
+    which is one connector with a caller-chosen dialect rather than one
+    scheme per database.
+    """
+    return scheme in _allowed_schemes() or _scheme_family(scheme) != scheme
+
+
 def _scheme_kind(scheme: str) -> str:
     """``"remote"``, ``"dsn"`` or ``"path"`` for a registered scheme.
 
@@ -1157,7 +1187,7 @@ def _scheme_kind(scheme: str) -> str:
     ``"path"``: the safe answer, because it puts the scheme *inside* the
     data-root boundary.
     """
-    factory = _connector_factories().get(scheme)
+    factory = _connector_factories().get(_scheme_family(scheme))
     if factory is None:
         return "path"
     module = getattr(factory, "__module__", "") or ""
@@ -1187,7 +1217,7 @@ _LOCAL_FILE_PARAMS_UNION_ATTR = "TLS_LOCAL_FILE_PARAMS"
 
 def _declared_file_params(scheme: str) -> tuple[Any, dict[str, Any]] | None:
     """``(module, declaration)`` published by ``scheme``'s factory module."""
-    factory = _connector_factories().get(scheme)
+    factory = _connector_factories().get(_scheme_family(scheme))
     if factory is None:
         return None
     module = sys.modules.get(getattr(factory, "__module__", "") or "")
@@ -1623,10 +1653,11 @@ def _validate_uri(uri: str, *, root: Path | None = None) -> tuple[str, str]:
     if not m:
         raise MeshSilosError("MESH_E001", f"Invalid URI (no scheme): {uri!r}", http_status=400)
     scheme = m.group(1).lower()
-    if scheme not in _allowed_schemes():
+    if not _scheme_allowed(scheme):
         raise MeshSilosError(
             "MESH_E001",
-            f"Scheme {scheme!r} not allowed. Known: {sorted(_allowed_schemes())}",
+            f"Scheme {scheme!r} not allowed. Known: {sorted(_allowed_schemes())} "
+            "(plus any sqlalchemy+<dialect>[+<driver>])",
             http_status=400,
         )
     rest = uri[m.end() :]
