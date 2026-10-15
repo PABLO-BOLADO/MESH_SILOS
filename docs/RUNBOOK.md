@@ -73,8 +73,11 @@ shipped package never does, so it lives in the `dev` extra
 python -m pip install llama-cpp-python   # or: pip install ".[llm]"
 ```
 
-`llama-cpp-python` has no wheel for every Python/OS pair and otherwise needs
-**CMake plus a C compiler**. It is strictly optional.
+`llama-cpp-python` 0.3.x installs from a `py3-none-<platform>` ctypes wheel:
+no compiler, no CMake. It is still strictly optional. To ship the engine (and
+optionally the ~1 GB model) **inside** a build instead, run
+`python tools/vendor_llm_engine.py [--model <file.gguf>]` — or build the
+standalone folder with `--with-slm`.
 
 If it is missing:
 

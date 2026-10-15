@@ -139,6 +139,10 @@ standalone folder once on a build machine:
 python tools/build_standalone.py --zip
 ```
 
+Add `--with-slm` to **bake the local reasoner into the folder** (engine, and
+with `--slm-model <file.gguf>` the weights too), so the standalone build ships
+a working SLM with nothing else installed.
+
 That produces `dist/silos-standalone/` (and a `.zip`): a relocatable
 CPython carrying every dependency the product needs, the staged UI, and
 launchers. The operator unzips it and double-clicks `Start.bat`
@@ -181,8 +185,10 @@ traceback — each one names the package it needs.
 
 - **Warehouse silos** — Snowflake, Databricks and BigQuery need their
   driver. Named in the error above.
-- **Local LLM reasoning** — `[llm]`, plus a ~1 GB model you download
-  separately. SILOS runs fully without it, on algorithmic evidence only.
+- **Local LLM reasoning** — `[llm]` installs the engine (a
+  `py3-none-<platform>` ctypes wheel: **no compiler**), and a ~1 GB model
+  is needed to reason. SILOS runs fully without it, on algorithmic evidence
+  only.
 - **PDF and OCR** — reached from the API intake, not the CLI. `[pdf]`
   needs `pypdf`; OCR needs `pytesseract` *and* a local Tesseract binary,
   which is why neither is in `[all]`: the Python packages install
@@ -203,11 +209,15 @@ The semantic reasoner is **opt-in**. Without it SILOS runs fully, using
 only algorithmic evidence:
 
 ```bash
-pip install "silos-mesh[llm] @ git+https://github.com/PABLO-BOLADO/SILOS"
+pip install "silos-mesh[llm] @ git+https://github.com/PABLO-BOLADO/SILOS_MESH"
 ```
 
-`llm` needs CMake and a C/C++ toolchain — `llama-cpp-python` publishes
-no Windows wheel. It is excluded from `[all]` for exactly that reason.
+`[llm]` installs the engine **without a compiler**: `llama-cpp-python` 0.3.x
+ships `py3-none-<platform>` wheels that are pure ctypes over a few MB of
+shared libraries (the earlier "no Windows wheel" note was true of older
+releases). The **model** is the heavy part and is a separate ~1 GB download —
+or bake engine *and* weights into a self-contained build with
+`python tools/build_standalone.py --with-slm --slm-model <file.gguf>`.
 
 Installing the extra is not what turns it on. The model stays **off**
 until you ask for it:
@@ -395,7 +405,7 @@ different questions:
 
 ```bash
 pip install -e .[dev]
-pytest tests               # 1370 tests collected (count it yourself: pytest tests --collect-only -q)
+pytest tests               # 1375 tests collected (count it yourself: pytest tests --collect-only -q)
 ruff check .
 cd frontend && npm install && npm run build
 ```

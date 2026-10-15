@@ -154,7 +154,17 @@ def _wait_ready(py: Path, port: int, env: dict, deadline: float = 60.0) -> bool:
     return False
 
 
-def _write_launchers(out: Path, version: str) -> None:
+def _write_launchers(out: Path, version: str, *, with_slm: bool = False) -> None:
+    if with_slm:
+        slm_line = (
+            "  Incluye: el motor SLM (razonador local) integrado, listo sin\n"
+            "  instalar nada mas."
+        )
+    else:
+        slm_line = (
+            "  NO incluye: el motor SLM ni modelos de lenguaje locales. Se\n"
+            "  anaden compilando la carpeta con  --with-slm ."
+        )
     bat = f"""@echo off
 REM SILOS {version} -- standalone launcher. Double-click this file.
 REM Boots the API on 127.0.0.1, opens the UI in your browser. Ctrl+C to stop.
@@ -215,9 +225,10 @@ LINEA DE COMANDOS
 QUE INCLUYE / QUE NO
   Incluye: lectura de CSV/TSV/JSON/Parquet/SQLite/XLSX/Excel y bases SQL,
   el tejido (weave), los informes, la auditoria firmada y la interfaz web.
-  NO incluye: OCR (necesita el binario Tesseract aparte), modelos de
-  lenguaje locales ni conectores de almacen de datos en la nube. Cada uno
-  falta a proposito y el programa dice como anadirlo si lo pides.
+{slm_line}
+  NO incluye: OCR (necesita el binario Tesseract aparte) ni conectores de
+  almacen de datos en la nube. Cada uno falta a proposito y el programa
+  dice como anadirlo si lo pides.
 """
         , encoding="utf-8")
 
@@ -232,6 +243,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--no-verify", action="store_true", help="skip the self-test")
     ap.add_argument("--extra", action="append", default=list(DEFAULT_EXTRAS),
                     help="extra package to bundle (repeatable)")
+    ap.add_argument("--with-slm", action="store_true",
+                    help="bake the GGUF engine (and, with --slm-model, the "
+                         "weights) INTO the folder, so the local reasoner "
+                         "runs with nothing else installed")
+    ap.add_argument("--slm-model", type=Path, default=None,
+                    help="GGUF to bake in with --with-slm (default: engine only, "
+                         "no weights; the reasoner then needs `silos model download`)")
     args = ap.parse_args(argv)
 
     uv = shutil.which("uv")
@@ -257,11 +275,30 @@ def main(argv: list[str] | None = None) -> int:
 
     env = {**os.environ, "UV_LINK_MODE": "copy"}
 
+    # 0. With --with-slm, vendor the engine (and optional model) into the
+    #    package FIRST so the wheel carries it as package data. The engine is
+    #    pure-Python ctypes over a few MB of shared libraries, so "baked in"
+    #    is cheap; the model is the heavy part and is opt-in via --slm-model.
+    #    Cleaned up in the finally block so the repo is left pristine.
+    if args.with_slm:
+        vendor_cmd = [sys.executable, str(REPO / "tools" / "vendor_llm_engine.py")]
+        if args.slm_model is not None:
+            vendor_cmd += ["--model", str(args.slm_model)]
+        print("[standalone] baking the SLM engine into the package...")
+        rc, log = _run(vendor_cmd, cwd=REPO, env=env)
+        if rc != 0:
+            return _fail(f"could not vendor the SLM engine:\n{log[-600:]}")
+        print(log.strip())
+
     # 1. Build the wheel (ships the staged UI as package data).
     print("[standalone] building the wheel...")
     rc, log = _run([uv, "build", "--out-dir", str(build / "dist")], cwd=REPO, env=env)
     if rc != 0:
         return _fail(f"wheel build failed:\n{log[-800:]}")
+    if args.with_slm:
+        # The wheel now carries the engine; leave the source tree pristine.
+        _run([sys.executable, str(REPO / "tools" / "vendor_llm_engine.py"),
+              "--clean"], cwd=REPO, env=env)
     wheels = sorted((build / "dist").glob("*.whl"))
     if not wheels:
         return _fail("no wheel produced")
@@ -312,7 +349,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[standalone] stripped the installer: -{stripped:.1f} MB")
 
     # 5. Launchers, README, manifest.
-    _write_launchers(out, version)
+    _write_launchers(out, version, with_slm=args.with_slm)
     print("[standalone] wrote Start.bat / start.sh / VERIFY.bat / README.txt")
 
     # --- minimality: assert the exclusions, by probing the real runtime.
@@ -354,6 +391,8 @@ def main(argv: list[str] | None = None) -> int:
         f"runtime: python {args.python}\n"
         f"total size: {total_mb:.1f} MB (runtime {runtime_mb:.1f} MB)\n"
         f"bundled extras: {', '.join(args.extra)}\n"
+        f"SLM engine baked in: {'yes' if args.with_slm else 'no'}\n"
+        f"SLM weights baked in: {'yes' if args.slm_model is not None else 'no'}\n"
         f"excluded on purpose: {', '.join(FORBIDDEN)}\n\n"
         "heaviest packages:\n"
         + "".join(f"  {n:<28} {mb:8.1f} MB\n" for n, mb in heavies[:12])

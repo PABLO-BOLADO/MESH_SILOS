@@ -49,6 +49,32 @@ installed package understated what it contained.
   signatures, not from context length. See the verification note in
   `docs/PERFORMANCE.md`.
 
+### Changed (unreleased) — the SLM engine is now bakeable, and `[llm]` slimmed
+
+* **The engine can be baked into the program.** `silos_mesh/slm/engine/` is a
+  new seam: `tools/vendor_llm_engine.py` copies the `llama_cpp` runtime into
+  the package and the reasoner loads it from *inside* SILOS instead of from an
+  installed dependency. It is genuinely self-contained: the vendored package
+  keeps its name (`llama_cpp`) and the loader prepends its directory to
+  `sys.path`, because its internal imports are absolute — renaming it only
+  *looked* independent while the real package was also installed (measured:
+  with the dependency blocked, a renamed copy still ran `import llama_cpp`).
+  ~12 MB unpacks, of which ~6 MB is shared libraries; the model is the heavy
+  part and is opted in separately. Build the standalone folder with
+  `--with-slm [--slm-model <file.gguf>]`.
+* **`[llm]` is the engine only.** It used to drag in `huggingface-hub`,
+  `gguf`, `safetensors` and `sentencepiece` — none of which are used to *run*
+  the reasoner. They are download/convert/training tooling and now live in the
+  new `[llm-tools]` extra and in `[train]`.
+* **`[all]` now includes the engine.** The old exclusion ("no wheels, so pip
+  compiles from source and needs CMake") was true of earlier releases and is
+  **false for `llama-cpp-python` 0.3.x**, which ships `py3-none-<platform>`
+  ctypes wheels (verified: the installed 0.3.36 is `Tag: py3-none-win_amd64`,
+  no `.pyd`, no compiler). `pip install "silos-mesh[all]"` now yields a working
+  local engine; the ~1 GB model is still a separate download.
+* Docs corrected wherever they repeated the stale "needs CMake / no Windows
+  wheel" claim (`README`, `CONTRIBUTING`, `ARCHITECTURE`, `FAQ`, `RUNBOOK`).
+
 ### 0.8.57
 
 **No tag.** Correctness fixes found by an independent UI/backend audit: five

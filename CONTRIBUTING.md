@@ -34,7 +34,7 @@ The extras are deliberately split (`pyproject.toml:68-168`):
 | --- | --- | --- |
 | `.[dev]` | pytest, coverage, httpx, ruff | what CI and contributors need |
 | `.[cloud]` | snowflake-connector-python, google-cloud-bigquery, databricks-sql-connector | warehouse drivers; a missing one degrades to "scheme unavailable" rather than breaking the connector package |
-| `.[llm]` | llama-cpp-python + HF/GGUF tooling | **requires CMake and a C/C++ toolchain**; see §7.4 |
+| `.[llm]` | llama-cpp-python (the engine) | a `py3-none-<platform>` ctypes wheel: **no compiler needed** (0.3.x). The model is separate (~1 GB); `.[llm-tools]` adds the HuggingFace/GGUF download+convert tooling |
 | `.[train]` | torch, transformers, peft, trl, bitsandbytes | GPU-host only and multi-GB |
 | `.[all]` | everything installable on any platform | used by `make venv` |
 
@@ -42,14 +42,14 @@ The extras are deliberately split (`pyproject.toml:68-168`):
 `pip install "silos-mesh[all] @ git+https://github.com/PABLO-BOLADO/SILOS"` fail on
 a clean machine (`pyproject.toml:145-158`):
 
-- `train` — GPU-only authoring path.
-- `llama-cpp-python` — publishes no wheels, so pip compiles from source and
-  dies without a toolchain. Verified on a clean Windows venv: *"CMake Error:
-  CMAKE_CXX_COMPILER not set"*.
+`[all]` **deliberately excludes `train`** — the GPU-only authoring path, where
+torch + bitsandbytes are multi-GB and a CPU host cannot use them. (Older
+releases also excluded `llama-cpp-python` because it appeared to need a
+toolchain; 0.3.x ships ctypes wheels, so `[all]` now includes the engine.)
 
-So it is `pip install "silos-mesh[all,llm]"` for local LLM inference, and
-`pip install "silos-mesh[all,dev]"` for the test tooling. There is no `sql` extra;
-SQLAlchemy is a hard runtime dependency.
+So `pip install "silos-mesh[all]"` gives the connectors, the engine and PDF
+intake; `pip install "silos-mesh[all,dev]"` adds the test tooling. There is no
+`sql` extra — SQLAlchemy is a hard runtime dependency.
 
 The frontend is a separate Next.js app and is **not** part of the Python package:
 

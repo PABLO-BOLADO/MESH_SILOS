@@ -430,8 +430,10 @@ here.
 The GGUF reasoner (1.7B, `llama-cpp-python`, CPU) is on the order of seconds to
 tens of seconds per inference. It is off by default, capped by
 `SemanticWorker._max_calls`, and — per §5.1 — cannot promote a pair on its own.
-`llama-cpp-python` has no Windows wheel, so it is excluded from `.[all]` and
-lives behind `.[llm]`, which needs CMake and a C toolchain.
+`llama-cpp-python` installs as a `py3-none-<platform>` ctypes wheel (no
+compiler), so it is now part of `.[all]`; the engine can also be **baked into
+the program** (`python tools/vendor_llm_engine.py`), in which case the
+`llama-cpp-python` dependency is not needed at all.
 
 ### 8.11 Cloud connectors are tested only against fakes
 

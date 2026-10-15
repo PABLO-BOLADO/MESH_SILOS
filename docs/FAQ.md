@@ -147,8 +147,9 @@ Reasons to leave it off:
   officer; "these 412 values are identical" is.
 - **Cost.** 3–60 s per call on CPU (measured, README *Performance*). Fine for a
   handful of borderline pairs, unusable as a primary matcher.
-- **Install.** `llama-cpp-python` needs CMake and a C toolchain and has no
-  Windows wheel, so it lives behind `.[llm]`, not `.[all]`.
+- **Install.** `llama-cpp-python` 0.3.x ships `py3-none-<platform>` ctypes
+  wheels — no compiler — so `.[llm]` installs anywhere; the engine can also be
+  baked into the program with `tools/vendor_llm_engine.py`.
 
 Turn it on when you have a large estate, many borderline pairs, and someone who
 will review the output. It is an accelerator for the review queue, not a

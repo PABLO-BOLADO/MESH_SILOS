@@ -447,6 +447,13 @@ def _default_model_path() -> str:
     env = os.environ.get("SILOS_LLM_MODEL_PATH", "").strip()
     if env:
         return env
+    # Model baked into the package by `tools/vendor_llm_engine.py`. A
+    # self-contained build put it here precisely so no download is needed;
+    # it is checked before any ./models lookup.
+    _here = os.path.dirname(os.path.abspath(__file__))
+    _baked = sorted(glob.glob(os.path.join(_here, "engine", "model", "*.gguf")))
+    if _baked:
+        return _baked[0].replace("\\", "/")
     meipass = getattr(sys, "_MEIPASS", None)
     candidates = [
         # The name this repository ships. Listed first so a checkout
@@ -623,9 +630,12 @@ class SemanticReasoner:
                 # llama-cpp installed at all.
                 factory = self._llama_factory
                 if factory is None:
-                    from llama_cpp import Llama
+                    # Prefer a baked engine (vendored into the package for a
+                    # self-contained build), else the installed
+                    # `llama-cpp-python`. See silos_mesh/slm/engine/.
+                    from .engine import load_llama_class
 
-                    factory = Llama
+                    factory = load_llama_class()
                 if not os.path.isfile(self.model_path):
                     raise ReasonerUnavailable(
                         f"GGUF model not found at {self.model_path!r}. "
