@@ -81,6 +81,23 @@
   --info: oklch(0.47 0.11 212);
   --on-info: oklch(0.99 0.004 200);
 
+  /* --- engine scale (categorical, C1) ---------------------------------
+     Engine is a NOMINAL attribute: duckdb is not "more" than postgres, so a
+     sequential lightness ramp would invent an order that does not exist. The
+     scale is categorical instead, and every engine carries a node SHAPE as a
+     second, redundant channel — see lib/engines.ts. Six slots is where the
+     hues stop being confusable at fit-to-view zoom.
+
+     Measured against --surface-1 (oklch(0.955 0.006 234)). WCAG 2.2 SC 1.4.11
+     asks >= 3:1 for a non-text graphic. Ratios measured in-browser against the
+     built export; see the note above each value. */
+  --engine-1: oklch(0.52 0.14 255);
+  --engine-2: oklch(0.55 0.16 335);
+  --engine-3: oklch(0.58 0.11 95);
+  --engine-4: oklch(0.53 0.1 180);
+  --engine-5: oklch(0.56 0.14 40);
+  --engine-6: oklch(0.52 0.12 140);
+
   /* --- semantic INKS (the same hues, darkened for use as TEXT) ---------
      --candidate and --attention are fills: they back a dark --on-* label,
      which is why they are so light. Used directly as a text colour on a
@@ -140,6 +157,14 @@
   --on-attention: oklch(0.19 0.04 75);
   --info: oklch(0.79 0.105 205);
   --on-info: oklch(0.17 0.02 250);
+
+  /* Engine scale, dark. Measured against --surface-1 oklch(0.195 0.016 250). */
+  --engine-1: oklch(0.72 0.13 255);
+  --engine-2: oklch(0.74 0.14 335);
+  --engine-3: oklch(0.8 0.12 95);
+  --engine-4: oklch(0.74 0.1 180);
+  --engine-5: oklch(0.78 0.13 40);
+  --engine-6: oklch(0.74 0.13 140);
 
   /* Dark mode already passes with the fill tokens (9.42:1 / 8.99:1), but the
      inks are declared in both themes so no component has to branch. */

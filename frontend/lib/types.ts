@@ -120,6 +120,14 @@ export interface SiloSummary {
   assets: number;
   columns: number;
   rows: number;
+  /**
+   * The storage engine backing this silo, when the server reports it.
+   *
+   * `/api/graph` carries it on its nodes even when this summary does not, so a
+   * declared engine read off the graph wins over anything derived here. See
+   * `GraphNode.engine`.
+   */
+  engine?: string;
 }
 
 /**
@@ -164,6 +172,16 @@ export interface GraphNode {
   is_bridge: boolean;
   /** Rows, or `-1` when the silo never reported a count. */
   row_count: number;
+  /**
+   * The storage engine backing this silo, when the server reports it.
+   *
+   * Contract note: this is the authoritative channel for the graph. It was
+   * added server-side after `lib/engines.ts` shipped a URI-derived fallback,
+   * and the resolver prefers it, so the graph stops guessing the moment the
+   * payload stops guessing. Optional on purpose: a server without it changes
+   * nothing here, it only means every engine reads as derived.
+   */
+  engine?: string;
 }
 
 /** A table-to-table link produced by one identifier concept. */

@@ -49,8 +49,17 @@ import { TableGraphMap } from "@/components/table-graph-map";
 import type { TableGraphMapHandle } from "@/components/table-graph-map";
 import { DataSourceCallout } from "@/components/data-source-notice";
 import { useResource } from "@/components/use-resource";
-import { getPairs, getRelationshipGraph, submitReview } from "@/lib/api";
+import { getPairs, getRelationshipGraph, getSilos, submitReview } from "@/lib/api";
 import type { GraphNode } from "@/lib/types";
+
+import { buildEngineMap, engineFor, withDeclaredEngines } from "@/lib/engines";
+import type { EngineRef } from "@/lib/engines";
+import { ConnectionPanel } from "@/components/connection-panel";
+import { GraphLegend } from "@/components/graph-legend";
+import { useResolvedTokens } from "@/lib/token-colors";
+import type { Promotion } from "@/lib/types";
+import { RouteSignalNote } from "@/components/route-signal-note";
+import type { RouteSignal } from "@/components/route-signal-note";
 
 interface NodeKey {
   silo: string;
@@ -106,6 +115,37 @@ export default function MapPage() {
   );
   const graph = graphRes.data ?? null;
 
+  /**
+   * Engine identity per silo.
+   *
+   * `getSilos()` is the only route that carries a URI, so it is the only place
+   * an engine can come from until the server reports one itself. When this
+   * read fails, every node renders as "engine not reported", which is honest,
+   * rather than the graph quietly dropping the channel it gained.
+   */
+  const siloRes = useResource<Awaited<ReturnType<typeof getSilos>>>(
+    () => getSilos(),
+    [],
+  );
+  const engines = React.useMemo(
+    () =>
+      // The graph declares an engine per node even when the silo summary does
+      // not, so the declaration is layered on top of the derived map. Otherwise
+      // the two levels of this page would name the same silo differently.
+      withDeclaredEngines(
+        buildEngineMap(siloRes.data?.items ?? []),
+        graph?.nodes ?? [],
+      ),
+    [siloRes.data, graph],
+  );
+  const [engineFilter, setEngineFilter] = React.useState("__all__");
+
+  const matchesEngine = React.useCallback(
+    (name: string) =>
+      engineFilter === "__all__" || engineFor(engines, name).id === engineFilter,
+    [engineFilter, engines],
+  );
+
   const tableNodes = React.useMemo(() => graph?.nodes ?? [], [graph]);
   const bridges = React.useMemo(() => graph?.bridges ?? [], [graph]);
   const selectedNode = React.useMemo(
@@ -113,20 +153,27 @@ export default function MapPage() {
     [tableNodes, selectedTable],
   );
 
-  // Tables of the selected silo, so the table view honours the same filter the
-  // column view does.
+  // Tables of the selected silo, so the table view honours the same filters the
+  // column view does. Both filters narrow the node set first and then keep only
+  // the edges whose two ends both survived, so the graph never draws a link to
+  // a table that is not on screen.
   const visibleGraph = React.useMemo(() => {
     if (!graph) return null;
-    if (silo === "__all__") return graph;
-    const nodes = graph.nodes.filter((n) => n.silo === silo);
+    if (silo === "__all__" && engineFilter === "__all__") return graph;
+    const nodes = graph.nodes.filter(
+      (n) =>
+        (silo === "__all__" || n.silo === silo) && matchesEngine(n.silo),
+    );
     const ids = new Set(nodes.map((n) => n.id));
     return {
       ...graph,
       nodes,
-      bridges: graph.bridges.filter((b) => b.silo === silo),
+      // A bridge is only counted when its table is actually on screen. Counting
+      // a filtered-out bridge would report a number the graph does not draw.
+      bridges: graph.bridges.filter((b) => ids.has(b.id)),
       edges: graph.edges.filter((e) => ids.has(e.left) && ids.has(e.right)),
     };
-  }, [graph, silo]);
+  }, [graph, silo, engineFilter, matchesEngine]);
 
   const pairs = React.useMemo(() => res.data?.items ?? [], [res.data]);
 
@@ -143,12 +190,24 @@ export default function MapPage() {
     return [...set].sort();
   }, [pairs]);
 
+  /** Engines present in this graph, in scale order, for the filter. */
+  const engineOptions = React.useMemo(() => {
+    const map = new Map<string, EngineRef>();
+    for (const e of engines.values()) map.set(e.id, e);
+    return [...map.values()].sort(
+      (a, b) => a.slot - b.slot || a.cycle - b.cycle || a.id.localeCompare(b.id),
+    );
+  }, [engines]);
+
   const visiblePairs = React.useMemo(
     () =>
-      silo === "__all__"
+      (silo === "__all__"
         ? pairs
-        : pairs.filter((p) => p.left.silo === silo || p.right.silo === silo),
-    [pairs, silo],
+        : pairs.filter((p) => p.left.silo === silo || p.right.silo === silo)
+      ).filter(
+        (p) => matchesEngine(p.left.silo) || matchesEngine(p.right.silo),
+      ),
+    [pairs, silo, matchesEngine],
   );
 
   const relatedPairs = React.useMemo(() => {
@@ -194,6 +253,77 @@ export default function MapPage() {
 
   const hasSelection = !!selected && relatedPairs.length > 0;
 
+  /**
+   * The engines actually on screen, which is what the legend has to describe.
+   *
+   * The legend lives here rather than inside each graph component for two
+   * reasons: one page gets one legend instead of one per canvas, and a legend
+   * laid out in the page stops being an opaque box parked on top of the nodes
+   * it is describing.
+   */
+  const enginesOnScreen = React.useMemo(() => {
+    const seen = new Map<string, EngineRef>();
+    if (view === "tables") {
+      for (const n of visibleGraph?.nodes ?? []) {
+        const e = engineFor(engines, n.silo);
+        seen.set(e.id, e);
+      }
+    } else {
+      for (const p of visiblePairs) {
+        const l = engineFor(engines, p.left.silo);
+        const r = engineFor(engines, p.right.silo);
+        seen.set(l.id, l);
+        seen.set(r.id, r);
+      }
+    }
+    return [...seen.values()].sort(
+      (a, b) => a.slot - b.slot || a.cycle - b.cycle || a.id.localeCompare(b.id),
+    );
+  }, [view, visibleGraph, visiblePairs, engines]);
+
+  const legendTokens = useResolvedTokens([
+    "--match",
+    "--candidate",
+    "--neutral",
+    "--reduced",
+    "--excluded",
+    "--neutral",
+    "--attention",
+    ...Array.from({ length: 6 }, (_, i) => `--engine-${i + 1}`),
+  ]);
+
+  const legendEdgeColors = React.useMemo(() => {
+    return {
+      MATCH: legendTokens["--match"] ?? null,
+      CANDIDATE_LIKELY: legendTokens["--candidate"] ?? null,
+      NO: legendTokens["--neutral"] ?? null,
+      REDUCED: legendTokens["--reduced"] ?? null,
+      EXCLUDED: legendTokens["--excluded"] ?? null,
+    } satisfies Record<Promotion, string | null>;
+  }, [legendTokens]);
+
+  /**
+   * What this page is actually reading, per resource.
+   *
+   * `/overview` answering `connected` says nothing about any of these, which is
+   * the defect C6 names: one probe standing in for a whole screen. Each line
+   * below is a resource with its own state, and the note stays silent when they
+   * are all serving real data.
+   */
+  const routeSignals = React.useMemo<RouteSignal[]>(() => {
+    const out: RouteSignal[] = [];
+    if (!graphRes.loading && graph === null) {
+      out.push({
+        label: "The table graph",
+        source: "GET /api/graph",
+        state: "unavailable",
+        detail:
+          "could not be read, so the Tables level has nothing to draw. The Columns level is unaffected.",
+      });
+    }
+    return out;
+  }, [graphRes.loading, graph]);
+
   return (
     <PageShell
       title="Evidence map"
@@ -226,6 +356,7 @@ export default function MapPage() {
     >
       <div className="flex flex-col gap-4 p-4 sm:p-6">
         <DataSourceCallout />
+        <RouteSignalNote signals={routeSignals} />
 
         {/*
          * The level switch is first in the toolbar because it changes what every
@@ -285,6 +416,23 @@ export default function MapPage() {
             </SelectContent>
           </Select>
 
+          {engineOptions.length > 1 && (
+            <Select value={engineFilter} onValueChange={setEngineFilter}>
+              <SelectTrigger className="w-[13rem]" aria-label="Filter the graph by engine">
+                <SelectValue placeholder="All engines" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__all__">All engines</SelectItem>
+                {engineOptions.map((e) => (
+                  <SelectItem key={e.id} value={e.id} className="t-mono">
+                    {e.label}
+                    {e.source !== "declared" ? " (derived)" : ""}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+
           <div className="flex min-w-[12rem] flex-1 items-center gap-2">
             <label htmlFor="map-search" className="sr-only">
               Search nodes in the graph
@@ -339,6 +487,15 @@ export default function MapPage() {
           </Button>
         </div>
 
+        <GraphLegend
+          engines={enginesOnScreen}
+          colors={legendTokens}
+          edgeColors={legendEdgeColors}
+          bridges={visibleGraph?.bridges.length ?? 0}
+          view={view}
+          variant="panel"
+        />
+
         <div className="grid min-h-0 grid-cols-1 gap-4 xl:h-[calc(100dvh-15rem)] xl:min-h-[28rem] xl:grid-cols-[minmax(0,1fr)_21rem]">
           <div className="min-h-[24rem] xl:min-h-0">
             {view === "tables" ? (
@@ -368,6 +525,7 @@ export default function MapPage() {
                 <TableGraphMap
                   ref={tableMapRef}
                   graph={visibleGraph}
+                  engines={engines}
                   highlightSilo={silo === "__all__" ? undefined : silo}
                   onSelect={setSelectedTable}
                   height="100%"
@@ -391,6 +549,7 @@ export default function MapPage() {
               <EvidenceMap
                 ref={mapRef}
                 pairs={visiblePairs}
+                engines={engines}
                 highlightSilo={silo === "__all__" ? undefined : silo}
                 onSelect={setSelected}
                 height="100%"
@@ -400,7 +559,14 @@ export default function MapPage() {
 
           <aside aria-label="Selected node" className="space-y-4 xl:overflow-y-auto">
             {view === "tables" ? (
-              <TableSelectionCard node={selectedNode} silos={silos} />
+              <>
+                <TableSelectionCard node={selectedNode} silos={silos} />
+                <ConnectionPanel
+                  edges={visibleGraph?.edges ?? []}
+                  nodes={visibleGraph?.nodes ?? []}
+                  engines={engines}
+                />
+              </>
             ) : (
               <>
                 <Card>
