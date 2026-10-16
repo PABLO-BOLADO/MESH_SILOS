@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DataSourceCallout } from "@/components/data-source-notice";
 import { useDataSource } from "@/components/data-source-provider";
+import { useResource } from "@/components/use-resource";
 import { downloadArtifact, getArtifacts } from "@/lib/api";
 import { Download, FileSpreadsheet, FileCode2, FileJson, FileImage, FileText, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
@@ -96,23 +97,16 @@ function toArtifact(r: { name: string; size: number }): Artifact {
 
 export default function ArtifactsPage() {
   const { unverified } = useDataSource();
-  const [items, setItems] = React.useState<Artifact[] | null>(null);
+  // The other eleven routes read through this primitive, so loading, refresh and
+  // failure behave identically here instead of drifting. This page hand-rolled
+  // its own fetch, and that is precisely how the "no artefacts yet" lie survived:
+  // nothing in the local version could tell an empty result from a failed read.
+  const res = useResource<Artifact[]>(
+    () => getArtifacts().then((raw) => raw.map(toArtifact)),
+    [],
+  );
+  const items = res.data;
   const [downloading, setDownloading] = React.useState<string | null>(null);
-
-  const reload = React.useCallback(async () => {
-    setItems((await getArtifacts()).map(toArtifact));
-  }, []);
-
-  // Mount fetch only. `reload` stays the Refresh-button handler; calling it from
-  // the effect body would have written state synchronously, before the request
-  // ever settled. Here the state write happens in the promise callback instead.
-  React.useEffect(() => {
-    let cancelled = false;
-    getArtifacts().then((raw) => {
-      if (!cancelled) setItems(raw.map(toArtifact));
-    });
-    return () => { cancelled = true; };
-  }, []);
 
   const onDownload = React.useCallback(async (name: string) => {
     setDownloading(name);
@@ -148,22 +142,22 @@ export default function ArtifactsPage() {
       status={{
         // When the read fell back to fixtures, the count is not a count. Saying
         // "0 artefacts" in the header contradicts the banner directly above it.
-        label:
-          items === null ? "loading"
+        label: res.loading
+          ? "loading"
           : unverified ? "not read"
-          : `${items.length} artefacts`,
-        tone: unverified || items === null || items.length === 0 ? "neutral" : "match",
+          : `${items?.length ?? 0} artefacts`,
+        tone: res.loading || unverified || !items?.length ? "neutral" : "match",
       }}
     >
       <DataSourceCallout />
 
       <div className="flex justify-end">
-        <Button variant="outline" size="sm" onClick={reload}>
-          <RefreshCw className="h-3.5 w-3.5" /> Refresh
+        <Button variant="outline" size="sm" onClick={res.reload} disabled={res.loading}>
+          <RefreshCw className={res.loading ? "h-3.5 w-3.5 animate-spin" : "h-3.5 w-3.5"} /> Refresh
         </Button>
       </div>
 
-      {items === null && (
+      {res.loading && (
         <Card>
           <CardContent className="p-12 text-center text-muted-foreground text-sm">
             Loading artefacts…
@@ -171,7 +165,7 @@ export default function ArtifactsPage() {
         </Card>
       )}
 
-      {items !== null && items.length === 0 && (
+      {!res.loading && items !== null && items.length === 0 && (
         <Card>
           <CardContent className="p-12 text-center text-muted-foreground text-sm space-y-2">
             {/* `getArtifacts()` falls back to `[]` on any failure, so an empty
