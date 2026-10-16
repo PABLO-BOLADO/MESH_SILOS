@@ -108,7 +108,35 @@ export interface SiloAsset {
 export interface SiloSummary {
   name: string;
   uri: string;
-  assets: SiloAsset[];
+  /**
+   * Registered silos are **counted, not listed**.
+   *
+   * `/api/silos` used to inline every column of every table of every silo —
+   * measured at 3 000 tables that is a 1 044 KB response — so a dashboard
+   * showing `silos.length` and `total_columns` parsed the whole warehouse to
+   * do it. The catalogue has its own paged route, `/api/silos/{name}/assets`,
+   * and these three counts are what the summary screens need.
+   */
+  assets: number;
+  columns: number;
+  rows: number;
+}
+
+/**
+ * The envelope every paged list route returns.
+ *
+ * One shape for `/silos`, `/silos/{name}/assets`, `/pairs` and `/audit`, so a
+ * client has one pager to write. `total` is **after every filter**, which is
+ * what makes a pager real rather than decorative; `count` is the size of the
+ * window actually returned, so "showing 50 of 3 000" needs no arithmetic here;
+ * and `limit` comes back clamped, so a client can see what it actually got.
+ */
+export interface Page<T> {
+  items: T[];
+  total: number;
+  count: number;
+  offset: number;
+  limit: number;
 }
 
 /**

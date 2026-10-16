@@ -5,12 +5,14 @@
  */
 
 import type {
-  AuditEntry, CandidatePair, ComplianceReadiness, Direction, JobSummary,
+  AuditEntry, CandidatePair, ComplianceReadiness, Direction, JobSummary, Page,
   ProjectOverview, Promotion, PromotionCounts, RelationshipGraph, SiloAsset,
   SiloSummary,
 } from "./types";
-export type { SiloAsset, SiloSummary };
-import { DEMO_OVERVIEW, DEMO_PAIRS, DEMO_AUDIT, DEMO_MESH_SILOS, DEMO_JOBS } from "./fixtures";
+export type { SiloAsset, SiloSummary, Page };
+import {
+  DEMO_OVERVIEW, DEMO_PAIRS, DEMO_AUDIT, DEMO_MESH_SILOS, DEMO_JOBS, demoSiloAssets,
+} from "./fixtures";
 import { authHeaders, endSession, readToken, AuthError } from "./auth";
 
 /**
@@ -158,8 +160,36 @@ export async function getOverview(): Promise<ProjectOverview> {
   return tryFetch<ProjectOverview>("/overview", DEMO_OVERVIEW);
 }
 
-export async function getSilos(): Promise<SiloSummary[]> {
-  return tryFetch<SiloSummary[]>("/silos", DEMO_MESH_SILOS);
+/**
+ * Registered silos, as a page of **summaries**.
+ *
+ * This used to return the whole catalogue inline — every column of every table
+ * of every silo — which at 3 000 tables was a 1 044 KB response. The dashboard
+ * that reads it shows a count, so it parsed a megabyte of JSON to render two
+ * numbers. The catalogue is `getSiloAssets`.
+ */
+export async function getSilos(): Promise<Page<SiloSummary>> {
+  return tryFetch<Page<SiloSummary>>("/silos", DEMO_MESH_SILOS);
+}
+
+/**
+ * One page of a silo's asset catalogue.
+ *
+ * Server-side paging and filtering on purpose: this list is the one whose size
+ * is a function of the customer's warehouse, so it must never be downloaded
+ * whole. `q` matches the asset's qualified name, which is what makes paging
+ * usable — a reader looking for one table types it instead of paging to it.
+ */
+export async function getSiloAssets(
+  name: string,
+  { limit = 50, offset = 0, q = "" }: { limit?: number; offset?: number; q?: string } = {},
+): Promise<Page<SiloAsset>> {
+  const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+  if (q.trim()) params.set("q", q.trim());
+  return tryFetch<Page<SiloAsset>>(
+    `/silos/${encodeURIComponent(name)}/assets?${params.toString()}`,
+    demoSiloAssets(name, { limit, offset, q }),
+  );
 }
 
 /**

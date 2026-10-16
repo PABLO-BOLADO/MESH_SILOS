@@ -191,6 +191,27 @@ _audit_mirror_evicted = 0
 _api_signed_log: SignedAuditLog | None = None
 _api_signed_log_path: Path | None = None
 
+#: Last result of :func:`_verify_api_signed_log`, keyed on everything that can
+#: change the answer: the chain file's identity (path, size, mtime_ns) and the
+#: configured anchor. Only the most recent entry is kept — a chain has one
+#: current state.
+#:
+#: The cache exists because ``/api/compliance`` called the verification on every
+#: request, and verifying an Ed25519 chain is linear in its length: measured at
+#: 1 202 entries in the audit run, 132.6 ms to produce a 0.4 KB body, with the
+#: cost growing with the log. A constant-work endpoint had been implemented as an
+#: unbounded-work one.
+#:
+#: It is safe to cache at all only because the key is the file's identity rather
+#: than a timestamp: an append changes the size, a same-size rewrite changes the
+#: mtime, and a different key is a different anchor. An attacker who can forge
+#: both size and mtime owns the filesystem the chain lives on, at which point the
+#: chain is already lost — but the key is chosen so that no *ordinary* change is
+#: missed, and `tests/integration/test_compliance_verify_cache.py` asserts the
+#: invalidation in both directions rather than trusting the argument.
+_verify_cache: dict[tuple, tuple[bool, int, bool]] = {}
+_verify_cache_lock = Lock()
+
 
 def _api_audit_log_path() -> Path:
     """Where the API signs its decisions. ``.silos/`` is git-ignored."""
@@ -233,18 +254,42 @@ def _verify_api_signed_log() -> tuple[bool, int, bool]:
     comparison it implied was still not happening. The anchor is read
     here and passed in, matching ``_audit_log_facts()`` in
     ``mesh_silos/compliance/generators.py``.
+
+    The result is cached on the chain file's identity — see
+    :data:`_verify_cache` for why that key is the safe one and for the measured
+    cost it removes. The ``(verified, entries, anchored)`` triple is returned
+    unchanged, so a reader still gets the entry count beside the boolean.
     """
-    log = _signed_api_log()
     anchor = os.environ.get("MESH_AUDIT_PUBLIC_KEY_HEX", "").strip() or None
     anchored = bool(anchor)
     path = _api_audit_log_path()
-    if not path.exists():
+    try:
+        stat = path.stat()
+    except OSError:
+        # A log that does not exist yet reports ``verified=False``, which is the
+        # distinction a caller must keep. Deliberately not cached: the file
+        # appearing is the very next thing that happens.
         return False, 0, anchored
+
+    key = (str(path), stat.st_size, stat.st_mtime_ns, anchor or "")
+    with _verify_cache_lock:
+        cached = _verify_cache.get(key)
+    if cached is not None:
+        return cached
+
+    log = _signed_api_log()
     try:
         ok, n = log.verify(expected_pub=anchor)
     except OSError:
         return False, 0, anchored
-    return ok, n, anchored
+    result = (ok, n, anchored)
+    with _verify_cache_lock:
+        # Only the current chain state matters, so the previous entry is
+        # dropped rather than accumulated: an unbounded cache on a per-request
+        # path would trade one leak for another.
+        _verify_cache.clear()
+        _verify_cache[key] = result
+    return result
 
 
 def record_audit(kind: str, payload: dict[str, Any]) -> dict[str, Any]:
@@ -2119,6 +2164,12 @@ def overview(_: Principal = Depends(get_principal)) -> dict[str, Any]:
     disagreed with the review queue one click away. Both figures are returned
     now, each named for its scope, with the run count so a reader can see why
     they differ.
+
+    ``silos`` is a **summary** per silo, not the catalogue: the catalogue is
+    what made this response megabytes. Measured at 3 000 tables it was 1 045 KB
+    and 147 ms, for a dashboard that reads ``silos.length`` and
+    ``total_columns`` — so a reader paid for every column name in the warehouse
+    twice on first paint. The catalogue is ``GET /api/silos/{name}/assets``.
     """
     p = _state.project
     latest = p.latest_run_promotion_counts()
@@ -2127,7 +2178,7 @@ def overview(_: Principal = Depends(get_principal)) -> dict[str, Any]:
     last = p.latest_job()
     return {
         "name": p.name,
-        "silos": p.silos,
+        "silos": [_silo_summary(s) for s in p.silos],
         "total_columns": p.total_columns(),
         "total_rows": p.total_rows(),
         "last_run_at": p.last_run_at,
@@ -2141,9 +2192,136 @@ def overview(_: Principal = Depends(get_principal)) -> dict[str, Any]:
     }
 
 
+#: Largest page any list route will serve, whatever ``limit`` asks for.
+#:
+#: The point of a paged endpoint is that a response has a bound. A caller that
+#: asks for 10 000 gets 1 000 and a ``limit`` in the response saying so.
+_MAX_PAGE = 1000
+
+#: Page size when the caller does not choose one.
+_DEFAULT_PAGE = 200
+
+
+def _silo_summary(silo: dict[str, Any]) -> dict[str, Any]:
+    """A registered silo without its asset catalogue.
+
+    Counting rather than listing is not a nicety: one silo in the warehouse
+    fixture holds 300 tables and 2 400 columns, so the catalogue is the entire
+    payload and the counts are what a dashboard actually shows. The four fields
+    are the ones every consumer needed.
+    """
+    assets = silo.get("assets") or []
+    return {
+        "name": silo.get("name"),
+        "uri": silo.get("uri"),
+        "assets": len(assets),
+        "columns": sum(len(a.get("columns") or []) for a in assets),
+        "rows": sum(max(0, a.get("row_count") or 0) for a in assets),
+    }
+
+
+def _paginate(
+    items: list[dict[str, Any]],
+    *,
+    q: str | None,
+    offset: int,
+    limit: int,
+    searchable: Callable[[dict[str, Any]], str],
+    sort_key: Callable[[dict[str, Any]], Any],
+) -> dict[str, Any]:
+    """Filter, sort and page a list of dicts, and report the totals.
+
+    One definition, because the list routes grew their own pagers one at a time
+    and two of them then disagreed about what ``total`` meant. Here:
+
+    * ``total`` is after **every** filter, so a client's pager is real;
+    * ``count`` is the size of the window actually returned, so "showing 50 of
+      3 000" needs no arithmetic on the client;
+    * ``limit`` comes back clamped, so a caller that asked for more than
+      :data:`_MAX_PAGE` can see what it got rather than assume.
+    """
+    matched = items
+    if q and q.strip():
+        needle = q.strip().lower()
+        matched = [i for i in matched if needle in searchable(i).lower()]
+    ordered = sorted(matched, key=sort_key)
+    total = len(ordered)
+    offset = max(0, int(offset or 0))
+    limit = max(1, min(_MAX_PAGE, int(_DEFAULT_PAGE if limit is None else limit)))
+    window = ordered[offset : offset + limit]
+    return {
+        "items": window,
+        "total": total,
+        "count": len(window),
+        "offset": offset,
+        "limit": limit,
+    }
+
+
 @app.get("/api/silos")
-def list_silos(_: Principal = Depends(get_principal)) -> list[dict[str, Any]]:
-    return _state.project.silos
+def list_silos(
+    q: str | None = None,
+    sort: str = "name",
+    offset: int = 0,
+    limit: int = _DEFAULT_PAGE,
+    _: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    """Registered silos, as summaries, in a paged envelope.
+
+    This used to return the whole catalogue inline — every column of every
+    table of every silo — which at 3 000 tables was a 1 044 KB response served
+    in 17 ms. The bytes were the cost, not the milliseconds: the browser parsed
+    a megabyte of JSON and held it, to render 50 rows. The catalogue now has
+    its own paged route, ``/api/silos/{name}/assets``.
+
+    Shape change, deliberately, rather than a second parallel route: a client
+    that read the old body as a bare list must read ``items`` now, and the
+    compiler-less JSON consumer finds out immediately instead of silently
+    showing an empty warehouse. ``total`` is the silo count, which is small,
+    but the envelope is the same one every other list route returns so a client
+    has one shape to learn.
+    """
+    return _paginate(
+        [_silo_summary(s) for s in _state.project.silos],
+        q=q,
+        offset=offset,
+        limit=limit,
+        searchable=lambda s: f"{s['name']} {s['uri']}",
+        sort_key=lambda s: s["name"] or "",
+    )
+
+
+@app.get("/api/silos/{name}/assets")
+def list_silo_assets(
+    name: str,
+    q: str | None = None,
+    offset: int = 0,
+    limit: int = _DEFAULT_PAGE,
+    _: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    """One page of a silo's assets, each with its columns.
+
+    The catalogue route the Silos screen needs and ``/api/silos`` no longer
+    carries. Paging is over **assets**, not silos, because the size problem was
+    never the number of silos — it is one silo holding thousands of tables — and
+    paging over silos would have left the payload exactly as large.
+
+    ``q`` matches the asset's qualified name, so a reader looking for one table
+    types it instead of paging to it.
+    """
+    silo = next((s for s in _state.project.silos if s.get("name") == name), None)
+    if silo is None:
+        raise MeshSilosError("MESH_E007", f"Silo {name!r} is not registered", http_status=404)
+    return _paginate(
+        list(silo.get("assets") or []),
+        q=q,
+        offset=offset,
+        limit=limit,
+        searchable=lambda a: " ".join(
+            str(part) for part in (a.get("schema"), a.get("name"), a.get("kind")) if part
+        ),
+        sort_key=lambda a: (a.get("schema") or "", a.get("name") or ""),
+    )
 
 
 @app.post("/api/silos", status_code=201)

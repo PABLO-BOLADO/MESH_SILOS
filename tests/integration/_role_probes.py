@@ -78,6 +78,13 @@ def probe(key: str, token: str, sandbox: dict) -> tuple[str, str, dict]:
         return "GET", "/api/artifacts/no-such-artefact.csv", {}
     if key == "GET /graph":
         return "GET", "/api/graph", {}
+    if key == "GET /silos/{name}/assets":
+        # A concrete, absent silo: ``authorizes`` counts 404, and an
+        # allowed role reaching the handler is exactly what the row
+        # asserts. Leaving it to the generic branch below would send the
+        # literal ``{name}`` as the path parameter, which happens to 404
+        # too -- an accident, not a probe.
+        return "GET", "/api/silos/no-such-silo/assets", {}
     if key.startswith("GET /"):
         # The key is the human-readable label ("GET /overview"); the
         # path the request must actually hit is the matrix row's

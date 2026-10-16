@@ -99,7 +99,7 @@ Both figures are checked by `--tables`, which gates on the ceilings below.
 | registration | **1,500 ms / 1,000 tables** | 3.2× (worst measured 473) |
 | weave | **1,500 ms / 1,000 columns** | 4.3× (worst measured 348) |
 | **SQL statements** | **1.8 / column** | 1.2× (worst measured 1.50) |
-| **API response bytes** | per route, see below | 1.35× on the worst route |
+| **API response bytes** | per route, see below | 1.4× on the catalogue page |
 
 The last two were added on 2026-10-16, in Phase 0 of
 `docs/IMPROVEMENT_PLAN.md`, and they belong in this file rather than only in
@@ -189,26 +189,41 @@ What *would* reopen it: a workload whose profile shows time inside
 Two silos, `--tables 300` (600 tables, 4 800 columns), registered through the
 real `POST /api/silos` and woven through the real job queue, warm bodies:
 
-| route | measured | ceiling |
-| --- | --- | --- |
-| `/api/overview` | **212.8 KB** | 288 KB |
-| `/api/silos` | **211.6 KB** | 288 KB |
-| `/api/pairs?limit=50` | 6.7 KB | 64 KB |
-| `/api/audit` | 1.3 KB | 64 KB |
-| `/api/graph` | 0.7 KB | 64 KB |
-| `/api/compliance` | 0.5 KB | 16 KB |
-| `/api/jobs` | 0.3 KB | 16 KB |
-| `/api/artifacts` | 0.1 KB | 16 KB |
-| `/api/auth/users` | 0.1 KB | 16 KB |
+| route | before | after | ceiling |
+| --- | --- | --- | --- |
+| `/api/silos` | **211.6 KB** | **0.4 KB** | 8 KB |
+| `/api/overview` | **212.8 KB** | **1.6 KB** | 16 KB |
+| `/api/silos/{name}/assets?limit=50` | — | 17.7 KB | 64 KB |
+| `/api/pairs?limit=50` | 6.7 KB | 6.7 KB | 64 KB |
+| `/api/audit` | 1.3 KB | 1.3 KB | 64 KB |
+| `/api/graph` | 0.7 KB | 0.7 KB | 64 KB |
+| `/api/compliance` | 0.5 KB | 0.5 KB | 16 KB |
+| `/api/jobs` | 0.3 KB | 0.3 KB | 16 KB |
+| `/api/artifacts` | 0.1 KB | 0.1 KB | 16 KB |
+| `/api/auth/users` | 0.1 KB | 0.1 KB | 16 KB |
 
-`/api/silos` and `/api/overview` return the **whole column catalogue** and scale
-linearly with it: 211.6 KB at 600 tables cross-checks the plan's 1 045 KB at
-3 000 tables exactly (3000 / 600 = 5×; 211.6 × 5 = 1 058). This is the one place
-where the "not bound by the interpreter" reading below needs a qualifier: those
-two routes are not *slow*, they are *large*, and the 147 ms `/api/overview` and
-133 ms `/api/compliance` measured at 3 000 tables are payload serialisation and
-per-request Ed25519 verification respectively — not interpreter overhead, and
-not something a different language would remove.
+The 211.6 KB cross-checks the plan's §2.4 figure of 1 045 KB at 3 000 tables
+exactly (3000 / 600 = 5×; 211.6 × 5 = 1 058), so the payload was **linear in the
+catalogue**. It is now a *summary* — name, URI, and three counts — and the
+catalogue has its own paged route. So `/api/silos` and `/api/overview` no longer
+scale with the warehouse at all, and their ceilings are absolute rather than a
+pre-fix regression guard.
+
+`/api/silos/{name}/assets` *does* scale with the catalogue, because that is what
+a catalogue is — but a **page** of it does not. 17.7 KB for 50 assets is bounded
+by `limit`, not by the table count, which is what makes the byte budget a real
+invariant rather than a scale-dependent guess.
+
+Paging is over **assets, not silos**: the size problem was never the number of
+silos, it was one silo holding thousands of tables, so paging over silos would
+have left the response exactly as large. That was the first design and the
+measurement retired it.
+
+Two things this leaves in place, stated rather than discovered later: the
+`/api/compliance` cost is per-*request* Ed25519 verification, now cached on the
+chain file's identity (132.6 ms → sub-millisecond on repeat calls); and the
+147 ms `/api/overview` at 3 000 tables was serialisation of the megabyte, so it
+should be read as a consequence of the payload and not as interpreter overhead.
 
 ## Related numbers
 

@@ -160,8 +160,8 @@ VERIFIED_CONTROLS: dict[str, str] = {
     ),
     "backend_rbac": (
         "`VALID_ROLES = (steward, engineer, reviewer, auditor)` "
-        "(`mesh_silos/backend/auth.py:94`) and the single-source role × endpoint matrix at "
-        "`mesh_silos/backend/auth.py:656`, enforced by `require_role()` and regression-"
+        "(`mesh_silos/backend/auth.py:95`) and the single-source role × endpoint matrix at "
+        "`mesh_silos/backend/auth.py:664`, enforced by `require_role()` and regression-"
         "tested cell by cell. Applies to the **HTTP backend only** — the CLI "
         "has no authentication of any kind."
     ),
@@ -214,7 +214,7 @@ NOT_IMPLEMENTED: dict[str, str] = {
     "rbac_on_cli": (
         "**RGPD Art. 32(1)(b) — required, not implemented for the CLI.** "
         "Role-based access control exists in the HTTP backend "
-        "(`mesh_silos/backend/auth.py:94`, `:569`), but `mesh_silos weave`, "
+        "(`mesh_silos/backend/auth.py:95`, `:569`), but `mesh_silos weave`, "
         "`mesh_silos verify` and `mesh_silos export` authenticate nobody and authorise "
         "nothing: anyone with filesystem access to a silo can run them."
     ),
@@ -1145,7 +1145,7 @@ def write_ens_readiness(
         "**Erasure on request**: not implemented — there is no `mesh_silos wipe` "
         "subcommand.",
         "**Access control on the CLI**: none. RBAC exists in the HTTP backend "
-        "(`mesh_silos/backend/auth.py:94`), not in `mesh_silos weave` / `verify` / `export`.",
+        "(`mesh_silos/backend/auth.py:95`), not in `mesh_silos weave` / `verify` / `export`.",
     ]
     body = f"""# ENS-media readiness — Spain
 

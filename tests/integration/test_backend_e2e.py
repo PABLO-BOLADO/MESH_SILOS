@@ -279,7 +279,9 @@ class TestWeavePipeline:
         client = woven
         r = client.get("/api/silos")
         assert r.status_code == 200
-        names = {s["name"] for s in r.json()}
+        # Paged envelope since v0.8.67; the catalogue is
+        # `/api/silos/{name}/assets` now.
+        names = {s["name"] for s in r.json()["items"]}
         assert {"bank_a", "crm"} <= names, names
 
         # The `woven` fixture has already run a weave to completion. What
@@ -633,6 +635,66 @@ class TestNoFixtureLeakage:
         # Only our two registered silos may appear.
         assert silos <= {"bank_a", "crm"}, (
             f"unexpected silos in API response: {silos - {'bank_a', 'crm'}}")
+
+
+class TestTheCatalogueIsPagedNotInlined:
+    """The shape that keeps a 3 000-table warehouse from costing a megabyte.
+
+    Before this, `/api/silos` returned every column of every table inline and
+    `/api/overview` did it a second time. A dashboard that reads
+    ``silos.length`` parsed the whole warehouse to do it.
+    """
+
+    def test_silos_is_a_page_of_summaries_without_a_catalogue(self, woven: TestClient):
+        body = woven.get("/api/silos").json()
+        assert set(body) >= {"items", "total", "count", "offset", "limit"}, body
+        assert body["total"] == len(body["items"])
+        by_name = {s["name"]: s for s in body["items"]}
+        assert {"bank_a", "crm"} <= set(by_name)
+        for summary in body["items"]:
+            assert isinstance(summary["assets"], int), (
+                "the catalogue came back inline; the assets field must be a count"
+            )
+            assert isinstance(summary["columns"], int)
+
+    def test_the_overview_carries_the_same_summaries(self, woven: TestClient):
+        body = woven.get("/api/overview").json()
+        for summary in body["silos"]:
+            assert isinstance(summary["assets"], int)
+            assert isinstance(summary["columns"], int)
+        # The counters the dashboard actually reads must still be right.
+        assert body["total_columns"] == sum(s["columns"] for s in body["silos"])
+
+    def test_a_silo_has_a_paged_asset_catalogue(self, woven: TestClient):
+        page = woven.get("/api/silos/bank_a/assets?limit=2").json()
+        assert set(page) >= {"items", "total", "count", "offset", "limit"}
+        assert page["limit"] == 2
+        assert page["count"] <= 2
+        assert page["total"] >= page["count"]
+        for asset in page["items"]:
+            assert "columns" in asset and "name" in asset
+
+    def test_the_catalogue_pages_cover_the_silo_exactly_once(self, woven: TestClient):
+        """Paging must partition, not sample or duplicate."""
+        first = woven.get("/api/silos/bank_a/assets?limit=1000").json()
+        names = [a["name"] for a in first["items"]]
+        assert len(names) == first["total"]
+        assert len(set(names)) == len(names), "a page repeated an asset"
+
+    def test_the_catalogue_can_be_filtered_server_side(self, woven: TestClient):
+        all_assets = woven.get("/api/silos/bank_a/assets?limit=1000").json()
+        if all_assets["total"] < 2:
+            pytest.skip("fixture too small to filter meaningfully")
+        target = all_assets["items"][0]["name"]
+        hit = woven.get(f"/api/silos/bank_a/assets?q={target}").json()
+        assert hit["total"] >= 1
+        assert all(target.lower() in a["name"].lower() for a in hit["items"])
+
+    def test_an_unknown_silo_is_a_404_not_an_empty_page(self, woven: TestClient):
+        r = woven.get("/api/silos/no-such-silo/assets")
+        assert r.status_code == 404, (
+            "an unknown silo answered as if it existed and had no tables"
+        )
 
 
 if __name__ == "__main__":

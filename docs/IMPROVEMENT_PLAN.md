@@ -1,8 +1,8 @@
 # Improvement plan — measured, prioritised, honest
 
-**Status:** **in progress.** Phase 0, Phase 1, Phase 2 and Phase 4 item 11 are
-implemented; the rest is not. See §7 for what landed, what was measured-and-
-declined, and what was deliberately not done.
+**Status:** **in progress.** Phases 0–3 and Phase 4 item 11 are implemented; the
+rest is not. See §7 for what landed, what was measured-and-declined, and what was
+deliberately not done.
 **Baseline:** `v0.8.66` (`917260c`).
 **Every number below was measured on this machine, on the fixture named. Where a
 claim is *not* measured, it says so explicitly.**
@@ -38,7 +38,7 @@ What is genuinely weak is different, and it is worth naming precisely:
 | Test suite | **Strong on volume; 82 % measured, distribution uneven** | 142 files / 27,624 LOC; 1739 collected. `make coverage` exists with `--fail-under=85` and **would fail today** (§2.10) |
 | Correctness at small scale | **Strong** | 1717 passed / 20 skipped / 2 xfailed |
 | **Behaviour at scale** | **Weak, and predictably so** | `weave()` on 3 000 tables = **8.16 s** and **108 004 SQL statements** (§2.1–2.3). *Phase 2 fixed the statement count: 4.25 → 1.13 per column, 8.16 s → ~7 s. §2.2 was measured and declined.* |
-| **API shape** | **Weak** | `/api/silos` and `/api/overview` return the *entire* catalogue — **1 045 KB** measured (§2.4) |
+| **API shape** | **Fixed (Phase 3)** | `/api/silos` and `/api/overview` return summaries now — **0.4 KB** and **1.6 KB** where they were **1 045 KB**; the catalogue is paged at `/api/silos/{name}/assets` (§2.4) |
 | **Parallelism** | **Nominal, not real** | a 4-thread pool around a connector that holds a global lock — the threads serialise (§2.2). *Measured: the pool is net-negative; the cap is now 4 derived from the host. §2.2 declined.* |
 | **Structure** | **Weak** | `mesh_silos/backend/app.py` = **3 296 lines**; 30 routes in one file (§2.8) |
 | Product completeness (incremental runs, review workflow) | **Unassessed here** | see §5 |
@@ -157,7 +157,13 @@ plus a concurrency test that fails if the connector serialises reads.
 
 ---
 
-### 2.4 `/api/silos` and `/api/overview` ship the whole catalogue
+### §2.4 `/api/silos` and `/api/overview` ship the whole catalogue
+
+> **Closed (Phase 3).** Both now return a **summary** per silo, and the
+> catalogue has its own paged route `GET /api/silos/{name}/assets`. Measured at
+> 600 tables: `/api/silos` 211.6 KB → **0.4 KB**, `/api/overview` 212.8 KB →
+> **1.6 KB**, and a 50-asset catalogue page is 17.7 KB. Paging is over **assets,
+> not silos** — see §7 for why the first design was retired by the measurement.
 
 **Measured** (warm, 2 silos / 3 000 tables):
 
@@ -196,7 +202,12 @@ the warehouse fixture. A route that grows past its budget fails the build.
 
 ---
 
-### 2.5 `/api/compliance` is O(n) crypto per request — and grows without bound
+### §2.5 `/api/compliance` is O(n) crypto per request — and grows without bound
+
+> **Closed (Phase 3).** The verification is cached on the chain file's identity
+> (path, size, mtime_ns, anchor) and invalidated when any of those change; both
+> directions are asserted in `tests/integration/test_compliance_verify_cache.py`,
+> because a cache that outlives a tamper is a security defect rather than a bug.
 
 **Measured.** 0.4 KB body, **132.6 ms** warm. `_compliance_payload`
 (`backend/app.py:3106`) calls `_verify_api_signed_log()`, which runs Ed25519
@@ -844,3 +855,69 @@ closed as measured-and-declined, with the reopening condition stated
 (`docs/PERFORMANCE.md`): a profile showing time inside `SQLiteConnector._lock`
 rather than inside `signature_from_values`. `tools/_measure_threads.py` is the
 tool that would show it.
+
+### Phase 3 — API scale: done, and the first design was wrong
+
+**§2.5 (per-request chain verification). Fixed.** `_verify_api_signed_log` is
+cached on the chain file's identity — path, size, mtime_ns and anchor — so an
+append, a same-size rewrite or an anchor change all invalidate it. Both
+directions are asserted, because a cache that outlives a tamper is a security
+defect rather than a bug: `tests/integration/test_compliance_verify_cache.py`
+counts `verify()` calls through a delegating wrapper and checks that an unchanged
+chain verifies once and a changed one verifies again.
+
+One finding came out of writing that test rather than out of reading the code:
+with a *mismatched* anchor, `verify()` returns the length of the prefix it
+managed to check, not the chain length. So a wrong anchor reports a **small**
+entry count beside `verified=False`, never the full count. That is the honest
+behaviour and it is now asserted, because the alternative — a wrong anchor
+reporting the whole chain as verified — would be the exact over-read v0.8.38
+removed from the boolean.
+
+**§2.4 (the catalogue). Fixed, and the first design was retired by a
+measurement.**
+
+| route | before | after |
+| --- | --- | --- |
+| `/api/silos` | 211.6 KB | **0.4 KB** |
+| `/api/overview` | 212.8 KB | **1.6 KB** |
+| `/api/silos/{name}/assets?limit=50` | — | 17.7 KB |
+
+The first design was to page `/api/silos` **by silo** — `limit`/`offset` over the
+list of registered silos. The measurement retired it immediately: the size
+problem was never the number of silos, it was *one* silo holding 300 tables and
+2 400 columns, so paging by silo would have left the response byte-for-byte as
+large. What actually fixes it is not inlining the catalogue at all:
+
+* `/api/silos` and `/api/overview` return a **summary** (`name`, `uri`, and
+  `assets` / `columns` / `rows` counts) — constant-size, so their byte ceilings
+  are absolute rather than a pre-fix regression guard;
+* the catalogue moved to `GET /api/silos/{name}/assets`, paged and filterable
+  server-side, where a **page** is bounded by `limit` rather than by the table
+  count;
+* the envelope (`items`/`total`/`count`/`offset`/`limit`) is the one `/api/pairs`
+  already returned, so there is one pager shape in the API rather than three.
+
+Adding a route means the authorisation matrix, so `GET /silos/{name}/assets` is
+in `auth.ROLE_MATRIX`, in the rendered docstring (regenerated with
+`render_role_matrix_doc()`, not hand-written) and in
+`tests/integration/_role_probes.py`. `test_role_matrix.py` and
+`test_token_revocation.py` both walk it now, which is what "a new route inherits
+the boundary" is supposed to mean.
+
+The frontend followed: `SiloSummary` is counts, `getSiloAssets(name, {...})` is
+the catalogue, the Silos page fetches its cards' assets per silo (bounded at
+`ASSETS_PER_CARD`) and its catalogue one page at a time with a debounced
+server-side filter. The card no longer renders a slice of a shared in-memory
+catalogue, which was the client half of the same defect.
+
+The shape change to `/api/silos` is deliberately breaking rather than a second
+parallel route: a client that read the old body as a bare list finds out
+immediately instead of silently showing an empty warehouse. Two tests read it as
+a list and were updated; the compiler-less JSON consumers are the frontend,
+which is in this commit.
+
+**Phase 3 item 10 (extend the budget until every route is inside it). Done** —
+`tools/_measure_api_budget.py` now measures ten routes including the paged
+catalogue, and the ceilings are sets of absolute byte counts rather than
+"pre-paging" guards.

@@ -42,7 +42,8 @@ The authoritative roles x endpoints matrix is :data:`ROLE_MATRIX`
 | POST /auth/users                  | yes     | -        | -        | -       | Create an account. |
 | DELETE /auth/users/{username}     | yes     | -        | -        | -       | Disable an account and revoke its live tokens. |
 | GET /overview                     | yes     | yes      | yes      | yes     | Dashboard counters. |
-| GET /silos                        | yes     | yes      | yes      | yes     | List registered silos. |
+| GET /silos                        | yes     | yes      | yes      | yes     | List registered silos, as summaries. |
+| GET /silos/{name}/assets          | yes     | yes      | yes      | yes     | One page of a silo's asset catalogue, with its columns. |
 | GET /pairs                        | yes     | yes      | yes      | yes     | Paged candidate pairs. |
 | GET /graph                        | yes     | yes      | yes      | yes     | The table-level relationship graph and the bridges between silos. |
 | GET /audit                        | yes     | yes      | yes      | yes     | Paged audit log. |
@@ -590,7 +591,14 @@ _POLICIES: tuple[EndpointPolicy, ...] = (
     ),
     # -- reads (any authenticated role) ----------------------------------
     EndpointPolicy("GET /overview", "GET", "/api/overview", _AUTHENTICATED, "Dashboard counters."),
-    EndpointPolicy("GET /silos", "GET", "/api/silos", _AUTHENTICATED, "List registered silos."),
+    EndpointPolicy("GET /silos", "GET", "/api/silos", _AUTHENTICATED, "List registered silos, as summaries."),
+    EndpointPolicy(
+        "GET /silos/{name}/assets",
+        "GET",
+        "/api/silos/{name}/assets",
+        _AUTHENTICATED,
+        "One page of a silo's asset catalogue, with its columns.",
+    ),
     EndpointPolicy("GET /pairs", "GET", "/api/pairs", _AUTHENTICATED, "Paged candidate pairs."),
     EndpointPolicy(
         "GET /graph",

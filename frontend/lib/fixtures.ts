@@ -5,13 +5,22 @@
  */
 
 import type {
-  AuditEntry, CandidatePair, JobSummary, ProjectOverview,
-  PromotionCounts, SiloSummary,
+  AuditEntry, CandidatePair, JobSummary, Page, ProjectOverview,
+  PromotionCounts, SiloAsset, SiloSummary,
 } from "./types";
 
 const now = () => new Date().toISOString();
 
-export const DEMO_MESH_SILOS: SiloSummary[] = [
+/**
+ * The demo silos with their catalogues.
+ *
+ * Private, and the two exports below are what consumers use: the API returns
+ * summaries from `/api/silos` and a page of assets from
+ * `/api/silos/{name}/assets`, so the offline fixtures have to have the same two
+ * shapes or the demo screens would exercise a contract the server no longer
+ * has.
+ */
+const _DEMO_SILO_ASSETS: { name: string; uri: string; assets: SiloAsset[] }[] = [
   {
     name: "customers_es",
     uri: "file://fixtures/customers_es.sqlite",
@@ -67,6 +76,40 @@ export const DEMO_MESH_SILOS: SiloSummary[] = [
     }],
   },
 ];
+
+function _summarise(s: { name: string; uri: string; assets: SiloAsset[] }): SiloSummary {
+  return {
+    name: s.name,
+    uri: s.uri,
+    assets: s.assets.length,
+    columns: s.assets.reduce((n, a) => n + a.columns.length, 0),
+    rows: s.assets.reduce((n, a) => n + Math.max(0, a.row_count || 0), 0),
+  };
+}
+
+/** `/api/silos` — a page of summaries, not the catalogue. */
+export const DEMO_MESH_SILOS: Page<SiloSummary> = {
+  items: _DEMO_SILO_ASSETS.map(_summarise),
+  total: _DEMO_SILO_ASSETS.length,
+  count: _DEMO_SILO_ASSETS.length,
+  offset: 0,
+  limit: 200,
+};
+
+/** `/api/silos/{name}/assets` — one page of the catalogue, for the offline demo. */
+export function demoSiloAssets(
+  name: string,
+  { limit = 50, offset = 0, q = "" }: { limit?: number; offset?: number; q?: string } = {},
+): Page<SiloAsset> {
+  const silo = _DEMO_SILO_ASSETS.find((s) => s.name === name);
+  const needle = q.trim().toLowerCase();
+  const matched = (silo?.assets ?? []).filter((a) => {
+    if (!needle) return true;
+    return [a.schema, a.name, a.kind].filter(Boolean).join(" ").toLowerCase().includes(needle);
+  });
+  const window = matched.slice(Math.max(0, offset), Math.max(0, offset) + limit);
+  return { items: window, total: matched.length, count: window.length, offset, limit };
+}
 
 const pair = (
   lsilo: string, lasset: string, lcol: string,
@@ -144,9 +187,9 @@ export const DEMO_PROMOTION_COUNTS: PromotionCounts = {
 
 export const DEMO_OVERVIEW: ProjectOverview = {
   name: "synthetic-bank-demo",
-  silos: DEMO_MESH_SILOS,
-  total_columns: DEMO_MESH_SILOS.reduce((acc, s) => acc + s.assets.reduce((a2, x) => a2 + x.columns.length, 0), 0),
-  total_rows: DEMO_MESH_SILOS.reduce((acc, s) => acc + s.assets.reduce((a2, x) => a2 + Math.max(x.row_count, 0), 0), 0),
+  silos: DEMO_MESH_SILOS.items,
+  total_columns: DEMO_MESH_SILOS.items.reduce((acc, s) => acc + s.columns, 0),
+  total_rows: DEMO_MESH_SILOS.items.reduce((acc, s) => acc + s.rows, 0),
   last_run_at: "2026-09-16T10:32:08Z",
   promotion_counts: DEMO_PROMOTION_COUNTS,
   compliance: {

@@ -47,8 +47,8 @@ import {
 } from "@/components/ui/table";
 import { DataSourceCallout } from "@/components/data-source-notice";
 import { useResource } from "@/components/use-resource";
-import { getSilos, registerSilo } from "@/lib/api";
-import type { SiloSummary } from "@/lib/types";
+import { getSiloAssets, getSilos, registerSilo } from "@/lib/api";
+import type { Page, SiloAsset, SiloSummary } from "@/lib/types";
 
 const ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   table: Database,
@@ -63,85 +63,222 @@ const ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
 const SCHEMES = ["csv:", "tsv:", "json:", "parquet:", "xlsx:", "excel:", "sqlite:"];
 
 /**
- * Assets shown on a silo card before a "show all" toggle.
+ * Assets shown on a silo card.
  *
  * A warehouse holds thousands of tables; rendering every one turns one card
- * into a page nobody can read. The count and the toggle keep the shape of the
- * silo visible without the wall.
+ * into a page nobody can read. The card fetches exactly this many (its own
+ * request, bounded), and points at the catalogue for the rest.
  */
 const ASSETS_PER_CARD = 8;
 
 /**
  * Rows per page of the column catalogue.
  *
- * The whole catalogue is already in memory (one `/api/silos` response), so
- * this is not a fetch window — it is a *render* window. Unpaged, the table
- * drew one `<tr>` per column of every silo: 5 000 tables × 30 columns is
- * 150 000 rows and a DOM no browser enjoys.
+ * This is a **fetch** window now, not only a render window. The catalogue is
+ * the one list whose size is a function of the customer's warehouse, and the
+ * old design downloaded all of it: measured at 3 000 tables that was a
+ * 1 044 KB `/api/silos` response, parsed by the browser to draw 50 rows. The
+ * server pages it now (`/api/silos/{name}/assets`), so this number bounds the
+ * request as well as the DOM.
  */
 const CATALOGUE_PAGE = 50;
 
+const EMPTY_PAGE: Page<SiloAsset> = { items: [], total: 0, count: 0, offset: 0, limit: 0 };
+
+/**
+ * Delay a rapidly-changing value.
+ *
+ * The catalogue filter is applied **server-side**, so without this every
+ * keystroke would be a request. 250 ms is under the threshold where a reader
+ * notices the lag and well above typing speed.
+ */
+function useDebounced<T>(value: T, ms: number): T {
+  const [settled, setSettled] = React.useState(value);
+  React.useEffect(() => {
+    const id = window.setTimeout(() => setSettled(value), ms);
+    return () => window.clearTimeout(id);
+  }, [value, ms]);
+  return settled;
+}
+
 /** ``schema.name`` when the asset has a namespace, else just ``name``. */
-function assetLabel(a: SiloSummary["assets"][number]): string {
+function assetLabel(a: SiloAsset): string {
   return [a.schema, a.name].filter(Boolean).join(".");
 }
 
+/**
+ * The first few assets of one silo, for its card.
+ *
+ * Its own request rather than a slice of a shared catalogue: the card renders
+ * at most ``ASSETS_PER_CARD`` assets, so that is all it asks for. Before, the
+ * card was a view over a list the page already held in full — which is exactly
+ * the design that made the payload scale with the warehouse.
+ */
+function SiloCardAssets({ silo }: { silo: SiloSummary }) {
+  const page = useResource<Page<SiloAsset>>(
+    () => getSiloAssets(silo.name, { limit: ASSETS_PER_CARD, offset: 0 }),
+    [silo.name],
+  );
+
+  if (page.loading) {
+    return (
+      <div className="space-y-2">
+        <Skeleton className="h-14 w-full" variant="block" />
+        <Skeleton className="h-14 w-full" variant="block" />
+      </div>
+    );
+  }
+
+  const items = page.data?.items ?? [];
+  const hidden = (page.data?.total ?? 0) - items.length;
+
+  return (
+    <>
+      {items.map((a) => {
+        const Icon = ICONS[a.kind] ?? Database;
+        const label = assetLabel(a);
+        return (
+          <div key={label} className="rounded-md bg-surface-1 p-2.5">
+            <div className="flex items-center gap-2">
+              <Icon aria-hidden className="h-3 w-3 shrink-0 text-muted-foreground" />
+              <code className="t-mono min-w-0 flex-1 truncate font-medium" title={label}>
+                {label}
+              </code>
+              <Badge size="sm" variant="soft">
+                {a.kind}
+              </Badge>
+            </div>
+            <p className="t-meta mt-1 text-muted-foreground">
+              {a.columns.length.toLocaleString()} column
+              {a.columns.length === 1 ? "" : "s"} ·{" "}
+              {/*
+                "not read" and "unavailable" are different facts and are
+                worded differently: the first is a policy on a silo this large
+                (one COUNT(*) per table is what makes a warehouse unusable),
+                the second is a table the source would not answer for.
+                Collapsing them would report a decision as a failure.
+              */}
+              {a.row_count >= 0
+                ? `${a.row_count.toLocaleString()} rows`
+                : a.extras?.row_count_deferred
+                  ? "row counts not read (silo too large)"
+                  : "row count unavailable"}
+            </p>
+            {/*
+              The keys the *source* declares, when it declares any. Reported
+              only when reflecting the catalogue actually happened
+              (`keys_reflected`): a CSV and an unkeyed table both have an empty
+              key list, and printing "no keys" for a file that has no
+              constraints to declare would be a finding the connector never
+              made.
+            */}
+            {(a.primary_key?.length || a.foreign_keys?.length) ? (
+              <p className="t-meta mt-1 flex flex-wrap items-center gap-1">
+                <KeyRound aria-hidden className="h-3 w-3 shrink-0 text-muted-foreground" />
+                {a.primary_key?.length ? (
+                  <span className="t-mono">PK {a.primary_key.join(", ")}</span>
+                ) : null}
+                {a.foreign_keys?.length ? (
+                  <span className="t-mono text-muted-foreground">
+                    {a.primary_key?.length ? "· " : ""}
+                    {a.foreign_keys.length} declared FK
+                    {a.foreign_keys.length === 1 ? "" : "s"}
+                  </span>
+                ) : null}
+              </p>
+            ) : a.extras?.keys_reflected ? (
+              <p className="t-meta mt-1 text-muted-foreground/70">no keys declared</p>
+            ) : null}
+            <div className="mt-2 flex flex-wrap gap-1">
+              {a.columns.slice(0, 12).map((c) => (
+                <code
+                  key={c}
+                  className="t-mono rounded border border-hairline bg-surface-2 px-1 py-px text-muted-foreground"
+                >
+                  {c}
+                </code>
+              ))}
+              {a.columns.length > 12 && (
+                <span className="t-mono self-center text-muted-foreground/70">
+                  +{a.columns.length - 12} more
+                </span>
+              )}
+            </div>
+          </div>
+        );
+      })}
+      {hidden > 0 && (
+        <a
+          href="#catalogue"
+          className="t-meta block w-full rounded-md border border-hairline px-2 py-1 text-center text-muted-foreground transition-colors hover:text-foreground"
+        >
+          {hidden.toLocaleString()} more in the catalogue below
+        </a>
+      )}
+    </>
+  );
+}
+
 export default function SilosPage() {
-  const silos = useResource<SiloSummary[]>(() => getSilos(), []);
+  const silos = useResource<Page<SiloSummary>>(() => getSilos(), []);
 
   const [showForm, setShowForm] = React.useState(false);
   const [name, setName] = React.useState("");
   const [uri, setUri] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
 
-  // Per-silo "show all assets" toggle, and the catalogue's own pager/filter.
-  const [expandedSilos, setExpandedSilos] = React.useState<Record<string, boolean>>({});
+  // The catalogue is server-paged: which silo, which page, and the filter the
+  // server applies. There is no client-side copy of the catalogue any more.
+  const [catalogueSilo, setCatalogueSilo] = React.useState("");
   const [catalogueFilter, setCatalogueFilter] = React.useState("");
   const [cataloguePage, setCataloguePage] = React.useState(0);
 
-  const list = React.useMemo(() => silos.data ?? [], [silos.data]);
+  const list = React.useMemo(() => silos.data?.items ?? [], [silos.data]);
 
   const totals = React.useMemo(() => {
     let assets = 0;
     let columns = 0;
     let rows = 0;
     for (const s of list) {
-      assets += s.assets.length;
-      for (const a of s.assets) {
-        columns += a.columns.length;
-        rows += a.row_count;
-      }
+      assets += s.assets;
+      columns += s.columns;
+      rows += s.rows;
     }
     return { assets, columns, rows };
   }, [list]);
 
-  // The catalogue is flattened once and filtered in the browser. Filtering is
-  // what makes paging usable: a reader who wants one column does not page to
-  // it, they type it.
+  const activeSilo = catalogueSilo || list[0]?.name || "";
+  const filter = useDebounced(catalogueFilter, 250);
+  const catalogue = useResource<Page<SiloAsset>>(
+    () =>
+      activeSilo
+        ? getSiloAssets(activeSilo, {
+            limit: CATALOGUE_PAGE,
+            offset: cataloguePage * CATALOGUE_PAGE,
+            q: filter,
+          })
+        : Promise.resolve(EMPTY_PAGE),
+    [activeSilo, cataloguePage, filter],
+  );
+
   const catalogueRows = React.useMemo(() => {
-    const f = catalogueFilter.trim().toLowerCase();
     const rows: { silo: string; asset: string; column: string; rowCount: number }[] = [];
-    for (const s of list) {
-      for (const a of s.assets) {
-        const label = assetLabel(a);
-        for (const c of a.columns) {
-          if (f && !`${s.name} ${label} ${c}`.toLowerCase().includes(f)) continue;
-          rows.push({ silo: s.name, asset: label, column: c, rowCount: a.row_count });
-        }
+    for (const a of catalogue.data?.items ?? []) {
+      const label = assetLabel(a);
+      for (const c of a.columns) {
+        rows.push({ silo: a.silo || activeSilo, asset: label, column: c, rowCount: a.row_count });
       }
     }
     return rows;
-  }, [list, catalogueFilter]);
+  }, [catalogue.data, activeSilo]);
 
-  const cataloguePages = Math.max(1, Math.ceil(catalogueRows.length / CATALOGUE_PAGE));
+  // `total` from the server is a count **after every filter**, and it counts
+  // assets rather than columns, because assets are what the route pages over.
+  const catalogueTotal = catalogue.data?.total ?? 0;
+  const cataloguePages = Math.max(1, Math.ceil(catalogueTotal / CATALOGUE_PAGE));
   // Clamp: a reload that shrinks the catalogue must not leave the reader on a
-  // page that no longer exists (the old table had no page at all, so nobody
-  // notices a stale index — this one would render an empty table).
+  // page that no longer exists.
   const safePage = Math.min(cataloguePage, cataloguePages - 1);
-  const catalogueSlice = catalogueRows.slice(
-    safePage * CATALOGUE_PAGE,
-    (safePage + 1) * CATALOGUE_PAGE,
-  );
 
   const onSubmit = React.useCallback(
     async (e: React.FormEvent) => {
@@ -269,100 +406,7 @@ export default function SilosPage() {
                   </div>
                 </CardHeader>
                 <CardContent className="flex-1 space-y-2.5">
-                  {(expandedSilos[s.name] ? s.assets : s.assets.slice(0, ASSETS_PER_CARD)).map((a) => {
-                    const Icon = ICONS[a.kind] ?? Database;
-                    const label = assetLabel(a);
-                    return (
-                      <div key={label} className="rounded-md bg-surface-1 p-2.5">
-                        <div className="flex items-center gap-2">
-                          <Icon aria-hidden className="h-3 w-3 shrink-0 text-muted-foreground" />
-                          <code className="t-mono min-w-0 flex-1 truncate font-medium" title={label}>
-                            {label}
-                          </code>
-                          <Badge size="sm" variant="soft">
-                            {a.kind}
-                          </Badge>
-                        </div>
-                        <p className="t-meta mt-1 text-muted-foreground">
-                          {a.columns.length.toLocaleString()} column
-                          {a.columns.length === 1 ? "" : "s"} ·{" "}
-                          {/*
-                            "not read" and "unavailable" are different facts and
-                            are worded differently: the first is a policy on a
-                            silo this large (one COUNT(*) per table is what makes
-                            a warehouse unusable), the second is a table the
-                            source would not answer for. Collapsing them would
-                            report a decision as a failure.
-                          */}
-                          {a.row_count >= 0
-                            ? `${a.row_count.toLocaleString()} rows`
-                            : a.extras?.row_count_deferred
-                              ? "row counts not read (silo too large)"
-                              : "row count unavailable"}
-                        </p>
-                        {/*
-                          The keys the *source* declares, when it declares any.
-                          Reported only when reflecting the catalogue actually
-                          happened (`keys_reflected`): a CSV and an unkeyed table
-                          both have an empty key list, and printing "no keys" for
-                          a file that has no constraints to declare would be a
-                          finding the connector never made.
-                        */}
-                        {(a.primary_key?.length || a.foreign_keys?.length) ? (
-                          <p className="t-meta mt-1 flex flex-wrap items-center gap-1">
-                            <KeyRound
-                              aria-hidden
-                              className="h-3 w-3 shrink-0 text-muted-foreground"
-                            />
-                            {a.primary_key?.length ? (
-                              <span className="t-mono">
-                                PK {a.primary_key.join(", ")}
-                              </span>
-                            ) : null}
-                            {a.foreign_keys?.length ? (
-                              <span className="t-mono text-muted-foreground">
-                                {a.primary_key?.length ? "· " : ""}
-                                {a.foreign_keys.length} declared FK
-                                {a.foreign_keys.length === 1 ? "" : "s"}
-                              </span>
-                            ) : null}
-                          </p>
-                        ) : a.extras?.keys_reflected ? (
-                          <p className="t-meta mt-1 text-muted-foreground/70">
-                            no keys declared
-                          </p>
-                        ) : null}
-                        <div className="mt-2 flex flex-wrap gap-1">
-                          {a.columns.slice(0, 12).map((c) => (
-                            <code
-                              key={c}
-                              className="t-mono rounded border border-hairline bg-surface-2 px-1 py-px text-muted-foreground"
-                            >
-                              {c}
-                            </code>
-                          ))}
-                          {a.columns.length > 12 && (
-                            <span className="t-mono self-center text-muted-foreground/70">
-                              +{a.columns.length - 12} more
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                  {s.assets.length > ASSETS_PER_CARD && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setExpandedSilos((m) => ({ ...m, [s.name]: !m[s.name] }))
-                      }
-                      className="t-meta w-full rounded-md border border-hairline px-2 py-1 text-muted-foreground transition-colors hover:text-foreground"
-                    >
-                      {expandedSilos[s.name]
-                        ? "Show fewer"
-                        : `Show all ${s.assets.length.toLocaleString()} assets`}
-                    </button>
-                  )}
+                  <SiloCardAssets silo={s} />
                 </CardContent>
               </Card>
             </motion.div>
@@ -381,42 +425,74 @@ export default function SilosPage() {
 
           <Card>
             <CardHeader>
-              <div className="flex flex-wrap items-end justify-between gap-3">
+              <div
+                id="catalogue"
+                className="flex flex-wrap items-end justify-between gap-3"
+              >
                 <div>
                   <CardTitle>Column catalogue</CardTitle>
                   <p className="t-meta text-muted-foreground">
-                    Every column across every silo — the raw material the
-                    evidence map is built from. Paged and filterable, so a
-                    warehouse reads as a catalogue rather than a wall of rows.
+                    The columns the evidence map is built from, one silo at a
+                    time and one page at a time. This is the only list whose
+                    size is a function of your warehouse, so the server pages
+                    and filters it rather than sending it whole.
                   </p>
                 </div>
-                <div className="relative">
-                  <Search
-                    aria-hidden
-                    className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
-                  />
-                  <Input
-                    value={catalogueFilter}
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="sr-only" htmlFor="catalogue-silo">
+                    Silo to show in the catalogue
+                  </label>
+                  <select
+                    id="catalogue-silo"
+                    value={activeSilo}
                     onChange={(e) => {
-                      setCatalogueFilter(e.target.value);
+                      setCatalogueSilo(e.target.value);
                       setCataloguePage(0);
                     }}
-                    placeholder="Filter silo, asset or column…"
-                    aria-label="Filter the column catalogue"
-                    className="h-8 w-64 pl-7"
-                  />
+                    className="t-mono h-8 rounded-md border border-hairline bg-surface-1 px-2 text-foreground"
+                  >
+                    {list.map((s) => (
+                      <option key={s.name} value={s.name}>
+                        {s.name} ({s.assets.toLocaleString()} assets)
+                      </option>
+                    ))}
+                  </select>
+                  <div className="relative">
+                    <Search
+                      aria-hidden
+                      className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
+                    />
+                    <Input
+                      value={catalogueFilter}
+                      onChange={(e) => {
+                        setCatalogueFilter(e.target.value);
+                        setCataloguePage(0);
+                      }}
+                      placeholder="Filter asset or column…"
+                      aria-label="Filter the column catalogue"
+                      className="h-8 w-56 pl-7"
+                    />
+                  </div>
                 </div>
               </div>
             </CardHeader>
             <CardContent className="px-0 pb-0 pt-0">
-              {silos.loading ? (
+              {catalogue.loading ? (
                 <div className="px-5 pb-5">
                   <SkeletonTable rows={6} cols={4} />
+                </div>
+              ) : catalogue.loading === false && catalogue.error ? (
+                <div className="px-5 pb-5">
+                  <ErrorState message={catalogue.error} onRetry={catalogue.reload} />
                 </div>
               ) : catalogueRows.length === 0 ? (
                 <EmptyRow
                   colSpan={4}
-                  title="No column matches the filter"
+                  title={
+                    catalogueTotal === 0 && !filter
+                      ? "This silo has no assets"
+                      : "No column matches the filter"
+                  }
                   description="Clear the filter to see the whole catalogue."
                 />
               ) : (
@@ -431,7 +507,7 @@ export default function SilosPage() {
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {catalogueSlice.map((r) => (
+                      {catalogueRows.map((r) => (
                         <TableRow key={`${r.silo}.${r.asset}.${r.column}`}>
                           <TableCell className="t-mono pl-5">{r.silo}</TableCell>
                           <TableCell className="t-mono text-muted-foreground">
@@ -447,11 +523,20 @@ export default function SilosPage() {
                   </Table>
                   <div className="flex flex-wrap items-center justify-between gap-3 border-t border-hairline px-5 py-3">
                     <span className="t-meta text-muted-foreground">
-                      {safePage * CATALOGUE_PAGE + 1}–
-                      {Math.min((safePage + 1) * CATALOGUE_PAGE, catalogueRows.length)} of{" "}
+                      {/*
+                        `total` counts **assets**, because assets are what the
+                        route pages over, and it is after every filter. The
+                        column count on this page is a different and smaller
+                        number, so it is named separately rather than folded
+                        into "of N" — the old text said "of N columns" over a
+                        list of all of them, which nothing could check.
+                      */}
+                      Assets {safePage * CATALOGUE_PAGE + 1}–
+                      {safePage * CATALOGUE_PAGE + (catalogue.data?.count ?? 0)} of{" "}
+                      {catalogueTotal.toLocaleString()}
+                      {filter ? " (filtered)" : ""} ·{" "}
                       {catalogueRows.length.toLocaleString()} column
-                      {catalogueRows.length === 1 ? "" : "s"}
-                      {catalogueFilter ? " (filtered)" : ""}
+                      {catalogueRows.length === 1 ? "" : "s"} on this page
                     </span>
                     <div className="flex items-center gap-2">
                       <Button

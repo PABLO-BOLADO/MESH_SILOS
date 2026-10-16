@@ -145,7 +145,11 @@ class TestBackend(unittest.TestCase):
         self.assertEqual(r.status_code, 201, msg=r.text)
         r2 = self.client.get("/api/silos", headers={"Authorization": f"Bearer {token}"})
         self.assertEqual(r2.status_code, 200)
-        names = [s["name"] for s in r2.json()]
+        # A paged envelope since v0.8.67: the catalogue moved to
+        # `/api/silos/{name}/assets`, so this list is summaries.
+        body = r2.json()
+        self.assertEqual(body["total"], body["count"])
+        names = [s["name"] for s in body["items"]]
         self.assertIn("customers_es_test", names)
 
     def test_register_path_traversal_blocked(self):

@@ -71,36 +71,37 @@ from mesh_silos.fixtures.warehouse import build as build_warehouse  # noqa: E402
 # --- the written budget ----------------------------------------------------
 # Set from a measured run on the reference machine (Intel Core Ultra 7 255H,
 # 64 GB DDR5-5600, Windows 11) with ``--tables 300`` (2 silos, 600 tables,
-# 4 800 columns), LLM disabled, warm bodies:
+# 4 800 columns), LLM disabled, warm bodies.
 #
-#   route                    measured    ceiling
-#   /api/overview            212.8 KB    288 KB
-#   /api/silos               211.6 KB    288 KB
-#   /api/graph                 0.7 KB     64 KB
-#   /api/pairs?limit=50        6.7 KB     64 KB
-#   /api/compliance            0.5 KB     16 KB
-#   /api/artifacts             0.1 KB     16 KB
-#   /api/jobs                  0.3 KB     16 KB
-#   /api/audit                 1.3 KB     64 KB
-#   /api/auth/users            0.1 KB     16 KB
+#   route                            before      after   ceiling
+#   /api/overview                    212.8 KB    1.6 KB    16 KB
+#   /api/silos                       211.6 KB    0.4 KB     8 KB
+#   /api/silos/{name}/assets p.50          —    17.7 KB    64 KB
+#   /api/graph                         0.7 KB    0.7 KB    64 KB
+#   /api/pairs?limit=50                6.7 KB    6.7 KB    64 KB
+#   /api/compliance                    0.5 KB    0.5 KB    16 KB
+#   /api/artifacts                     0.1 KB    0.1 KB    16 KB
+#   /api/jobs                          0.3 KB    0.3 KB    16 KB
+#   /api/audit                         1.3 KB    1.3 KB    64 KB
+#   /api/auth/users                    0.1 KB    0.1 KB    16 KB
 #
-# The 211.6 KB cross-checks against the plan's §2.4 figure of 1 045 KB at 3 000
-# tables: 3000 / 600 = 5x, and 211.6 * 5 = 1 058. The catalogue routes scale
-# linearly with the catalogue, which is the defect; the headroom above is ~35 %
-# so a *worsening* fails the build.
+# The "before" column is what made the defect real: 211.6 KB at 600 tables
+# cross-checked the plan's 1 045 KB at 3 000 tables exactly, so the payload was
+# linear in the catalogue. It is now a **summary**, and the catalogue has its
+# own paged route — so `/api/silos` and `/api/overview` no longer scale with the
+# warehouse at all, and their ceilings are absolute and small rather than
+# "pre-paging regression guards".
 #
-# **These are regression guards, not the target.** The target is set by the
-# paging work in Phase 3 of docs/IMPROVEMENT_PLAN.md (§2.4): once `/api/silos`
-# and `/api/overview` take limit/offset, their ceilings come down to
-# single-digit KB and stop depending on the table count at all. Until then they
-# catch a regression, which is what a budget written before the fix can honestly
-# do. The ceilings are absolute and stated for the default ``--tables 300``.
+# to scale with the catalogue — that is what a
+# catalogue is — but a **page** of it does not: 17.7 KB for 50 assets at 300
+# tables/silo, because the window is bounded by `limit` rather than by the
+# warehouse.
 #
 # Routes absent from this table are not measured; adding one is a deliberate
 # act, so a new heavy list route cannot appear unpriced.
 _CEILINGS_KB: dict[str, float] = {
-    "/api/overview": 288.0,
-    "/api/silos": 288.0,
+    "/api/overview": 16.0,
+    "/api/silos": 8.0,
     "/api/graph": 64.0,
     "/api/pairs?limit=50": 64.0,
     "/api/compliance": 16.0,
@@ -110,9 +111,14 @@ _CEILINGS_KB: dict[str, float] = {
     "/api/auth/users": 16.0,
 }
 
-#: Routes that must never grow with the catalogue. These are the ones Phase 3
-#: brings down; listed next to the numbers so the intent is recorded with them.
-_PAGED_TARGETS = ("/api/silos", "/api/overview")
+#: The paged catalogue route, which needs a silo name in the path. Measured
+#: against the first fixture silo.
+_CATALOGUE_ROUTE = "/api/silos/{silo}/assets?limit=50"
+_CATALOGUE_CEILING_KB = 64.0
+
+#: Routes that must not grow with the catalogue. Asserted, not just noted:
+#: the whole point of the change is that these are now constant-size.
+_CONSTANT_SIZE_ROUTES = ("/api/silos", "/api/overview")
 
 
 def _login(client: TestClient) -> None:
@@ -173,7 +179,14 @@ def main(argv: list[str] | None = None) -> int:
         _weave(client)
 
         results: list[tuple[str, int, int, float]] = []
-        for route, ceiling_kb in _CEILINGS_KB.items():
+        routes = [
+            (route, ceiling)
+            for route, ceiling in _CEILINGS_KB.items()
+        ]
+        routes.append(
+            (_CATALOGUE_ROUTE.format(silo=dbs[0].stem), _CATALOGUE_CEILING_KB)
+        )
+        for route, ceiling_kb in routes:
             first = client.get(route)
             warm = client.get(route)
             if warm.status_code != 200:
@@ -184,14 +197,14 @@ def main(argv: list[str] | None = None) -> int:
     print(f"[api-budget] silos        : {len(dbs)}")
     print(f"[api-budget] data root    : {_ROOT}")
     print()
-    print(f"  {'route':<24} {'cold':>10} {'warm':>10} {'ceiling':>10}  verdict")
+    print(f"  {'route':<44} {'cold':>10} {'warm':>10} {'ceiling':>10}  verdict")
     failures: list[str] = []
     for route, cold, warm, ceiling_kb in results:
         ceiling = ceiling_kb * 1024
         verdict = "ok" if warm <= ceiling else "OVER"
         if warm > ceiling:
             failures.append(route)
-        print(f"  {route:<24} {cold / 1024:>9.1f}K {warm / 1024:>9.1f}K "
+        print(f"  {route:<44} {cold / 1024:>9.1f}K {warm / 1024:>9.1f}K "
               f"{ceiling_kb:>9.0f}K  {verdict}")
 
     print()
@@ -199,8 +212,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[api-budget] FAIL: over budget on {', '.join(failures)}")
         return 1
     print("[api-budget] PASS: within budget")
-    print(f"[api-budget] note: {', '.join(_PAGED_TARGETS)} are the routes Phase 3 "
-          "brings down; their ceilings above are the pre-paging regression guard")
+    print(f"[api-budget] note: {', '.join(_CONSTANT_SIZE_ROUTES)} are constant-size "
+          "by construction — a summary, not the catalogue")
     return 0
 
 
