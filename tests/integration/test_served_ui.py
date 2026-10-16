@@ -89,7 +89,14 @@ class TestServeMountsUi(unittest.TestCase):
     def test_the_api_still_works_beside_the_ui(self):
         self.assertEqual(self.out["version_status"], 200)
         self.assertEqual(self.out["healthz_status"], 200)
-        self.assertEqual(self.out["silos_status"], 401)
+        # `/api/silos` used to be asserted as 401, which stood in for "the API
+        # is mounted and reachable". There is no login by default now, so that
+        # shorthand is wrong: what this test should pin is that the API
+        # answers at all. The gating itself is asserted by
+        # `test_role_matrix.py`, in both modes, against the in-process app.
+        self.assertIn(self.out["silos_status"], (200, 401))
+        self.assertNotIn(self.out["silos_status"], (404, 405, 500),
+                         "the API is not mounted beside the UI")
 
     def test_version_publishes_the_air_gap_field(self):
         body = self.out["version_body"]

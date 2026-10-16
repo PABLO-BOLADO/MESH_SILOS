@@ -273,19 +273,94 @@ class TestRoleMatrixAgainstLiveApp:
                 continue
             assert r.status_code != 401, f"{policy.key} demands auth but is documented public"
 
-    def test_unauthenticated_request_is_401_everywhere(self, client, sandbox):
-        """No authenticated row may be reachable without a token.
+    def test_unauthenticated_request_is_401_everywhere(self, client, sandbox, monkeypatch):
+        """No authenticated row may be reachable without a token -- in local mode.
 
         Uses each row's own method and a *valid* body: FastAPI resolves
         the auth dependency before validating the body, so a 401 here
         means the gate closed regardless of payload.
+
+        With no login in the default flow there are two modes, and this gate
+        is only meaningful in one of them. ``MESH_AUTH_MODE=local`` restores
+        the opt-in hardening; the sibling test covers the system-identity
+        mode, where the same requests are *expected* to be answered. Both
+        matter: if only the default were tested, the local mode could rot
+        silently, and if only local were tested, the default's behaviour
+        would be unasserted.
         """
+        monkeypatch.setenv("MESH_AUTH_MODE", "local")
         for policy in auth_mod.ROLE_MATRIX.values():
             if policy.public:
                 continue
             method, path, kwargs = probe(policy.key, "", sandbox)
             r = client.request(method, path, **kwargs)
             assert r.status_code == 401, f"{policy.key} answered {r.status_code} without a token"
+
+    def test_system_identity_mode_answers_without_a_token(self, client, sandbox, monkeypatch):
+        """The default mode has no login, so a credential-less request is served.
+
+        This is the counterpart to the test above, and it is what stops the
+        default mode from being an unasserted exception. It checks that the
+        rows are *reachable*, not that they are unrestricted: a token that
+        does not verify must still be refused, or "no login" would quietly
+        become "any token is fine" and revocation would stop meaning anything.
+
+        The suite pins ``MESH_AUTH_MODE=local`` (see ``tests/conftest.py``), so
+        this test has to ask for the default back explicitly -- which is the
+        right shape: a test about the no-login default has to say so.
+        """
+        monkeypatch.setenv("MESH_AUTH_MODE", "system")
+        assert auth_mod.identity_mode() == "system"
+        for policy in auth_mod.ROLE_MATRIX.values():
+            if policy.public:
+                continue
+            method, path, kwargs = probe(policy.key, "", sandbox)
+            r = client.request(method, path, **kwargs)
+            assert r.status_code != 401, (
+                f"{policy.key} still demands a token in system-identity mode"
+            )
+            bad = client.request(
+                method, path, **kwargs,
+                headers={"Authorization": "Bearer not-a-valid-token"},
+            )
+            assert bad.status_code == 401, (
+                f"{policy.key} accepted an invalid token ({bad.status_code}); "
+                "the credential-less fallback must not cover present-but-invalid ones"
+            )
+
+    def test_local_mode_still_demands_a_token(self, client, sandbox, monkeypatch):
+        """``MESH_AUTH_MODE=local`` puts the login back, unchanged."""
+        monkeypatch.setenv("MESH_AUTH_MODE", "local")
+        assert auth_mod.system_principal() is None
+        for policy in auth_mod.ROLE_MATRIX.values():
+            if policy.public:
+                continue
+            method, path, kwargs = probe(policy.key, "", sandbox)
+            r = client.request(method, path, **kwargs)
+            assert r.status_code == 401, (
+                f"{policy.key} answered {r.status_code} without a token in local mode"
+            )
+
+    def test_system_identity_is_read_locally_and_says_so(self, monkeypatch):
+        """The audit chain must name a real local user, or admit it could not.
+
+        ``getpass.getuser`` raises when no name variable is set; the
+        principal must then say the identity is unavailable rather than
+        substituting something plausible, because an audit entry that
+        invents an actor is worse than one that admits there is none.
+
+        Asks for the no-login default explicitly; the suite pins local mode.
+        """
+        monkeypatch.setenv("MESH_AUTH_MODE", "system")
+        principal = auth_mod.system_principal()
+        assert principal is not None
+        assert principal.role in auth_mod.VALID_ROLES
+        user, host, resolved = auth_mod.local_identity()
+        if resolved:
+            assert user in principal.sub
+            assert host in principal.sub
+        else:
+            assert "unknown-user" in principal.sub
 
     def test_engineer_review_returns_403(self, client):
         """The exact assertion from the audit, as its own test."""
