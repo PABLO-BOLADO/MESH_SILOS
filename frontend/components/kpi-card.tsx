@@ -68,7 +68,7 @@ export function KpiCard({ label, value, hint, icon: Icon, tone = "neutral", suff
             )}
           </motion.div>
           {hint && (
-            <div className="text-[11px] text-muted-foreground">{hint}</div>
+            <div className="text-xs text-muted-foreground">{hint}</div>
           )}
         </CardContent>
       </Card>

@@ -13,13 +13,14 @@
  */
 
 import * as React from "react";
-import { Topbar } from "@/components/topbar";
+import { PageShell } from "@/components/page-shell";
 import { AlertBanner } from "@/components/ui/alert-banner";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { EmptyRow } from "@/components/ui/empty-state";
 import { SkeletonTable } from "@/components/ui/skeleton";
 import { DataSourceCallout } from "@/components/data-source-notice";
 import { useResource } from "@/components/use-resource";
@@ -87,132 +88,133 @@ export default function AuditPage() {
   const newest = entries[0];
 
   return (
-    <>
-      <Topbar
-        title="Audit log"
-        subtitle="Decisions on the signed, hash-chained trail, newest first. Entries marked 'memory' are operational events that were never signed."
-        status={{
-          label:
-            entriesRes.loading || total <= entries.length
-              ? `${total} entries`
-              : `${entries.length} of ${total} entries`,
-          tone: "match",
-        }}
-      />
-      <div className="flex-1 p-6 space-y-6">
-        <DataSourceCallout />
+    <PageShell
+      title="Audit log"
+      subtitle="Decisions on the signed, hash-chained trail, newest first. Entries marked 'memory' are operational events that were never signed."
+      status={{
+        label:
+          entriesRes.loading || total <= entries.length
+            ? `${total} entries`
+            : `${entries.length} of ${total} entries`,
+        tone: "match",
+      }}
+    >
+      <DataSourceCallout />
 
-        {evicted > 0 && (
-          <AlertBanner tone="attention" title="This view is a window, not the record">
-            The read mirror keeps the most recent{" "}
-            {mirrorCap?.toLocaleString() ?? "—"} entries and has already dropped{" "}
-            {evicted.toLocaleString()} older ones. The counts on this page
-            describe that window. Nothing is lost from the trail itself: the
-            signed file on disk is the record, and its path is published by
-            <span className="t-mono"> /api/compliance</span>.
-          </AlertBanner>
-        )}
+      {evicted > 0 && (
+        <AlertBanner tone="attention" title="This view is a window, not the record">
+          The read mirror keeps the most recent{" "}
+          {mirrorCap?.toLocaleString() ?? "—"} entries and has already dropped{" "}
+          {evicted.toLocaleString()} older ones. The counts on this page
+          describe that window. Nothing is lost from the trail itself: the
+          signed file on disk is the record, and its path is published by
+          <span className="t-mono"> /api/compliance</span>.
+        </AlertBanner>
+      )}
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <ChainIntegrityCard compliance={compliance} loading={complianceRes.loading} />
-          <Card><CardHeader className="pb-2"><CardDescription className="text-xs uppercase tracking-wider">Newest entry</CardDescription></CardHeader><CardContent className="pt-0"><span className="text-sm font-mono">{entriesRes.loading ? "…" : newest ? formatDateTime(newest.ts) : "—"}</span></CardContent></Card>
-          <Card><CardHeader className="pb-2"><CardDescription className="text-xs uppercase tracking-wider">Signed, on this page</CardDescription></CardHeader><CardContent className="pt-0"><span className="text-sm font-mono">{entriesRes.loading ? "…" : `${durableOnPage} / ${entries.length}`}</span><p className="t-meta mt-1 text-muted-foreground">The rest of this page is mirror-only. The signed chain itself is the file on disk, not this view.</p></CardContent></Card>
-        </div>
-
-        <Card>
-          <CardHeader className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
-            <div>
-              <CardTitle className="text-base">Entries</CardTitle>
-              <CardDescription>
-                A signed entry carries the hash of the one before it, so
-                tampering breaks the chain. Entries badged{" "}
-                <span className="t-mono">memory</span> are not on it at all —
-                they are process events from this view&rsquo;s read mirror.
-              </CardDescription>
-            </div>
-            <div className="relative">
-              <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
-              <Input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Filter this page…"
-                aria-label="Filter the loaded audit entries by kind or payload"
-                className="pl-8 w-[280px]"
-              />
-            </div>
-          </CardHeader>
-          <CardContent className="px-0 pt-0">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="w-44">Timestamp</TableHead>
-                  <TableHead className="w-44">Kind</TableHead>
-                  <TableHead>Payload</TableHead>
-                  <TableHead className="w-24">Custody</TableHead>
-                  <TableHead className="w-36">Chain hash</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {entriesRes.loading ? (
-                  <TableRow><TableCell colSpan={5} className="p-4"><SkeletonTable rows={6} cols={5} /></TableCell></TableRow>
-                ) : filtered.length === 0 ? (
-                  <TableRow><TableCell colSpan={5} className="text-center py-12 text-muted-foreground text-sm">No entries match.</TableCell></TableRow>
-                ) : (
-                  filtered.map((e, i) => (
-                    <TableRow key={e.chain_hash ?? `${e.kind}-${i}`}>
-                      <TableCell className="text-xs font-mono text-muted-foreground">{formatDateTime(e.ts)}</TableCell>
-                      <TableCell><Badge variant="outline" size="sm">{e.kind}</Badge></TableCell>
-                      <TableCell className="text-xs font-mono max-w-[440px] truncate" title={JSON.stringify(e.payload)}>{JSON.stringify(e.payload)}</TableCell>
-                      <TableCell>
-                        {e.durable ? (
-                          <Badge variant="match" size="sm">signed</Badge>
-                        ) : (
-                          <Badge variant="neutral" size="sm">memory</Badge>
-                        )}
-                      </TableCell>
-                      <TableCell className="text-[10px] font-mono text-muted-foreground">{e.chain_hash ? `${e.chain_hash.slice(0, 14)}…` : "—"}</TableCell>
-                    </TableRow>
-                  ))
-                )}
-              </TableBody>
-            </Table>
-          </CardContent>
-
-          {!entriesRes.loading && pageCount > 1 && (
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--hairline)] px-5 py-3">
-              <p className="t-meta text-muted-foreground">
-                Newest first — showing{" "}
-                <span className="t-mono">
-                  {page * PAGE_SIZE + 1}–{page * PAGE_SIZE + entries.length}
-                </span>{" "}
-                of <span className="t-mono">{total.toLocaleString()}</span>
-              </p>
-              <div className="flex items-center gap-2">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={page === 0}
-                  onClick={() => setPage((p) => Math.max(0, p - 1))}
-                >
-                  Newer
-                </Button>
-                <span className="t-meta t-mono text-muted-foreground">
-                  {page + 1} / {pageCount}
-                </span>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={page >= pageCount - 1}
-                  onClick={() => setPage((p) => Math.min(pageCount - 1, p + 1))}
-                >
-                  Older
-                </Button>
-              </div>
-            </div>
-          )}
-        </Card>
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <ChainIntegrityCard compliance={compliance} loading={complianceRes.loading} />
+        <Card><CardHeader className="pb-2"><CardDescription className="text-xs uppercase tracking-wider">Newest entry</CardDescription></CardHeader><CardContent className="pt-0"><span className="text-sm font-mono">{entriesRes.loading ? "…" : newest ? formatDateTime(newest.ts) : "—"}</span></CardContent></Card>
+        <Card><CardHeader className="pb-2"><CardDescription className="text-xs uppercase tracking-wider">Signed, on this page</CardDescription></CardHeader><CardContent className="pt-0"><span className="text-sm font-mono">{entriesRes.loading ? "…" : `${durableOnPage} / ${entries.length}`}</span><p className="t-meta mt-1 text-muted-foreground">The rest of this page is mirror-only. The signed chain itself is the file on disk, not this view.</p></CardContent></Card>
       </div>
-    </>
+
+      <Card>
+        <CardHeader className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+          <div>
+            <CardTitle className="text-base">Entries</CardTitle>
+            <CardDescription>
+              A signed entry carries the hash of the one before it, so
+              tampering breaks the chain. Entries badged{" "}
+              <span className="t-mono">memory</span> are not on it at all —
+              they are process events from this view&rsquo;s read mirror.
+            </CardDescription>
+          </div>
+          <div className="relative">
+            <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Filter this page…"
+              aria-label="Filter the loaded audit entries by kind or payload"
+              className="pl-8 w-[280px]"
+            />
+          </div>
+        </CardHeader>
+        <CardContent className="px-0 pt-0">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="w-44">Timestamp</TableHead>
+                <TableHead className="w-44">Kind</TableHead>
+                <TableHead>Payload</TableHead>
+                <TableHead className="w-24">Custody</TableHead>
+                <TableHead className="w-36">Chain hash</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {entriesRes.loading ? (
+                <TableRow><TableCell colSpan={5} className="p-4"><SkeletonTable rows={6} cols={5} /></TableCell></TableRow>
+              ) : filtered.length === 0 ? (
+                <EmptyRow
+                  colSpan={5}
+                  title="No entries match."
+                  description={search ? `Nothing in this page matches "${search}".` : "The read mirror is empty."}
+                />
+              ) : (
+                filtered.map((e, i) => (
+                  <TableRow key={e.chain_hash ?? `${e.kind}-${i}`}>
+                    <TableCell className="text-xs font-mono text-muted-foreground">{formatDateTime(e.ts)}</TableCell>
+                    <TableCell><Badge variant="outline" size="sm">{e.kind}</Badge></TableCell>
+                    <TableCell className="text-xs font-mono max-w-[440px] truncate" title={JSON.stringify(e.payload)}>{JSON.stringify(e.payload)}</TableCell>
+                    <TableCell>
+                      {e.durable ? (
+                        <Badge variant="match" size="sm">signed</Badge>
+                      ) : (
+                        <Badge variant="neutral" size="sm">memory</Badge>
+                      )}
+                    </TableCell>
+                    <TableCell className="t-mono text-muted-foreground">{e.chain_hash ? `${e.chain_hash.slice(0, 14)}…` : "—"}</TableCell>
+                  </TableRow>
+                ))
+              )}
+            </TableBody>
+          </Table>
+        </CardContent>
+
+        {!entriesRes.loading && pageCount > 1 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--hairline)] px-5 py-3">
+            <p className="t-meta text-muted-foreground">
+              Newest first — showing{" "}
+              <span className="t-mono">
+                {page * PAGE_SIZE + 1}–{page * PAGE_SIZE + entries.length}
+              </span>{" "}
+              of <span className="t-mono">{total.toLocaleString()}</span>
+            </p>
+            <div className="flex items-center gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={page === 0}
+                onClick={() => setPage((p) => Math.max(0, p - 1))}
+              >
+                Newer
+              </Button>
+              <span className="t-meta t-mono text-muted-foreground">
+                {page + 1} / {pageCount}
+              </span>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={page >= pageCount - 1}
+                onClick={() => setPage((p) => Math.min(pageCount - 1, p + 1))}
+              >
+                Older
+              </Button>
+            </div>
+          </div>
+        )}
+      </Card>
+    </PageShell>
   );
 }
 

@@ -215,7 +215,7 @@ ${excludeList.length > 0 ? excludeList.map((x) => `  - "${x}"`).join("\n") : "  
             <Card className="mt-6">
               <CardHeader>
                 <CardTitle className="text-base">Hard exclusions</CardTitle>
-                <CardDescription>Silos or tables that must never be materialised. <Badge variant="excluded" className="text-[9px] ml-1">payroll</Badge></CardDescription>
+                <CardDescription>Silos or tables that must never be materialised. <Badge variant="excluded" className="ml-1" size="sm">payroll</Badge></CardDescription>
               </CardHeader>
               <CardContent>
                 <Field label="Exclude any silo / table / column matching" placeholder="nomina, salario, irpf, …"

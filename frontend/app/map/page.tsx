@@ -509,7 +509,7 @@ export default function MapPage() {
                   </CardContent>
                 </Card>
 
-                <p className="flex items-start gap-1.5 text-[11px] text-muted-foreground">
+                <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
                   <Waypoints aria-hidden className="mt-0.5 h-3 w-3 shrink-0" />
                   Edge thickness and colour encode the verdict, not the score:
                   the width comes from a fixed table per verdict class, so a thick

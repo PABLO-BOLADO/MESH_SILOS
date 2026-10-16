@@ -1,10 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { usePathname } from "next/navigation";
 import { motion } from "framer-motion";
-import { Topbar } from "@/components/topbar";
-import { PageTransition } from "@/components/page-transition";
+import { PageShell } from "@/components/page-shell";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -95,7 +93,6 @@ function toArtifact(r: { name: string; size: number }): Artifact {
 }
 
 export default function ArtifactsPage() {
-  const pathname = usePathname();
   const [items, setItems] = React.useState<Artifact[] | null>(null);
   const [downloading, setDownloading] = React.useState<string | null>(null);
 
@@ -142,92 +139,92 @@ export default function ArtifactsPage() {
   }, [items]);
 
   return (
-    <PageTransition routeKey={pathname}>
-      <Topbar
-        title="Artefacts"
-        subtitle="Downloadable outputs the orchestrator produces. Each release pins a SHA-256 manifest."
-        status={{ label: items === null ? "loading" : `${items.length} artefacts`, tone: "match" }}
-      />
-      <div className="flex-1 p-6 space-y-6">
-        <div className="flex justify-end">
-          <Button variant="outline" size="sm" onClick={reload}>
-            <RefreshCw className="h-3.5 w-3.5" /> Refresh
-          </Button>
-        </div>
-
-        {items === null && (
-          <Card>
-            <CardContent className="p-12 text-center text-muted-foreground text-sm">
-              Loading artefacts…
-            </CardContent>
-          </Card>
-        )}
-
-        {items !== null && items.length === 0 && (
-          <Card>
-            <CardContent className="p-12 text-center text-muted-foreground text-sm space-y-2">
-              <p>No artefacts yet.</p>
-              <p className="text-xs">Click <strong>Run weave</strong> in the topbar to generate the orchestrator output.</p>
-            </CardContent>
-          </Card>
-        )}
-
-        {grouped.map(({ sprint, items: list }) => (
-          <motion.div
-            key={sprint}
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
-          >
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-base">Sprint {sprint} outputs</CardTitle>
-                <CardDescription>
-                  {sprint === "0.1" ? "Currently shipped. Crosswalk + evidence graph + chain of custody." : "Live orchestrator output."}
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
-                  {list.map((a) => {
-                    const Icon = ICONS[a.kind] ?? FileText;
-                    return (
-                      <motion.div
-                        key={a.name}
-                        whileHover={{ y: -2 }}
-                        transition={{ type: "spring", stiffness: 280, damping: 22 }}
-                        className="rounded-lg border p-3 flex items-start gap-3 hover:bg-accent/30 transition-colors"
-                      >
-                        <div className="h-9 w-9 rounded-md bg-primary/10 text-primary grid place-items-center shrink-0">
-                          <Icon className="h-4 w-4" />
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5">
-                            <code className="text-xs font-mono truncate">{a.name}</code>
-                            {a.signed && <Badge variant="match" className="text-[9px]">signed</Badge>}
-                          </div>
-                          <p className="text-[11px] text-muted-foreground mt-0.5 line-clamp-2">{a.description}</p>
-                          <div className="flex items-center justify-between mt-1.5">
-                            <Badge variant="outline" className="text-[9px]">{fmtSize(a.size)}</Badge>
-                            <Button
-                              variant="ghost" size="sm"
-                              className="h-6 px-2"
-                              onClick={() => onDownload(a.name)}
-                              disabled={downloading === a.name}
-                            >
-                              <Download className="h-3 w-3 mr-1" />
-                              {downloading === a.name ? "…" : "Download"}
-                            </Button>
-                          </div>
-                        </div>
-                      </motion.div>
-                    );
-                  })}
-                </div>
-              </CardContent>
-            </Card>
-          </motion.div>
-        ))}
+    <PageShell
+      title="Artefacts"
+      subtitle="Downloadable outputs the orchestrator produces. Each release pins a SHA-256 manifest."
+      status={{
+        label: items === null ? "loading" : `${items.length} artefacts`,
+        tone: items !== null && items.length > 0 ? "match" : "neutral",
+      }}
+    >
+      <div className="flex justify-end">
+        <Button variant="outline" size="sm" onClick={reload}>
+          <RefreshCw className="h-3.5 w-3.5" /> Refresh
+        </Button>
       </div>
-    </PageTransition>
+
+      {items === null && (
+        <Card>
+          <CardContent className="p-12 text-center text-muted-foreground text-sm">
+            Loading artefacts…
+          </CardContent>
+        </Card>
+      )}
+
+      {items !== null && items.length === 0 && (
+        <Card>
+          <CardContent className="p-12 text-center text-muted-foreground text-sm space-y-2">
+            <p>No artefacts yet.</p>
+            <p className="text-xs">Click <strong>Run weave</strong> in the topbar to generate the orchestrator output.</p>
+          </CardContent>
+        </Card>
+      )}
+
+      {grouped.map(({ sprint, items: list }) => (
+        <motion.div
+          key={sprint}
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+        >
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Sprint {sprint} outputs</CardTitle>
+              <CardDescription>
+                {sprint === "0.1" ? "Currently shipped. Crosswalk + evidence graph + checksum manifest." : "Live orchestrator output."}
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+                {list.map((a) => {
+                  const Icon = ICONS[a.kind] ?? FileText;
+                  return (
+                    <motion.div
+                      key={a.name}
+                      whileHover={{ y: -2 }}
+                      transition={{ type: "spring", stiffness: 280, damping: 22 }}
+                      className="rounded-lg border p-3 flex items-start gap-3 hover:bg-accent/30 transition-colors"
+                    >
+                      <div className="h-9 w-9 rounded-md bg-primary/10 text-primary grid place-items-center shrink-0">
+                        <Icon className="h-4 w-4" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                          <code className="text-xs font-mono truncate">{a.name}</code>
+                          {a.signed && <Badge variant="match" size="sm">signed</Badge>}
+                        </div>
+                        <p className="text-xs text-muted-foreground mt-0.5 line-clamp-2">{a.description}</p>
+                        <div className="flex items-center justify-between mt-1.5">
+                          <Badge variant="outline" size="sm">{fmtSize(a.size)}</Badge>
+                          <Button
+                            variant="ghost" size="sm"
+                            className="h-6 px-2"
+                            onClick={() => onDownload(a.name)}
+                            disabled={downloading === a.name}
+                          >
+                            <Download className="h-3 w-3 mr-1" />
+                            {downloading === a.name ? "…" : "Download"}
+                          </Button>
+                        </div>
+                      </div>
+                    </motion.div>
+                  );
+                })}
+              </div>
+            </CardContent>
+          </Card>
+        </motion.div>
+      ))}
+    </PageShell>
   );
 }
