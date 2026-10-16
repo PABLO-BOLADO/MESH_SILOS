@@ -15,6 +15,21 @@ interruption still shows where the work stopped. Provenance is marked:
 
 ## STATUS
 
+### Goal 2 — the K phases (this goal)
+
+| Phase | State |
+| --- | --- |
+| K0 — re-baseline the gates | **DONE** |
+| K1 — database-level projection in `/api/graph` | in progress |
+| K2 — documentation citation gate | not started |
+| K3 — backup / restore | not started |
+| K4 — browser E2E journeys | not started |
+| K5 — incremental candidate generation | not started |
+| K6 — decisions and residues | not started |
+| K7 — the live connectors | not started |
+
+### Goal 1 — the B/C/H/I phases (closed, verified)
+
 | Phase | State |
 | --- | --- |
 | B0a — CLI↔server link | **DONE** (commit `04d9298`) |
@@ -26,10 +41,78 @@ interruption still shows where the work stopped. Provenance is marked:
 | H — i18n backend | **DONE** (commit `ab3e118`) |
 | I — live-engines E2E | **DONE** (commit `ee8c49c`) — live servers `[MISSING]`; gate exits 3 = SKIP |
 
-All eight phases are DONE. One non-blocking item is recorded (B-01, DuckDB
-driver) and one honesty item (B-02, live servers absent). Neither stops a phase.
+All eight phases of the previous goal are DONE. One non-blocking item is recorded
+(B-01, DuckDB driver) and one honesty item (B-02, live servers absent). Neither
+stops a phase. The K7 phase of this goal is where B-01/B-02 are addressed.
 
 _(This table is rewritten at the end of every phase.)_
+
+---
+
+## RE-BASELINE (K0)
+
+**Date:** 2026-10-16 · **HEAD:** `ea6f02c` · **Branch:** `main` · **Worktrees:** only
+`MESH_SILOS`.
+
+The tree this goal measures is **not** the one the previous goal measured: the
+front band has added `f11f59a`, `03c4e4f`, `8f9e95c`, `ea6f02c` on top of
+`bbf24cd`. Every number below is measured `[M]` on that tree.
+
+| Gate | Result |
+| --- | --- |
+| `pytest tests -q` | `2016 passed, 22 skipped, 2 xfailed, 481 subtests passed` — **0 failed**, 2040 collected |
+| `coverage report --fail-under=83` (own `COVERAGE_FILE`) | `TOTAL 10227 1683 84%` — **exit 0** |
+| `python -m ruff check .` | `All checks passed!` — exit 0 |
+| `uvx bandit -c .bandit -r mesh_silos -q -ll` | exit 0, no findings |
+| `python tools/_audit_stubs.py` | `0 failure(s), 19 reviewable interface(s)` |
+| `python tools/_scan_secrets.py` | `clean — scanned 489 tracked file(s)` |
+| `python tools/_verify_dockerfile.py` | `PASS: 34 instruction(s), 2 stage(s), 18 COPY` |
+| `python tools/_measure_weave_budget.py --statements 300` | `per column 1.50 (weaving 1.13, ceiling 1.8)` — PASS |
+| `python tools/_measure_api_budget.py --tables 600` | **PASS: within budget** |
+| `python tools/_verify_csp.py` | **EXIT 0** (15 hashes, 0 blocked) |
+| `python scripts/build_ui.py --check` | **EXIT 0** (121 files, 2662.1 KB) |
+| `python tools/ci.py all` | **exit 1** — 6 of 7 steps green (`lint`, `unit`, `integration`, **`budget` 207.9 ms/1k PASS**, `deps`, `dockerfile`); `coverage` red on **one flaky test**, see §4 |
+
+### §4 — the foreign files, checked
+
+The previous goal's report said `ruff check .` was red on two **untracked** scratch
+files owned by the front band (`_front_seed_extra.py`, `_front_seed_once.py`).
+**Checked here `[M]`: they no longer exist** (a transient `_front_seed_engines.py`
+appeared and vanished mid-session; none is present now). `ruff check .` is **green**
+on the current tree. Nothing to report, nothing to fix.
+
+### The one red: a known false red, confirmed by retry
+
+`ci.py all` ran the whole suite a second time inside its `coverage` step, and the
+single failure was
+`tests/unit/test_csp_export_match.py::test_the_real_export_is_covered_so_the_check_stays_silent`:
+
+```
+[silos] ERROR: the web UI will not work — 1 of 15 inline script hash(es) in the
+export are NOT allowed by the policy …
+```
+
+That is the §6 false red: it compares the **staged** export
+(`mesh_silos/frontend/out`) against the committed `mesh_silos/backend/csp_hashes.json`,
+and the front band restages those two on their own schedule — one was rewritten
+while the other was not. Re-run in isolation, immediately after:
+
+```
+$ pytest tests/unit/test_csp_export_match.py -q
+12 passed in 0.74s
+```
+
+So the red was a race with the front band, not a defect. Per §6 it was retried
+**once** and passed; the JSON was **not** regenerated (it is the front's). Note
+also that `_verify_csp.py` and `build_ui.py --check` (both read-only) were green
+in the same window, because they compare `frontend/out` (the source) rather than
+the staged copy.
+
+### `budget`: the wall-clock step, re-measured in isolation
+
+`ci.py all`'s `budget` step measured **207.9 ms / 1k rows** against a **400**
+ceiling — PASS. (The previous goal recorded 539 ms under load vs 194.6/195.8 ms
+isolated; this run sat in between and passed.) No action.
 
 ---
 
