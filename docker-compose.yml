@@ -55,7 +55,7 @@ services:
       MESH_OUT_DIR: /app/out
       # Empty means "generate a random 32-byte secret for this process".
       # Safe, but every restart invalidates live tokens - set a real one
-      # for anything that has to survive a bounce. See backend/auth.py.
+      # for anything that has to survive a bounce. See mesh_silos/backend/auth.py.
       MESH_API_SECRET: "${MESH_API_SECRET:-}"
     volumes:
       - ./out:/app/out

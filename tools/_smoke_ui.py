@@ -7,7 +7,7 @@ Three user-visible defects shipped in 0.8.58 and the whole Python suite passed
 through all of them, because every one of them lives in the gap between the
 server and the interface:
 
-1. **`backend/csp_hashes.json` described an older export.** `script-src`
+1. **`mesh_silos/backend/csp_hashes.json` described an older export.** `script-src`
    blocked Next.js's inline hydration bootstrap, React never hydrated, and
    every route sat on "Checking your session…" forever. `/healthz` answered
    200. `/` answered 200. The only signal was a CSP violation in a browser

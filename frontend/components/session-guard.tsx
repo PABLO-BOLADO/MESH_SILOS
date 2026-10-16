@@ -10,7 +10,7 @@
  * worked under `next dev`. A real gate therefore has to live in the client.
  * The honest consequence, stated plainly: this protects the *UI*, not the
  * data. The enforcement point is and remains `get_principal` in
- * `backend/app.py`, which rejects every request without a valid token. All this
+ * `mesh_silos/backend/app.py`, which rejects every request without a valid token. All this
  * guard does is stop MESH_SILOS from showing a signed-out operator a dashboard full
  * of fixtures, and stop it rendering one frame before it navigates away.
  *

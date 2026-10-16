@@ -8,7 +8,7 @@ works" without actually building the PyInstaller binary.
 
 from __future__ import annotations
 
-# CRITICAL: env vars must be set BEFORE importing backend.app so the
+# CRITICAL: env vars must be set BEFORE importing mesh_silos.backend.app so the
 # module-level singleton picks them up.
 import os
 import tempfile
@@ -19,7 +19,7 @@ os.environ.setdefault("MESH_API_SECRET", "dev-secret")
 os.environ["MESH_AUTH_DB"] = _AUTH_DB
 # Bootstrap an admin so we can log in via /auth/token. The bootstrap
 # function reads these env vars at module import; setting them here
-# means the reloaded backend.app will create the user with our exact
+# means the reloaded mesh_silos.backend.app will create the user with our exact
 # credentials (instead of a random password).
 os.environ["MESH_BOOTSTRAP_USER"] = "admin"
 os.environ["MESH_BOOTSTRAP_PASSWORD"] = "admin-passphrase-1"
@@ -36,11 +36,11 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 
-# Force a fresh backend.app singleton pointed at our temp DB.
-# Other test modules may have imported backend.app earlier with
+# Force a fresh mesh_silos.backend.app singleton pointed at our temp DB.
+# Other test modules may have imported mesh_silos.backend.app earlier with
 # the default settings; reloading here ensures we own the auth DB.
 import importlib
-import backend.app as _backend_app_mod  # noqa: E402
+import mesh_silos.backend.app as _backend_app_mod  # noqa: E402
 importlib.reload(_backend_app_mod)
 
 
@@ -79,7 +79,7 @@ class TestLauncherEndToEnd(unittest.TestCase):
     def setUpClass(cls) -> None:
         import uvicorn  # type: ignore
 
-        from backend.app import app
+        from mesh_silos.backend.app import app
         from mesh_silos.launcher import _mount_static
 
         cls.port = _free_port()

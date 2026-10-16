@@ -18,7 +18,7 @@ matches an inline script by the exact bytes of its body.
 This module is the single implementation. It is used by
 
 * `tools/csp_hashes.py` — the build-time CLI that writes
-  `backend/csp_hashes.json` (called by `scripts/build_ui.py`);
+  `mesh_silos/backend/csp_hashes.json` (called by `scripts/build_ui.py`);
 * `mesh_silos/launcher.py` — the startup check that refuses to serve a UI whose
   inline scripts the policy does not cover. See
   `mesh_silos/launcher.py::_csp_coverage_warning`.
@@ -46,7 +46,7 @@ _INLINE_SCRIPT_RE = re.compile(
 )
 
 #: A well-formed `sha256-` source expression. Anything that does not match is
-#: never echoed into a security header — see `backend/app.py` note.
+#: never echoed into a security header — see `mesh_silos/backend/app.py` note.
 SHA256_EXPRESSION_RE = re.compile(r"'sha256-[A-Za-z0-9+/]{43}={0,2}'")
 
 
@@ -74,7 +74,7 @@ def scan_export(export_dir: Path | str) -> dict:
     """Hash every inline script in an export.
 
     Returns ``{"html_files_scanned": int, "inline_scripts_found": int,
-    "unique_hashes": list[str]}`` — the same shape `backend/csp_hashes.json`
+    "unique_hashes": list[str]}`` — the same shape `mesh_silos/backend/csp_hashes.json`
     has, so the two are directly comparable.
 
     Non-UTF-8 bytes are replaced rather than raising: a build that produces one

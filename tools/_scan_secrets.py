@@ -29,7 +29,7 @@ Two classes, deliberately kept apart:
    from firing on `password = os.environ[...]`.
 
 A third, weaker class — bare high-entropy strings — is **not** implemented on
-purpose. It cannot be made to pass on this repository: `backend/csp_hashes.json`
+purpose. It cannot be made to pass on this repository: `mesh_silos/backend/csp_hashes.json`
 is 14 base64 CSP hashes, `frontend/package-lock.json` is thousands of integrity
 hashes, and the fixtures are full of synthetic IBANs. A detector that has to
 allowlist half the tree to pass is a detector everyone learns to ignore. The
@@ -64,7 +64,7 @@ REPO = Path(__file__).resolve().parent.parent
 #: looks at.
 _ALLOWLISTED_PATHS = frozenset(
     {
-        "backend/csp_hashes.json",  # CSP sha256 source expressions
+        "mesh_silos/backend/csp_hashes.json",  # CSP sha256 source expressions
         "frontend/package-lock.json",  # npm integrity hashes
     }
 )

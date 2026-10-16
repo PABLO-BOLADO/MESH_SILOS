@@ -357,7 +357,7 @@ float rounding in `mesh_silos/core.py` remains as a second line of defence.
 >   GnuPG 2.4.9 ships inside Git for Windows.
 > * **Frontend rebuilt from source (v0.8.53).** `npm ci` + `npm run build`
 >   (Next.js 16.3.5 static export) run outside OneDrive, 112 files staged,
->   `backend/csp_hashes.json` regenerated, CSP green on 10 routes. The same
+>   `mesh_silos/backend/csp_hashes.json` regenerated, CSP green on 10 routes. The same
 >   run exposed a host fact worth recording: this machine's `%TEMP%` is
 >   cleaned aggressively, which deleted the gate's venv mid-run. The gate
 >   now honours `MESH_VERIFY_WORKDIR` to pin its scratch dir.
@@ -427,7 +427,7 @@ float rounding in `mesh_silos/core.py` remains as a second line of defence.
     export restored and file count re-checked afterwards.
 
   Still unmeasured: that the image builds at all, that `uvicorn
-  backend.app:app` starts in it (it should — `backend/` ships in the
+  mesh_silos.backend.app:app` starts in it (it should — `backend/` ships in the
   wheel as a top-level package, verified, 8 entries), and that the
   air-gap claim holds inside a container rather than on this host.
 * **One intermittent failure, cause not established.** During the four

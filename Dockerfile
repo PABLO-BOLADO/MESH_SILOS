@@ -30,7 +30,7 @@
 # Two things worth knowing before you build this:
 #
 #   * ``MESH_API_SECRET=""`` below is NOT a hardcoded secret. An empty
-#     value makes ``backend/auth.py`` generate a random 32-byte secret
+#     value makes ``mesh_silos/backend/auth.py`` generate a random 32-byte secret
 #     for the lifetime of the process. That is safe but it means every
 #     restart invalidates live tokens; set a real one for anything that
 #     has to survive a bounce.
@@ -66,7 +66,7 @@ COPY mesh_silos/ ./mesh_silos/
 # `pip install .` compiles from source -- so the directory has to be here
 # or the build dies with "package directory 'backend' does not exist".
 # The runtime stage does not need to copy it: `backend` is installed into
-# site-packages, which is where `uvicorn backend.app:app` imports it from.
+# site-packages, which is where `uvicorn mesh_silos.backend.app:app` imports it from.
 # This COPY was missing until the build was actually run, which is the
 # only reason it was ever found: nothing about the Dockerfile can be
 # verified by reading it.
@@ -173,7 +173,7 @@ EXPOSE 8000
 #
 # ``mesh_silos.serve:app`` mounts the staged Next.js export the same way the
 # desktop launcher does, then exposes the FastAPI app. Pointing CMD at
-# ``backend.app:app`` instead served the API alone: the wheel shipped 112 UI
+# ``mesh_silos.backend.app:app`` instead served the API alone: the wheel shipped 112 UI
 # files, the build checked them, and ``/`` returned 404, because the UI is
 # mounted by the launcher and by nothing else. This is the one failure mode
 # the whole staging step exists to prevent, so the container must not have it.

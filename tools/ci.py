@@ -237,7 +237,7 @@ def step_frontend() -> int:
 
     # v0.8.60: finish by re-staging, because `npm run build` has just written a
     # new build-id into frontend/out and the CSP allow-list still describes the
-    # previous one. `mesh_silos/frontend/out` and `backend/csp_hashes.json` are
+    # previous one. `mesh_silos/frontend/out` and `mesh_silos/backend/csp_hashes.json` are
     # the pair the *shipped* product uses, and `_resolve_static_dir()` prefers
     # `frontend/out` in a source checkout -- so without this the dev flow
     # (build, then `python -m mesh_silos`) serves an export its own policy does

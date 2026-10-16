@@ -25,7 +25,7 @@ import { login } from "@/lib/api";
 import { AuthError, safeNextPath, writeToken } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 
-/** `AuthRequest` in `backend/app.py` enforces `username.min_length = 3`. */
+/** `AuthRequest` in `mesh_silos/backend/app.py` enforces `username.min_length = 3`. */
 const MIN_USERNAME = 3;
 
 /** Why the operator landed here, keyed by the `reason` the guard or the sign-out

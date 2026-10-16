@@ -151,13 +151,13 @@ VERIFIED_CONTROLS: dict[str, str] = {
     ),
     "backend_rbac": (
         "`VALID_ROLES = (steward, engineer, reviewer, auditor)` "
-        "(`backend/auth.py:94`) and the single-source role × endpoint matrix at "
-        "`backend/auth.py:656`, enforced by `require_role()` and regression-"
+        "(`mesh_silos/backend/auth.py:94`) and the single-source role × endpoint matrix at "
+        "`mesh_silos/backend/auth.py:656`, enforced by `require_role()` and regression-"
         "tested cell by cell. Applies to the **HTTP backend only** — the CLI "
         "has no authentication of any kind."
     ),
     "in_process_metrics": (
-        "`backend/observability.py:104` keeps in-process counters "
+        "`mesh_silos/backend/observability.py:104` keeps in-process counters "
         "(`http_requests_total`, `reasoner_calls_total`, `connector_open_total`) "
         "served at `GET /metrics`. In-memory only: nothing is persisted across "
         "restarts and no failed-job counter exists."
@@ -166,7 +166,7 @@ VERIFIED_CONTROLS: dict[str, str] = {
     "knowledge_framework": (
         "`FrameworkWorker` (`mesh_silos/matching/workers/framework_worker.py:42`) "
         "reads the analyst's draft written by `POST /api/intake/save` "
-        "(`backend/app.py:2829`), resolves the `entidades_criticas` / "
+        "(`mesh_silos/backend/app.py:2829`), resolves the `entidades_criticas` / "
         "`identificadores_esperados` map "
         "(`mesh_silos/matching/workers/framework_worker.py:122`) and emits "
         "`FRAMEWORK_GUIDED` strong evidence "
@@ -205,7 +205,7 @@ NOT_IMPLEMENTED: dict[str, str] = {
     "rbac_on_cli": (
         "**RGPD Art. 32(1)(b) — required, not implemented for the CLI.** "
         "Role-based access control exists in the HTTP backend "
-        "(`backend/auth.py:94`, `:569`), but `mesh_silos weave`, "
+        "(`mesh_silos/backend/auth.py:94`, `:569`), but `mesh_silos weave`, "
         "`mesh_silos verify` and `mesh_silos export` authenticate nobody and authorise "
         "nothing: anyone with filesystem access to a silo can run them."
     ),
@@ -990,7 +990,7 @@ def write_eu_ai_act_annex_iv(
                 "monitoring": [
                     "In-process Prometheus counters for HTTP requests, reasoner "
                     "calls and connector opens, served at GET /metrics "
-                    "(backend/observability.py:104). In-memory only; nothing is "
+                    "(mesh_silos/backend/observability.py:104). In-memory only; nothing is "
                     "persisted across restarts.",
                     "NOT IMPLEMENTED: a failed-job counter. Connector and "
                     "reasoner outcomes are labelled but no job-level failure "
@@ -1128,7 +1128,7 @@ def write_ens_readiness(
         "**Erasure on request**: not implemented — there is no `mesh_silos wipe` "
         "subcommand.",
         "**Access control on the CLI**: none. RBAC exists in the HTTP backend "
-        "(`backend/auth.py:94`), not in `mesh_silos weave` / `verify` / `export`.",
+        "(`mesh_silos/backend/auth.py:94`), not in `mesh_silos weave` / `verify` / `export`.",
     ]
     body = f"""# ENS-media readiness — Spain
 

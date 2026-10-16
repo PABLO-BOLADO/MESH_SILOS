@@ -17,7 +17,7 @@ import unittest
 
 from starlette.middleware.gzip import GZipMiddleware
 
-import backend.app as app_mod
+import mesh_silos.backend.app as app_mod
 
 
 class TestResponseCompression(unittest.TestCase):

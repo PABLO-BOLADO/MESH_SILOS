@@ -81,13 +81,13 @@ class TestConnectorRegistration:
 class TestDeepHealthcheck:
     def test_healthcheck_deep_does_not_raise(self):
         """The endpoint used to raise on every single call."""
-        from backend.observability import healthcheck_deep
+        from mesh_silos.backend.observability import healthcheck_deep
         report = healthcheck_deep()
         assert isinstance(report, dict)
 
     def test_healthcheck_deep_reports_useful_sections(self):
         from mesh_silos import __version__
-        from backend.observability import healthcheck_deep
+        from mesh_silos.backend.observability import healthcheck_deep
         report = healthcheck_deep()
         assert report["version"] == __version__
         assert "checks" in report, report.keys()
@@ -97,7 +97,7 @@ class TestDeepHealthcheck:
 
     def test_healthcheck_deep_explains_llm_absence(self):
         """An operator must learn *why* the LLM is missing and what to do."""
-        from backend.observability import healthcheck_deep
+        from mesh_silos.backend.observability import healthcheck_deep
         llm = healthcheck_deep()["checks"]["llm"]
         assert llm["ok"] is True, "LLM is optional; its absence is not unhealthy"
         if not llm["available"]:
@@ -106,7 +106,7 @@ class TestDeepHealthcheck:
 
     def test_healthcheck_deep_flags_unpinned_secret(self):
         """An unset API secret invalidates all tokens on restart."""
-        from backend.observability import healthcheck_deep
+        from mesh_silos.backend.observability import healthcheck_deep
         auth = healthcheck_deep()["checks"]["auth"]
         assert "secret_pinned" in auth
         if not auth["secret_pinned"]:
@@ -120,7 +120,7 @@ class TestDeepHealthcheck:
 
 class TestUriPathValidation:
     def _validate(self, uri: str, root: Path | None = None):
-        from backend.app import _validate_uri
+        from mesh_silos.backend.app import _validate_uri
         return _validate_uri(uri, root=root)
 
     def test_dotdot_traversal_is_blocked(self, tmp_path: Path):
@@ -184,7 +184,7 @@ class TestUriPathValidation:
         old = os.environ.get("MESH_DATA_ROOTS")
         os.environ["MESH_DATA_ROOTS"] = os.pathsep.join([str(a), str(b)])
         try:
-            import backend.app as app_mod
+            import mesh_silos.backend.app as app_mod
             importlib.reload(app_mod)
             _s1, r1 = app_mod._validate_uri(f"csv:{a / 'one.csv'}")
             _s2, r2 = app_mod._validate_uri(f"csv:{b / 'two.csv'}")
@@ -195,7 +195,7 @@ class TestUriPathValidation:
                 os.environ.pop("MESH_DATA_ROOTS", None)
             else:
                 os.environ["MESH_DATA_ROOTS"] = old
-            import backend.app as app_mod
+            import mesh_silos.backend.app as app_mod
             importlib.reload(app_mod)
 
 
@@ -206,7 +206,7 @@ class TestUriPathValidation:
 
 class TestBootstrapCredentialHandling:
     def test_password_is_never_printed(self, tmp_path: Path, capsys):
-        from backend.auth import UserStore, bootstrap_admin
+        from mesh_silos.backend.auth import UserStore, bootstrap_admin
 
         store = UserStore(path=tmp_path / "auth.sqlite")
         old_user = os.environ.pop("MESH_BOOTSTRAP_USER", None)
@@ -239,7 +239,7 @@ class TestBootstrapCredentialHandling:
                 os.environ.pop("MESH_BOOTSTRAP_PASSWORD_FILE", None)
 
     def test_explicit_bootstrap_env_is_used(self, tmp_path: Path):
-        from backend.auth import UserStore, bootstrap_admin
+        from mesh_silos.backend.auth import UserStore, bootstrap_admin
 
         store = UserStore(path=tmp_path / "auth2.sqlite")
         old = {k: os.environ.get(k) for k in
@@ -266,8 +266,8 @@ class TestBootstrapCredentialHandling:
         had run because they had configured it. Only the already-exists case may
         stay a quiet no-op (idempotency); every other failure has to surface.
         """
-        from backend.auth import UserStore, bootstrap_admin
-        from backend.errors import MeshSilosError
+        from mesh_silos.backend.auth import UserStore, bootstrap_admin
+        from mesh_silos.backend.errors import MeshSilosError
 
         store = UserStore(path=tmp_path / "auth3.sqlite")
         old = {k: os.environ.get(k) for k in

@@ -100,7 +100,7 @@ non-trivial fraction of those UNCERTAIN pairs.
 
 ## Observability (Mejora 6)
 
-* `backend/observability.py` ships a Prometheus-shaped metric
+* `mesh_silos/backend/observability.py` ships a Prometheus-shaped metric
   registry with HTTP request counters, latency histograms,
   reasoner outcome counters, and connector open outcomes.
 * `RequestTrackerMiddleware` increments every counter on every
@@ -125,7 +125,7 @@ non-trivial fraction of those UNCERTAIN pairs.
   FastAPI-specific ignores (`B008`/`B904`/`B905`/`B007`) and tool
   leniency (`PLW1510`/`S603`/`S607`). 88 issues auto-fixed.
 * Ruff found two **real bugs** while trimming noise:
-  * `backend/app.py` was missing `import json` after an
+  * `mesh_silos/backend/app.py` was missing `import json` after an
     auto-formatting change. Now fixed.
   * `temporal_worker.py` had an unused `pq` variable that was a
     remnant of an abandoned rewrite.
@@ -144,8 +144,8 @@ tools/audit.py → 4/4 OK
 ## Files
 
 ```
-backend/observability.py               # NEW: metrics + tracker + deep healthcheck
-backend/app.py                        # CSRF, size-limit, YAML validator, OpenAPI tags
+mesh_silos/backend/observability.py               # NEW: metrics + tracker + deep healthcheck
+mesh_silos/backend/app.py                        # CSRF, size-limit, YAML validator, OpenAPI tags
 mesh_silos/connectors/resilience.py        # NEW: with_timeout, with_retry, validate_columns
 mesh_silos/connectors/sqlite_connector.py  # retry + schema validation
 mesh_silos/slm/reasoner.py                 # LRU cache, i18n parser, inference lock

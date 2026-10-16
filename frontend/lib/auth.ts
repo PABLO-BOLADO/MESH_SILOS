@@ -89,7 +89,7 @@ function notify(token: string | null): void {
 /**
  * Routes reachable without a token. Deliberately one: every other page in the
  * app reads the backend, and the backend answers 401 to every caller without a
- * valid token (`get_principal` in `backend/app.py` has no anonymous branch).
+ * valid token (`get_principal` in `mesh_silos/backend/app.py` has no anonymous branch).
  */
 const PUBLIC_ROUTES = ["/login"];
 

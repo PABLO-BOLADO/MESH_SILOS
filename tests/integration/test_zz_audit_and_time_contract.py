@@ -23,7 +23,7 @@ Not style. There is a real, documented ordering hazard in this directory, and
 this file has to be on the right side of it.
 
 `tests/integration/test_api_decision_custody.py` explains it: whoever imports
-`backend.app` **first** decides the environment that instance binds to, because
+`mesh_silos.backend.app` **first** decides the environment that instance binds to, because
 the user store, the data roots and the out-dir are resolved at import time from
 `os.environ`. Several siblings use `os.environ.setdefault(...)` and then import
 at module level without ever reloading, so they silently depend on being early.
@@ -56,7 +56,7 @@ if str(REPO) not in sys.path:
 
 # In-process TestClient, so no socket is opened. Same setting and same
 # reasoning as test_backend.py and test_api_decision_custody.py: it must be set
-# at import time because `backend/app.py` installs the air-gap guard when the
+# at import time because `mesh_silos/backend/app.py` installs the air-gap guard when the
 # hatch is unset, and that guard patches `socket.create_connection` for the
 # life of the process.
 os.environ["MESH_ALLOW_NETWORK"] = "1"
@@ -116,7 +116,7 @@ def sandbox(tmp_path_factory) -> dict:
     root = tmp_path_factory.mktemp("silos-contract")
 
     # The environment is saved and restored, and the app is reloaded on both
-    # sides of that, so this module leaves `backend.app` exactly as it found it.
+    # sides of that, so this module leaves `mesh_silos.backend.app` exactly as it found it.
     saved = {k: os.environ.get(k) for k in _MANAGED_ENV}
     data = root / "data"
     data.mkdir(parents=True, exist_ok=True)
@@ -136,7 +136,7 @@ def sandbox(tmp_path_factory) -> dict:
     os.environ["MESH_BOOTSTRAP_USER"] = ADMIN[0]
     os.environ["MESH_BOOTSTRAP_PASSWORD"] = ADMIN[1]
 
-    import backend.app as app_mod
+    import mesh_silos.backend.app as app_mod
 
     # Reloaded with the environment above in place, so this module owns the
     # instance it tests no matter who imported the app first.

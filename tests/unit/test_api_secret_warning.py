@@ -1,6 +1,6 @@
 """The API secret must announce itself when it is not pinned.
 
-``backend.auth._secret()`` reads ``$MESH_API_SECRET`` and, when it is
+``mesh_silos.backend.auth._secret()`` reads ``$MESH_API_SECRET`` and, when it is
 unset, mints a random secret for the lifetime of the process. That is
 fine for a quick local run and wrong for anything that outlives it: every
 token dies on the next restart, and a second worker process rejects the
@@ -30,9 +30,9 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 
 #: Resolve the secret without issuing a token: enough to reach the branch.
-_RESOLVE = "import backend.auth as a\nprint(a._secret().hex()[:8])\n"
+_RESOLVE = "import mesh_silos.backend.auth as a\nprint(a._secret().hex()[:8])\n"
 #: Resolve it several times, to prove the warning is not per call.
-_RESOLVE_THRICE = "import backend.auth as a\nfor _ in range(3):\n    a._secret()\n"
+_RESOLVE_THRICE = "import mesh_silos.backend.auth as a\nfor _ in range(3):\n    a._secret()\n"
 
 _MARKER = "MESH_API_SECRET is unset"
 

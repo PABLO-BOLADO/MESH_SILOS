@@ -29,31 +29,31 @@ os.environ["MESH_BOOTSTRAP_PASSWORD"] = ""
 os.environ["MESH_AUTH_RATELIMIT_DISABLE"] = "1"  # tests hammer /auth/token
 os.environ["MESH_DATA_ROOT"] = str(Path(tempfile.gettempdir()).resolve())  # allow temp DBs
 
-# Force re-import of backend.app so it picks up the patched env var.
+# Force re-import of mesh_silos.backend.app so it picks up the patched env var.
 import importlib
 import mesh_silos.connectors  # noqa: F401 - side-effect: registers CSV/JSON/Parquet/SQLite
 import mesh_silos.connectors.csv_connector  # noqa: F401
 import mesh_silos.connectors.json_connector  # noqa: F401
 import mesh_silos.connectors.parquet_connector  # noqa: F401
 import mesh_silos.connectors.sqlite_connector  # noqa: F401
-import backend.app as _app_module  # noqa: E402
+import mesh_silos.backend.app as _app_module  # noqa: E402
 importlib.reload(_app_module)
-from backend.app import app as fastapi_app  # noqa: E402
+from mesh_silos.backend.app import app as fastapi_app  # noqa: E402
 
 
 def _user_store():
-    """Return the current ``_user_store`` on the live backend.app module.
+    """Return the current ``_user_store`` on the live mesh_silos.backend.app module.
 
     Other test modules may have called ``importlib.reload`` on
-    ``backend.app`` after we last imported it; the binding cached
+    ``mesh_silos.backend.app`` after we last imported it; the binding cached
     in this module's namespace would then point at a stale store.
     Always reach through the live module to avoid that.
     """
-    import backend.app as live
+    import mesh_silos.backend.app as live
     return live._user_store
 
-from backend.auth import issue_token, verify_token
-from backend.errors import E004_UNAUTHORIZED, E005_FORBIDDEN
+from mesh_silos.backend.auth import issue_token, verify_token
+from mesh_silos.backend.errors import E004_UNAUTHORIZED, E005_FORBIDDEN
 
 
 class TestBackend(unittest.TestCase):
@@ -65,7 +65,7 @@ class TestBackend(unittest.TestCase):
         cls.fx_dir = Path(tempfile.mkdtemp(prefix="mesh_silos_backend_"))
         build(cls.fx_dir)
         # Seed two users. Reach through the live module so other
-        # test modules that reload backend.app don't desync us.
+        # test modules that reload mesh_silos.backend.app don't desync us.
         store = _user_store()
         store.create_user("alice", "alice-passphrase-1", "engineer")
         store.create_user("bob", "bob-passphrase-1", "reviewer")

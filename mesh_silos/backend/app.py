@@ -39,7 +39,7 @@ Security hardening (0.1.1 → 0.5.0):
   every request, so disabling an account kills its live tokens
   immediately instead of at ``exp``. ``POST /auth/logout`` revokes
   the calling token's ``jti``.
-* Authorization is driven by ``backend.auth.ROLE_MATRIX`` — one
+* Authorization is driven by ``mesh_silos.backend.auth.ROLE_MATRIX`` — one
   declarative roles x endpoints table, enforced by
   ``require_role(principal, "<key>")`` and regression-tested cell by
   cell in ``tests/integration/test_role_matrix.py``. Notably
@@ -132,7 +132,7 @@ _state = StateManager()
 _queue = JobQueue(_state, out_dir=Path(os.environ.get("MESH_OUT_DIR", "./out/api")))
 _user_store = UserStore()
 # Registered as the process-wide store so ``verify_token`` cannot be
-# called without an account check (see backend/auth.py).
+# called without an account check (see mesh_silos/backend/auth.py).
 set_active_store(_user_store)
 bootstrap_admin(_user_store)
 
@@ -162,7 +162,7 @@ bootstrap_admin(_user_store)
 # ---------------------------------------------------------------------------
 
 #: HTTP 503 for "the durable record could not be written". It sits here
-#: rather than in ``backend/errors.py`` because that catalogue is outside
+#: rather than in ``mesh_silos/backend/errors.py`` because that catalogue is outside
 #: this change and has no member for storage unavailability; fold it in
 #: the next time the catalogue is edited.
 E503_AUDIT_UNWRITABLE = "MESH_E503"
@@ -793,7 +793,7 @@ class WriteRateLimitMiddleware:
         # is only the *next* hop (CORS here), which has no ``routes``, so
         # the route table is read from ``scope["app"]`` — Starlette sets
         # that before running the middleware stack. Cached per source so a
-        # reload of ``backend.app`` cannot leave a stale table behind.
+        # reload of ``mesh_silos.backend.app`` cannot leave a stale table behind.
         if self._route_table is None or root is not self._table_source:
             table: list[tuple[Any, str]] = []
             for route in getattr(root, "routes", None) or ():
@@ -1988,7 +1988,7 @@ def disable_user(username: str, principal: Principal = Depends(get_principal)) -
     ``UserStore.disable_user`` used to be dead code — nothing reachable
     over HTTP could flip ``users.disabled``, so the only way to revoke a
     leaver's access was to let their token expire. This endpoint makes
-    it reachable, and :func:`backend.auth.verify_token` re-checks the
+    it reachable, and :func:`mesh_silos.backend.auth.verify_token` re-checks the
     store per request, so tokens issued before this call stop working on
     the very next request (they are not merely blocked at login).
 
@@ -2551,7 +2551,7 @@ def submit_review(req: ReviewRequest, principal: Principal = Depends(get_princip
     custody is the defect this replaced.
 
     Role-gate: steward + reviewer only (``engineer`` excluded — see
-    ``backend.auth.ROLE_MATRIX["POST /review"]``). An engineer builds
+    ``mesh_silos.backend.auth.ROLE_MATRIX["POST /review"]``). An engineer builds
     the candidate pairs, so letting engineers accept or reject them
     would defeat the separation of duties this audit trail exists to
     evidence.
@@ -3169,7 +3169,7 @@ def _compliance_payload(project) -> dict[str, Any]:
 #
 # Registered from a function, at the bottom of the module, on purpose:
 # ``docs/`` and ``mesh_silos/compliance/generators.py`` cite this file as
-# ``backend/app.py:<line>``, so new code goes where it cannot move an
+# ``mesh_silos/backend/app.py:<line>``, so new code goes where it cannot move an
 # anchor another document already depends on.
 # ---------------------------------------------------------------------------
 

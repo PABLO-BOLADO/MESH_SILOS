@@ -220,7 +220,7 @@ class TestTheDomainNounSurvived(unittest.TestCase):
     """"Silo" is what the tool reads. Removing it would be a worse bug."""
 
     def test_the_silo_api_and_screen_still_exist(self):
-        app = _read(REPO / "backend" / "app.py") or ""
+        app = _read(REPO / "mesh_silos" / "backend" / "app.py") or ""
         self.assertIn('@app.get("/api/silos")', app)
         self.assertIn("/silos", app)
         self.assertTrue((REPO / "frontend" / "app" / "silos" / "page.tsx").is_file())

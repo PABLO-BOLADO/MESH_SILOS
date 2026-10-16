@@ -1,7 +1,7 @@
 """The CSP/export match — the failure that made every page render blank.
 
 Measured, while auditing v0.8.58: 12 of the 14 hashes in
-`backend/csp_hashes.json` matched nothing in the export being served. Next.js
+`mesh_silos/backend/csp_hashes.json` matched nothing in the export being served. Next.js
 writes a fresh build-id into every build, so the inline hydration bootstrap
 changes bytes on every `npm run build`, and only `scripts/build_ui.py` rewrites
 the hash file. Serving the stale pair makes `script-src` block that bootstrap:
@@ -29,7 +29,7 @@ from mesh_silos.security.csp import hashes_for_html, scan_export, uncovered_hash
 
 REPO = Path(__file__).resolve().parents[2]
 EXPORT = REPO / "mesh_silos" / "frontend" / "out"
-HASH_FILE = REPO / "backend" / "csp_hashes.json"
+HASH_FILE = REPO / "mesh_silos" / "backend" / "csp_hashes.json"
 
 
 # ---------------------------------------------------------------------------
@@ -109,7 +109,7 @@ def test_drift_is_reported_and_names_the_fix(tmp_path, monkeypatch):
     )
 
     # Point the backend's loaded hashes at something that cannot match.
-    import backend.app as app_module
+    import mesh_silos.backend.app as app_module
 
     monkeypatch.setattr(app_module, "_CSP_SCRIPT_HASHES", ["'sha256-" + "B" * 43 + "='"])
 
@@ -124,7 +124,7 @@ def test_drift_is_reported_and_names_the_fix(tmp_path, monkeypatch):
 def test_an_empty_policy_is_not_reported_as_drift(tmp_path, monkeypatch):
     """An absent `csp_hashes.json` degrades to the stricter policy on purpose.
 
-    `backend/app.py::_load_csp_script_hashes` returns `[]` when the file is
+    `mesh_silos/backend/app.py::_load_csp_script_hashes` returns `[]` when the file is
     missing, and the documented behaviour is to stand on `script-src 'self'`
     rather than silently add `unsafe-inline`. That is a different failure with
     a different fix, so this check must not claim drift.
@@ -133,7 +133,7 @@ def test_an_empty_policy_is_not_reported_as_drift(tmp_path, monkeypatch):
     export.mkdir()
     (export / "index.html").write_text("<script>x()</script>", encoding="utf-8")
 
-    import backend.app as app_module
+    import mesh_silos.backend.app as app_module
 
     monkeypatch.setattr(app_module, "_CSP_SCRIPT_HASHES", [])
     assert _csp_coverage_warning(export) is None

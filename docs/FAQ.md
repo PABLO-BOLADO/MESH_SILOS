@@ -209,7 +209,7 @@ MESH_SILOS separates *proposing* from *accepting*, and records who did which.
 - `golden_records.csv` is the reviewable subset — pairs a human has decided on.
 - `POST /api/review` persists a decision and writes it to the audit log **with
   the reviewer's identity**, not just that something happened
-  (`backend/app.py:2156-2195`).
+  (`mesh_silos/backend/app.py:2156-2195`).
 - **Engineers are excluded from that endpoint on purpose.** They build the
   candidate pairs, so letting them accept or reject them would defeat the
   separation of duties the audit trail exists to evidence. `steward` and
@@ -238,7 +238,7 @@ Yes — that is the primary use case.
 The socket guard is installed at import time, before any other `mesh_silos` import,
 and blocks `socket.create_connection`, `socket.getaddrinfo`, `socket.connect`, `socket.connect_ex`,
 `socket.sendto` and `socket.sendmsg` (`mesh_silos/security/air_gap.py`, installed at
-`backend/app.py:99-102`).
+`mesh_silos/backend/app.py:99-102`).
 
 Three caveats, stated plainly:
 

@@ -108,10 +108,10 @@ python tools/_verify_audit_chain.py   # weave.json audit hash chain is intact
 python tools/_verify_wheel_install.py # the built wheel imports and runs outside the checkout
 ```
 
-`_verify_csp.py` compares `backend/csp_hashes.json` against a **built**
+`_verify_csp.py` compares `mesh_silos/backend/csp_hashes.json` against a **built**
 `frontend/out/`. If you have not run `make frontend` (or the build is older
 than the checked-in hashes) it exits 1 and tells you to regenerate with
-`python tools/csp_hashes.py --out-dir frontend/out --write backend/csp_hashes.json`.
+`python tools/csp_hashes.py --out-dir frontend/out --write mesh_silos/backend/csp_hashes.json`.
 That is the gate working, not a defect. `_verify_wheel_install.py` drives the
 whole lifecycle — build (wheel **and** sdist) → isolated install → acceptance
 → `uninstall` → `pip uninstall` — and compares the wheel's UI payload to the
@@ -160,7 +160,7 @@ Each one exists because of a specific reason. Do not "clean them up" casually.
 | `mesh_silos/cli.py` | `E402` | The air-gap socket guard is installed **before** anything that could open a socket. The late imports are the security mechanism working. Moving them up silently defeats the guard. |
 | `mesh_silos/launcher.py` | `E402` | Resolves the FastAPI app lazily so a module reload cannot desynchronise the mounted routes. |
 | `mesh_silos/connectors/sqlalchemy_connector.py` | `E402` | Optional dependency imported inside `try/except`, so a missing driver degrades to "this scheme is unavailable" instead of breaking the whole connector package. |
-| `backend/auth.py` | `E501` | The role matrix is a Markdown table in the docstring, and a test asserts it matches `render_role_matrix_doc()` byte for byte. Reflowing it breaks the test *and* the table. |
+| `mesh_silos/backend/auth.py` | `E501` | The role matrix is a Markdown table in the docstring, and a test asserts it matches `render_role_matrix_doc()` byte for byte. Reflowing it breaks the test *and* the table. |
 | `mesh_silos/compliance/generators.py` | `E501` | Markdown control tables written into the compliance report. Wrapping a cell misaligns the rendered table. |
 | `mesh_silos/profilers/cache.py` | `E501` | One long SQL statement; splitting it obscures the query. |
 | `mesh_silos/viz/map_html.py` | `E501` | Generated HTML/JS where line breaks change behaviour. |
@@ -295,21 +295,50 @@ hash; do not add an escape hatch.
 ### 7.2 No circular golden set
 
 A golden set that is *derived from the thing it is supposed to score* is a
-ruler that measures itself. `tools/golden_set.py:76-102` documents the failure
-mode: if truth comes from the pipeline's own `VALUE_OVERLAP` / `FK_STRUCTURAL`
-evidence, then the score is `F1 = 1.0` by construction, every time, forever —
-and it will keep reporting 1.0 after the worker that produced the evidence has
-been broken. Truth has to come from the fixture manifest, from a human, or from
-somewhere the pipeline does not read.
+ruler that measures itself.
 
-**Current state, honestly: the shipped bench still does this.** `main()` calls
-`build_golden_set` (`tools/golden_set.py:250`), which reads pipeline evidence
-(`tools/golden_set.py:178-183`), and `golden_bench.py:106` calls
-`derive_truth_from_evidence`, whose docstring claims a manifest-derived truth
-its body does not implement (`tools/golden_set.py:106-147`). Treat the shipped
-F1 number as **not yet a valid accuracy claim**. If you fix this, it is the
-single most valuable contribution to this project — and the fix is not optional
-for anyone who wants to quote the number.
+**This section used to state the consequence wrongly, and the correction
+matters.** It said the score is "`F1 = 1.0` by construction, every time,
+forever — and it will keep reporting 1.0 after the worker that produced the
+evidence has been broken". Measured 2026-10-08 by suppressing
+`ValueOverlapWorker`: `public_data` went 148 labelled pairs → 147 with F1 →
+`None`, and the bank fixture 46 → 23 with F1 → `None`. The reference does not
+survive a broken matcher; it disappears with it. That is worse than a stable
+number, because it looks like a result rather than the absence of one. So the
+rule is unchanged — truth must come from somewhere the pipeline does not read —
+but "it stays 1.0" was the wrong thing to be afraid of.
+
+**Current state: fixed for the synthetic fixtures in v0.8.65.**
+`mesh_silos/fixtures/ground_truth.py` declares groups of columns that provably
+hold one shared set of values (plus pairs known to differ), the fixture's own
+generator declares its own, and
+`tools/golden_set.py::truth_from_ground_truth` labels from that.
+`golden_bench.py --truth auto` uses it whenever one ships, and prints which
+source it used; `--truth derived` forces the old circular path, whose docstring
+says plainly what it is.
+
+Three rules if you add a declaration:
+
+- The declaration lives in **code next to the generator, not as a `golden.json`
+  beside the silos**. A `.json` in that directory is itself a silo, so every
+  scan would weave the answer key into the data it measures.
+- Disjointness is declared as **explicit pairs**, never as a set of
+  mutually-different columns. The first draft of the bank's declaration used
+  sets and its own `GroundTruth.__post_init__` refused it: the Spanish NIF is
+  written to four columns, so a set-based claim would have asserted that two of
+  them differ from each other.
+- **Verify the declaration against the built data.**
+  `tests/unit/test_ground_truth.py` builds the fixture and reads it back,
+  checking each group for really-identical value sets and each disjoint pair
+  for a really-empty intersection. An unverified truth is worth nothing, and
+  `tools/golden_bench.py` refuses to print a score when the declaration matched
+  none of the weave's columns rather than computing a number over an empty
+  reference.
+
+`derive_truth_from_evidence` is still the only option for a dataset that ships
+no declaration, and it is still circular. Do not quote its F1 as an accuracy
+figure; a deployment with a real key relationship can supply one through
+`load_ground_truth(path)`.
 
 ### 7.3 No hardcoded compliance score
 

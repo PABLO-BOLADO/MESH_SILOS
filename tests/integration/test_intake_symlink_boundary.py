@@ -30,7 +30,7 @@ Not claimed: this does not defend against an attacker who can replace the
 intake *directory itself* between the resolution and the open (that needs
 write access to the parent of the operator's configured directory), and it
 does not test POSIX ``O_NOFOLLOW``, which is not used — see the
-mechanism note in ``backend/app.py:_write_no_follow``.
+mechanism note in ``mesh_silos/backend/app.py:_write_no_follow``.
 """
 
 from __future__ import annotations
@@ -54,8 +54,8 @@ os.environ.setdefault("MESH_AUTH_RATELIMIT_DISABLE", "1")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-import backend.app as app_mod  # noqa: E402
-from backend.errors import MeshSilosError  # noqa: E402
+import mesh_silos.backend.app as app_mod  # noqa: E402
+from mesh_silos.backend.errors import MeshSilosError  # noqa: E402
 
 #: ``steward`` is allowed ``POST /intake/save``; so is ``engineer``. The
 #: point of the boundary is that *no* allowed role gets a write outside

@@ -212,10 +212,10 @@ def stage() -> int:
 
 
 def sync_csp_hashes() -> int:
-    """Regenerate ``backend/csp_hashes.json`` from the staged UI.
+    """Regenerate ``mesh_silos/backend/csp_hashes.json`` from the staged UI.
 
     The CSP allows Next.js's inline bootstrap by exact sha256
-    (``backend/app.py::_DEFAULT_CSP``), so the hashes have to describe the
+    (``mesh_silos/backend/app.py::_DEFAULT_CSP``), so the hashes have to describe the
     bytes that actually ship. Nothing kept them in step: running
     ``tools/_verify_csp.py`` against the current build reported all ten
     routes blocked, because the committed hashes described an older
@@ -235,7 +235,7 @@ def sync_csp_hashes() -> int:
     dirties a tracked file, which is the honest cost -- the alternative is
     a file that is wrong every time someone rebuilds.
     """
-    hashes = REPO / "backend" / "csp_hashes.json"
+    hashes = REPO / "mesh_silos" / "backend" / "csp_hashes.json"
     before = hashes.read_text(encoding="utf-8") if hashes.is_file() else ""
     rc = subprocess.call(
         [sys.executable, str(REPO / "tools" / "csp_hashes.py"),
@@ -243,7 +243,7 @@ def sync_csp_hashes() -> int:
         cwd=str(REPO),
     )
     if rc != 0:
-        print("[build-ui] ERROR: could not regenerate backend/csp_hashes.json",
+        print("[build-ui] ERROR: could not regenerate mesh_silos/backend/csp_hashes.json",
               file=sys.stderr)
         return 1
     after = hashes.read_text(encoding="utf-8")
@@ -272,7 +272,7 @@ def check() -> int:
                 "`python scripts/build_ui.py`."
             )
     # v0.8.38: the export is only useful if the policy allows it. A plain
-    # `next build` leaves `backend/csp_hashes.json` describing the
+    # `next build` leaves `mesh_silos/backend/csp_hashes.json` describing the
     # *previous* export, and every inline script then gets blocked at
     # runtime -- a blank page, on all ten routes, with no error anywhere.
     #

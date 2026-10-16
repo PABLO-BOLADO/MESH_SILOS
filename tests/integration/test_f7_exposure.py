@@ -12,7 +12,7 @@ reduced to the two fields a monitoring probe needs, and no error body
 hands out the server's filesystem layout or a traceback.
 
 Route paths are discovered from the app rather than hard-coded, so this
-module survives the ``/api`` prefix work going on in ``backend/app.py``
+module survives the ``/api`` prefix work going on in ``mesh_silos/backend/app.py``
 in parallel.
 """
 
@@ -44,7 +44,7 @@ pytest.importorskip("httpx", reason="httpx not installed")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-import backend.app as app_mod  # noqa: E402
+import mesh_silos.backend.app as app_mod  # noqa: E402
 from mesh_silos.security import air_gap  # noqa: E402
 
 _MANAGED_ENV = (

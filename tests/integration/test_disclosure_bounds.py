@@ -201,7 +201,7 @@ def api(tmp_path_factory):
     os.environ["MESH_API_AUDIT_LOG"] = str(root / "api-audit.jsonl")
     (root / "data").mkdir(parents=True, exist_ok=True)
 
-    import backend.app as app_mod
+    import mesh_silos.backend.app as app_mod
 
     for user, pw, role in (
         ("disc_rev", "disc-reviewer-pw-01", "reviewer"),

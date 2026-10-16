@@ -17,9 +17,9 @@ from mesh_silos.launcher import _find_free_port, _resolve_static_dir, _PORT
 def _app():
     """Resolve the live app the same way the launcher does.
 
-    v0.6.1: binding ``from backend.app import app`` at module import is
+    v0.6.1: binding ``from mesh_silos.backend.app import app`` at module import is
     exactly the bug this file also regresses against. Another test module
-    reloads ``backend.app``, so the test must resolve late too.
+    reloads ``mesh_silos.backend.app``, so the test must resolve late too.
     """
     from mesh_silos.launcher import _current_app
     return _current_app()

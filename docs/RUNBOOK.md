@@ -42,12 +42,12 @@ That is the whole runtime dependency story. `[project.dependencies]` declares
 | `pyarrow` | `mesh_silos/connectors/parquet_connector.py` | Parquet silos and crosswalk output |
 | `PyYAML` | `mesh_silos/outputs/real_artefacts.py` | validation rules, the Knowledge Framework |
 | `SQLAlchemy` | `mesh_silos/connectors/sqlalchemy_connector.py` | SQL silos |
-| `argon2-cffi` | `backend/auth.py` | Argon2id password hashing |
+| `argon2-cffi` | `mesh_silos/backend/auth.py` | Argon2id password hashing |
 | `cryptography` | `mesh_silos/compliance/signed_audit_log.py` | Ed25519 audit-log signatures |
 | `openpyxl` | `mesh_silos/connectors/xlsx_connector.py` | Excel silos |
-| `fastapi` | `backend/app.py` | the API |
+| `fastapi` | `mesh_silos/backend/app.py` | the API |
 | `starlette` | `mesh_silos/launcher.py` | imported directly, not via fastapi |
-| `pydantic` | `backend/app.py` | request/response models |
+| `pydantic` | `mesh_silos/backend/app.py` | request/response models |
 | `uvicorn` | `mesh_silos/launcher.py` | the API server |
 
 `python -m mesh_silos` with no arguments boots the app through
@@ -117,20 +117,20 @@ you are not sure whether a name still exists, grep for it: `MESH_[A-Z_]+`.
 
 | Variable | Default | Source | What it does | Required in production |
 | --- | --- | --- | --- | --- |
-| `MESH_API_SECRET` | random per process | `backend/auth.py:77` | HMAC key for the HS256 tokens. Unset ⇒ a random secret is generated at import, so **every restart invalidates every issued token**. | **Yes.** |
-| `MESH_AUTH_DB` | `./.silos/auth.sqlite` | `backend/auth.py:112` | SQLite file holding usernames + Argon2id hashes. | Set it (outside the source tree). |
-| `MESH_BOOTSTRAP_USER` | unset | `backend/auth.py:311` | Username of the seeded first admin. Only read on first run, and only if a user already exists → returns `None` otherwise. | Recommended. |
-| `MESH_BOOTSTRAP_PASSWORD` | unset | `backend/auth.py:312` | Password of the seeded first admin. | Recommended. |
-| `MESH_BOOTSTRAP_PASSWORD_FILE` | `<dir of MESH_AUTH_DB>/bootstrap-credentials.txt` | `backend/auth.py:323` | Where the *generated* password is written, mode `0600`. Only used when the two variables above are unset. | Optional (default is fine). |
-| `MESH_AUTH_RATELIMIT_MAX` | `5` | `backend/app.py:300` | Max `/api/auth/token` attempts per window per IP. | Set for your policy. |
-| `MESH_AUTH_RATELIMIT_WINDOW` | `60` (seconds) | `backend/app.py:301` | Length of that window. | Set for your policy. |
-| `MESH_AUTH_RATELIMIT_DISABLE` | unset (= enabled) | `backend/app.py:302` | `1` turns the limiter off. **Never in production.** | No. |
+| `MESH_API_SECRET` | random per process | `mesh_silos/backend/auth.py:77` | HMAC key for the HS256 tokens. Unset ⇒ a random secret is generated at import, so **every restart invalidates every issued token**. | **Yes.** |
+| `MESH_AUTH_DB` | `./.silos/auth.sqlite` | `mesh_silos/backend/auth.py:112` | SQLite file holding usernames + Argon2id hashes. | Set it (outside the source tree). |
+| `MESH_BOOTSTRAP_USER` | unset | `mesh_silos/backend/auth.py:311` | Username of the seeded first admin. Only read on first run, and only if a user already exists → returns `None` otherwise. | Recommended. |
+| `MESH_BOOTSTRAP_PASSWORD` | unset | `mesh_silos/backend/auth.py:312` | Password of the seeded first admin. | Recommended. |
+| `MESH_BOOTSTRAP_PASSWORD_FILE` | `<dir of MESH_AUTH_DB>/bootstrap-credentials.txt` | `mesh_silos/backend/auth.py:323` | Where the *generated* password is written, mode `0600`. Only used when the two variables above are unset. | Optional (default is fine). |
+| `MESH_AUTH_RATELIMIT_MAX` | `5` | `mesh_silos/backend/app.py:300` | Max `/api/auth/token` attempts per window per IP. | Set for your policy. |
+| `MESH_AUTH_RATELIMIT_WINDOW` | `60` (seconds) | `mesh_silos/backend/app.py:301` | Length of that window. | Set for your policy. |
+| `MESH_AUTH_RATELIMIT_DISABLE` | unset (= enabled) | `mesh_silos/backend/app.py:302` | `1` turns the limiter off. **Never in production.** | No. |
 
 ### 2.2 Network / air-gap
 
 | Variable | Default | Source | What it does |
 | --- | --- | --- | --- |
-| `MESH_ALLOW_NETWORK` | unset ⇒ **air-gap enforced** | `backend/app.py:50`, `mesh_silos/cli.py:469` | Unless this is set, importing the app (or running the CLI) replaces `socket.create_connection` with a function that raises `OSError("silos: outbound sockets are blocked")`. `backend/app.py` only accepts the literal `1`; the CLI also accepts `true`/`yes`. |
+| `MESH_ALLOW_NETWORK` | unset ⇒ **air-gap enforced** | `mesh_silos/backend/app.py:50`, `mesh_silos/cli.py:469` | Unless this is set, importing the app (or running the CLI) replaces `socket.create_connection` with a function that raises `OSError("silos: outbound sockets are blocked")`. `mesh_silos/backend/app.py` only accepts the literal `1`; the CLI also accepts `true`/`yes`. |
 
 Check your posture with `GET /version` → `outbound_network_blocked: true`.
 
@@ -138,19 +138,19 @@ Check your posture with `GET /version` → `outbound_network_blocked: true`.
 
 | Variable | Default | Source | What it does |
 | --- | --- | --- | --- |
-| `MESH_DATA_ROOT` | `./data` | `backend/app.py:475-481` | Single root under which local silo files may live. Path traversal outside every configured root is rejected with `MESH_E001`. Also searched for `models/*.gguf`. |
-| `MESH_DATA_ROOTS` | unset | `backend/app.py:469` | `os.pathsep`-separated (`;` on Windows, `:` on POSIX) list of roots. Added on top of `MESH_DATA_ROOT`. |
-| `MESH_OUT_DIR` | `./out/api` for the job queue (`backend/app.py:77`); `./out` for the healthcheck (`backend/observability.py:262`) | `backend/app.py:77` | Where job artefacts are written. **The two defaults differ** — set it explicitly so you know where artefacts land. |
-| `MESH_INTAKE_DIR` | `./data/intake` | `backend/app.py:931` | Where `POST /intake/save` writes YAML drafts. |
+| `MESH_DATA_ROOT` | `./data` | `mesh_silos/backend/app.py:475-481` | Single root under which local silo files may live. Path traversal outside every configured root is rejected with `MESH_E001`. Also searched for `models/*.gguf`. |
+| `MESH_DATA_ROOTS` | unset | `mesh_silos/backend/app.py:469` | `os.pathsep`-separated (`;` on Windows, `:` on POSIX) list of roots. Added on top of `MESH_DATA_ROOT`. |
+| `MESH_OUT_DIR` | `./out/api` for the job queue (`mesh_silos/backend/app.py:77`); `./out` for the healthcheck (`mesh_silos/backend/observability.py:262`) | `mesh_silos/backend/app.py:77` | Where job artefacts are written. **The two defaults differ** — set it explicitly so you know where artefacts land. |
+| `MESH_INTAKE_DIR` | `./data/intake` | `mesh_silos/backend/app.py:931` | Where `POST /intake/save` writes YAML drafts. |
 | `MESH_AUDIT_PRIVATE_KEY_PEM` | unset ⇒ a fresh Ed25519 key per process | `mesh_silos/compliance/signed_audit_log.py:61` | PEM-encoded private key used to sign the audit log. Unset means old signatures cannot be verified after a restart. |
 
 ### 2.4 HTTP surface
 
 | Variable | Default | Source | What it does |
 | --- | --- | --- | --- |
-| `MESH_CORS_ORIGINS` | `http://localhost:3000` | `backend/app.py:381` | Comma-separated allow-list, also used as the CSRF origin allow-list. |
-| `MESH_CSRF_DISABLE` | unset (= enabled) | `backend/app.py:164` | `1` disables double-submit CSRF. Tests use it; do not. |
-| `MESH_REQUEST_MAX_BYTES` | `5242880` (5 MiB) | `backend/app.py:234,941` | Request body cap. Over it → `MESH_E003`. |
+| `MESH_CORS_ORIGINS` | `http://localhost:3000` | `mesh_silos/backend/app.py:381` | Comma-separated allow-list, also used as the CSRF origin allow-list. |
+| `MESH_CSRF_DISABLE` | unset (= enabled) | `mesh_silos/backend/app.py:164` | `1` disables double-submit CSRF. Tests use it; do not. |
+| `MESH_REQUEST_MAX_BYTES` | `5242880` (5 MiB) | `mesh_silos/backend/app.py:234,941` | Request body cap. Over it → `MESH_E003`. |
 | `MESH_PORT` | `0` (= pick a free port) | `mesh_silos/launcher.py:146` | Port for `python -m mesh_silos.launcher`. |
 | `MESH_FRONTEND_OUT` | unset ⇒ auto-detect `<repo>/frontend/out` | `mesh_silos/launcher.py:78` | Explicit static-export directory. If set but unusable the launcher does **not** fall back — the API runs headless. |
 
@@ -198,7 +198,7 @@ $env:MESH_API_SECRET = 'a-long-random-value'   # REQUIRED for anything real
 $env:MESH_AUTH_DB   = 'C:\silos-data\auth.sqlite'
 $env:MESH_OUT_DIR   = 'C:\silos-data\out'
 $env:MESH_DATA_ROOT = 'C:\silos-data\data'
-python -m uvicorn backend.app:app --host 127.0.0.1 --port 8000
+python -m uvicorn mesh_silos.backend.app:app --host 127.0.0.1 --port 8000
 ```
 
 Verified: `/healthz` answered `ok` on this command.
@@ -292,7 +292,7 @@ file**.
 Programmatic clients (no `Origin` header) skip CSRF. Browser clients must
 send the `mesh_silos_csrf` cookie value in the `X-CSRF-Token` header on every
 `POST`/`PUT`/`DELETE` whose `Origin` is in `MESH_CORS_ORIGINS`
-(`backend/app.py:145-206`).
+(`mesh_silos/backend/app.py:145-206`).
 
 ### 3.4 Frontend in development
 
@@ -366,7 +366,7 @@ Plain text. Verbatim:
 ok
 ```
 
-It always returns the literal string `ok` (`backend/app.py:608`). It proves
+It always returns the literal string `ok` (`mesh_silos/backend/app.py:608`). It proves
 the process is serving; it proves nothing about dependencies.
 
 ### 4.2 `GET /version` — build + posture, no auth
@@ -377,7 +377,7 @@ the process is serving; it proves nothing about dependencies.
 
 Two fields, deliberately. This used to publish `python` (an exact patch
 version, and therefore a CVE-targeting hint) and `platform` for free; both
-were dropped as finding F7 (`backend/app.py:1370-1389`). If you were
+were dropped as finding F7 (`mesh_silos/backend/app.py:1370-1389`). If you were
 inventorying a fleet from this endpoint, read the interpreter version from
 `pip`/`python -V` on the host instead.
 
@@ -430,7 +430,7 @@ token is a real one from `POST /api/auth/token`, and paths are elided:
 }
 ```
 
-How to read it (`backend/observability.py:205-297`):
+How to read it (`mesh_silos/backend/observability.py:205-297`):
 
 - `status` is `degraded` only when the **connector registry is empty** or
   **the out-dir is not writable**. An absent LLM is *not* degraded.
@@ -472,9 +472,9 @@ headers have no samples) — alert on absence-with-age, not on zero.
 Note the exported name is `mesh_silos_http_requests_total_total`: the metric is
 named `..._total` and the renderer appends `_total` again. Prometheus will
 reject that name as invalid if you point a real scraper at it. This is a
-bug in `backend/observability.py`, recorded here rather than fixed.
+bug in `mesh_silos/backend/observability.py`, recorded here rather than fixed.
 
-Metrics are **in-process counters** (`backend/observability.py:1-16`): they
+Metrics are **in-process counters** (`mesh_silos/backend/observability.py:1-16`): they
 reset on restart and are not shared between workers.
 
 ### 4.5 Suggested monitoring
@@ -501,7 +501,7 @@ reset on restart and are not shared between workers.
 | `403 {"error":{"code":"MESH_E008"...}}` | CSRF token missing/invalid | Browser client: send the `mesh_silos_csrf` cookie value in `X-CSRF-Token`. See §3.3. |
 | `401 {"error":{"code":"MESH_E004"...}}` | missing/invalid `Authorization` header | `Authorization: Bearer <token>`, not the raw token. |
 | `400 MESH_E001` "Path outside the configured data root(s)" | silo path escapes `MESH_DATA_ROOT(S)` | Add the real root to `MESH_DATA_ROOTS` (`;`-separated on Windows). |
-| `400 MESH_E001` "Scheme ... not allowed" | connector URI scheme not in the allow-list | `csv tsv json parquet sqlite file+csv xlsx excel postgres postgresql mysql mssql oracle snowflake bigquery databricks` (`backend/app.py:443-447`). |
+| `400 MESH_E001` "Scheme ... not allowed" | connector URI scheme not in the allow-list | `csv tsv json parquet sqlite file+csv xlsx excel postgres postgresql mysql mssql oracle snowflake bigquery databricks` (`mesh_silos/backend/app.py:443-447`). |
 | `SQLAlchemy is required for the SQL connector...` in `/healthz/deep` | `SQLAlchemy` import failed | Usually a genuine install problem despite being a declared dep. `pip install "SQLAlchemy>=2.0"`. |
 | `Model load failed` / no semantic worker | LLM unusable | See §5.1. |
 | The UI renders data but it is **not yours** | `NEXT_PUBLIC_MESH_API_URL` unset → `/api/...` 404 → silent fallback to demo fixtures | Set the variable and rebuild (`frontend/lib/api.ts:16-24`). |
@@ -509,7 +509,7 @@ reset on restart and are not shared between workers.
 | `python -m mesh_silos.launcher` prints "API only on :<port>" despite a build | `MESH_FRONTEND_OUT` is set but the path has no `index.html` | Fix the variable or unset it (`mesh_silos/launcher.py:78-85`). |
 | `413` / `MESH_E003` on intake | body over `MESH_REQUEST_MAX_BYTES` (5 MiB) | Raise it, or split the file. |
 | `404` on `/{artefact}` | artefacts not generated yet, or wrong `MESH_OUT_DIR` | `GET /artifacts` lists what exists. |
-| Tests fail with `NameError: app` in `tests/unit/test_launcher.py` | ordering-dependent test, only when another module reloads `backend.app` and you also export `MESH_ALLOW_NETWORK` in the shell | Unset `MESH_ALLOW_NETWORK` for the unit run, or run the file on its own. Verified on 3.11.15: 928 passed / 11 skipped / 2 xfailed with it unset. |
+| Tests fail with `NameError: app` in `tests/unit/test_launcher.py` | ordering-dependent test, only when another module reloads `mesh_silos.backend.app` and you also export `MESH_ALLOW_NETWORK` in the shell | Unset `MESH_ALLOW_NETWORK` for the unit run, or run the file on its own. Verified on 3.11.15: 928 passed / 11 skipped / 2 xfailed with it unset. |
 
 ### 5.1 "The LLM does not load"
 
@@ -615,13 +615,13 @@ again with a fresh `admin` + a new password file.
 - Air-gap by default: outbound sockets are blocked at import unless
   `MESH_ALLOW_NETWORK=1`.
 - Argon2id password hashing (`time_cost=3`, `memory_cost=64 MiB`,
-  `parallelism=4` — `backend/auth.py:91-93`).
+  `parallelism=4` — `mesh_silos/backend/auth.py:91-93`).
 - HS256 tokens with `iat`/`nbf`/`exp`/`aud`/`iss`/`jti`.
 - Security headers on every response: CSP, HSTS, `nosniff`,
   `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`,
-  `Permissions-Policy`, COOP, CORP (`backend/app.py:86-135`).
+  `Permissions-Policy`, COOP, CORP (`mesh_silos/backend/app.py:86-135`).
 - URI scheme allow-list + path-traversal containment via
-  `Path.resolve()`/`relative_to` (`backend/app.py:451-553`).
+  `Path.resolve()`/`relative_to` (`mesh_silos/backend/app.py:451-553`).
 - 5 MiB request cap; rate-limited login; CSRF double-submit for browsers.
 - SHA-256 chain-of-custody over emitted artefacts (`*.sha256`), optional
   Ed25519 signing of the audit log.
@@ -630,12 +630,12 @@ again with a fresh `admin` + a new password file.
 
 1. **Single process only.** The job queue, the auth rate limiter, the
    metrics registry and the reasoner cache are all in-process
-   (`backend/jobs.py`, `backend/app.py:300`, `backend/observability.py`,
+   (`mesh_silos/backend/jobs.py`, `mesh_silos/backend/app.py:300`, `mesh_silos/backend/observability.py`,
    `mesh_silos/slm/reasoner.py`). Run exactly **one** uvicorn worker. The
    in-memory rate limiter and the counters do not survive `--workers N`.
 2. **Not multi-tenant.** One `users` table, one project, one `mesh_silos.json`.
    There is no row-level scoping; every authenticated user sees the same
-   project. `backend/auth.py:105-107` says to swap the store for your IdP.
+   project. `mesh_silos/backend/auth.py:105-107` says to swap the store for your IdP.
    Roles are only `steward` vs read.
 3. **The air-gap guard is a monkey-patch, not a sandbox.** It patches
    `socket.create_connection`, `socket.socket.connect`, `connect_ex`,

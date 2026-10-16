@@ -178,7 +178,7 @@ reproducible; sin el modelo, el weave es idéntico al modo reglas.
       dentro verde) y arrancada; requirió **dos arreglos reales** (a) el guard
       `build_ui.py --check` corría *antes* del `pip install` y moría con
       `ModuleNotFoundError: fastapi`; (b) el `CMD` apuntaba a
-      `backend.app:app`, que sirve **solo la API**. Nuevo `mesh_silos/serve.py`
+      `mesh_silos.backend.app:app`, que sirve **solo la API**. Nuevo `mesh_silos/serve.py`
       monta la UI y expone el mismo app; `CMD`, `docker-compose.yml` y el
       verificador clean-room apuntan ahí. Se mantiene como conveniencia
       opcional, no como requisito.
@@ -193,7 +193,7 @@ reproducible; sin el modelo, el weave es idéntico al modo reglas.
       `node_modules`), exit 0, 12 rutas prerenderizadas → **112 ficheros**;
       copiados a `frontend/out` y `scripts/build_ui.py --stage-only`
       (112 ficheros, 2725.4 KB → `mesh_silos/frontend/out`), que regenera
-      `backend/csp_hashes.json`; `tools/_verify_csp.py` → **verde en las 10
+      `mesh_silos/backend/csp_hashes.json`; `tools/_verify_csp.py` → **verde en las 10
       rutas**, `unsafe-inline` ausente. La puerta del wheel
       (`tools/_verify_wheel_install.py`) vuelve a pasar con la UI fresca,
       bloque HTTP incluido.
@@ -238,7 +238,7 @@ CSP verde; lo demás, residual escrito con el comando que lo cierra.
       deshabilitado y que las claves no se contaminen entre sí; y en el
       denylist, revoke+read concurrentes y *prune* de expirados sin
       `RuntimeError` (los dos están en estado de proceso único, y
-      documentados como tal en `backend/app.py` y `backend/auth.py`).
+      documentados como tal en `mesh_silos/backend/app.py` y `mesh_silos/backend/auth.py`).
       **CERRADO 2026-10-11.** La aserción tiene dientes, probado: un
       limiter **no atómico** admite **32** en vez de 5, así que el test
       falla si el read-modify-write deja de ser atómico.

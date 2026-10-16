@@ -306,7 +306,7 @@ def install_air_gap_guard(force: bool = False) -> bool:
 
     This is the **only** installer. Every entry point calls it — the CLI
     at the top of ``mesh_silos/cli.py``, before it imports any connector, and
-    ``backend.app`` before any connector — so that no third-party module
+    ``mesh_silos.backend.app`` before any connector — so that no third-party module
     can open a socket first. A process that patches a socket callable
     itself instead does not get a hardened install: it gets an install
     whose guard markers are absent, which :func:`guard_installed` and

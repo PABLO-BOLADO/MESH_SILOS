@@ -597,7 +597,7 @@ def _refuse_write(conn, cursor, statement: str, parameters, context, executemany
 # ---------------------------------------------------------------------------
 # Which query parameters name a local file.
 #
-# The boundary in ``backend/app.py`` classified this module as ``dsn`` and
+# The boundary in ``mesh_silos/backend/app.py`` classified this module as ``dsn`` and
 # checked only the URL's *database* component, on the reasoning that a
 # warehouse DSN has no local file in it. That is true of the database and
 # false of the query string: SQLAlchemy copies every query parameter into
@@ -612,7 +612,7 @@ def _refuse_write(conn, cursor, statement: str, parameters, context, executemany
 # one layer down and in a different module.
 #
 # The parameters are declared here, next to the ``create_engine`` call that
-# hands them over, and ``backend.app`` governs exactly what this table names.
+# hands them over, and ``mesh_silos.backend.app`` governs exactly what this table names.
 # This is not documentation: a parameter read by a driver and absent from
 # this table is a parameter the data root does not check, and
 # ``tests/integration/test_tls_path_boundary.py`` fails.

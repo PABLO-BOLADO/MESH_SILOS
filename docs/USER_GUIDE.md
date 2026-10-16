@@ -169,7 +169,7 @@ the launcher seeds an admin from `$MESH_BOOTSTRAP_USER` /
 
 Five roles, and the separation is enforced rather than decorative — an
 `engineer` builds candidate pairs and **cannot** grade them; a `reviewer` (or
-`steward`) decides. The full matrix is `backend/auth.py::ROLE_MATRIX`.
+`steward`) decides. The full matrix is `mesh_silos/backend/auth.py::ROLE_MATRIX`.
 
 > **If the interface loads and sits on "Checking your session…" forever**, the
 > Content-Security-Policy does not cover the UI that is being served. Run
@@ -188,7 +188,7 @@ Nothing below needs the network.
 | `mesh_silos verify` | fixtures → weave → export → map, end to end |
 | `pytest tests -q` | the Python suite (1697 tests collected) |
 | `ruff check .` | the lint policy |
-| `bandit -c .bandit -r backend mesh_silos -q -ll` | no medium+ static-analysis finding |
+| `bandit -c .bandit -r mesh_silos -q -ll` | no medium+ static-analysis finding |
 | `python tools/_scan_secrets.py` | no credential-shaped text in the tree |
 | `pip-audit --strict` | no known CVE in the installed dependency set |
 | `python tools/_smoke_ui.py` | a real browser renders every route, it hydrates, no clock says 1970 |

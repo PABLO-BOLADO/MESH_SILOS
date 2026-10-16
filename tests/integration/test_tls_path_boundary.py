@@ -1,8 +1,8 @@
 """The data root over a SQLAlchemy DSN's query string.
 
-``backend/app.py`` classifies ``sqlalchemy`` / ``sqlalchemy+<dialect>`` as
+``mesh_silos/backend/app.py`` classifies ``sqlalchemy`` / ``sqlalchemy+<dialect>`` as
 ``dsn``, and the ``dsn`` branch checked exactly one thing: the URL's
-*database* component, through :func:`backend.app._dsn_database`. For
+*database* component, through :func:`mesh_silos.backend.app._dsn_database`. For
 ``sqlalchemy+postgresql://host/db`` that returns ``None`` — the DSN names a
 server — so the branch returned it verbatim. The recorded reason, in the
 code, was that a warehouse DSN has no local file in it.
@@ -75,7 +75,7 @@ pytest.importorskip("httpx", reason="httpx not installed")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-import backend.app as app_mod  # noqa: E402
+import mesh_silos.backend.app as app_mod  # noqa: E402
 import mesh_silos.connectors.sqlalchemy_connector as sa_mod  # noqa: E402
 from mesh_silos.connectors import registry  # noqa: E402
 

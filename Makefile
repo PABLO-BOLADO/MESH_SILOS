@@ -86,7 +86,7 @@ test:
 .PHONY: coverage
 coverage:
 	@$(PY) -m pip install coverage
-	@$(PY) -m coverage run --source=mesh_silos,backend -m pytest tests -q
+	@$(PY) -m coverage run --source=mesh_silos -m pytest tests -q
 	@$(PY) -m coverage report --fail-under=85
 
 .PHONY: frontend

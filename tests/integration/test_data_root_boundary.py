@@ -6,7 +6,7 @@ that, any principal holding the ``POST /silos`` role can point the server
 at an arbitrary file and read it back through the API.
 
 The check used to be a hand-written set of eight scheme literals in
-``backend/app.py``. It was a second source of truth next to the connector
+``mesh_silos/backend/app.py``. It was a second source of truth next to the connector
 registry, and every scheme it forgot was an unchecked local read.
 Measured through this endpoint, not through ``open_silo()`` — the
 connector layer has no data-root concept, so a refusal there would be
@@ -71,7 +71,7 @@ pytest.importorskip("httpx", reason="httpx not installed")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-import backend.app as app_mod  # noqa: E402
+import mesh_silos.backend.app as app_mod  # noqa: E402
 from mesh_silos.connectors import registry  # noqa: E402
 
 #: Warehouse schemes whose *real* driver is importable in this
@@ -92,7 +92,7 @@ for _mod, _schemes in {
     _DRIVER_INSTALLED.update(_schemes)
 
 #: This module's own account. The bootstrap admin is seeded once, when
-#: ``backend.app`` is first imported — by whichever integration module got
+#: ``mesh_silos.backend.app`` is first imported — by whichever integration module got
 #: there first, into its own auth database — so relying on
 #: ``$MESH_BOOTSTRAP_USER`` here would make the test depend on collection
 #: order. Seeding an account in the live store (the convention

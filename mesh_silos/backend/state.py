@@ -102,7 +102,7 @@ class ProjectState:
 
         ``durable`` records whether this decision was *also* written to the
         signed on-disk chain (i.e. it arrived through
-        :func:`backend.app.record_audit`). It defaults to False because a bare
+        :func:`mesh_silos.backend.app.record_audit`). It defaults to False because a bare
         ``append_audit`` call is a mirror-only event such as ``job.start``.
         Without the flag a reader of ``/api/audit`` could not tell a
         custody-grade decision from a process-memory log line, and the endpoint

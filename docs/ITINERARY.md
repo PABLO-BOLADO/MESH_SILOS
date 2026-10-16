@@ -4,7 +4,8 @@
 > the tree is at 0.8.37 and most of the later sprints shipped under other
 > names. Read it as a record of intent, not as a description of the project.
 > Two notes where it is actively misleading: `EmbeddingWorker` was
-> suppressed in 0.8.36 and emits nothing, and the air-gap guard no longer
+> suppressed in 0.8.36 and, as of 0.8.65, emits only when you install an
+> embedding backend yourself, and the air-gap guard no longer
 > works by replacing `socket.socket`.
 
 ## Sprint 1 (this release)

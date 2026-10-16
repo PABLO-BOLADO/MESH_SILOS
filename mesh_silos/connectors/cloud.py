@@ -291,8 +291,8 @@ def _safe(name: str) -> bool:
 # the server's disk.
 #
 # So the parameters are declared here, in the module that reads them,
-# and ``backend.app`` governs exactly what this table names (see
-# ``backend.app._remote_local_files``). This is not documentation: a
+# and ``mesh_silos.backend.app`` governs exactly what this table names (see
+# ``mesh_silos.backend.app._remote_local_files``). This is not documentation: a
 # parameter read from a query string and absent from this table is a
 # parameter the boundary does not check, and
 # ``tests/integration/test_cloud_local_path_boundary.py`` fails.

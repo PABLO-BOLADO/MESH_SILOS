@@ -21,8 +21,8 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from backend.app import _scheme_allowed, _scheme_kind, _validate_uri
-from backend.errors import MeshSilosError
+from mesh_silos.backend.app import _scheme_allowed, _scheme_kind, _validate_uri
+from mesh_silos.backend.errors import MeshSilosError
 
 
 class TestSqlalchemySchemeForms(unittest.TestCase):

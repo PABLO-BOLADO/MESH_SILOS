@@ -245,7 +245,7 @@ run in a fresh virtualenv with nothing from this repository on the path
 
 | | exit | what you see |
 | --- | --- | --- |
-| CLI importable and versioned | **0** | `mesh_silos 0.8.64` |
+| CLI importable and versioned | **0** | `mesh_silos 0.8.65` |
 | air-gap holds | **0** | `[air-gap] OK — MESH_SILOS refused the network call.` |
 | maps a local silo end to end | **0** | `[verify] promotion counts: {'NO': 335, 'MATCH': 23, 'CANDIDATE_LIKELY': 5}` |
 | Snowflake silo | 1 | `snowflake-connector-python is required … Install with uv pip install snowflake-connector-python.` |
@@ -388,7 +388,7 @@ NO               not the same thing
 | `StructuralWorker` | FK_STRUCTURAL (strong) | Bloom-sketch set overlap |
 | `DistributionWorker` | DISTRIBUTION | first-letter and length-bucket shape |
 | `TemporalWorker` | TEMPORAL | date-range agreement |
-| `EmbeddingWorker` | EMBEDDING | **not in `DEFAULT_WORKERS`** — inert, emits nothing; no embedding model ships with MESH_SILOS |
+| `EmbeddingWorker` | EMBEDDING | **not in `DEFAULT_WORKERS`** — consumes vectors from a backend you install via `mesh_silos.embeddings.set_backend`; with none installed it emits nothing |
 | `LateralWorker` | PATTERN | shared column shape — gated, and often silent |
 | `SemanticWorker` | SEMANTIC | the optional local LLM, only under `--with-llm` |
 
@@ -510,7 +510,7 @@ After any frontend build, refresh the CSP allow-list — Next inlines
 build-specific data, so stale hashes stop the app hydrating:
 
 ```bash
-python tools/csp_hashes.py --out-dir frontend/out --write backend/csp_hashes.json
+python tools/csp_hashes.py --out-dir frontend/out --write mesh_silos/backend/csp_hashes.json
 ```
 
 Release gates worth running before publishing:
@@ -530,7 +530,7 @@ python tools/_measure_weave_budget.py  # the weave stays within its written time
 python tools/gen_sbom.py > sbom.json   # SBOM derived from pyproject (never stale)
 python tools/_smoke_ui.py              # a real browser renders every route; it hydrates; no clock says 1970
 python tools/_scan_secrets.py          # no credential-shaped text in the tracked tree
-bandit -c .bandit -r backend mesh_silos -q -ll   # no medium+ static-analysis finding
+bandit -c .bandit -r mesh_silos -q -ll   # no medium+ static-analysis finding
 pip-audit --strict                     # no known CVE in the installed dependency set
 python tools/ci.py frontend            # lint + typecheck + build + the two frontend harnesses
 ```

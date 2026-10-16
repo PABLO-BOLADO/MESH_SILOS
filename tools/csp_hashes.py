@@ -21,7 +21,7 @@ writes the list for the backend to serve.
 Usage::
 
     python tools/csp_hashes.py --out-dir frontend/out \\
-        --write backend/csp_hashes.json
+        --write mesh_silos/backend/csp_hashes.json
 
 Run it after ``npm run build``. The backend picks the file up at
 startup; without it, ``script-src 'self'`` stands and the UI is

@@ -41,8 +41,8 @@ pytest.importorskip("httpx", reason="httpx not installed")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-import backend.auth as auth_mod  # noqa: E402
-import backend.app as app_mod  # noqa: E402
+import mesh_silos.backend.auth as auth_mod  # noqa: E402
+import mesh_silos.backend.app as app_mod  # noqa: E402
 from tests.integration._role_probes import probe  # noqa: E402
 
 STEWARD = ("rev_admin", "rev-admin-pw-0001")
@@ -230,7 +230,7 @@ class TestDisabledAccountIsLockedOut:
     ):
         """The check lives in the verifier, not only in the HTTP layer."""
         _disable(sandbox["store"], VICTIM[0])
-        from backend.errors import MeshSilosError
+        from mesh_silos.backend.errors import MeshSilosError
 
         with pytest.raises(MeshSilosError) as ctx:
             auth_mod.verify_token(live_victim, store=sandbox["store"])

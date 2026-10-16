@@ -3,7 +3,7 @@
 
 Run as part of the audit cycle (Sprint 0.10). Checks:
 
-  1. Every Python module in ``mesh_silos/`` and ``backend/`` imports cleanly.
+  1. Every Python module in ``mesh_silos/`` and ``mesh_silos/backend/`` imports cleanly.
   2. Every CLI subcommand parses ``--help`` without crashing.
   3. The multi-vertical fixture builds deterministically.
   4. ``mesh_silos verify`` runs end-to-end and emits the full artefact bundle.
@@ -41,11 +41,14 @@ def _run_module(mod: str, args: list[str] | None = None) -> bool:
 
 
 def check_module_imports() -> list[str]:
-    """Import every public module under mesh_silos/ and backend/."""
+    """Import every public module under mesh_silos/ including the REST surface."""
     failures: list[str] = []
     candidates = [
-        "silos",
-        "backend",
+        # Removed v0.8.65: "silos" was the pre-rename package name. `__import__`
+        # on a retired name always raises, so this list reported one permanent
+        # failure that made the whole check look like a known-noise check.
+        "mesh_silos",
+        "mesh_silos.backend",
         "mesh_silos.cli",
         "mesh_silos.launcher",
         "mesh_silos.compliance.generators",

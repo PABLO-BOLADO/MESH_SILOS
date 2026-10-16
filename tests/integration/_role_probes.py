@@ -84,7 +84,7 @@ def probe(key: str, token: str, sandbox: dict) -> tuple[str, str, dict]:
         # ``path`` field, which carries the /api prefix (v0.6.5).
         # Deriving the path from the key sent every plain GET to the
         # root, where the route no longer exists.
-        import backend.auth as _auth
+        import mesh_silos.backend.auth as _auth
         policy = _auth.ROLE_MATRIX[key]
         return "GET", policy.path, {}
     raise AssertionError(f"no probe defined for matrix row {key!r}")

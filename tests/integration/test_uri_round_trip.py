@@ -41,7 +41,7 @@ from pathlib import Path
 
 import pytest
 
-from backend import app as app_mod
+from mesh_silos.backend import app as app_mod
 from mesh_silos.connectors import open_silo
 
 pytest.importorskip("sqlalchemy", reason="sqlalchemy not installed")

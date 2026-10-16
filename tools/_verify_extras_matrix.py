@@ -66,7 +66,7 @@ PROBES: list[tuple[str, str, str, str]] = [
     (
         "base:core imports",
         "base",
-        "import json; import mesh_silos, mesh_silos.cli, backend.app;"
+        "import json; import mesh_silos, mesh_silos.cli, mesh_silos.backend.app;"
         "print(json.dumps({'verdict':'ok','detail':mesh_silos.__version__}))",
         "ok",
     ),

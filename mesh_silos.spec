@@ -36,17 +36,17 @@ frontend_out = REPO / "frontend" / "out"
 # Collect every runtime dep so PyInstaller knows to bundle them.
 hiddenimports = [
     "mesh_silos",
-    "backend",
+    "mesh_silos.backend",
     "mesh_silos.cli",
     "mesh_silos.launcher",
     "mesh_silos.compliance.generators",
     "mesh_silos.slm.reasoner",
     "mesh_silos.slm.train.dataset",
     "mesh_silos.matching.workers.semantic_worker",
-    "backend.auth",
-    "backend.errors",
-    "backend.jobs",
-    "backend.state",
+    "mesh_silos.backend.auth",
+    "mesh_silos.backend.errors",
+    "mesh_silos.backend.jobs",
+    "mesh_silos.backend.state",
     # Connectors
     "mesh_silos.connectors.csv_connector",
     "mesh_silos.connectors.json_connector",

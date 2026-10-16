@@ -25,8 +25,8 @@ import threading
 import time
 import unittest
 
-from backend import auth
-from backend.app import RateLimiter
+from mesh_silos.backend import auth
+from mesh_silos.backend.app import RateLimiter
 
 _THREADS = 32
 _ROUNDS = 20

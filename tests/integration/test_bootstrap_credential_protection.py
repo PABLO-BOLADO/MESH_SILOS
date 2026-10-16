@@ -41,7 +41,7 @@ from pathlib import Path
 
 import pytest
 
-from backend.auth import UserStore, bootstrap_admin
+from mesh_silos.backend.auth import UserStore, bootstrap_admin
 
 _BROAD = {"S-1-1-0", "S-1-5-11", "S-1-5-32-546", "S-1-5-32-545"}
 
@@ -167,7 +167,7 @@ def test_restriction_helper_reports_a_real_measurement(bootstrap, tmp_path):
     that was deliberately left group/other readable and the report has to
     match what that file actually is.
     """
-    from backend.auth import _restrict_credentials_file
+    from mesh_silos.backend.auth import _restrict_credentials_file
 
     probe = tmp_path / "probe.txt"
     probe.write_text("x", encoding="utf-8")

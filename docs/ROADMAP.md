@@ -85,7 +85,7 @@ readable, and that a pair whose evidence contradicts the API's verdict is
 
 ### ✅ 1. Make the CSP/export mismatch impossible to miss
 
-**The defect.** `backend/csp_hashes.json` is derived: Next.js writes a fresh
+**The defect.** `mesh_silos/backend/csp_hashes.json` is derived: Next.js writes a fresh
 build-id into every export, so the inline-script hashes change on every
 `npm run build`. Nothing compared the policy a running server had *loaded*
 against the export it was *serving*. Measured: **12 of 14** hashes matched
@@ -260,7 +260,7 @@ ordering above is based on them.
 
 | Defect | Symptom | Where it lived |
 | --- | --- | --- |
-| Stale CSP hashes | Every page stuck on "Checking your session…" — the app looked completely dead | `backend/csp_hashes.json` vs the built export |
+| Stale CSP hashes | Every page stuck on "Checking your session…" — the app looked completely dead | `mesh_silos/backend/csp_hashes.json` vs the built export |
 | `/api/audit` shape drift | Audit page blank, `TypeError: g.filter is not a function`; audit drawer failed silently | `frontend/lib/api.ts::getAuditLog` |
 | Seconds treated as milliseconds | Every date in the UI read **21/01/1970** | `new Date(ts)` in four files |
 | An unrun harness that was already broken | `node scripts/verify-auth.mjs` exited 1 on `main`, unnoticed | `frontend/scripts/`, wired to nothing |

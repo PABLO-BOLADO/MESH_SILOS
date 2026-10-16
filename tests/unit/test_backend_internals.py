@@ -30,7 +30,7 @@ import mesh_silos.connectors.json_connector     # noqa: F401
 import mesh_silos.connectors.parquet_connector  # noqa: F401
 import mesh_silos.connectors.sqlite_connector   # noqa: F401
 
-from backend.errors import (
+from mesh_silos.backend.errors import (
     E001_INVALID_URI, E002_FILE_NOT_FOUND, E003_PAYLOAD_TOO_LARGE,
     E004_UNAUTHORIZED, E005_FORBIDDEN, E006_INVALID_YAML,
     E007_PROJECT_NOT_FOUND, E008_ALREADY_RUNNING,
@@ -40,7 +40,7 @@ from backend.errors import (
     E203_AIRGAP_VIOLATION,
     MeshSilosError, http_status_for, make_error,
 )
-from backend.state import JobRecord, ProjectState, StateManager
+from mesh_silos.backend.state import JobRecord, ProjectState, StateManager
 
 
 class TestErrors(unittest.TestCase):
@@ -259,7 +259,7 @@ class TestJobQueue(unittest.TestCase):
     def test_submit_with_no_silos_fails_e104(self):
         sm = StateManager()
         with tempfile.TemporaryDirectory() as td:
-            from backend.jobs import JobQueue
+            from mesh_silos.backend.jobs import JobQueue
             q = JobQueue(sm, out_dir=Path(td))
             job = q.submit_weave()
             # Job was returned as queued, but the executor will flip it to
@@ -277,7 +277,7 @@ class TestJobQueue(unittest.TestCase):
     def test_submit_when_busy_returns_409(self):
         sm = StateManager()
         with tempfile.TemporaryDirectory() as td:
-            from backend.jobs import JobQueue
+            from mesh_silos.backend.jobs import JobQueue
             q = JobQueue(sm, out_dir=Path(td))
             # Manually flip the inflight flag without going through _lock.
             q._inflight = JobRecord(id="placeholder", status="running",
@@ -294,7 +294,7 @@ class TestJobQueue(unittest.TestCase):
         sm = StateManager()
         sm.project.silos.append({"name": "broken", "uri": "csv:./nope.csv"})
         with tempfile.TemporaryDirectory() as td:
-            from backend.jobs import JobQueue
+            from mesh_silos.backend.jobs import JobQueue
             q = JobQueue(sm, out_dir=Path(td))
             job = q.submit_weave()
             for _ in range(100):
@@ -317,7 +317,7 @@ class TestJobQueue(unittest.TestCase):
                 w.writerow(["1", "Alice", "alice@example.com"])
                 w.writerow(["2", "Bob", "bob@example.com"])
             sm.project.silos.append({"name": "demo", "uri": f"csv:{csv_path}"})
-            from backend.jobs import JobQueue
+            from mesh_silos.backend.jobs import JobQueue
             q = JobQueue(sm, out_dir=Path(td) / "jobs")
             job = q.submit_weave()
             for _ in range(100):

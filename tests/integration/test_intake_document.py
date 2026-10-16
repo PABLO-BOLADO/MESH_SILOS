@@ -31,16 +31,16 @@ os.environ.setdefault("MESH_CSRF_DISABLE", "1")
 
 from fastapi.testclient import TestClient
 
-import backend.app as app_module
+import mesh_silos.backend.app as app_module
 import mesh_silos.connectors  # noqa: F401 - registers connector schemes
-from backend.app import app as fastapi_app
-from backend.auth import ROLE_MATRIX
+from mesh_silos.backend.app import app as fastapi_app
+from mesh_silos.backend.auth import ROLE_MATRIX
 
 
 def _live_user_store():
     """Resolve the store lazily.
 
-    Another test module may ``importlib.reload`` ``backend.app``, which
+    Another test module may ``importlib.reload`` ``mesh_silos.backend.app``, which
     rebinds the module-level store; grabbing it at import time would
     seed a stale one and every token request would fail.
     """
@@ -185,7 +185,7 @@ class TestIntakeDocument(unittest.TestCase):
 
     def test_traversal_filename_cannot_escape_intake_dir(self):
         """Even with the validator hypothetically bypassed, storage is content-addressed."""
-        from backend.app import _document_id
+        from mesh_silos.backend.app import _document_id
 
         name = _document_id("../../etc/passwd.docx", b"payload")
         self.assertNotIn("/", name)

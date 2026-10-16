@@ -76,7 +76,7 @@ FORBIDDEN = ("torch", "snowflake", "google", "databricks", "llama_cpp",
 #: stdlib globals that must be present and importable in the shipped runtime.
 PROBE_IMPORTS = ("fastapi", "uvicorn", "pyarrow", "openpyxl", "sqlalchemy",
                  "cryptography", "argon2", "yaml", "pydantic", "starlette",
-                 "pypdf", "mesh_silos", "backend")
+                 "pypdf", "mesh_silos", "mesh_silos.backend")
 
 
 def _run(cmd: list[str], *, cwd: Path | None = None, env: dict | None = None,

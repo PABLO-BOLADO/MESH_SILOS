@@ -186,7 +186,7 @@ you ship.
 | Gate | What it is | Run it locally |
 | --- | --- | --- |
 | Secrets | `tools/_scan_secrets.py`, this repository's own scanner | `python tools/_scan_secrets.py` |
-| SAST | `bandit`, medium severity and above, configured by `.bandit` | `bandit -c .bandit -r backend mesh_silos -q -ll` |
+| SAST | `bandit`, medium severity and above, configured by `.bandit` | `bandit -c .bandit -r mesh_silos -q -ll` |
 | Dependencies | `pip-audit` over the installed dependency set | `pip-audit --strict` |
 
 All three come from the `[security]` extra —

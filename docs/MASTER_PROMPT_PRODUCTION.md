@@ -289,7 +289,7 @@ Para **cada** extra, en venv limpio:
 ### G. Frontend / UX / accesibilidad
 
 - `npm ci && npm run build` (fuera de OneDrive) → `python scripts/build_ui.py
-  --stage-only` (regenera `backend/csp_hashes.json` — es normal verlo cambiar).
+  --stage-only` (regenera `mesh_silos/backend/csp_hashes.json` — es normal verlo cambiar).
 - `tools/_verify_csp.py` verde en las 10 rutas.
 - Accesibilidad: hoy **verificada estructuralmente**; si hay lector de
   pantalla disponible, verificarla escuchándola y anotarlo.
@@ -376,7 +376,7 @@ git status; git log --oneline -5
 
 **Trampas conocidas (no las redisputes, resuélvelas):**
 
-- **Citas DPIA `fichero:línea`.** Editar `backend/app.py` o `backend/auth.py`
+- **Citas DPIA `fichero:línea`.** Editar `mesh_silos/backend/app.py` o `mesh_silos/backend/auth.py`
   **desplaza** las líneas citadas y rompe `test_compliance_claims.py` y
   `test_compliance_citations_wide.py`. Actualiza: (1) el texto en
   `mesh_silos/compliance/generators.py`, (2) la clave de línea en el `MANUAL`

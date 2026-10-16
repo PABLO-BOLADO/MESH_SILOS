@@ -15,7 +15,7 @@ match an inline script by its contents, which survives static hosting.
 Regenerate after every frontend build::
 
     python tools/csp_hashes.py --out-dir frontend/out \\
-        --write backend/csp_hashes.json
+        --write mesh_silos/backend/csp_hashes.json
 """
 from __future__ import annotations
 
@@ -40,7 +40,7 @@ os.environ["MESH_LLM_DISABLED"] = "1"
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from backend.app import _CSP_SCRIPT_HASHES, app  # noqa: E402
+from mesh_silos.backend.app import _CSP_SCRIPT_HASHES, app  # noqa: E402
 from mesh_silos.launcher import _mount_static  # noqa: E402
 
 _INLINE_RE = re.compile(
@@ -107,7 +107,7 @@ def main() -> int:
     if failures:
         print("FAILURES: " + ", ".join(failures))
         print("Regenerate: python tools/csp_hashes.py --out-dir frontend/out "
-              "--write backend/csp_hashes.json")
+              "--write mesh_silos/backend/csp_hashes.json")
         return 1
     print("EVERY INLINE SCRIPT IS UNBLOCKED AND THE POLICY STAYS STRICT")
     return 0

@@ -19,7 +19,7 @@ include docker-compose.yml
 recursive-include docs *.md
 
 # The FastAPI surface is a real runtime package (mesh_silos/launcher.py imports it).
-recursive-include backend *.py *.json
+recursive-include mesh_silos/backend *.py *.json
 
 # Optional extras' toolchain (bench / sign / model download helpers).
 recursive-include tools *.py *.sh

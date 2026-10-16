@@ -79,7 +79,7 @@ Artefact committed: [`out/loadtest/bench-1000000.json`](out/loadtest/bench-10000
 
 ### Bug fixes (reiterative audit 0.10 → 0.3.0)
 
-* `backend.app:546` `Principal.username` → `Principal.sub` (typo).
+* `mesh_silos.backend.app:546` `Principal.username` → `Principal.sub` (typo).
 * `tools/loadtest.py:33-50` Windows RSS now uses Win32
   `GetProcessMemoryInfo` via ctypes (was returning `-1.0`).
 * `frontend/app/intake/page.tsx` YAML entity property is

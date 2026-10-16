@@ -79,7 +79,7 @@ class TestLauncherNamesOnlyRealRoutes(unittest.TestCase):
         from fastapi.testclient import TestClient
 
         import mesh_silos.connectors  # noqa: F401
-        from backend.app import app
+        from mesh_silos.backend.app import app
 
         cls.client = TestClient(app)
 

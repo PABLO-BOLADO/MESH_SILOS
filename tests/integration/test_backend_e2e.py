@@ -47,7 +47,7 @@ os.environ.setdefault("MESH_AUTH_DB",
                       str(REPO / "out" / "_integration_api" / "auth.sqlite"))
 # v0.6.1: do NOT set MESH_ALLOW_NETWORK here.
 #
-# backend.app installs an air-gap guard at *import* time that patches
+# mesh_silos.backend.app installs an air-gap guard at *import* time that patches
 # socket.create_connection. A previous version of this module set
 # MESH_ALLOW_NETWORK=0 at module scope, which — because integration
 # tests run before unit tests — armed that guard for the whole pytest
@@ -146,14 +146,14 @@ def world(tmp_path_factory) -> dict:
 
 @pytest.fixture(scope="module")
 def client(world) -> TestClient:
-    from backend.app import app
+    from mesh_silos.backend.app import app
 
     # The API state is a module-level singleton shared by every test in
     # this process. Another integration module may have registered its
     # own silos before us; without a reset, GET /pairs would return
     # their data too and the "no fixture leakage" assertion below would
     # fail for reasons that have nothing to do with this module.
-    import backend.app as app_mod
+    import mesh_silos.backend.app as app_mod
     app_mod._state.reset()
 
     with TestClient(app) as c:
@@ -323,7 +323,7 @@ class TestWeavePipeline:
     # The review queue's unit of work is "everything a human still has to look
     # at", which is three promotions. Asking one at a time and concatenating
     # pages would put the caller back to arithmetic on `offset` — the exact
-    # reasoning recorded in `backend/app.py::pairs`.
+    # reasoning recorded in `mesh_silos/backend/app.py::pairs`.
     # -----------------------------------------------------------------------
 
     def test_promotion_filter_accepts_a_comma_separated_set(self, woven: TestClient):
@@ -527,7 +527,7 @@ class TestRelationshipGraph:
         its neighbours would be the very defect this module's fixtures exist
         to prevent.
         """
-        import backend.app as app_mod
+        import mesh_silos.backend.app as app_mod
 
         original = app_mod._state._project
         app_mod._state.reset()

@@ -95,7 +95,7 @@ a decision that already has algorithmic corroboration; see §5.
 Four record types, all in `mesh_silos/core.py`, all `@dataclass(frozen=True)`.
 
 | Type | Holds | Why frozen |
-|---|---|---|
+| --- | --- | --- |
 | `DistSignature` | `ctype`, `null_ratio`, `min`, `max`, `sample_values`, extras | It is a *claim about a column*. If it can change, nothing downstream can be trusted. |
 | `Evidence` | `evidence_type`, `score`, `rationale`, `worker_id`, extras | Evidence is append-only. Mutating evidence would silently rewrite the audit history. |
 | `CandidatePair` | `left`, `right`, `evidence[]`, `direction` | The unit of promotion. Its `promotion` is *derived*, never stored; `direction` is inferred from the two columns' uniqueness (or set by hand). |
@@ -126,13 +126,13 @@ column pairs are even worth scoring, and `evidence(left, right)` emits 0..N
 `Evidence` records. Workers never write to user data.
 
 | # | Worker | Emits | Type | Fires in practice? |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | 1 | `IdentifierWorker` | `IDENTIFIER` | strong | yes |
 | 2 | `DistributionWorker` | `DISTRIBUTION` | medium | yes |
 | 3 | `TemporalWorker` | `TEMPORAL` | medium | yes |
 | 4 | `LateralWorker` | `PATTERN` | medium | yes (see §8.1) |
-| 5 | `StructuralWorker` | `FK_STRUCTURAL` | strong | yes — **21 records** measured; §8.2 is stale |
-| 6 | `EmbeddingWorker` | `EMBEDDING` | medium | **no — inert and out of `DEFAULT_WORKERS` since 0.8.36** (§8.3) |
+| 5 | `StructuralWorker` | `FK_STRUCTURAL` | strong | yes — the pre-pass landed in v0.7.4 and emits; §8.2 |
+| 6 | `EmbeddingWorker` | `EMBEDDING` | medium | only when a backend is installed, and out of `DEFAULT_WORKERS` (§8.3) |
 | 7 | `SemanticWorker` | `SEMANTIC` | medium (LLM) | only when the reasoner is enabled |
 | 8 | `ValueOverlapWorker` | `VALUE_OVERLAP` / `VALUE_DISJOINT` | strong / **negative** | yes |
 | 9 | `FrameworkWorker` | `FRAMEWORK_GUIDED` | strong | only when `data/intake/framework.yml` exists |
@@ -167,7 +167,7 @@ promote them; the veto exists exactly so it does not.
 `mesh_silos/core.py:362-452`. Evaluated in strict precedence order:
 
 | Result | Condition |
-|---|---|
+| --- | --- |
 | `EXCLUDED` | any `EXCLUSION` evidence (payroll) |
 | `REDUCED` | any `SPECIAL` evidence (GDPR Art. 9) |
 | `MATCH` | has strong evidence **and not vetoed** |
@@ -220,7 +220,7 @@ The split is not cosmetic — it is an auth boundary that monitoring depends on.
 **At the root — infrastructure, reachable without a token:**
 
 | Route | Auth | Why |
-|---|---|---|
+| --- | --- | --- |
 | `GET /healthz` | none | returns `"ok"` (`app.py:1100-1102`); liveness only |
 | `GET /healthz/deep` | `Principal` | file existence, model path, out-dir writability (`app.py:1105-1110`) |
 | `GET /metrics` | **none, deliberately** | "No auth (so a scraper can read it without managing tokens)" (`app.py:1113-1121`) |
@@ -252,7 +252,7 @@ CPython-level callables to raise `AirGapViolation`:
 - `socket.socket.connect_ex`
 
 It is installed at **import time, before any other MESH_SILOS import**
-(`backend/app.py:92-95`). That ordering is why `mesh_silos/cli.py` carries an `E402`
+(`mesh_silos/backend/app.py:92-95`). That ordering is why `mesh_silos/cli.py` carries an `E402`
 lint exemption (`pyproject.toml` per-file-ignores): moving those imports above
 the guard would silently defeat it, and the linter is right to complain.
 
@@ -279,8 +279,17 @@ sqlite drivers may open sockets internally.
 
 ## 8. Honest technical debt
 
-Everything in this section is verified against the current tree. It is listed
-because a project that hides this is worth less than one that publishes it.
+Everything in this section is verified against the current tree, and each entry
+states whether it is open or closed. It is listed because a project that hides
+this is worth less than one that publishes it.
+
+**This section was itself audited in v0.8.65, and three of its claims were
+wrong** — §8.3's consequence, §8.4's "F1 is 1.0 by construction", and §8.6's
+premise that the source comment was accurate. The entries below record what
+verification actually found, including where the audit's own first reading was
+wrong and had to be corrected: an early grep suggested `MEDIUM_EVIDENCE` had no
+reader anywhere, which would have made §8.3 a tidiness point instead of a
+promotion-input defect. It has readers, in `CandidatePair`, and §8.3 says so.
 
 ### 8.1 Two `EvidenceType` members were unreachable — now removed
 
@@ -300,9 +309,10 @@ promises.
 `LateralWorker` was the related problem. It claimed to emit
 `LATERAL_2HOP` but yielded a `PATTERN` record with `score=0.0` for
 *every* pair with no gating, which contributed one blanket medium to
-all pairs and inflated the `medium_count >= 2` threshold.
-promotion-count improvement caused by `LateralWorker` is an artefact, not
-signal.
+all pairs and inflated the `medium_count >= 2` threshold. It now gates on
+shared column shape, so any promotion it contributes is a measured
+similarity rather than a constant — the blanket promotion count it used to
+add was an artefact, not signal.
 
 ### 8.2 ~~`FK_STRUCTURAL` can never fire~~ — **fixed in v0.7.4**
 
@@ -322,43 +332,114 @@ is no longer produced by the identifier path alone.
 The lesson that still applies: a comment asserting that a collaborator
 pre-computes something is not evidence that it does. Measure it.
 
-### 8.3 `EmbeddingWorker` is a hash, not an embedding — and is now inert
+### 8.3 `EmbeddingWorker` is a hash, not an embedding — **closed in v0.8.65**
 
-`mesh_silos/matching/workers/embedding_worker.py` computed a 64-dimensional vector
-by SHA-256 hashing each token and comparing by cosine similarity. The
+*(Kept because the failure mode is the interesting part: a plausible-looking
+implementation behind a disabled flag survived six minor versions.)*
+
+`mesh_silos/matching/workers/embedding_worker.py` computed a 64-dimensional
+vector by SHA-256 hashing each token and comparing by cosine similarity. The
 docstring called it "BGE-M3 semantic similarity" and the rationale admitted the
 model "ships in 0.2" — it did not; 0.2 shipped long ago. Cosine similarity of
 hashed tokens approximates *string* similarity, not meaning.
 
-**As of 0.8.36 it is worse than useless: it is out of `DEFAULT_WORKERS` and
-`EmbeddingWorker().enabled` is `False`.** Measured: on a six-silo weave it
-produced 24 records with median cosine `1.000000`, 2 distinct values and 23 of
-them exactly 1.0 — 22 of the 24 pairs held *identical sampled value sets*,
-which is `ValueOverlapWorker`'s job computed worse — and it was 1.35 s of a
-2.18 s profile. `verify` went 0.574 s → 0.203 s (2.83x) with verdicts
-identical. The module is kept importable as the seam for a real model, and
-`tests/unit/test_embedding_worker.py` pins the inert behaviour so a relabel
-cannot creep back in. `mesh_silos/core.py:162` still declares `EMBEDDING` with the
-comment "inert: no worker emits this".
+0.8.36 took it out of `DEFAULT_WORKERS` and measured the damage: on a six-silo
+weave it produced 24 records with median cosine `1.000000`, 2 distinct values
+and 23 of them exactly 1.0 — 22 of the 24 pairs held *identical sampled value
+sets*, which is `ValueOverlapWorker`'s job computed worse — and it was 1.35 s of
+a 2.18 s profile. `verify` went 0.574 s → 0.203 s (2.83x) with verdicts
+identical.
 
-So: `EMBEDDING` is a declared evidence type that nothing emits. That is the
-same defect shape as §8.1, and it is unresolved — `LATERAL_2HOP` was deleted
-for exactly this reason in 0.7.5.
+**But 0.8.36 suppressed the worker and left the evidence type declared**, which
+is the §8.1 defect in reverse: `EMBEDDING` sat in `MEDIUM_EVIDENCE` while
+`_embed_backend()` returned a hard-coded `False`, so nothing could ever emit
+it, and the `enabled=` flag was `AND`ed with that `False` so it could not be
+flipped either. §8.3 called this out and it stayed open, correctly, because
+`LATERAL_2HOP` was deleted in 0.7.5 for exactly this reason.
 
-### 8.4 The golden set is still circular
+The type was not decorative. `CandidatePair.medium_count` counts evidence
+records whose type is in `MEDIUM_EVIDENCE`, and `medium_count >= 2` is what
+yields `CANDIDATE_LIKELY`; the same set also gates whether an LLM verdict may
+promote a pair alone. Note `medium_count` counts **records, not distinct
+types** — so a worker that re-reports a finding another worker already made
+moves pairs across a threshold without adding independent support, which is
+precisely what the 23 duplicated records did.
 
-The rule ("truth must not come from the pipeline") is documented in
-`tools/golden_set.py:76-102`. The implementation does not follow it:
-`build_golden_set` (`golden_set.py:150-183`) reads `VALUE_OVERLAP` /
-`FK_STRUCTURAL` evidence, and `main()` calls it (`golden_set.py:250`).
-`golden_bench.py:106` calls `derive_truth_from_evidence`, whose docstring
-describes manifest-derived truth that its body (`golden_set.py:106-147`) does
-not implement.
+Closed in v0.8.65, by making the path real rather than by deleting it:
 
-The consequence is concrete: the bench scores the pipeline against the
-pipeline's own output, so **F1 is 1.0 by construction** and stays 1.0 even if
-the matching logic is broken. Do not quote the shipped F1 as an accuracy
-figure until this is fixed.
+- The SHA-256 embedding is **deleted, not gated**. A plausible implementation
+  behind a disabled flag is one edit away from being believed again, and
+  `tests/unit/test_embedding_worker.py::TestTheFakeBackendIsGone` asserts both
+  private helpers stay gone.
+- `mesh_silos/embeddings/` is no longer a "sprint 2 / BGE-M3" placeholder. It
+  holds an `EmbeddingBackend` protocol and `set_backend()` / `get_backend()`.
+  The worker consumes vectors; it no longer contains a scoring path of its own.
+- With no backend — every shipped configuration, since no extra installs one —
+  `candidates()` yields nothing and the worker costs zero. The worker stays out
+  of `DEFAULT_WORKERS`: with a backend it scores *every* pair, and spending
+  model time on all of them is the operator's call. Wire it as
+  `DEFAULT_WORKERS + (EmbeddingWorker,)`.
+- The reachable half is **tested**, including that an `EMBEDDING` record really
+  does move `promotion` across the threshold. If that test is deleted, the
+  evidence type has to go with it.
+- No `detect_backend()` was added on purpose. Three adapters for
+  `sentence_transformers`, `fastembed` and `llama_cpp` cannot be exercised on
+  this machine, and shipping three unverified code paths to close an
+  unreachable-code report would be the same debt in a new place.
+
+### 8.4 The golden set was circular — **closed for the synthetic fixture in v0.8.65**
+
+The rule ("truth must not come from the pipeline") was documented in
+`tools/golden_set.py`. The implementation did not follow it: `build_golden_set`
+and `derive_truth_from_evidence` read `VALUE_OVERLAP` / `FK_STRUCTURAL`
+evidence, so the bench scored the pipeline against the pipeline's own output.
+
+**This section's stated consequence was also wrong, and in the misleading
+direction.** It claimed "F1 is 1.0 by construction and stays 1.0 even if the
+matching logic is broken". Measured 2026-10-08 by suppressing
+`ValueOverlapWorker`: `public_data` went 148 labelled pairs → 147 with F1 →
+`None`, and this fixture 46 → 23 with F1 → `None`. The reference does not
+survive a broken matcher; it disappears with it, which is worse than a stable
+number because it looks like a result rather than the absence of one.
+
+Closed by declaring the truth where the values are generated:
+
+- `mesh_silos/fixtures/ground_truth.py` defines `GroundTruth`: groups of columns
+  that provably hold one shared set of values, plus pairs positively known to
+  differ. `mesh_silos/fixtures/synthetic_bank/build_fixture.py` declares its
+  own, from the lists it writes. No matcher is consulted.
+- `tools/golden_set.py::truth_from_ground_truth` labels weave pairs from that
+  declaration, and `tools/golden_bench.py --truth auto` uses it whenever a
+  declared truth ships for the fixture (`--truth derived` forces the old path;
+  the default prints which one it used).
+- Measured on the same weave: the circular path labelled 46 pairs (23 match /
+  23 non-match). The declared path labels 118 (22 match / 96 non-match). F1 is
+  1.0 on both, and only the second is an accuracy figure. It now also passes
+  `resolve()` first and **refuses to print a score when the declaration matched
+  none of the weave's columns**, rather than computing a number over an empty
+  reference; it matched 24 of 24 here.
+- The declaration lives in **code, not in a `golden.json` beside the silos**: a
+  `.json` in that directory is itself a silo, so every scan would weave the
+  answer key into the data it measures.
+- Disjointness is declared as **explicit pairs, not sets of mutually-different
+  columns**. The first draft used sets and its own validation refused it: the
+  Spanish NIF is written to four columns, so a set-based declaration would have
+  asserted that two of them differ from each other.
+- `tests/unit/test_ground_truth.py` builds the fixture and reads it back,
+  checking every group against the real value sets and every disjoint pair for
+  a real empty intersection, and that two different groups never share values —
+  because `label()` infers `non_match` from that. A hand-written truth is worth
+  what its verification is worth.
+
+**Still open:** `derive_truth_from_evidence` remains the only option for a
+dataset that ships no declaration, and it is still circular. Its docstring says
+so. A deployment with a real key relationship can supply one via
+`load_ground_truth(path)`.
+
+The builder's own docstring claimed "dni / nif — 4 silos overlap on national
+IDs (NIF_ES ↔ NIF_PT)". That was false: `_dni_es` emits 8 digits plus a letter
+and `_nif_pt` emits 9 digits, so the value sets are disjoint by construction.
+The pair is now declared a non-match and pinned by a test.
 
 ### 8.5 ~~Compliance controls that cannot fail~~ — **closed in v0.7.5**
 
@@ -378,11 +459,11 @@ figure until this is fixed.
   assessed controls, instead of a flattering default, and filters on
   `c.assessed` so an unmeasured control can never count as a pass.
 
-### 8.6 Evidence records contain real values
+### 8.6 Evidence records contain real values — **closed; one comment was not**
 
-`signature_from_values` does not redact despite the field name
-`mesh_silos/profilers/stats.py:41-44` — the docstring states plainly that
-"email-class columns are *not* redacted here". Values then flow into evidence:
+`signature_from_values` does not redact, and the field is named for what it
+holds. Values flow into evidence, and the leak that used to carry them out is
+closed:
 
 - `ValueOverlapWorker` used to put real shared values in `extras["examples"]`;
   it now publishes `extras["shared_digests"]` — truncated SHA-256 digests —
@@ -393,24 +474,35 @@ figure until this is fixed.
   `rationale`; the rationale now ends "Values themselves are deliberately not
   quoted: an artefact carries this text to the compliance officer".
 
-**Measured on the bundled synthetic fixture at 0.8.37: `weave.json` contains
-zero email-shaped strings (`@` count = 0).** This section was written before
-the leak was closed; the code now says so in its own comments
-(`identifier_worker.py:58-66`: "This used to render
-`signature.sample_values[0]` into the rationale ... Values themselves are
-deliberately not quoted").
+**Measured on the bundled synthetic fixture: `weave.json` contains zero
+email-shaped strings (`@` count = 0).** What the artefacts carry instead is
+*shape*: `VALUE_OVERLAP` publishes `shared_digests` rather than the values, and
+`IDENTIFIER` publishes `left_pii`, `ctype` and `left_value_length`.
 
-What the artefacts carry instead is *shape*: `VALUE_OVERLAP` publishes
-`shared_digests` (16-hex-char digests, `value_overlap_worker.py`) rather than
-the values, and `IDENTIFIER` publishes `left_pii`, `ctype` and
-`left_value_length`. The redaction is real; the claim that `weave.json` is a
-file full of your customers' email addresses is no longer true.
+**What was still wrong, and is fixed in v0.8.65, was the comment explaining the
+design.** `mesh_silos/profilers/stats.py` said the values were "not redacted
+here because the orchestrator never sees the values downstream; the samples are
+only used in the UI". Both halves are false — four workers read
+`sample_values` directly, and `weave.json` is not the UI — and a reader
+checking the claim against the code would have found prose where the mechanism
+was supposed to be. It now states the true position: the values are in the
+signature by design because pseudonymising them breaks the overlap, histogram,
+month-bucket and Bloom workers *silently* (the Jaccard is unchanged while the
+histogram becomes hex noise and the month buckets empty out), they are
+in-process only, and no artefact serialises them.
 
-Note that the source comment is wrong about this: `stats.py:43-44` justifies
-leaving values in the signature by arguing "the orchestrator never sees the
-values downstream; the samples are only used in the UI". Both halves are
-false — the orchestrator's workers read `sample_values` directly (see the
-`IdentifierWorker` citation above), and `weave.json` is not the UI.
+Three more claims of the same family were stale and are corrected too: the P0
+note in `stats.py` still asked for a rename to `sample_values` that had already
+landed; `profilers/cache.py` described the field as "a field name that claims it
+was redacted", which the rename made untrue; and `profilers/streaming.py`
+("Sample kept for UI display") plus `slm/inference_log.py` ("the name is
+aspirational") repeated the same error.
+
+The cache's cleartext exposure is **still open and now stated without a false
+hedge**: `DistSignature.to_dict()` copies the values verbatim, so a populated
+cache file is a file of personal data. It is not reachable from the shipped CLI
+because `OrchestratorConfig.cache_path` defaults to `None` and the orchestrator
+also requires `use_cache`.
 
 ### 8.7 Two worker registries disagree — resolved in v0.7.3
 
@@ -424,32 +516,71 @@ There is now one definition, in `mesh_silos/matching/workers/pipeline.py`, and
 both names resolve to it. `workers/__init__.py:13` re-exports rather than
 redefines. `workers` never imports from `matching`, so no cycle can form.
 
-### 8.8 The orchestrator keeps only the first `Evidence` per worker
+### 8.8 The orchestrator keeps only the first `Evidence` per worker — **closed**
 
-`orchestrator.py:260-265` iterates `worker.evidence(...)` and **returns on the
-first record**, so a worker emitting several records per pair has the rest
-dropped. No current worker does this — each has an early `return` after its
-first yield — so it is latent rather than active, but it contradicts the
-`Iterable[Evidence]` contract (`workers/base.py:47-49`) and will bite the first
-worker that legitimately yields two.
+*(Fixed in v0.7.5; the dead function it replaced survived until v0.8.65.)*
 
-### 8.9 `backend/` ships as a top-level package
+The old `_score_pair` iterated `worker.evidence(...)` and **returned on the
+first record**, so a worker emitting several records per pair had the rest
+dropped. `_score_all` and `_score_batch` now keep every record.
 
-`pyproject.toml` lists `backend` in `packages`, so installation puts a bare
-`backend` package into `site-packages`. It collides with any other distribution
-of the same name. The correct fix is to move it under `mesh_silos/` and update the
-imports — a real code change, not a packaging tweak, which is why it is still
-here.
+What kept this section reading as open is that `_score_pair` was **not
+removed**: it stayed in `mesh_silos/matching/orchestrator.py` for four versions
+as dead code — defined, never called, reachable from nothing. A helper that
+answers a question nobody asks reads like the implementation. It is deleted in
+v0.8.65, with the docstring recording why reachability is the point.
 
-### 8.10 The reasoner is slow, and the embedding path is a stub
+### 8.9 `backend/` ships as a top-level package — **closed in v0.8.65**
+
+`pyproject.toml` listed `backend` in `packages`, so installation put a bare
+`backend` package into `site-packages`, where it collides with any other
+distribution of the same name. The comment next to it admitted the hazard and
+said the fix was a code change, not a packaging tweak.
+
+Done: the package is now `mesh_silos/backend/`, registered as
+`mesh_silos.backend` in `packages` and as `"mesh_silos.backend"` in
+`package-data` for `csp_hashes.json`. It needed no rewrite of its own imports —
+the modules already used relative imports internally and `mesh_silos.*` for the
+library.
+
+Updated alongside: `mesh_silos/launcher.py` and `mesh_silos/serve.py` (the
+uvicorn target is now `mesh_silos.backend.app:app`), `mesh_silos.spec`
+(hiddenimports), `Dockerfile`, `docker-compose.yml`, `MANIFEST.in`,
+`.coveragerc`, `Makefile`, `tools/audit.py`, `tools/build_standalone.py`,
+`tools/_verify_wheel_install.py`, `scripts/build_ui.py`, the CSP hash paths, the
+frontend strings that name the API, and ~20 test modules.
+
+Two things worth recording from the move:
+
+- The historical record was **not** rewritten. `CHANGELOG.md` and the
+  `RELEASE_NOTES_0.*.md` files still say `backend/app.py`, because that is where
+  the file was at the time; editing them would have falsified the log to make a
+  grep look tidy.
+- `tools/audit.py` had listed the retired package name `silos` for
+  `__import__`, which always raises. A permanently-failing entry made the whole
+  import check look like known noise. Removed, and `_verify_wheel_install.py`
+  now asserts that **no** top-level `backend` package is installed, so a stale
+  `packages` entry cannot silently reinstate the collision.
+
+**Not verified here:** the Docker image build, the PyInstaller standalone build
+and the isolated wheel-install path all exercise this rename and none of them
+ran — this environment has no Docker daemon. The string updates in the
+`Dockerfile`, `docker-compose.yml` and `mesh_silos.spec` are mechanical and
+reviewed, but they are **edited, not executed**. Everything the test suite can
+reach does pass: 1675 passed, 20 skipped, 2 xfailed, plus the CSP, UI-smoke,
+secret-scan, bandit and frontend gates.
+
+### 8.10 The reasoner is slow — **the embedding half is closed**
 
 The GGUF reasoner (1.7B, `llama-cpp-python`, CPU) is on the order of seconds to
 tens of seconds per inference. It is off by default, capped by
 `SemanticWorker._max_calls`, and — per §5.1 — cannot promote a pair on its own.
 `llama-cpp-python` installs as a `py3-none-<platform>` ctypes wheel (no
-compiler), so it is now part of `.[all]`; the engine can also be **baked into
-the program** (`python tools/vendor_llm_engine.py`), in which case the
-`llama-cpp-python` dependency is not needed at all.
+compiler), so it is part of `.[all]`; the engine can also be **baked into the
+program** (`python tools/vendor_llm_engine.py`), in which case the
+`llama-cpp-python` dependency is not needed at all. The slowness stands and is
+inherent to the model size; §8.3 covers the embedding path that this section
+used to call a stub.
 
 ### 8.11 Cloud connectors are tested only against fakes
 
@@ -503,12 +634,12 @@ note rather than deleted: if it returns, this is where it was seen first.
 ## 9. Where to look
 
 | Question | File |
-|---|---|
+| --- | --- |
 | How a pair becomes a match | `mesh_silos/matching/orchestrator.py` |
 | What counts as evidence | `mesh_silos/core.py` |
 | How a column is summarised | `mesh_silos/profilers/stats.py` |
 | How to add a connector | `mesh_silos/connectors/__init__.py`, `registry.py`, `base.py` |
 | What is refused on the network | `mesh_silos/security/air_gap.py` |
-| What the API exposes | `backend/app.py` |
+| What the API exposes | `mesh_silos/backend/app.py` |
 | How to run and what to do when it breaks | `docs/RUNBOOK.md` |
 | What is still broken | §8 above, and [docs/LOOSE_ENDS.md](LOOSE_ENDS.md) |

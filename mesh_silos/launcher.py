@@ -3,7 +3,7 @@
 ``python -m mesh_silos.launcher`` is the entry point for the single-binary
 installer produced by ``tools/build_installer.sh``. It:
 
-  1. Starts ``backend.app:app`` on a free port via uvicorn.
+  1. Starts ``mesh_silos.backend.app:app`` on a free port via uvicorn.
   2. Mounts the prebuilt ``frontend/out/`` (or the Next.js ``.next/``)
      under ``/`` so the UI loads from the same origin as the API.
   3. Opens the default browser to the launcher URL.
@@ -41,8 +41,8 @@ import uvicorn  # type: ignore[import-untyped]
 # v0.6.1: the app object is resolved lazily, at call time, instead of
 # being bound here at import time.
 #
-# ``from backend.app import app`` froze whatever instance existed when
-# this module was first imported. If anything reloads ``backend.app``
+# ``from mesh_silos.backend.app import app`` froze whatever instance existed when
+# this module was first imported. If anything reloads ``mesh_silos.backend.app``
 # afterwards — which the test suite does, to point the auth database at
 # a temp dir — every function in this module keeps mutating the dead
 # object while the server serves the new one. The visible symptom was
@@ -55,7 +55,7 @@ import uvicorn  # type: ignore[import-untyped]
 
 def _current_app():
     """The live FastAPI application instance."""
-    from backend.app import app as _app
+    from mesh_silos.backend.app import app as _app
 
     return _app
 
@@ -259,7 +259,7 @@ _BAD_FRONTEND_OUT = """\
 #: starts, every route answers 200, and the page is dead.
 #:
 #: Measured, before this check existed: 12 of 14 hashes in the committed
-#: `backend/csp_hashes.json` matched nothing in the export being served. Next.js
+#: `mesh_silos/backend/csp_hashes.json` matched nothing in the export being served. Next.js
 #: writes a fresh build-id into every build, so the inline hydration bootstrap
 #: changes bytes on every `npm run build`, and the hash file is only rewritten
 #: by `scripts/build_ui.py`. Serving a stale pair blocks that bootstrap; React
@@ -279,7 +279,7 @@ script hash(es)
         error at all.
 
         Export:  {export}
-        Policy:  backend/csp_hashes.json ({total} hash(es), read at import)
+        Policy:  mesh_silos/backend/csp_hashes.json ({total} hash(es), read at import)
 
         To fix it, re-stage the UI, which rewrites the hashes from the export
         that is actually being served:
@@ -300,8 +300,8 @@ def _csp_coverage_warning(static_dir: Path) -> str | None:
     that means an interface that never becomes interactive.
 
     Returns ``None`` — never a warning — when the policy is empty on purpose.
-    An empty list is what `backend/app.py::_load_csp_script_hashes` returns
-    when `backend/csp_hashes.json` is absent, and the documented behaviour is
+    An empty list is what `mesh_silos/backend/app.py::_load_csp_script_hashes` returns
+    when `mesh_silos/backend/csp_hashes.json` is absent, and the documented behaviour is
     to degrade to the stricter `script-src 'self'` rather than silently add
     `unsafe-inline`. Reporting that as drift would be wrong: the operator has
     an obvious, visible broken page and a different fix.
@@ -311,7 +311,7 @@ def _csp_coverage_warning(static_dir: Path) -> str | None:
     nothing.
     """
     try:
-        from backend.app import _CSP_SCRIPT_HASHES
+        from mesh_silos.backend.app import _CSP_SCRIPT_HASHES
         from mesh_silos.security.csp import scan_export
 
         if not _CSP_SCRIPT_HASHES:

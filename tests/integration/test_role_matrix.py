@@ -1,7 +1,7 @@
 """Executable, versioned roles x endpoints matrix (audit finding F6).
 
 The 2026-09 security audit found ``engineer`` in ``POST /review``'s
-allow-list while ``backend/auth.py`` documented engineers as "read +
+allow-list while ``mesh_silos/backend/auth.py`` documented engineers as "read +
 register silos + start weaves" only. The effect was that the engineer
 who registered the silos could accept or reject the candidate pairs he
 had just built — no separation of duties at all, in a product whose
@@ -10,7 +10,7 @@ whole purpose is to evidence control effectiveness.
 This module makes that class of drift impossible rather than merely
 fixed today:
 
-1. :data:`backend.auth.ROLE_MATRIX` is the only place a role list is
+1. :data:`mesh_silos.backend.auth.ROLE_MATRIX` is the only place a role list is
    written down. Handlers call ``require_role(principal, "<key>")``.
 2. ``test_every_matrix_cell_matches_the_live_app`` walks every cell of
    that table against the real FastAPI app over HTTP.
@@ -41,8 +41,8 @@ pytest.importorskip("httpx", reason="httpx not installed")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-import backend.auth as auth_mod  # noqa: E402
-import backend.app as app_mod  # noqa: E402
+import mesh_silos.backend.auth as auth_mod  # noqa: E402
+import mesh_silos.backend.app as app_mod  # noqa: E402
 from tests.integration._role_probes import authorizes, probe  # noqa: E402
 
 PASSWORDS = {
@@ -72,7 +72,7 @@ _SCRATCH = [f"mx_{role}" for role in PASSWORDS] + [ADMIN[0], "mx_sacrificial"]
 def sandbox(tmp_path_factory) -> dict:
     """A throwaway world: own data root, intake dir and out dir.
 
-    We deliberately do NOT reload ``backend.app``. A reload swaps the
+    We deliberately do NOT reload ``mesh_silos.backend.app``. A reload swaps the
     module-level singletons for every other integration test in the
     process (which is why ``tests/integration/test_backend.py`` reaches
     through the live module for its user store). Instead we isolate
@@ -181,7 +181,7 @@ class TestRoleMatrixTable:
         """Docs cannot drift: the docstring embeds the rendered table."""
         rendered = auth_mod.render_role_matrix_doc()
         assert rendered in auth_mod.__doc__, (
-            "backend/auth.py's module docstring no longer contains the rendered "
+            "mesh_silos/backend/auth.py's module docstring no longer contains the rendered "
             "ROLE_MATRIX. Re-paste render_role_matrix_doc() output into it."
         )
 
@@ -314,7 +314,7 @@ class TestRoleMatrixAgainstLiveApp:
 
 
 def _require_role_keys() -> list:
-    """Every ``require_role(...)`` policy key in ``backend/app.py``.
+    """Every ``require_role(...)`` policy key in ``mesh_silos/backend/app.py``.
 
     Walks the AST rather than the text, so the ``require_role(principal,
     "<key>")`` mentioned in the module docstring cannot be mistaken for a
@@ -323,7 +323,7 @@ def _require_role_keys() -> list:
     """
     import ast
 
-    tree = ast.parse((REPO / "backend" / "app.py").read_text(encoding="utf-8"))
+    tree = ast.parse((REPO / "mesh_silos" / "backend" / "app.py").read_text(encoding="utf-8"))
     keys = []
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Name):
@@ -354,7 +354,7 @@ class TestMatrixCannotBeBypassed:
                     continue
                 assert (method, path) in declared, (
                     f"{method} {path} is served but has no ROLE_MATRIX row. Add it to "
-                    "backend/auth.py so it is authorized by the matrix."
+                    "mesh_silos/backend/auth.py so it is authorized by the matrix."
                 )
 
     def test_no_handler_inlines_its_own_allow_list(self):
@@ -388,7 +388,7 @@ class TestMatrixCannotBeBypassed:
         """A typo in a key must deny, never allow."""
         import time
 
-        from backend.errors import MeshSilosError
+        from mesh_silos.backend.errors import MeshSilosError
 
         principal = auth_mod.Principal(
             sub="mx_steward", role="steward", expires_at=time.time() + 60, issued_at=0.0, jti="x"

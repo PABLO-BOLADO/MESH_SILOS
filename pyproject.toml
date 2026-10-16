@@ -6,7 +6,7 @@
 # API on 2026-10-08: /pypi/mesh-silos/json returns 404, so the name is
 # free.
 name = "mesh-silos"
-version = "0.8.64"
+version = "0.8.65"
 description = "Local-first, offline-only virtual mapping of reporting silos into crosswalks, golden records, code tables, and BI/SQL/dbt artefacts."
 readme = "README.md"
 license = { text = "EUPL-1.2" }
@@ -54,7 +54,7 @@ dependencies = [
     "pyarrow>=25.0.1",     # mesh_silos/connectors/parquet_connector.py (tested 25.0.1)
     "PyYAML>=6.0",         # mesh_silos/outputs/real_artefacts.py (tested 6.0.3)
     "SQLAlchemy>=2.0",     # mesh_silos/connectors/sqlalchemy_connector.py (tested 2.1.3)
-    "argon2-cffi>=23.0",   # backend/auth.py (tested 25.1.0)
+    "argon2-cffi>=23.0",   # mesh_silos/backend/auth.py (tested 25.1.0)
     "cryptography>=50.0.1",  # mesh_silos/compliance/signed_audit_log.py (Ed25519; tested 50.0.1)
     "openpyxl>=3.1",       # mesh_silos/connectors/xlsx_connector.py (tested 3.1.5)
     # --- web/API plane ---
@@ -62,12 +62,12 @@ dependencies = [
     # mesh_silos/launcher.py, which imports uvicorn at module scope. That makes
     # the server stack part of the default entry point, not an add-on:
     # these four are hard requirements, not a `server` extra.
-    "fastapi>=0.141.1",    # backend/app.py (tested 0.141.1)
+    "fastapi>=0.141.1",    # mesh_silos/backend/app.py (tested 0.141.1)
     # starlette moved to a 1.x series by the time this floor was set;
     # fastapi 0.141.1 itself requires starlette>=0.46.0, so 0.36 was
     # already unreachable through fastapi alone. Tested 1.6.0.
     "starlette>=1.6.0",    # mesh_silos/launcher.py (imported directly, not via fastapi)
-    "pydantic>=2.6",       # backend/app.py (tested 2.13.5)
+    "pydantic>=2.6",       # mesh_silos/backend/app.py (tested 2.13.5)
     "uvicorn>=0.27",       # mesh_silos/launcher.py (tested 0.53.0)
 ]
 
@@ -292,7 +292,7 @@ ignore = ["B008", "B904", "B905", "B007"]
 # mechanism working as designed, so silencing the rule here is correct;
 # moving them up would silently defeat the guard.
 "mesh_silos/cli.py" = ["E402"]
-"backend/auth.py" = ["E501"]
+"mesh_silos/backend/auth.py" = ["E501"]
 # Launchers resolve the FastAPI app lazily (see mesh_silos/launcher.py) so a
 # module reload cannot desynchronise the mounted routes.
 "mesh_silos/launcher.py" = ["E402"]
@@ -303,7 +303,7 @@ ignore = ["B008", "B904", "B905", "B007"]
 
 # E501 below: these files carry content whose line length is load-bearing
 # and cannot be reflowed without changing what it renders or executes.
-#   backend/auth.py            - the role matrix table in the module
+#   mesh_silos/backend/auth.py            - the role matrix table in the module
 #                                docstring; it must stay a table to be
 #                                readable, and a test asserts it matches
 #                                render_role_matrix_doc() byte for byte.
@@ -350,11 +350,18 @@ packages = [
     "mesh_silos.fixtures.multi_vertical",
     "mesh_silos.fixtures.public_data",
     "mesh_silos.fixtures.massive",
-    # Added: mesh_silos/launcher.py does `from backend.app import app`, so the
-    # REST surface is required at runtime by `mesh_silos serve` / `python -m mesh_silos`.
-    # Shipping it as a top-level name is a namespace-collision hazard; the
-    # real fix is to move it under mesh_silos/, which is a code change.
-    "backend",
+    # Added v0.8.65: the wide/tall warehouse fixture that backs
+    # tests/unit/test_warehouse_fixture.py and the budget gates. It was built
+    # and importable but missing from this list, so a wheel would not carry it
+    # and `mesh_silos verify` on a wheel install would fail.
+    "mesh_silos.fixtures.warehouse",
+    # Added: mesh_silos/launcher.py does `from mesh_silos.backend.app import app`,
+    # so the REST surface is required at runtime by `mesh_silos serve` /
+    # `python -m mesh_silos`. It lived here as a top-level `backend` package until
+    # v0.8.65, which put a generic name at the top of site-packages where any
+    # other distribution's `backend` could collide with it. It is now a
+    # subpackage of the one package this project owns.
+    "mesh_silos.backend",
 ]
 
 [tool.setuptools.package-data]
@@ -364,10 +371,10 @@ packages = [
 # gitignored), so this costs nothing until a build populates it. Recursive
 # `**` so the shared libraries under `_llama_cpp/lib/` travel with the wheel.
 "mesh_silos.slm.engine" = ["README.md", "vendor/**", "model/*.gguf"]
-# Added: backend/app.py loads Path(__file__).with_name("csp_hashes.json") at
+# Added: mesh_silos/backend/app.py loads Path(__file__).with_name("csp_hashes.json") at
 # runtime for the CSP allow-list. Without this the file is missing from the
 # wheel and the API's CSP middleware breaks.
-"backend" = ["csp_hashes.json"]
+"mesh_silos.backend" = ["csp_hashes.json"]
 # Removed: "mesh_silos" = ["viz/templates/*.html"] - mesh_silos/viz/templates/ does not
 # exist on disk; mesh_silos/viz/map_html.py builds its markup inline.
 # The Next.js static export, staged into the package by

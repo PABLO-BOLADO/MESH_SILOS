@@ -5,8 +5,10 @@
 > description of the current tree — the tree is documented in
 > [`ARCHITECTURE.md`](ARCHITECTURE.md). Read it as "this was the plan", never
 > as "this is what ships". Concretely, the sprint map below is long since out
-> of date: `EmbeddingWorker` was suppressed in 0.8.36 and is no longer a
-> default worker, and most of the "Sprint 3/4/5" items shipped under other
+> out of date: `EmbeddingWorker` was suppressed in 0.8.36 as a sha256 fold
+> duplicating `ValueOverlapWorker`, and v0.8.65 replaced its body with a seam
+> that consumes vectors from a caller-installed backend — it is still not a
+> default worker. Most of the "Sprint 3/4/5" items shipped under other
 > names.
 
 ## Module layout
@@ -23,7 +25,7 @@ mesh_silos/
 ├── compliance/            # audit log (signed chain)
 ├── security/              # air-gap probe
 ├── slm/                   # (Sprint 3) embedded SLMs
-├── embeddings/            # (Sprint 2) BGE-M3
+├── embeddings/            # EmbeddingBackend protocol + set_backend()
 ├── extractors/            # (Sprint 2) PDF / DOCX / OCR
 ├── fabric/                # (Sprint 4) dbt / SQL / Cypher
 ├── translation/           # (Sprint 3) code tables
@@ -66,9 +68,9 @@ and 3.
 
 * Sprint 2: `DistributionWorker`, `TemporalWorker`,
   `LateralWorker`, `StructuralWorker`, `EmbeddingWorker`.
-  (All shipped. `EmbeddingWorker` was then suppressed in 0.8.36 as inert —
-  it was a sha256 fold duplicating `ValueOverlapWorker`, slower — and is
-  no longer in `DEFAULT_WORKERS`.)
+  (All shipped. `EmbeddingWorker`'s sha256 fold was suppressed in 0.8.36 — it
+  duplicated `ValueOverlapWorker`, slower — and v0.8.65 deleted it and left a
+  real backend seam. It is still not in `DEFAULT_WORKERS`.)
 * Sprint 3: `FrameworkWorker` (consumes the Knowledge Framework
   YAML), `slm_referee_worker.py` for ambiguous pairs.
   (`FrameworkWorker` shipped. `slm_referee_worker.py` does **not** exist

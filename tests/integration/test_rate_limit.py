@@ -32,10 +32,10 @@ import mesh_silos.connectors.csv_connector  # noqa: F401
 
 from fastapi.testclient import TestClient
 
-import backend.app as live  # noqa: E402 - env must be set first
-from backend.app import _client_ip, _normalise_ip, _trust_forwarded_for  # noqa: E402
-from backend.auth import issue_token  # noqa: E402
-from backend.errors import MeshSilosError  # noqa: E402
+import mesh_silos.backend.app as live  # noqa: E402 - env must be set first
+from mesh_silos.backend.app import _client_ip, _normalise_ip, _trust_forwarded_for  # noqa: E402
+from mesh_silos.backend.auth import issue_token  # noqa: E402
+from mesh_silos.backend.errors import MeshSilosError  # noqa: E402
 
 # Every limiter knob this module touches. Snapshot / restore around each
 # test so we cannot leak state into the rest of the suite (the limits are
@@ -66,7 +66,7 @@ class RateLimitTestBase(unittest.TestCase):
         try:
             live._user_store.create_user(_USER, _PASS, "steward")
         except MeshSilosError:
-            pass  # already seeded by an earlier reload of backend.app
+            pass  # already seeded by an earlier reload of mesh_silos.backend.app
         cls.token = issue_token(_USER, "steward")
         cls.auth = {"Authorization": f"Bearer {cls.token}"}
         cls.data_dir = Path(tempfile.mkdtemp(prefix="mesh_silos_ratelimit_"))

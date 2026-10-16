@@ -2,7 +2,7 @@
 
 ``mesh_silos/connectors/sqlalchemy_connector.py`` declares which query
 parameters the driver behind a dialect reads as a **local file**, and
-``backend.app`` governs exactly that set against the data root. A name
+``mesh_silos.backend.app`` governs exactly that set against the data root. A name
 missing from the table is a file the boundary stops governing; a name in
 the table that the driver does not accept is a declaration that cannot
 be true of anything.

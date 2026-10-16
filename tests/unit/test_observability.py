@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import unittest
 
-from backend.observability import Counter_, Histogram, Metrics
+from mesh_silos.backend.observability import Counter_, Histogram, Metrics
 
 
 class TestCounter(unittest.TestCase):

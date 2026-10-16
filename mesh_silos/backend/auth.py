@@ -505,7 +505,7 @@ def verify_token(token: str, *, store: UserStore | None = None) -> Principal:
 # Process-wide user store.
 #
 # One store per worker process, matching the app's single-process
-# deployment shape. ``backend.app`` registers its store at import;
+# deployment shape. ``mesh_silos.backend.app`` registers its store at import;
 # ``verify_token`` falls back to it so the account check can never be
 # skipped by a caller that omits the argument.
 # ---------------------------------------------------------------------------

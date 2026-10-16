@@ -1,6 +1,6 @@
 """The container/server entry point must serve the UI, not just the API.
 
-``uvicorn backend.app:app`` mounts no interface: the frontend is mounted by
+``uvicorn mesh_silos.backend.app:app`` mounts no interface: the frontend is mounted by
 :mod:`mesh_silos.launcher`, a *desktop* entry point (localhost, free port,
 opens a browser). A container needs a fixed host/port and the UI at ``/``.
 ``mesh_silos/serve.py`` is that middle: it mounts the staged export and
@@ -8,12 +8,12 @@ exposes the same app.
 
 This pins the property that regressed silently in the Docker image — the
 wheel shipped 112 UI files, the build checked them, and ``/`` returned 404
-because the ``CMD`` pointed at ``backend.app:app``. The check that matters
+because the ``CMD`` pointed at ``mesh_silos.backend.app:app``. The check that matters
 is not "is the UI staged" (that was already tested) but "does the server
 the container runs actually serve it".
 
 **Run in a subprocess, deliberately.** Importing ``mesh_silos.serve``
-mounts the UI onto the shared ``backend.app.app`` singleton — which is
+mounts the UI onto the shared ``mesh_silos.backend.app.app`` singleton — which is
 exactly right for an ASGI entry point and exactly wrong to do inside the
 test process, where it makes an unknown path serve ``index.html`` and
 breaks unrelated tests that expect a 404. The container runs in a fresh

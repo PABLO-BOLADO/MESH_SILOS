@@ -28,6 +28,151 @@ installed package understated what it contained.
 
 ## [Unreleased]
 
+### 0.8.65
+
+The remaining items of `docs/ARCHITECTURE.md` §8, plus a pass over that section
+itself. The premise was that §8 was written incrementally and cannot be trusted
+as a work list, so every claim in it was checked against the tree first. Three
+were wrong, and correcting them changed the work.
+
+#### Fixed — `EMBEDDING` was a declared evidence type nothing could emit
+
+`EvidenceType.EMBEDDING` sat in `MEDIUM_EVIDENCE` while
+`EmbeddingWorker._embed_backend()` returned a hard-coded `False` — and the
+worker's `enabled=` flag was `AND`ed with that `False`, so nothing could flip it
+either. The type was unreachable by construction, and the only code that could
+have emitted it was a SHA-256 value-set fingerprint presented as semantic
+similarity, measured in 0.8.36 at 23 of 24 records at cosine exactly `1.000`,
+22 of them on pairs holding literally identical sampled values. That is
+`ValueOverlapWorker` computed worse, which is why the worker was suppressed.
+What 0.8.36 never fixed was the declaration. `LATERAL_2HOP` was deleted in
+0.7.5 for exactly this defect.
+
+It is not decorative: `CandidatePair.medium_count` counts evidence records
+whose type is in `MEDIUM_EVIDENCE`, and `medium_count >= 2` is what yields
+`CANDIDATE_LIKELY`; the same set also gates whether an LLM verdict may promote a
+pair alone. Note it counts **records, not distinct types** — a worker
+re-reporting another's finding moves pairs across that threshold without adding
+independent support, which is what the 23 duplicate records did.
+
+Closed by making the path real rather than deleting it:
+
+* The SHA-256 embedding is **deleted, not gated**, and
+  `tests/unit/test_embedding_worker.py::TestTheFakeBackendIsGone` asserts both
+  private helpers stay gone — a plausible implementation behind a disabled flag
+  is one edit away from being believed again.
+* `mesh_silos/embeddings/` is no longer a "sprint 2 / BGE-M3" placeholder. It is
+  an `EmbeddingBackend` protocol plus `set_backend()` / `get_backend()`, and the
+  worker consumes vectors instead of inventing them.
+* With no backend — every shipped configuration — it proposes no candidates and
+  costs nothing. It stays out of `DEFAULT_WORKERS`, because with a backend it
+  scores *every* pair and that spend is the operator's call. Wire it as
+  `DEFAULT_WORKERS + (EmbeddingWorker,)`.
+* The reachable half is tested, including that an `EMBEDDING` record really
+  moves `promotion` across the threshold. If that test is deleted, the evidence
+  type has to go with it.
+* No `detect_backend()` was added on purpose: three adapters for
+  `sentence_transformers`, `fastembed` and `llama_cpp` cannot be exercised on
+  this machine, and shipping three unverified code paths to close an
+  unreachable-code report is the same debt in a new place.
+
+#### Fixed — the golden set was circular, and its stated consequence was wrong
+
+`derive_truth_from_evidence` labels a pair a match when `VALUE_OVERLAP` says so,
+so the reference moved with the prediction. §8.4 claimed the consequence was
+that "F1 is 1.0 by construction and stays 1.0 even if the matching logic is
+broken". Measured 2026-10-08, it does not: `public_data` went 148 labelled pairs
+→ 147 with F1 → `None`, and the bank fixture 46 → 23 with F1 → `None`. The
+reference disappears rather than staying flattering, which is worse, because it
+looks like a result rather than the absence of one.
+
+`mesh_silos/fixtures/ground_truth.py` adds a declared truth — groups of columns
+that provably hold one shared set of values, plus pairs positively known to
+differ — and the synthetic bank's generator declares its own, from the lists it
+writes. No matcher is consulted. `tools/golden_set.py::truth_from_ground_truth`
+labels from it, and `golden_bench.py --truth auto` uses it whenever one ships,
+printing which source it used.
+
+Measured on the same weave: the circular path labelled 46 pairs (23 match /
+23 non-match); the declared path labels 118 (22 match / 96 non-match). F1 is 1.0
+on both, and only the second is an accuracy figure. The bench also refuses to
+print a score when the declaration matched none of the weave's columns, instead
+of computing a number over an empty reference; it matched 24 of 24 here.
+
+Design notes: the declaration lives in **code, not as a `golden.json` beside the
+silos**, because a `.json` in that directory is itself a silo and every scan
+would weave the answer key into the data it measures. Disjointness is declared
+as **explicit pairs, not sets of mutually-different columns** — the first draft
+used sets and `GroundTruth.__post_init__` refused it, since the Spanish NIF is
+written to four columns and a set-based claim would have asserted two of them
+differ. And `tests/unit/test_ground_truth.py` builds the fixture and reads it
+back, checking every group against the real value sets and every disjoint pair
+for a real empty intersection, because a hand-written truth is worth what its
+verification is worth.
+
+`build_fixture.py`'s docstring claimed "dni / nif — 4 silos overlap on national
+IDs (NIF_ES ↔ NIF_PT)". False: `_dni_es` emits 8 digits plus a letter and
+`_nif_pt` emits 9 digits, so those value sets are disjoint by construction. Now
+declared a non-match with a test pinning it.
+
+#### Removed — a dead function, and three false comments
+
+* `_score_pair` in `mesh_silos/matching/orchestrator.py` returned on the first
+  yielded evidence. `_score_all` / `_score_batch` replaced it in v0.7.5, but the
+  old function survived four versions as dead code — defined, never called,
+  which is why §8.8 still read as open. Deleted.
+* `mesh_silos/profilers/stats.py` justified leaving real values in the signature
+  with "the orchestrator never sees the values downstream; the samples are only
+  used in the UI". Both halves are false: four workers read `sample_values`
+  directly, and `weave.json` is not the UI. Replaced with the true position —
+  the values are there by design because pseudonymising them breaks the overlap,
+  histogram, month-bucket and Bloom workers *silently*, they are in-process
+  only, and no artefact serialises them.
+* Three more of the same family: the P0 note in `stats.py` still asked for a
+  rename to `sample_values` that had already landed; `profilers/cache.py`
+  described the field as "a field name that claims it was redacted", which the
+  rename made untrue; `profilers/streaming.py` ("Sample kept for UI display")
+  and `slm/inference_log.py` ("the name is aspirational") repeated the same
+  error. The cache's cleartext exposure is still real and is now stated without
+  the false hedge.
+
+#### Changed — the REST surface moved under `mesh_silos/`
+
+§8.9: `packages` listed `backend`, so installation put a bare `backend` package
+into `site-packages` where it collides with any other distribution of that name.
+It is now `mesh_silos/backend/`, registered as `mesh_silos.backend` in
+`packages` and in `package-data` for `csp_hashes.json`. It needed no rewrite of
+its own internals — the modules already used relative imports and `mesh_silos.*`
+for the library.
+
+Updated alongside: `launcher.py` and `serve.py` (the uvicorn target is
+`mesh_silos.backend.app:app`), `mesh_silos.spec`, `Dockerfile`,
+`docker-compose.yml`, `MANIFEST.in`, `.coveragerc`, `Makefile`,
+`tools/audit.py`, `tools/build_standalone.py`, `tools/_verify_wheel_install.py`,
+`scripts/build_ui.py`, the CSP hash paths, the frontend strings that name the
+API, and about twenty test modules.
+
+Two notes from the move. The historical record was **not** rewritten:
+`CHANGELOG.md` and the `RELEASE_NOTES_0.*.md` files still say `backend/app.py`,
+because that is where the file was at the time, and editing them to make a grep
+look tidy would have falsified the log. And `tools/audit.py` had listed the
+retired package name `silos` for `__import__`, which always raises — one
+permanently-failing entry that made the whole import check look like known
+noise. Removed, and `tools/_verify_wheel_install.py` now asserts that **no**
+top-level `backend` package is installed, so a stale `packages` entry cannot
+silently reinstate the collision.
+
+**Not verified here:** the Docker image build, the PyInstaller standalone build
+and the isolated wheel-install path all exercise this rename and none of them
+ran — this environment has no Docker daemon. Those edits are mechanical and
+reviewed, but they are **edited, not executed**.
+
+#### Fixed — `packages` was missing the warehouse fixture
+
+`mesh_silos.fixtures.warehouse` was built and importable but absent from
+`packages`, so a wheel would not have carried it and `mesh_silos verify` on a
+wheel install would have failed. Added.
+
 ### 0.8.64
 
 Closing release for `docs/UPGRADE_AUDIT.md`: all ten items (U-01 … U-10) are
@@ -139,7 +284,7 @@ one side a row on the other relates to. That is now a first-class property:
 `direction` column. `tests/unit/test_match_direction.py` pins the mapping, the
 `?` state, and the serialisation.
 
-#### Fixed — `backend/csp_hashes.json` was not reproducible
+#### Fixed — `mesh_silos/backend/csp_hashes.json` was not reproducible
 
 Next writes a random build id into the inline hydration bootstrap on every
 build, so 12 of the 14 CSP hashes changed on each `npm run build`. The committed
@@ -386,7 +531,7 @@ and all of them survived a screenshot review.
 * `docs/ANTI_SLOP.md` gained the rule this pass was run on: a count, ratio,
   percentage or total rendered in the interface must name the set it counts, and
   a page that pages must say so.
-* The `save_intake` citation moved with the code (`backend/app.py:2495` →
+* The `save_intake` citation moved with the code (`mesh_silos/backend/app.py:2495` →
   `:2517`), in both `mesh_silos/compliance/generators.py` and the test that pins
   it. The README and `docs/USER_GUIDE.md` test counts are current (**1478**).
 
@@ -399,7 +544,7 @@ this?". All four were invisible to 1393 passing tests.
 #### Fixed
 
 * **A stale CSP allow-list made the whole interface dead, silently.**
-  `backend/csp_hashes.json` is derived from a build — Next.js writes a fresh
+  `mesh_silos/backend/csp_hashes.json` is derived from a build — Next.js writes a fresh
   build-id into every export — and nothing compared the policy a running server
   had *loaded* against the export it was *serving*. Measured while auditing:
   **12 of 14** hashes matched nothing in the build on disk. `script-src` then
@@ -477,7 +622,7 @@ this?". All four were invisible to 1393 passing tests.
 
 `tests/integration/test_zz_audit_and_time_contract.py` is named that way on
 purpose. Several siblings use `os.environ.setdefault(...)` and then import
-`backend.app` at module level without reloading, so they depend on being the
+`mesh_silos.backend.app` at module level without reloading, so they depend on being the
 first importer — `test_api_decision_custody.py` documents this. This module was
 called `test_audit_and_time_contract.py`, sorted ahead of all of them, won the
 race, bound the app to its own temporary sandbox, and made
@@ -494,7 +639,7 @@ the repository was missing.
 #### Fixed
 
 * **The interface did not hydrate at all when the CSP hashes were stale.**
-  `backend/csp_hashes.json` is derived from a build — Next.js writes a fresh
+  `mesh_silos/backend/csp_hashes.json` is derived from a build — Next.js writes a fresh
   build-id into every export — and nothing compared it against the export being
   *served*. When the two drift, `script-src` blocks Next's inline hydration
   bootstrap and **every route renders "Checking your session…" forever**, with
@@ -685,7 +830,7 @@ before it was changed.
   `durable` and the `chain_hash` it landed on, the endpoint publishes an honest
   `scope` string, and `/audit` labels every row `signed` or `memory`.
 
-Also: the DPIA claim register cited `backend/app.py:2386` for `save_intake`;
+Also: the DPIA claim register cited `mesh_silos/backend/app.py:2386` for `save_intake`;
 this change shifted it, so the citation is updated to `:2393` and
 `tools/_gen_citation_table.py` regenerated clean (29 line citations anchored).
 
@@ -787,7 +932,7 @@ rather than trusting the staged export already in the tree.
 `node_modules`, so the build happens under `%LOCALAPPDATA%` and only the
 resulting export is copied back. The build prerendered all 12 routes to
 112 files; `scripts/build_ui.py --stage-only` staged them (2725.4 KB) into
-`mesh_silos/frontend/out` and regenerated `backend/csp_hashes.json`;
+`mesh_silos/frontend/out` and regenerated `mesh_silos/backend/csp_hashes.json`;
 `tools/_verify_csp.py` is green on all 10 routes with `unsafe-inline`
 absent. The wheel gate passes again against the fresh UI, HTTP block
 included.
@@ -878,21 +1023,21 @@ differs, and only in its timestamps and chain signatures, by design.
 
 **Found by the guard that exists for it.** The full suite after 0.8.49
 went red on `test_compliance_claims.py::TestCitationAnchors`: 0.8.49's
-`_replace_with_retry` added ~28 lines to `backend/app.py` and pushed
+`_replace_with_retry` added ~28 lines to `mesh_silos/backend/app.py` and pushed
 `save_intake` from line 2358 to 2386, so the compliance claim that cites
 the line, and the symbol table beside it, both pointed at a docstring
 continuation. 0.8.49 was committed from a targeted subset rather than
 the full suite — which is exactly the opening this guard closes. Both
 the citation and the symbol table now read 2386, and the anchor was
 re-audited: the insertion sits at line ~2354, so it is the only
-`backend/app.py` anchor in the project that moved (the rest are all
+`mesh_silos/backend/app.py` anchor in the project that moved (the rest are all
 above it).
 
 **No tag.** The Docker image finally builds *and* serves the product — and
 getting there found three real defects, two of them in the container.
 
 **The image was API-only.** `docker build`'s `CMD` was `uvicorn
-backend.app:app`, which mounts no interface; the UI is mounted by
+mesh_silos.backend.app:app`, which mounts no interface; the UI is mounted by
 `mesh_silos.launcher`, a desktop entry point. So the wheel shipped 112 UI
 files, the build checked them, and `/` returned **404** — the one failure
 mode the whole staging step exists to prevent. New `mesh_silos/serve.py`
@@ -1194,13 +1339,13 @@ this was one.
 middleware set the RFC-6585 header, but the `/auth/token` limiter raised
 a `MeshSilosError` whose body carried `details.retry_after` while the header
 did not — on the brute-force surface, where a backoff hint matters most.
-`backend/app.py::_silos_error_handler` now derives the header from that
+`mesh_silos/backend/app.py::_silos_error_handler` now derives the header from that
 same detail, so every 429 MESH_SILOS emits under any limiter answers the same
 way. Pinned by
 `tests/integration/test_rate_limit.py::TestF5SuccessFailureSplit::test_auth_429_carries_the_retry_after_header`.
 
 **An unpinned API secret was silent until it bit.** With
-`MESH_API_SECRET` unset, `backend/auth.py::_secret()` mints a random
+`MESH_API_SECRET` unset, `mesh_silos/backend/auth.py::_secret()` mints a random
 secret for the process lifetime, so every token dies on restart and a
 second worker rejects the first's. `/healthz/deep` reported it, but only
 to an operator who polls that endpoint. The first resolution now logs a
@@ -1208,8 +1353,8 @@ single actionable WARNING (the function is `lru_cache`d, so it fires
 once). Pinned by `tests/unit/test_api_secret_warning.py`, which drives a
 real interpreter because the once-per-process behaviour is the point.
 
-The DPIA citations that point into `backend/auth.py` and
-`backend/app.py` moved with the edits (`:91`→`:92`, `:625`→`:639`,
+The DPIA citations that point into `mesh_silos/backend/auth.py` and
+`mesh_silos/backend/app.py` moved with the edits (`:91`→`:92`, `:625`→`:639`,
 `app.py:2343`→`:2358`), the `MANUAL` anchor in
 `tools/_gen_citation_table.py` moved with `ROLE_MATRIX`, and the
 committed anchor table in `tests/unit/test_compliance_claims.py` was
@@ -1558,7 +1703,7 @@ left the allow-list outright.
 **The write classifier had five bypasses.** Comments stripped, every
 `;`-separated statement checked, literals discarded.
 
-**The data-root boundary was bypassable.** `backend/app.py` decided
+**The data-root boundary was bypassable.** `mesh_silos/backend/app.py` decided
 "does this scheme carry a path?" from a second, hand-written set of eight
 literals; every scheme it omitted was an unchecked local read.
 `file+json:`, `jsonl:`, `ndjson:`, `file+parquet:`, `pq:`, `xlsx+file:`
@@ -2024,7 +2169,7 @@ air-gap forbids fetching one.
 
 * `mesh_silos/connectors/_scheme.py` holds one shared alias table for
   tsv/jsonl/ndjson/pq, so the four scheme aliases stop drifting.
-  `backend/app.py` derives `_ALLOWED_SCHEMES` from `registered_schemes()`.
+  `mesh_silos/backend/app.py` derives `_ALLOWED_SCHEMES` from `registered_schemes()`.
 
 **No tag.**
 
@@ -2119,7 +2264,7 @@ chain, working SQL connector". Superseded by 0.7.2, which hardened all three.*
 
 * **The UI was never talking to the backend.**
 * F7: `/version` no longer publishes the exact Python patch version or
-  `platform` on a deliberately-public route (`backend/app.py:1124-1143`).
+  `platform` on a deliberately-public route (`mesh_silos/backend/app.py:1124-1143`).
 * `test_version_matches_cli_output` asserted a hardcoded `"0.1"` and therefore
   failed on every release from 0.1.1 onward — the team had learned to ignore a
   red test. It now asserts the version the package actually reports

@@ -35,7 +35,7 @@ if str(REPO) not in sys.path:
 
 # These tests open no sockets (TestClient is in-process), so the air-gap
 # hatch is the honest setting - same as test_backend.py / test_rate_limit.py.
-# It is set at *import* time because backend/app.py installs the air-gap
+# It is set at *import* time because mesh_silos/backend/app.py installs the air-gap
 # guard when the hatch is unset, and that guard patches
 # ``socket.create_connection`` for the life of the process.
 os.environ["MESH_ALLOW_NETWORK"] = "1"
@@ -66,10 +66,10 @@ def _pub_hex(key: Ed25519PrivateKey) -> str:
         format=serialization.PublicFormat.Raw,
     ).hex()
 
-# ``backend.app`` is imported *inside the sandbox fixture*, not here.
+# ``mesh_silos.backend.app`` is imported *inside the sandbox fixture*, not here.
 #
 # This module sorts first alphabetically in tests/integration, and several
-# siblings depend on being the module that imports ``backend.app`` first:
+# siblings depend on being the module that imports ``mesh_silos.backend.app`` first:
 # they set env vars (MESH_AUTH_DB, MESH_BOOTSTRAP_USER, the air-gap
 # hatch) and then ``importlib.reload`` it. Whoever imports first wins, so
 # importing at collection time here silently moved that responsibility off
@@ -116,7 +116,7 @@ def sandbox(tmp_path_factory) -> dict:
 
     # The app is imported here, with the env above in place - see the
     # module header for why this is not a top-level import.
-    import backend.app as _app
+    import mesh_silos.backend.app as _app
     from mesh_silos.compliance import signed_audit_log as _sal
     from mesh_silos.compliance.signed_audit_log import SignedAuditLog as _Log
 
@@ -167,7 +167,7 @@ def client(sandbox) -> TestClient:
 def _undisable(store, username: str) -> None:
     with store._lock, store._conn() as c:
         c.execute("UPDATE users SET disabled = 0 WHERE username = ?", (username,))
-    import backend.auth as auth_mod
+    import mesh_silos.backend.auth as auth_mod
 
     auth_mod.invalidate_status_cache(str(store.path.resolve()), username)
 

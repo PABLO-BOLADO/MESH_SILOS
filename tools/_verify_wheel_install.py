@@ -355,10 +355,19 @@ def main() -> int:
     rc, out, err = run([str(py), "-m", "pip", "uninstall", "-y", "mesh-silos"],
                        cwd=str(neutral), env=clean_env)
     sp = _site_packages(vdir)
-    leftovers = [n for n in ("mesh_silos", "backend") if (sp / n).exists()]
+    leftovers = [n for n in ("mesh_silos",) if (sp / n).exists()]
     leftovers += [p.name for p in sp.glob("mesh_silos-*.dist-info")]
     check("pip uninstall removes the package", not leftovers, f"left: {leftovers}")
     check("pip uninstall removes the console script", not console.exists())
+    # v0.8.65: the REST surface moved from a top-level `backend` package to
+    # `mesh_silos.backend`, because a generic name at the top of site-packages
+    # collides with any other distribution that has one. Assert the old name is
+    # gone, so a stale `packages` entry cannot silently reinstate the collision.
+    check(
+        "no top-level `backend` package is installed",
+        not (sp / "backend").exists(),
+        f"found {sp / 'backend'}",
+    )
 
     # --- the sdist is a different code path; prove it too.
     if sdists:

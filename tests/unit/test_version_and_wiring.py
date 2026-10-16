@@ -48,7 +48,7 @@ class TestNoPhantomApiPrefix(unittest.TestCase):
              "/compliance", "/audit", "/artifacts", "/observability")
 
     def test_business_routes_live_under_api(self):
-        src = (REPO / "backend" / "app.py").read_text(encoding="utf-8")
+        src = (REPO / "mesh_silos" / "backend" / "app.py").read_text(encoding="utf-8")
         declared = set(re.findall(r'@app\.\w+\(\s*"([^"]+)"', src))
         for route in declared:
             self.assertTrue(
@@ -65,7 +65,7 @@ class TestNoPhantomApiPrefix(unittest.TestCase):
         matched it first and the page returned 401 — the page did not
         exist. Any page path must not also be a business route.
         """
-        src = (REPO / "backend" / "app.py").read_text(encoding="utf-8")
+        src = (REPO / "mesh_silos" / "backend" / "app.py").read_text(encoding="utf-8")
         declared = set(re.findall(r'@app\.\w+\(\s*"([^"]+)"', src))
         overlap = set(self.PAGES) & declared
         self.assertEqual(
@@ -91,7 +91,7 @@ class TestMetricNamesAreWellFormed(unittest.TestCase):
 
     def test_no_counter_name_already_ends_in_total(self):
         """The Prometheus writer appends _total; ours must not carry it."""
-        src = (REPO / "backend" / "observability.py").read_text(
+        src = (REPO / "mesh_silos" / "backend" / "observability.py").read_text(
             encoding="utf-8")
         offenders = re.findall(r'"(mesh_silos_[a-z_]+_total)"', src)
         # The dict keys (attribute names) legitimately end in _total;
@@ -107,7 +107,7 @@ class TestMetricNamesAreWellFormed(unittest.TestCase):
         self.assertTrue(counter_args, "no Counter_ names found to check")
 
     def test_writer_appends_total_exactly_once(self):
-        from backend.observability import Metrics
+        from mesh_silos.backend.observability import Metrics
         m = Metrics()
         m.http_requests_total.inc(1, {
             "method": "GET", "path": "/x", "status": "200"})

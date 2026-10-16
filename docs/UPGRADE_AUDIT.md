@@ -82,7 +82,7 @@ product cannot tell them apart:
 | Enumeration | `SQLAlchemyConnector.assets()` calls `insp.get_table_names()` with **no schema argument** (`mesh_silos/connectors/sqlalchemy_connector.py`) | reads the default schema only — the second schema's tables are never seen |
 | Column reference | `_ref(m)` → `ColumnRef(silo, m.asset.name, m.column)` (`mesh_silos/matching/orchestrator.py`) | `ventas.orders.id` and `staging.orders.id` become `(crm, orders, id)` |
 | Evidence graph | `_pairs: dict[tuple[ColumnRef, ColumnRef], CandidatePair]` (`mesh_silos/matching/evidence_graph.py`) | the two fuse into **one** node |
-| API / UI | `_pair_key_of` = `silo.asset.column<->…` (`backend/app.py`); `SiloSummary` | cannot render them apart either |
+| API / UI | `_pair_key_of` = `silo.asset.column<->…` (`mesh_silos/backend/app.py`); `SiloSummary` | cannot render them apart either |
 
 **Why this is P0.** Every UI/connector fix below is built on this identity. If
 the schema level is added after the UI work, the UI work is done twice. The
@@ -163,7 +163,7 @@ that is the strongest possible evidence, left on the floor.
 (`sqlalchemy+postgresql+psycopg://…`, `sqlalchemy+mysql+pymysql://…`). The CLI
 accepts it — `open_silo` falls back to the base `sqlalchemy` factory
 (`mesh_silos/connectors/registry.py`). The **HTTP API rejects it**: `_validate_uri`
-requires `scheme in _allowed_schemes()` (`backend/app.py`), and
+requires `scheme in _allowed_schemes()` (`mesh_silos/backend/app.py`), and
 `_allowed_schemes()` is literally the registry keys (`_connector_factories()`),
 which does not contain the three-part form. So `POST /api/silos` answers
 **HTTP 400** for a URI the CLI accepts and the connector documents.
@@ -253,7 +253,7 @@ says what was capped or by how much.
 ### 4.2 `/api/silos` and `/api/overview` ship the whole catalogue, twice
 
 `GET /api/silos` returns `_state.project.silos` verbatim — no params, no
-`limit`, no paging, no streaming (`backend/app.py`). Each asset embeds **every
+`limit`, no paging, no streaming (`mesh_silos/backend/app.py`). Each asset embeds **every
 column name** (`SiloAsset.to_dict()`). At ~450–550 B/asset, a 5 000-table silo
 is **≈2.5 MB of JSON, uncompressed and unpaged** — and there is **no
 `GZipMiddleware`** in the stack. Worse, `GET /api/overview` returns the same
@@ -271,7 +271,7 @@ a reader cannot see which table a cluster of matched columns belongs to.
 ### 4.4 The map is capped at 1 000 and search is page-local
 
 `MAP_LIMIT = 1000` on the client and `min(limit, 1000)` on the server
-(`backend/app.py::pairs`). A 50 000-edge run shows *"The first 1,000 of 50,000
+(`mesh_silos/backend/app.py::pairs`). A 50 000-edge run shows *"The first 1,000 of 50,000
 classified pairs"* — honest — but the in-graph search filters **only the loaded
 page** (`cy.nodes().filter(...)`), so a column on page 3 is not found and the
 reader is not told that.
