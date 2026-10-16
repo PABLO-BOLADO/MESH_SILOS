@@ -30,6 +30,8 @@
 
 import { AlertTriangle, CircleSlash } from "lucide-react";
 
+import { cn } from "@/lib/utils";
+
 export type RouteSignalState = "unavailable" | "fixture";
 
 export interface RouteSignal {
@@ -44,20 +46,24 @@ export interface RouteSignal {
 
 export interface RouteSignalNoteProps {
   signals: RouteSignal[];
+  className?: string;
 }
 
 /**
  * Renders nothing when every resource is serving real data. That silence is the
  * contract: a page that has nothing to confess does not print a banner.
  */
-export function RouteSignalNote({ signals }: RouteSignalNoteProps) {
+export function RouteSignalNote({ signals, className }: RouteSignalNoteProps) {
   if (signals.length === 0) return null;
 
   return (
     <div
       role="status"
       aria-live="polite"
-      className="rounded-md border border-attention bg-surface-1 p-3"
+      className={cn(
+        "rounded-md border border-attention bg-surface-1 p-3",
+        className,
+      )}
     >
       <p className="flex items-center gap-1.5 text-sm font-semibold">
         <AlertTriangle aria-hidden className="h-4 w-4 shrink-0 text-attention-ink" />

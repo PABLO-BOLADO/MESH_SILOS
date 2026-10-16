@@ -213,6 +213,7 @@ export default function ResultsPage() {
 
   return (
     <PageShell
+      reads={["/api/pairs"]}
       eyebrow="Operations"
       title="Crosswalk"
       subtitle="Every pair the orchestrator classified, with the evidence that decided it."

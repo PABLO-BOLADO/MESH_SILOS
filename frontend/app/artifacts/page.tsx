@@ -137,6 +137,7 @@ export default function ArtifactsPage() {
 
   return (
     <PageShell
+      reads={["/api/artifacts"]}
       title="Artefacts"
       subtitle="Downloadable outputs the orchestrator produces. Each release pins a SHA-256 manifest."
       status={{

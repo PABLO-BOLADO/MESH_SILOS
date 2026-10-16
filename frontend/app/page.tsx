@@ -102,6 +102,7 @@ export default function OverviewPage() {
 
   return (
     <PageShell
+      reads={["/api/overview", "/api/jobs"]}
       title="Project overview"
       subtitle={o ? o.name : "Everything the orchestrator currently knows."}
       status={

@@ -142,17 +142,72 @@ export async function logout(): Promise<void> {
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
 }
 
+/**
+ * Read an endpoint, and FAIL when it fails.
+ *
+ * This is the counterpart to {@link tryFetch}, and the reason it exists is a
+ * honesty defect rather than a preference. `tryFetch` never rejects: it hands
+ * back a fixture, so a caller can never tell a real read from a substituted
+ * one. That is the right default for a screen that wants to keep rendering, and
+ * the wrong one for a screen whose *copy* asserts what the data means — "the
+ * read mirror is empty" is a statement about a read that never happened.
+ *
+ * So: `tryFetch` where the fixture is a legitimate fallback, `fetchOrThrow`
+ * where the page has to be able to say it failed. `useResource` turns the
+ * rejection into `error`, which is then reachable instead of dead.
+ */
+async function fetchOrThrow<T>(path: string): Promise<T> {
+  const r = await fetch(`${BACKEND_BASE}${path}`, {
+    cache: "no-store",
+    headers: authHeaders(),
+  });
+  if (r.status === 401) noteUnauthorized();
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  return (await r.json()) as T;
+}
+
 async function tryFetch<T>(path: string, fallback: T): Promise<T> {
   try {
-    const r = await fetch(`${BACKEND_BASE}${path}`, {
-      cache: "no-store",
-      headers: authHeaders(),
-    });
-    if (r.status === 401) noteUnauthorized();
-    if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    return (await r.json()) as T;
+    return await fetchOrThrow<T>(path);
   } catch {
     return fallback;
+  }
+}
+
+/**
+ * Per-route health — the contract `mesh_silos/backend/app.py` publishes at
+ * `GET /api/health/routes`:
+ *
+ *     {"ok": bool, "checked": int, "unhealthy": int,
+ *      "routes": [{"path": str, "ok": bool, "detail": str}, ...]}
+ *
+ * It replaces the single `/overview` probe that used to decide whether every
+ * screen in the app was "verified": that flag was true of one endpoint and
+ * stood in for the other nine.
+ *
+ * Returns `null` — never a fixture — when the report itself cannot be read.
+ * A substituted report here would be the most dangerous kind of fixture in the
+ * app: an empty one reads as "nothing is wrong".
+ */
+export interface RouteHealthEntry {
+  path: string;
+  ok: boolean;
+  /** One actionable line from the server, quoted verbatim downstream. */
+  detail: string;
+}
+
+export interface RouteHealthReport {
+  ok: boolean;
+  checked: number;
+  unhealthy: number;
+  routes: RouteHealthEntry[];
+}
+
+export async function getRouteHealth(): Promise<RouteHealthReport | null> {
+  try {
+    return await fetchOrThrow<RouteHealthReport>("/health/routes");
+  } catch {
+    return null;
   }
 }
 
@@ -337,12 +392,7 @@ export async function getAuditLog(opts?: {
    */
   order?: "oldest" | "newest";
 }): Promise<AuditPage> {
-  const params = new URLSearchParams();
-  if (opts?.kind) params.set("kind", opts.kind);
-  if (opts?.offset) params.set("offset", String(opts.offset));
-  if (opts?.limit) params.set("limit", String(opts.limit));
-  if (opts?.order) params.set("order", opts.order);
-  const qs = params.toString();
+  const qs = auditQuery(opts);
   return tryFetch<AuditPage>(`/audit${qs ? `?${qs}` : ""}`, {
     items: DEMO_AUDIT,
     total: DEMO_AUDIT.length,
@@ -352,12 +402,59 @@ export async function getAuditLog(opts?: {
   });
 }
 
+function auditQuery(opts?: {
+  offset?: number;
+  limit?: number;
+  kind?: string;
+  order?: "oldest" | "newest";
+}): string {
+  const params = new URLSearchParams();
+  if (opts?.kind) params.set("kind", opts.kind);
+  if (opts?.offset) params.set("offset", String(opts.offset));
+  if (opts?.limit) params.set("limit", String(opts.limit));
+  if (opts?.order) params.set("order", opts.order);
+  return params.toString();
+}
+
+/**
+ * The same read, but it throws instead of substituting `DEMO_AUDIT`.
+ *
+ * `/audit` is the custody screen. It says the mirror is empty, it counts how
+ * many entries on the page are signed, and it prints the newest entry's
+ * timestamp. All three are assertions about a read that happened. With
+ * `getAuditLog` they were computed from a fixture instead — nine demo entries,
+ * every one of them `durable: true`, stamped at the moment the fixture was
+ * built — so a dead endpoint produced a confident green "9 / 9 signed" for the
+ * person whose entire job is custody. This variant makes the failure
+ * reachable; `audit/page.tsx` branches on it.
+ */
+export async function getAuditLogVerified(opts?: {
+  offset?: number;
+  limit?: number;
+  kind?: string;
+  order?: "oldest" | "newest";
+}): Promise<AuditPage> {
+  const qs = auditQuery(opts);
+  return fetchOrThrow<AuditPage>(`/audit${qs ? `?${qs}` : ""}`);
+}
+
 export async function getJobs(): Promise<JobSummary[]> {
   return tryFetch<JobSummary[]>("/jobs", DEMO_JOBS);
 }
 
 export async function getCompliance(): Promise<ComplianceReadiness> {
   return tryFetch<ComplianceReadiness>("/compliance", DEMO_OVERVIEW.compliance);
+}
+
+/**
+ * Compliance readiness, throwing on failure.
+ *
+ * `/audit` uses this because it renders a custody *verdict* from it — "Valid,
+ * anchored", "N signed entries, pinned to your public key". A verdict is the
+ * strongest claim the interface makes, so it cannot be printed from a fallback.
+ */
+export async function getComplianceVerified(): Promise<ComplianceReadiness> {
+  return fetchOrThrow<ComplianceReadiness>("/compliance");
 }
 
 /**

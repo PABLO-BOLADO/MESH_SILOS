@@ -25,7 +25,7 @@ import { SkeletonTable } from "@/components/ui/skeleton";
 import { DataSourceCallout } from "@/components/data-source-notice";
 import { useDataSource } from "@/components/data-source-provider";
 import { useResource } from "@/components/use-resource";
-import { getAuditLog, getCompliance, type AuditPage } from "@/lib/api";
+import { getAuditLogVerified, getComplianceVerified, type AuditPage } from "@/lib/api";
 import { formatDateTime } from "@/lib/time";
 import type { AuditEntry, ComplianceReadiness } from "@/lib/types";
 import { Search, ShieldAlert, ShieldCheck } from "lucide-react";
@@ -44,11 +44,17 @@ export default function AuditPage() {
   // screen never paged past. The chain is read from its tail now, which is the
   // end a person actually looks at.
   const [page, setPage] = React.useState(0);
+  // Deliberately the *verified* reads. `getAuditLog` and `getCompliance` fall
+  // back to fixtures, and this screen's copy makes assertions: "the read mirror
+  // is empty", "9 / 9 signed", the newest entry's timestamp. Computed from a
+  // fixture those become a confident custody report for a log nobody read, and
+  // this is the one screen whose reader is a compliance officer. Throwing makes
+  // `error` reachable, and the branch below uses it.
   const entriesRes = useResource<AuditPage>(
-    () => getAuditLog({ order: "newest", offset: page * PAGE_SIZE, limit: PAGE_SIZE }),
+    () => getAuditLogVerified({ order: "newest", offset: page * PAGE_SIZE, limit: PAGE_SIZE }),
     [page],
   );
-  const complianceRes = useResource<ComplianceReadiness>(() => getCompliance(), []);
+  const complianceRes = useResource<ComplianceReadiness>(() => getComplianceVerified(), []);
   const [search, setSearch] = React.useState("");
   const { unverified } = useDataSource();
 
@@ -89,12 +95,21 @@ export default function AuditPage() {
   // The newest entry in the whole mirror: `order=newest` puts it first.
   const newest = entries[0];
 
+  /**
+   * A failed read is not an empty mirror. Every count below is a claim about
+   * what was read, so the whole screen says "not read" rather than showing a
+   * zero, a ratio or a timestamp it does not have.
+   */
+  const readFailed = Boolean(entriesRes.error);
+  const notRead = <span className="text-sm font-mono text-muted-foreground">not read</span>;
+
   return (
     <PageShell
+      reads={["/api/audit", "/api/compliance"]}
       title="Audit log"
       subtitle="Decisions on the signed, hash-chained trail, newest first. Entries marked 'memory' are operational events that were never signed."
       status={{
-        label: unverified
+        label: readFailed || unverified
           ? "not read"
           : entriesRes.loading || total <= entries.length
             ? `${total} entries`
@@ -102,7 +117,7 @@ export default function AuditPage() {
         // `getAuditPage` falls back to a NON-EMPTY DEMO_AUDIT, so an
         // unverifiable read used to render a confident green count of rows
         // that were never counted. The tone was hardcoded "match".
-        tone: unverified || entriesRes.loading ? "neutral" : "match",
+        tone: readFailed || unverified || entriesRes.loading ? "neutral" : "match",
       }}
     >
       <DataSourceCallout />
@@ -119,9 +134,9 @@ export default function AuditPage() {
       )}
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <ChainIntegrityCard compliance={compliance} loading={complianceRes.loading} />
-        <Card><CardHeader className="pb-2"><CardDescription className="text-xs uppercase tracking-wider">Newest entry</CardDescription></CardHeader><CardContent className="pt-0"><span className="text-sm font-mono">{entriesRes.loading ? "…" : newest ? formatDateTime(newest.ts) : "—"}</span></CardContent></Card>
-        <Card><CardHeader className="pb-2"><CardDescription className="text-xs uppercase tracking-wider">Signed, on this page</CardDescription></CardHeader><CardContent className="pt-0"><span className="text-sm font-mono">{entriesRes.loading ? "…" : `${durableOnPage} / ${entries.length}`}</span><p className="t-meta mt-1 text-muted-foreground">The rest of this page is mirror-only. The signed chain itself is the file on disk, not this view.</p></CardContent></Card>
+        <ChainIntegrityCard compliance={compliance} loading={complianceRes.loading} failed={Boolean(complianceRes.error)} />
+        <Card><CardHeader className="pb-2"><CardDescription className="text-xs uppercase tracking-wider">Newest entry</CardDescription></CardHeader><CardContent className="pt-0">{readFailed ? notRead : <span className="text-sm font-mono">{entriesRes.loading ? "…" : newest ? formatDateTime(newest.ts) : "—"}</span>}</CardContent></Card>
+        <Card><CardHeader className="pb-2"><CardDescription className="text-xs uppercase tracking-wider">Signed, on this page</CardDescription></CardHeader><CardContent className="pt-0">{readFailed ? notRead : <span className="text-sm font-mono">{entriesRes.loading ? "…" : `${durableOnPage} / ${entries.length}`}</span>}<p className="t-meta mt-1 text-muted-foreground">The rest of this page is mirror-only. The signed chain itself is the file on disk, not this view.</p></CardContent></Card>
       </div>
 
       <Card>
@@ -160,6 +175,22 @@ export default function AuditPage() {
             <TableBody>
               {entriesRes.loading ? (
                 <TableRow><TableCell colSpan={5} className="p-4"><SkeletonTable rows={6} cols={5} /></TableCell></TableRow>
+              ) : readFailed ? (
+                /* The defect this replaces: "No entries match. / The read mirror
+                   is empty." printed whether the mirror was empty or the read
+                   never happened. A custody officer reading the second version
+                   would conclude the company had signed nothing. */
+                <EmptyRow
+                  colSpan={5}
+                  title="The audit log could not be read."
+                  description={
+                    <>
+                      {entriesRes.error} This is a failed read, not an empty
+                      mirror: nothing below says what is or is not in the signed
+                      chain.
+                    </>
+                  }
+                />
               ) : filtered.length === 0 ? (
                 <EmptyRow
                   colSpan={5}
@@ -235,18 +266,22 @@ export default function AuditPage() {
 function ChainIntegrityCard({
   compliance,
   loading,
+  failed,
 }: {
   compliance: ComplianceReadiness | null;
   loading: boolean;
+  failed: boolean;
 }) {
   let icon = <ShieldAlert className="h-5 w-5 text-muted-foreground" aria-hidden />;
   let label = "Checking…";
   let hint = "Reading the chain state from /api/compliance.";
 
-  if (!loading && !compliance) {
+  if (!loading && (failed || !compliance)) {
     icon = <ShieldAlert className="h-5 w-5 text-muted-foreground" aria-hidden />;
     label = "Unavailable";
-    hint = "The custody state could not be read.";
+    hint = failed
+      ? "The custody state could not be read, so no verdict is claimed either way."
+      : "The custody state could not be read.";
   } else if (!loading && compliance) {
     if (compliance.audit_log_chain_intact && compliance.audit_log_anchored) {
       icon = <ShieldCheck className="h-5 w-5 text-[var(--match)]" aria-hidden />;

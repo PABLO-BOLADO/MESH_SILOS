@@ -86,6 +86,7 @@ export default function ObservabilityPage() {
 
   return (
     <PageShell
+      reads={["/api/jobs"]}
       title="Observability"
       subtitle="Job runs, durations and failures. Read-only — this screen never mutates a run."
       status={

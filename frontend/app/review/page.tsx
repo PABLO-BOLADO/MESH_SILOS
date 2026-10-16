@@ -158,6 +158,7 @@ export default function ReviewPage() {
 
   return (
     <PageShell
+      reads={["/api/pairs"]}
       title="Review queue"
       subtitle={
         truncated

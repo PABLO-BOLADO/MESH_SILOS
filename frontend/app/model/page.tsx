@@ -162,6 +162,7 @@ export default function ModelPage() {
 
     return (
         <PageShell
+            reads={["/api/pairs", "/api/graph"]}
             title="Model"
             subtitle={
                 truncated

@@ -307,6 +307,7 @@ export default function SilosPage() {
 
   return (
     <PageShell
+      reads={["/api/silos"]}
       title="Sources"
       subtitle="Registered silos. MESH_SILOS reads them in place — it never copies, moves or writes to user data."
       status={

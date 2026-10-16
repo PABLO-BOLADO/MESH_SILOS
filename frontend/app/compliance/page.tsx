@@ -53,6 +53,7 @@ export default function CompliancePage() {
 
   return (
     <PageShell
+      reads={["/api/compliance"]}
       title={TITLE}
       subtitle={SUBTITLE}
       status={{

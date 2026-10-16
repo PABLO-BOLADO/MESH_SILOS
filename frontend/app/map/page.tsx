@@ -24,12 +24,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
-import { ErrorState } from "@/components/ui/error-state";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { DataSourceCallout } from "@/components/data-source-notice";
-import { RouteSignalNote } from "@/components/route-signal-note";
-import type { RouteSignal } from "@/components/route-signal-note";
 import { SiloMap, deriveDbLinks } from "@/components/silo-map";
 import type { MapLevel, SiloSelection } from "@/components/silo-map";
 import { SiloMapAlt, SiloMapKey } from "@/components/silo-map-key";
@@ -197,24 +194,22 @@ export default function MapPage() {
     [relatedPairs],
   );
 
-  const routeSignals = React.useMemo<RouteSignal[]>(() => {
-    const out: RouteSignal[] = [];
-    if (!graphRes.loading && graph === null) {
-      out.push({
-        label: "The relationship graph",
-        source: "GET /api/graph",
-        state: "unavailable",
-        detail: "could not be read, so this map has nothing to draw.",
-      });
-    }
-    return out;
-  }, [graphRes.loading, graph]);
-
   const directCount = links.filter((l) => l.edgeClass === "direct").length;
   const viaCount = links.filter((l) => l.edgeClass === "via-bridge").length;
 
+  /**
+   * `getRelationshipGraph` resolves to `null` on every failure and never
+   * rejects, so `error` stays null and this is the only way to tell "the read
+   * failed" from "the weave found no relationships". They are different screens:
+   * one asks the operator to fix something, the other asks them to go and run a
+   * weave. Printing the second when the first happened tells the operator their
+   * graph is empty when nobody has read it.
+   */
+  const graphReadFailed = !graphRes.loading && graph === null;
+
   return (
     <PageShell
+      reads={["/api/graph", "/api/pairs"]}
       title="Silo map"
       subtitle={
         truncated
@@ -234,7 +229,6 @@ export default function MapPage() {
     >
       <div className="flex flex-col gap-3 p-4 sm:p-6">
         <DataSourceCallout />
-        <RouteSignalNote signals={routeSignals} />
 
         <nav aria-label="Map level" className="flex items-center gap-1 text-xs">
           <Breadcrumb
@@ -288,8 +282,18 @@ export default function MapPage() {
             <div className="min-h-0 flex-1">
               {graphRes.loading ? (
                 <Skeleton variant="block" className="h-full min-h-[24rem]" />
-              ) : graphRes.error ? (
-                <ErrorState message={graphRes.error} onRetry={graphRes.reload} />
+              ) : graphReadFailed ? (
+                <EmptyState
+                  icon={Database}
+                  title="The relationship graph could not be read"
+                  description="Nothing below has been loaded, so this map is not showing an empty mesh, it is showing nothing. The health report above names the reason when the backend can reach it."
+                  action={
+                    <Button variant="outline" size="sm" onClick={graphRes.reload}>
+                      <RefreshCw aria-hidden className="h-3.5 w-3.5" />
+                      Try again
+                    </Button>
+                  }
+                />
               ) : !visibleGraph || visibleGraph.nodes.length === 0 ? (
                 <EmptyState
                   icon={Database}
