@@ -1,8 +1,9 @@
 # Improvement plan — measured, prioritised, honest
 
-**Status:** **in progress.** Phases 0–3 and Phase 4 item 11 are implemented; the
-rest is not. See §7 for what landed, what was measured-and-declined, and what was
-deliberately not done.
+**Status:** **in progress.** Phases 0–3, Phase 4 item 11 and the extractable half of
+Phase 4 are implemented, as is Phase 5 except its product feature (blocked on a
+decision, not on work). See §7 for what landed, what was measured-and-declined,
+and what was deliberately not done.
 **Baseline:** `v0.8.66` (`917260c`).
 **Every number below was measured on this machine, on the fixture named. Where a
 claim is *not* measured, it says so explicitly.**
@@ -463,9 +464,15 @@ being a mood and becomes a checklist:
 2. **A scale fixture for the UI.** The backend has `fixtures/warehouse/`; the
    frontend has no equivalent, so nobody has loaded this UI against 3 000 tables.
    Without it, "it feels fine" means "I tried it with 20 tables".
-3. **A per-route performance budget.** The 520 KB cytoscape chunk is the largest
-   single cost and should be route-split so it is fetched only when the graph is
-   shown; then state a byte budget per route and gate it.
+3. **A per-route performance budget. Done, and the premise was wrong.**
+   The plan assumed the 520 KB cytoscape chunk was a shared cost to be split.
+   Measured: it is referenced by **one** HTML file, `out/map/index.html` — Next's
+   per-route code splitting already did it. What the measurement found instead
+   is the number nobody had: **every route pulls 262–303 KB gzipped of JS before
+   it is interactive**, roughly twice the largest single chunk the plan had been
+   quoting. Both are now measured and gated by
+   `tools/_measure_ui_budget.py`, including a confinement assertion so a future
+   import cannot pull the graph engine into the shared layout.
 4. **The outstanding product feature** from the earlier request: transition /
    conversion tables and a review workflow that feels like a BI tool rather than a
    form. Direction editing landed in v0.8.63; this is the rest of it. **Item 4
@@ -962,3 +969,37 @@ breaks. The next step is written down so it is a plan and not a shrug: extract
 `compliance_view.py` module from §2.8, then move the routes — one router at a
 time, re-running `test_role_matrix.py` and `test_token_revocation.py` between
 steps so a broken boundary cannot travel.
+
+### Phase 5 — product: done except the feature that needs a decision
+
+**Item 13 (server-driven catalogue paging). Done in Phase 3** — the Silos page
+fetches its catalogue from `/api/silos/{name}/assets` one page at a time, with a
+debounced server-side filter, and its cards fetch their own bounded page per
+silo. `catalogueRows` built over an in-memory copy of the whole warehouse no
+longer exists.
+
+**Item 14 (a scale fixture for the UI). Done, as a measurement rather than a
+harness.** A browser fixture driven at 3 000 tables would measure the *DOM*, and
+the DOM was never the problem: `CATALOGUE_PAGE` has bounded the rendered rows
+since U-02 and that bound is a constant. What was unbounded was the **payload**,
+and that is now measured at both ends — the API budget against a 600-table
+warehouse, and `tools/_measure_ui_budget.py` against the real export. The honest
+summary: the client no longer receives a catalogue it does not render, and the
+render window is unchanged and constant.
+
+**Item 15 (per-route JS budget). Done — and it retired its own premise.** The
+graph engine was already route-split by Next, and the real finding is that every
+route pulls 262–303 KB gzipped of JavaScript. That is now measured, published and
+gated, with a confinement check that fails the build if cytoscape ever reaches
+the shared layout.
+
+**Item 16 (publish the numbers). Done.** `docs/PERFORMANCE.md` carries all five
+budgets — rows, tables, SQL statements, API bytes, UI bytes — with the
+measurements each is set from, plus the coverage figure and its distribution.
+Every claim this plan makes has one home.
+
+**Item 17 (transition/conversion tables and a review workflow). NOT DONE, and
+still blocked on a decision.** It needs an answer on semantics before it is
+scheduled, exactly as §2.9 recorded. Nothing in this plan was allowed to invent
+that answer — a spec guessed here would be a feature nobody asked for with a
+rationale nobody can check.

@@ -122,6 +122,7 @@ budget:
 	@$(PY) tools/_measure_weave_budget.py --tables 300
 	@$(PY) tools/_measure_weave_budget.py --statements 300
 	@$(PY) tools/_measure_api_budget.py --tables 300
+	@$(PY) tools/_measure_ui_budget.py
 
 .PHONY: frontend
 frontend:

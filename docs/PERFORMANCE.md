@@ -231,6 +231,68 @@ should be read as a consequence of the payload and not as interpreter overhead.
   the tie-breaker's cost is dominated by the local model, not by MESH_SILOS.
 * `tools/_profile_weave.py` is the cProfile breakdown of the same weave,
   for when a ceiling is tripped and the question becomes *which stage*.
+* `tools/_measure_threads.py` is the pool-size sweep, and the tool that would
+  reopen the concurrency question if the profile ever moved inside the
+  connector's lock.
+
+### Measured, frontend weight (2026-10-16)
+
+`tools/_measure_ui_budget.py`: the initial JavaScript each exported route loads,
+summed over the unique chunks its HTML references, **gzipped** because that is
+what crosses the wire. All 14 routes, worst first:
+
+| route | raw | gzipped | ceiling |
+| --- | --- | --- | --- |
+| `/map` | 1 458.2 KB | **454.4 KB** | 500 KB |
+| `/results` | 958.4 KB | **303.4 KB** | 320 KB |
+| `/compliance` | 886.8 KB | 279.5 KB | 320 KB |
+| `/intake` | 881.5 KB | 278.4 KB | 320 KB |
+| `/` | 874.2 KB | 275.1 KB | 320 KB |
+| `/model` | 872.9 KB | 274.6 KB | 320 KB |
+| `/review` | 870.2 KB | 273.8 KB | 320 KB |
+| `/silos` | 871.3 KB | 273.2 KB | 320 KB |
+| `/observability` | 861.3 KB | 270.6 KB | 320 KB |
+| `/audit` | 859.6 KB | 270.1 KB | 320 KB |
+| `/artifacts` | 855.5 KB | 269.2 KB | 320 KB |
+| `/login` | 844.8 KB | 265.8 KB | 320 KB |
+| `/404`, `/_not-found` | 835.9 KB | 262.5 KB | 320 KB |
+
+Two things this establishes, and one of them corrects the plan.
+
+**The graph engine is already route-split.** §2.9 item 3 assumed the 520 KB
+cytoscape chunk was "the largest single cost" and should be split so it is
+fetched only when the graph is shown. Measured: that chunk is referenced by
+exactly one HTML file, `out/map/index.html`. Next's per-route code splitting had
+already done what the item asked for, and the honest response is to correct the
+plan rather than "fix" a non-problem. The confinement is asserted by the tool
+now, so a future import that pulls cytoscape into the shared layout fails the
+build instead of quietly adding 180 KB to every screen.
+
+**And the number nobody had is 262–303 KB before the graph route.** The plan had
+been quoting the size of *one chunk* as if it were the page's cost; the actual
+per-route weight is the sum of every chunk the route preloads, which is roughly
+twice that. It is not a defect — it is minified React 19 plus the app's own
+components — but it is the number a per-route budget has to be built on, and it
+is now measured and gated rather than assumed.
+
+### Coverage (2026-10-16)
+
+`coverage run --source=mesh_silos -m pytest tests -q`:
+
+```
+TOTAL   9439 statements   1702 missed   82%
+```
+
+Enforced by `COVERAGE_MIN = 81` in both the `Makefile` and `tools/ci.py`, and it
+is a **one-way ratchet**: it moves up as coverage rises and never down. It is 81
+rather than 85 because 85 is unreachable here — `mesh_silos/slm/train/` holds 370
+statements at **0 %** and needs `torch`, an optional extra, to run at all. No test
+imports `qlora.py`, `merge.py`, `hf2gguf.py` or `cli.py`; `tests/unit/test_slm_train.py`
+imports only `slm/train/dataset.py`, which is why that one file reads 100 %.
+
+The distribution matters more than the total, so it is stated beside it. The
+largest miss in *reachable* code is `slm/reasoner.py` — 317 statements at 81 % —
+which is the LLM core the semantic worker depends on.
 
 ## The semantic reasoner: what it is, and what it is not
 

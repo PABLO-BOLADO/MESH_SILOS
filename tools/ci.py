@@ -295,6 +295,7 @@ def step_budget() -> int:
         ["_measure_weave_budget.py", "--tables", "300"],
         ["_measure_weave_budget.py", "--statements", "300"],
         ["_measure_api_budget.py", "--tables", "300"],
+        ["_measure_ui_budget.py"],
     ):
         rc = run([sys.executable, str(ROOT / "tools" / argv[0]), *argv[1:]])
         if rc != 0:
