@@ -1,0 +1,457 @@
+# UI design intent — MESH_SILOS
+
+The document this interface never had. Every paragraph below is a decision with
+a reason, and every decision that the tree does not implement yet says so.
+
+## 0. How to read this file
+
+This is written **after** the map pass (`03c4e4f`) landed, because the goal that
+produced that pass did not ask for a design document. That ordering is a real
+constraint and it is stated rather than hidden: the map was designed inside
+`components/silo-map.tsx`, and this document was written by reading that code and
+either ratifying it or correcting it.
+
+Three tags, and no fourth:
+
+| tag | meaning |
+|---|---|
+| **[SHIPPED]** | the tree does this today; the claim is checkable in the code |
+| **[DECIDED]** | this document decides it; the code does not do it yet, and the owning phase is named |
+| **[PRINCIPLE]** | a rule that constrains future work, not a fact about a screen |
+
+Anything without a tag that reads like a fact about a screen is a mistake in this
+document, and §9 is the table that exists to catch exactly that.
+
+The reconciliation rule: **if this document says X and the code does Y, one of
+the two is wrong, and it gets said out loud in `docs/CLOSURE_FRONT.md`, not
+quietly patched.**
+
+---
+
+## 1. What this product is, and who is at the keyboard
+
+MESH_SILOS is an **on-prem appliance**, not a web product: a binary installed on
+one corporate workstation, reading that company's own databases, opening a local
+UI on localhost. There is no SaaS, no signup, no mobile use, and no Internet
+access at any moment — ever. It has two jobs, and nothing else: **decide which
+unions between internal databases are legitimate**, and **leave a signed,
+inspectable trail of that decision**. The person at the keyboard is one operator,
+at a desktop, surrounded by other tabs, with more data than screen. The other
+person reading the same screen later is a compliance officer or an external
+auditor, and they are not in a hurry.
+
+Two audiences, therefore, and they are not decoration — they are the two halves
+of `components/nav-config.ts`:
+
+- **Operations** (`ops`, teal): *where is my data and what got matched?*
+  A data steward. Orients by action, reads graphs, decides.
+- **Governance** (`gov`, violet): *can I prove this complies, and who decided
+  what?* A DPO or auditor. Orients by evidence, reads tables, verifies.
+
+The design test for any screen is not "does it look modern". It is:
+
+> a steward understands their mesh in five seconds, and an auditor trusts what
+> the screen claims.
+
+A screen that fails the second test is a defect, not a UX nit.
+
+---
+
+## 2. The two questions, and the cut
+
+Every route exists to answer one of two questions, and the design gives it the
+rhythm that question needs:
+
+- **"What is actually connected, and how?"** → orientation, graph, breadth.
+  Ops density: generous padding, `space-y-6/8`, room to let a shape breathe.
+- **"Where did this number come from, and who signed it?"** → orientation,
+  tables, depth. Gov density: `space-y-4`, `p-4 sm:p-5`, `.th-dense` sticky
+  headers, rows above the fold.
+
+Density is **derived from the route's layer** in `PageShell` (`layerForPath`),
+not passed per page, so a page cannot silently end up with the wrong rhythm. This
+is a mechanism, not a convention, and it is why the two layers feel like one
+product at two speeds. **[SHIPPED]**
+
+**The cut.** A screen that answers neither question gets deleted, not decorated.
+There is no "about", no "settings", no marketing surface, no onboarding tour. If
+it is not in `LAYERS` or `SECONDARY_NAV`, it does not exist. This is the rule
+that keeps a 12-route appliance from becoming a website.
+
+---
+
+## 3. Information architecture
+
+### 3.1 The mesh has three levels, and it is a hierarchy, not a mode switch
+
+```
+DATABASE  ──  which databases interconnect, and in which of two ways
+   │
+   ▼  (Enter / click)
+TABLE      ──  which tables this database owns, and which of them bridge out
+   │
+   ▼  (Enter / click)
+COLUMN     ──  which fields carry the identity, the ones the union rests on
+```
+
+Three decisions inside that:
+
+1. **The level is a position, not a toggle.** The old toolbar offered two flat
+   switches competing for the same space, and neither of them said where you
+   were. A breadcrumb (`Databases › src_sqlite › proveedores`) says where you are
+   and gets you back one step. **[SHIPPED]** `app/map/page.tsx:239-262`.
+2. **The level that opens is `database`, not `table`.** The interconnection
+   graph is the thing this route exists to answer; tables are one keystroke
+   deeper. A screen that opens one level too deep has already spent the
+   operator's attention on detail. **[SHIPPED]** `silo-map.tsx:56`.
+3. **`Escape` returns to `databases` from anywhere, and focus comes back with
+   it.** Drilling in re-renders the canvas and Cytoscape takes the focus, which
+   strands a keyboard user on `<body>` — measured in the map pass, not
+   theorised: after drilling in, `Escape` did nothing. The level change was
+   their own keystroke, so focus belongs back on the canvas. **[SHIPPED]**
+   `silo-map.tsx:547-552`.
+
+### 3.2 The 12 routes
+
+| route | layer | density | the question it answers |
+|---|---|---|---|
+| `/` | ops | airy | what happened in the last weave |
+| `/silos` | ops | airy | which databases are registered, and how are they read |
+| `/map` | ops | airy (canvas-driven) | which databases interconnect, directly or through a bridge |
+| `/results` | ops | airy | what was promoted, as a crosswalk |
+| `/model` | ops | airy | what relationships and cardinalities were inferred |
+| `/review` | ops | airy | which pairs need a human decision |
+| `/compliance` | gov | dense | which control satisfies which obligation |
+| `/audit` | gov | dense | what was decided, signed, and when |
+| `/artifacts` | gov | dense | what can be downloaded as evidence |
+| `/observability` | gov | dense | what ran, what failed, how long it took |
+| `/intake` | utility | dense | project configuration **[SHIPPED]** |
+| `/login` | utility | airy | establish a session |
+
+`/intake` and `/login` belong to neither layer by design (`SECONDARY_NAV`); they
+live in the rail footer so they stay reachable without diluting either layer.
+**[SHIPPED]**
+
+---
+
+## 4. Visual language
+
+### 4.1 Typography: one rule, not a preference
+
+**Inter** (`next/font/google`, self-hosted at build — zero network at runtime)
+carries everything a human reads as language: titles, labels, prose, buttons.
+
+**JetBrains Mono** (`.t-mono`) carries everything a human might *copy, compare or
+transcribe character by character*: table identifiers, schema-qualified names,
+scores, hashes, timestamps, URIs, row counts, and every engine name.
+
+The test: **if a reader could mistake one glyph for another — `1`/`l`/`I`,
+`0`/`O` — it is mono.** `[PRINCIPLE]`, enforced at `.t-mono`
+(`globals.css:302-308`).
+
+The reason is not aesthetic. Two identifiers side by side in a proportional face
+cannot be compared by eye; `clientes_v2` and `clientes_vZ` are indistinguishable
+at 12 px, and that is exactly the comparison a steward makes when checking
+whether two databases really hold the same thing.
+
+The mapped styles: `.t-display` (page title, optical size, −0.022em),
+`.t-label` (uppercase section eyebrow, tracked), `.t-meta` (secondary line),
+`.t-mono` (the identifier channel). **[SHIPPED]**
+
+### 4.2 Rhythm
+
+A 4 px base. Ops pages breathe (`p-4 sm:p-6 lg:p-8`, `space-y-6 lg:space-y-8`);
+gov pages compress (`p-4 sm:p-5`, `space-y-4`) because the unit of value in
+governance is a **row**, and rows are what get lost to padding. Density is a
+statement about which unit matters. **[SHIPPED]** `page-shell.tsx:67-73`.
+
+### 4.3 Surfaces, hairlines, radius
+
+Three stacked surfaces, `--surface-1` (inset wells, rails, table headers),
+`--surface-2` (the default panel), `--surface-3` (popovers, selected rows,
+active nav). Panels get a **soft directional shadow** rather than a 1 px box all
+round, so a dense governance table never reads as twenty identical grey cards.
+Radius: `--radius: 0.5rem`, with `-2/-4/+4/+10px` steps. **[SHIPPED]**
+
+A faint 34 px measurement grid sits in the page background and in the canvas. It
+is visible only in the gutters, which is where it does its work: it gives the
+app an instrument-panel read instead of a document read, at zero layout cost.
+
+### 4.4 The channel map — what each visual property is allowed to mean
+
+This is the core of the language. **A channel may carry exactly one meaning. If
+two meanings share a channel, one of them loses.**
+
+| channel | carries | must never carry |
+|---|---|---|
+| node **hue** (1–6) | the **engine** that reads this silo | silo identity, verdict, health |
+| node **shape** | the **engine**, redundantly | anything else — it is the channel that survives greyscale |
+| node **ring style** | **scale cycle** (solid/dashed/dotted/double) when engines outnumber slots | anything else |
+| node **ring colour** (amber, `--attention`) | **this table is a bridge** | warning, error, selection |
+| **line style** | the **class of interconnection** (solid = direct, dashed = via a bridge) | promotion, score |
+| **line width** | how many **table links** are folded into that database-to-database line | score, confidence |
+| **chip colour** (`--match`/`--candidate`/`--reduced`/`--excluded`/`--neutral`) | the **verdict** on a pair | engine, provenance |
+| **layer hue** (teal / violet) | which **audience** a surface serves | data of any kind |
+| **font** | language (Inter) vs **transcribable value** (mono) | emphasis |
+| **hairline** | grouping within a surface | grouping between surfaces |
+
+Two entries deserve their reasons stated:
+
+**Engine on hue *and* shape, never hue alone.** `lib/engines.ts` pairs
+`--engine-1..6` with `ENGINE_SHAPES` and cycles `CYCLE_BORDER_STYLES`. Hue
+fails for colour-blind readers, for greyscale print, and at fit-to-view zoom
+where a node is four pixels across and has no readable colour left. Shape
+survives all three, so the repeat is never silent: when the scale wraps, the
+ring style changes too, and the legend names it. **[SHIPPED]**
+
+**Provenance is a channel of its own, and it is loud.** The backend banner
+(`DataSourceBanner`) is in the sticky topbar on **every** route and cannot be
+dismissed — a toast would be worse than useless, because a disappearing warning
+about possibly-invented numbers is precisely the failure this appliance must not
+have. **[SHIPPED]** `data-source-notice.tsx:59-66`.
+
+### 4.5 The new channel: interconnection class
+
+The old map had one edge style, so it could not answer the only question the
+route exists for. The decision is **three redundant channels for two classes**:
+
+| | direct | via a bridge |
+|---|---|---|
+| hue | `--match` (green) | `--candidate` (amber) |
+| line style | solid | dashed |
+| words | `DIRECT` | `VIA A BRIDGE`, plus the translating table's name |
+
+Three, because this distinction is the product's most valuable finding and it
+has to survive the worst conditions: a projector, a colour-blind reader, a
+print-out, 4-px zoom. Words alone cannot be the channel — they are not drawn on
+the canvas — and hue alone cannot be the channel for the reasons above.
+**[SHIPPED]** `silo-map.tsx:449-466`, `silo-map-key.tsx:44-52`.
+
+Width is **explicitly not** the class channel. It is the number of table links
+folded into one database-to-database line, and the legend says so in words,
+because "thicker = more important" is the reading a human brings and it would be
+a lie. **[SHIPPED]**
+
+### 4.6 Iconography
+
+`lucide-react` only, always `aria-hidden` when a text label sits next to it and
+never the sole carrier of meaning. **No emoji as icons** — they render in the
+system font, differ per machine, and carry no accessible name. An icon with no
+label is a control nobody can use. **[PRINCIPLE]**
+
+### 4.7 Motion
+
+Motion is allowed to do exactly two things: show that a **level changed**, and
+show that a **request resolved**. It is not decoration, and it is never the only
+signal — a layout that animates but does not change still reads as broken.
+
+The map's layout runs `animate: !reducedMotion` with a 600 ms
+`cose-bilkent` settle, and `prefers-reduced-motion` is read live (a media
+*query*, with a change listener, because the user can flip the OS switch
+mid-session). `MotionConfig reducedMotion="user"` in the root layout covers
+Framer; a CSS `@media (prefers-reduced-motion: reduce)` block at
+`globals.css:401` kills the shimmer and every CSS transition. Both layers are
+required: Framer reads it in JS, the stylesheet reads it in CSS, and neither can
+see the other's signal. **[SHIPPED]**
+
+---
+
+## 5. Interaction model
+
+### 5.1 Selection and focus
+
+One selection per screen, always visible, always reflected in a panel **beside**
+the thing it describes — never on top of it. An overlay is a rectangle drawn
+over the object it explains, and the reader has to guess what is hidden under
+it. That is why the map's key lives in the right-hand `aside` and the textual
+alternative lives *below* the canvas. **[SHIPPED]**
+
+On a level change the focus returns to the canvas (§3.1.3). On every state
+change the live region speaks (§5.4).
+
+### 5.2 Keyboard contract
+
+| key | meaning |
+|---|---|
+| `Tab` / `Shift+Tab` | every interactive element, in visual order, with a visible 2 px `--ring` outline and 2 px offset **[SHIPPED]** `globals.css:262` |
+| `Arrow keys` | move the graph cursor (`kb-focus` underlay, announced) |
+| `Home` / `End` | first / last node |
+| `Enter` / `Space` | drill into the focused node |
+| `Escape` | up one level, to `databases` |
+| `←` in text fields | a character, never navigation — graph keys are scoped to the canvas container, not the document |
+
+The last row is the one that gets broken by accident: a global arrow-key handler
+makes every text field on the page unusable. Graph keys are bound to the canvas
+element, not to `document`. **[SHIPPED]**
+
+### 5.3 Four states, never merged
+
+This is the honesty layer, expressed as layout. `empty` and `degraded` are the
+classic defect: a screen that shows "no results" when the request *failed* is
+asserting a fact it did not measure.
+
+| state | what it means | what the screen does |
+|---|---|---|
+| **loading** | in flight | skeleton at the shape of the content, `aria-busy` |
+| **empty** | the request succeeded and there is nothing | empty state that names the cause and the next action |
+| **degraded** | the request failed, or data is a fixture | error state **naming the endpoint**, plus the provenance banner; never an empty state |
+| **no data** | never configured (no silo registered yet) | first-run state that says what to do, distinct from `empty` |
+
+The rule, and it is a hard one: **`error` may never be destructured and left
+unused.** If a fetch's failure cannot change what the reader sees, the fetch is
+wrong, not the render. **[PRINCIPLE]**; per-route status in
+`docs/CLOSURE_FRONT.md` §10 (F3).
+
+### 5.4 What is announced
+
+`aria-live="polite"` speaks, in this order: the backend banner's state change
+(connected / fixture / unhealthy), the graph cursor moving between nodes, and
+any level change. The canvas is `role="img"` with an `aria-label` that carries
+the counts, because a canvas is opaque to assistive technology. It is **not**
+the only route to the data: the same projection ships as a real `<table>` with
+`<th scope="col">` and a `<caption>`, which is what a screen reader, a
+print-out and a two-column comparison actually use. **[SHIPPED]**
+`silo-map.tsx:610-625`, `silo-map-key.tsx:147-223`.
+
+---
+
+## 6. The four invariants, translated into a visual decision
+
+These are not style. They are what the product *asserts*, so the design has to
+make them visible or the design is wrong, however good it looks.
+
+### I1 — a database is a container, not a node
+
+**Decision:** containment is drawn as a **compound parent** (a Cytoscape parent
+node with `parent:` on each child), never as an edge. The old drawing had a
+silo as a node joined to its own tables by `CONTAINMENT` edges — a claim the
+data model does not make, and one that cost an invented empty hub node to hang
+them on. A container needs no edge. The database is an 82 px node whose label
+carries **name, engine and table count** in two lines, so the container states
+what it contains without being opened. **[SHIPPED]**
+
+### I2 — the tables are seen inside their database
+
+**Decision:** level `table` shows the open database as a compound boundary with
+its tables drawn inside it, **plus the neighbouring databases collapsed to one
+node each**, because an arrow to a node that is not on screen is a lie about
+what the map contains. The alternative — hiding neighbours — was rejected: the
+steward cannot reason about a bridge without seeing both ends of it. **[SHIPPED]**
+`silo-map.tsx:297-321`
+
+### I3 — two classes of interconnection, separable at a glance
+
+**Decision:** see §4.5. Solid green = direct, dashed amber = via a bridge, with
+the translating table named on the edge and in the table alternative. Both
+classes are **derived from the payload**, never inferred from colour: an edge
+crossing two silos is `direct` when neither endpoint is `is_bridge`, and
+`via-bridge` when one is. The counting function (`deriveDbLinks`) is exported and
+is the same function that feeds the status badge and the table, so the number on
+screen and the number in the report cannot disagree. **[SHIPPED]**
+`silo-map.tsx:107-153`
+
+### I4 — the bridge table is a visible node, not a footnote
+
+**Decision:** a bridge is a table-level node drawn **inside its own database**,
+ringed in amber (`--attention`, 4 px), bold, and prefixed `◆` in its label — and
+the database-level edge names it. The path A → bridge → B is therefore readable
+as text in the table alternative (`through clientes.csv`) and as a shape on the
+canvas, which is the single most valuable thing this product knows and the old
+map never showed. The sidebar carries the one-line definition
+("a table reaching two or more databases other than its own") so nobody has to
+guess what the ring means. **[SHIPPED]**
+
+---
+
+## 7. What this interface will NOT do
+
+A design with no explicit renunciations is a wish list. These are the refusals,
+each with the reason it costs something.
+
+1. **No Internet, ever.** No CDN, no remote font at runtime, no telemetry, no
+   error reporting, no remote avatars, no tile server. The budget script does
+   not check this, so it is a design constraint I carry, not one I can automate.
+2. **No i18n by routing.** No `/es/...`. `output: "export"` admits no
+   middleware, and a language negotiated over the network is a network request in
+   a product that must make none. Language is a bundled catalogue and a
+   `localStorage` choice. **[DECIDED — F7]**
+3. **No login-gated chrome.** There is no login screen in the product's sense;
+   identity is the OS user. `/login` establishes a backend session and nothing
+   else, and it must not look like an auth product.
+4. **No chart that the data cannot support.** No pie of "match ratio" when the
+   denominator is a truncated list, no sparkline over an invented series, no
+   percentage whose numerator was sampled. If the number is not measured, the
+   number is not drawn.
+5. **No colour as the sole carrier.** Every semantic colour ships with a second
+   channel (shape, dash, ring, word) or it does not ship.
+6. **No destructive bulk action without naming the count.** Accept/reject writes
+   to a signed audit log; the button says how many pairs it touches.
+7. **No layout that collapses at 375 px into a different product.** The rail
+   becomes a bar and the banner takes its own row; it does not become a
+   marketing page.
+8. **No "new dashboard" features.** No global search, no notifications centre, no
+   onboarding tour, no activity feed. Each would need its own honesty story and
+   its own density decision; the cut in §2 is what keeps twelve routes coherent.
+
+---
+
+## 8. Honesty rules that bind the visual layer
+
+1. **Counts come from the same function as the pixels.** `deriveDbLinks` feeds
+   the canvas, the status badge and the table alternative. A number computed
+   twice from the same payload will eventually be computed two ways.
+2. **Truncation is stated with its size.** "The first 1,000 of 4,212 classified
+   pairs" — not "pairs". **[SHIPPED]** `app/map/page.tsx:219-223`.
+3. **A derived fact is labelled derived.** Engine names read off a URI are
+   guesses, and the legend says so out loud: "read off each silo's URI, because
+   the API does not report them. Treat them as a hint." **[SHIPPED]**
+   `silo-map-key.tsx:104-109`
+4. **Fixtures never impersonate data.** `tryFetch` returns a fixture rather than
+   rejecting, and that is deliberate — but the banner, the pill and the inline
+   callout publish `unverified` on every route. This is **not** to be "fixed".
+5. **Dead honesty is worse than none.** An `ErrorState` on a page that cannot
+   reach an error path is dead code pretending to be a safety net; it will never
+   fire, and it makes the real error handling look present.
+
+---
+
+## 9. Reconciliation: this document against the tree
+
+| § | decision | status | evidence / owner |
+|---|---|---|---|
+| 2 | density derived from layer | **[SHIPPED]** | `page-shell.tsx:50-52` |
+| 3.1 | three levels + breadcrumb + focus return | **[SHIPPED]** | `silo-map.tsx:56`, `app/map/page.tsx:239` |
+| 4.1 | Inter / mono channel rule | **[SHIPPED]** | `globals.css:302-308` |
+| 4.4 | engine on hue + shape + cycle ring | **[SHIPPED]** | `lib/engines.ts:56-66` |
+| 4.4 | provenance is a loud channel | **[SHIPPED]** | `data-source-notice.tsx:59` |
+| 4.5 | direct vs via-bridge, three channels | **[SHIPPED]** | `silo-map.tsx:449-466` |
+| 4.7 | `prefers-reduced-motion`, both layers | **[SHIPPED]** (CSS side **unverified** in browser — see CLOSURE §12) | `globals.css:401`, `app/map/page.tsx:55` |
+| 5.2 | graph keys scoped to the canvas | **[SHIPPED]** | `silo-map.tsx:612-618` |
+| 5.3 | `error` may not be destructured unused | **[DECIDED — F3]** | per-route sweep |
+| 5.3 | four states never merged | **[DECIDED — F3]** | per-route sweep |
+| 6 | I1–I4 | **[SHIPPED]** | `silo-map.tsx:231-327` |
+| 7.2 | bundled catalogue, no routing | **[DECIDED — F7]** | not implemented |
+| 8.1 | counts and pixels from one function | **[SHIPPED]** | `silo-map.tsx:107` |
+| — | canvas fully visible at 1280×800 / 1440×900 | **UNVERIFIED** — the map pass could not resize the attached browser window past ~504 px. Not assumed. | `docs/CLOSURE_FRONT.md` §12.3 |
+
+## 10. The biggest decisions, and what was discarded
+
+- **A database is a compound parent, not a node.** *Discarded:* keeping a silo
+  node and labelling the containment edges honestly — it still costs the layout a
+  node per silo that groups nothing, and the edge would still be a statement the
+  backend never made.
+- **The key lives beside the canvas, closed by default.** *Discarded:* an
+  overlay panel (it hides the thing it describes) and an always-open sidebar
+  panel (it ate the height budget and pushed the map off-screen at the required
+  viewports — the exact defect this pass exists to close).
+- **Width = number of folded links, not importance.** *Discarded:* width as the
+  class channel, because "thicker means more important" is the reading a human
+  brings, and it would encode a score the map never computed.
+- **Level is a position, not a mode.** *Discarded:* keeping the flat toggles and
+  adding a third — three switches in one toolbar is a guessing game.
+- **Bridge = ring + name, not a sidebar note.** *Discarded:* the old footnote
+  definition, which described the most valuable finding in the product in 8 px
+  grey text below a graph that did not show it.
+- **Mono for every transcribable value.** *Discarded:* proportional digits with
+  `font-variant-numeric: tabular-nums` alone — it aligns columns but does not
+  make `1`, `l` and `I` distinguishable.
