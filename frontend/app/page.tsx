@@ -214,7 +214,7 @@ export default function OverviewPage() {
                             {value.toLocaleString()} · {pct.toFixed(1)}%
                           </span>
                         </div>
-                        <Progress value={pct} className="h-1.5" />
+                        <Progress value={pct} className="h-1.5" label={`${key} share of promoted pairs`} />
                       </motion.div>
                     );
                   })}

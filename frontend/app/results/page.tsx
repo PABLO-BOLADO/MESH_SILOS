@@ -262,7 +262,7 @@ export default function ResultsPage() {
                 <span className="text-2xl font-semibold leading-none tabular-nums">
                   {count.toLocaleString()}
                 </span>
-                <span className="text-[11px] leading-tight text-muted-foreground">
+                <span className="text-xs leading-tight text-muted-foreground">
                   {selected ? "filtering on this" : "pairs with this verdict"}
                 </span>
               </button>
@@ -546,7 +546,7 @@ export default function ResultsPage() {
         </Card>
       )}
 
-      <p className="flex items-start gap-1.5 text-[11px] text-muted-foreground">
+      <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
         <FileSearch aria-hidden className="mt-px h-3 w-3 shrink-0" />
         <span>
           The exports above cover the rows on this page. For the whole crosswalk,
@@ -664,10 +664,15 @@ function EvidenceCard({ evidence }: { evidence: EvidenceRecord }) {
         <Badge size="sm" variant={presentation.tone}>
           {presentation.label}
         </Badge>
-        <span className="t-mono text-[11px] text-muted-foreground">
+        {/* `text-xs` here, not a bare `t-mono`: `.t-mono` sets size and family,
+            but dropping the arbitrary px size instead of replacing it left
+            these inheriting the browser default 16px -- larger than the
+            rationale beneath them. The verifier caught it; lint, tsc, build
+            and the budget script all passed with the regression in place. */}
+        <span className="t-mono text-xs text-muted-foreground">
           {evidence.worker_id}
         </span>
-        <span className="t-mono ml-auto text-[11px] text-muted-foreground">
+        <span className="t-mono ml-auto text-xs text-muted-foreground">
           score {Number(evidence.score).toFixed(3)}
         </span>
       </div>
@@ -675,13 +680,13 @@ function EvidenceCard({ evidence }: { evidence: EvidenceRecord }) {
         {evidence.rationale}
       </p>
       {extras.length > 0 && (
-        <dl className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+        <dl className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs">
           {extras.map(([k, v]) => (
             <div key={k} className="flex items-baseline gap-1.5">
-              <dt className="t-mono text-[10px] uppercase tracking-wide text-muted-foreground">
+              <dt className="t-mono uppercase tracking-wide text-muted-foreground">
                 {k.replace(/_/g, " ")}
               </dt>
-              <dd className="t-mono text-[11px] text-foreground">{String(v)}</dd>
+              <dd className="t-mono text-foreground">{String(v)}</dd>
             </div>
           ))}
         </dl>

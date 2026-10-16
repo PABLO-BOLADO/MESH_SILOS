@@ -114,10 +114,12 @@ from .auth import (
     Principal,
     UserStore,
     bootstrap_admin,
+    identity_mode,
     issue_token,
     require_role,
     revoke_jti,
     set_active_store,
+    system_principal,
     verify_token,
 )
 from .errors import E010_RATE_LIMITED, E011_INVALID_PARAMETER, MeshSilosError
@@ -1062,6 +1064,18 @@ def _client_ip(request: Request) -> str:
 
 
 def get_principal(authorization: str | None = Header(default=None)) -> Principal:
+    # No login by default. A request that carries NO credentials is answered
+    # as the operating system's user, read locally -- no network, no IdP, no
+    # password. `MESH_AUTH_MODE=local` turns the opt-in hardening back on and
+    # this returns None here, so the 401 below answers as it always did.
+    #
+    # The fallback covers ABSENT credentials only. A token that is present but
+    # does not verify still fails closed below: a revoked, forged or expired
+    # token must not be quietly upgraded into "whoever is logged in on this
+    # machine", or revocation stops meaning anything.
+    system = system_principal()
+    if not authorization and system is not None:
+        return system
     if not authorization:
         raise HTTPException(
             status_code=401,

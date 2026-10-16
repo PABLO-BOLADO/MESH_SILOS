@@ -338,8 +338,27 @@ class TestLogout:
         assert client.get("/api/overview", headers=_bearer(first)).status_code == 401
         assert client.get("/api/overview", headers=_bearer(second)).status_code == 200
 
-    def test_logout_requires_a_token(self, client):
+    def test_logout_requires_a_token_in_local_mode(self, client, monkeypatch):
+        """Signing out is meaningful only where signing in was.
+
+        With no login in the default flow, ``POST /auth/logout`` has nothing
+        to revoke: there is no session to end. So the 401 this row asserted is
+        now the *local mode's* behaviour, and asserting it there keeps the
+        opt-in path honest instead of deleting the check.
+        """
+        monkeypatch.setenv("MESH_AUTH_MODE", "local")
         assert client.post("/api/auth/logout").status_code == 401
+
+    def test_logout_without_a_token_is_served_under_system_identity(self, client, monkeypatch):
+        """The counterpart: the default mode does not demand a token here.
+
+        Worth pinning because it is the visible consequence of removing the
+        login. It is not a weakening -- there is no session to end, and the
+        row above proves the local path still refuses.
+        """
+        monkeypatch.setenv("MESH_AUTH_MODE", "system")
+        assert auth_mod.identity_mode() == "system"
+        assert client.post("/api/auth/logout").status_code != 401
 
     def test_denylist_entries_expire(self):
         """The denylist is pruned so it cannot grow without bound."""

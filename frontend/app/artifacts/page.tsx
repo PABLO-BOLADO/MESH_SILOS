@@ -1,13 +1,14 @@
 "use client";
 
 import * as React from "react";
-import { usePathname } from "next/navigation";
 import { motion } from "framer-motion";
-import { Topbar } from "@/components/topbar";
-import { PageTransition } from "@/components/page-transition";
+import { PageShell } from "@/components/page-shell";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { DataSourceCallout } from "@/components/data-source-notice";
+import { useDataSource } from "@/components/data-source-provider";
+import { useResource } from "@/components/use-resource";
 import { downloadArtifact, getArtifacts } from "@/lib/api";
 import { Download, FileSpreadsheet, FileCode2, FileJson, FileImage, FileText, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
@@ -95,24 +96,17 @@ function toArtifact(r: { name: string; size: number }): Artifact {
 }
 
 export default function ArtifactsPage() {
-  const pathname = usePathname();
-  const [items, setItems] = React.useState<Artifact[] | null>(null);
+  const { unverified } = useDataSource();
+  // The other eleven routes read through this primitive, so loading, refresh and
+  // failure behave identically here instead of drifting. This page hand-rolled
+  // its own fetch, and that is precisely how the "no artefacts yet" lie survived:
+  // nothing in the local version could tell an empty result from a failed read.
+  const res = useResource<Artifact[]>(
+    () => getArtifacts().then((raw) => raw.map(toArtifact)),
+    [],
+  );
+  const items = res.data;
   const [downloading, setDownloading] = React.useState<string | null>(null);
-
-  const reload = React.useCallback(async () => {
-    setItems((await getArtifacts()).map(toArtifact));
-  }, []);
-
-  // Mount fetch only. `reload` stays the Refresh-button handler; calling it from
-  // the effect body would have written state synchronously, before the request
-  // ever settled. Here the state write happens in the promise callback instead.
-  React.useEffect(() => {
-    let cancelled = false;
-    getArtifacts().then((raw) => {
-      if (!cancelled) setItems(raw.map(toArtifact));
-    });
-    return () => { cancelled = true; };
-  }, []);
 
   const onDownload = React.useCallback(async (name: string) => {
     setDownloading(name);
@@ -142,92 +136,116 @@ export default function ArtifactsPage() {
   }, [items]);
 
   return (
-    <PageTransition routeKey={pathname}>
-      <Topbar
-        title="Artefacts"
-        subtitle="Downloadable outputs the orchestrator produces. Each release pins a SHA-256 manifest."
-        status={{ label: items === null ? "loading" : `${items.length} artefacts`, tone: "match" }}
-      />
-      <div className="flex-1 p-6 space-y-6">
-        <div className="flex justify-end">
-          <Button variant="outline" size="sm" onClick={reload}>
-            <RefreshCw className="h-3.5 w-3.5" /> Refresh
-          </Button>
-        </div>
+    <PageShell
+      title="Artefacts"
+      subtitle="Downloadable outputs the orchestrator produces. Each release pins a SHA-256 manifest."
+      status={{
+        // When the read fell back to fixtures, the count is not a count. Saying
+        // "0 artefacts" in the header contradicts the banner directly above it.
+        label: res.loading
+          ? "loading"
+          : unverified ? "not read"
+          : `${items?.length ?? 0} artefacts`,
+        tone: res.loading || unverified || !items?.length ? "neutral" : "match",
+      }}
+    >
+      <DataSourceCallout />
 
-        {items === null && (
-          <Card>
-            <CardContent className="p-12 text-center text-muted-foreground text-sm">
-              Loading artefacts…
-            </CardContent>
-          </Card>
-        )}
-
-        {items !== null && items.length === 0 && (
-          <Card>
-            <CardContent className="p-12 text-center text-muted-foreground text-sm space-y-2">
-              <p>No artefacts yet.</p>
-              <p className="text-xs">Click <strong>Run weave</strong> in the topbar to generate the orchestrator output.</p>
-            </CardContent>
-          </Card>
-        )}
-
-        {grouped.map(({ sprint, items: list }) => (
-          <motion.div
-            key={sprint}
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
-          >
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-base">Sprint {sprint} outputs</CardTitle>
-                <CardDescription>
-                  {sprint === "0.1" ? "Currently shipped. Crosswalk + evidence graph + chain of custody." : "Live orchestrator output."}
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
-                  {list.map((a) => {
-                    const Icon = ICONS[a.kind] ?? FileText;
-                    return (
-                      <motion.div
-                        key={a.name}
-                        whileHover={{ y: -2 }}
-                        transition={{ type: "spring", stiffness: 280, damping: 22 }}
-                        className="rounded-lg border p-3 flex items-start gap-3 hover:bg-accent/30 transition-colors"
-                      >
-                        <div className="h-9 w-9 rounded-md bg-primary/10 text-primary grid place-items-center shrink-0">
-                          <Icon className="h-4 w-4" />
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5">
-                            <code className="text-xs font-mono truncate">{a.name}</code>
-                            {a.signed && <Badge variant="match" className="text-[9px]">signed</Badge>}
-                          </div>
-                          <p className="text-[11px] text-muted-foreground mt-0.5 line-clamp-2">{a.description}</p>
-                          <div className="flex items-center justify-between mt-1.5">
-                            <Badge variant="outline" className="text-[9px]">{fmtSize(a.size)}</Badge>
-                            <Button
-                              variant="ghost" size="sm"
-                              className="h-6 px-2"
-                              onClick={() => onDownload(a.name)}
-                              disabled={downloading === a.name}
-                            >
-                              <Download className="h-3 w-3 mr-1" />
-                              {downloading === a.name ? "…" : "Download"}
-                            </Button>
-                          </div>
-                        </div>
-                      </motion.div>
-                    );
-                  })}
-                </div>
-              </CardContent>
-            </Card>
-          </motion.div>
-        ))}
+      <div className="flex justify-end">
+        <Button variant="outline" size="sm" onClick={res.reload} disabled={res.loading}>
+          <RefreshCw className={res.loading ? "h-3.5 w-3.5 animate-spin" : "h-3.5 w-3.5"} /> Refresh
+        </Button>
       </div>
-    </PageTransition>
+
+      {res.loading && (
+        <Card>
+          <CardContent className="p-12 text-center text-muted-foreground text-sm">
+            Loading artefacts…
+          </CardContent>
+        </Card>
+      )}
+
+      {!res.loading && items !== null && items.length === 0 && (
+        <Card>
+          <CardContent className="p-12 text-center text-muted-foreground text-sm space-y-2">
+            {/* `getArtifacts()` falls back to `[]` on any failure, so an empty
+                list here is ambiguous: it can mean "there are none" or "we
+                could not ask". Asserting the first one directly under a banner
+                that says the figures are not trustworthy is the one thing this
+                screen must not do. Only claim emptiness when the read was real. */}
+            {unverified ? (
+              <>
+                <p>No artefact list could be read.</p>
+                <p className="text-xs">
+                  This is not a statement about your artefacts — the backend did
+                  not return them. The status above says why.
+                </p>
+              </>
+            ) : (
+              <>
+                <p>No artefacts yet.</p>
+                <p className="text-xs">Click <strong>Run weave</strong> in the topbar to generate the orchestrator output.</p>
+              </>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {grouped.map(({ sprint, items: list }) => (
+        <motion.div
+          key={sprint}
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+        >
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Sprint {sprint} outputs</CardTitle>
+              <CardDescription>
+                {sprint === "0.1" ? "Currently shipped. Crosswalk + evidence graph + checksum manifest." : "Live orchestrator output."}
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+                {list.map((a) => {
+                  const Icon = ICONS[a.kind] ?? FileText;
+                  return (
+                    <motion.div
+                      key={a.name}
+                      whileHover={{ y: -2 }}
+                      transition={{ type: "spring", stiffness: 280, damping: 22 }}
+                      className="rounded-lg border p-3 flex items-start gap-3 hover:bg-accent/30 transition-colors"
+                    >
+                      <div className="h-9 w-9 rounded-md bg-primary/10 text-primary grid place-items-center shrink-0">
+                        <Icon className="h-4 w-4" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                          <code className="text-xs font-mono truncate">{a.name}</code>
+                          {a.signed && <Badge variant="match" size="sm">signed</Badge>}
+                        </div>
+                        <p className="text-xs text-muted-foreground mt-0.5 line-clamp-2">{a.description}</p>
+                        <div className="flex items-center justify-between mt-1.5">
+                          <Badge variant="outline" size="sm">{fmtSize(a.size)}</Badge>
+                          <Button
+                            variant="ghost" size="sm"
+                            className="h-6 px-2"
+                            onClick={() => onDownload(a.name)}
+                            disabled={downloading === a.name}
+                          >
+                            <Download className="h-3 w-3 mr-1" />
+                            {downloading === a.name ? "…" : "Download"}
+                          </Button>
+                        </div>
+                      </div>
+                    </motion.div>
+                  );
+                })}
+              </div>
+            </CardContent>
+          </Card>
+        </motion.div>
+      ))}
+    </PageShell>
   );
 }

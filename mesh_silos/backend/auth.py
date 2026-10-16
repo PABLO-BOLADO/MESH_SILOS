@@ -67,11 +67,13 @@ The authoritative roles x endpoints matrix is :data:`ROLE_MATRIX`
 from __future__ import annotations
 
 import base64
+import getpass
 import hmac
 import json
 import logging
 import os
 import secrets
+import socket
 import sqlite3
 import threading
 import time
@@ -101,6 +103,74 @@ class Principal:
     expires_at: float
     issued_at: float
     jti: str
+
+
+#: Role the operating-system identity is granted. It is the *most* privileged
+#: role on purpose: without a login there is nothing to narrow it against, and
+#: a local user on the machine can already read the files. Anyone who needs
+#: separation of duties is the case ``MESH_AUTH_MODE=local`` exists for.
+SYSTEM_IDENTITY_ROLE = "steward"
+
+
+def identity_mode() -> str:
+    """Which identity the API is currently answering with.
+
+    ``"system"`` (the default) means there is no login: requests that carry
+    no credentials are answered as the operating system's user, read locally.
+    ``"local"`` means the opt-in local authentication is in force and a token
+    is required, exactly as before.
+
+    Reported alongside ``air_gap_enforced()`` for the same reason: an install
+    that runs with weaker identity should say so rather than look like one
+    that does not.
+    """
+    raw = os.environ.get("MESH_AUTH_MODE", "system").strip().lower()
+    return raw if raw in ("system", "local") else "system"
+
+
+def local_identity() -> tuple[str, str, bool]:
+    """``(user, host, resolved)`` from the operating system, with no network.
+
+    ``getpass.getuser()`` reads ``LOGNAME``/``USER``/``LNAME``/``USERNAME`` and
+    raises when none is set, hence the guard. The result is reported honestly
+    as unresolved rather than defaulted to something plausible -- an audit
+    entry naming an invented user is worse than one naming none.
+    """
+    try:
+        host = socket.gethostname()
+    except OSError:
+        host = ""
+    try:
+        user = getpass.getuser()
+    except (OSError, KeyError):
+        return "", host, False
+    return user, host, bool(user)
+
+
+def system_principal() -> Principal | None:
+    """The principal a credential-less request gets, or ``None`` in local mode.
+
+    ``None`` means "this deployment demands a token", which is the whole point
+    of the opt-in mode -- it stays distinguishable from "the identity could
+    not be read", which still returns a principal, a clearly marked one.
+    """
+    if identity_mode() != "system":
+        return None
+    user, host, resolved = local_identity()
+    if resolved:
+        sub = f"{host or 'unknown-host'}\\{user}"
+    else:
+        # Says so in the `sub` itself: the audit trail must be able to show
+        # that the identity was unavailable rather than attributing the action.
+        sub = f"{host or 'unknown-host'}\\unknown-user"
+    now = time.time()
+    return Principal(
+        sub=sub,
+        role=SYSTEM_IDENTITY_ROLE,
+        issued_at=now,
+        expires_at=float("inf"),
+        jti=secrets.token_hex(8),
+    )
 
 
 # ---------------------------------------------------------------------------

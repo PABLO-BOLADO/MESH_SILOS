@@ -66,9 +66,15 @@ TableRow.displayName = "TableRow";
 const TableHead = React.forwardRef<
   HTMLTableCellElement,
   React.ThHTMLAttributes<HTMLTableCellElement>
->(({ className, ...props }, ref) => (
+>(({ className, scope = "col", ...props }, ref) => (
   <th
     ref={ref}
+    // Every header cell in this app was a bare <th> with no scope, so a
+    // screen reader had no way to know whether a cell labelled "Duration"
+    // heads a column or a row. The default here fixes all of them at once;
+    // a row header can still pass scope="row" and win, because an explicit
+    // prop overrides the default rather than losing to it.
+    scope={scope}
     className={cn(
       "h-9 px-3 text-left align-middle font-semibold text-muted-foreground [&:has([role=checkbox])]:pr-0",
       className,

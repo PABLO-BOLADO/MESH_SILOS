@@ -170,6 +170,7 @@ ${excludeList.length > 0 ? excludeList.map((x) => `  - "${x}"`).join("\n") : "  
                     <Field label="Silos involved" placeholder="crm, core_banking" value={proc.silos}
                            onChange={(v) => setProcesses((arr) => arr.map((p, j) => j === i ? { ...p, silos: v } : p))} />
                     <Button variant="ghost" size="sm"
+                            aria-label={`Remove business process ${proc.id}`}
                             onClick={() => removeProcess(i)}
                             disabled={processes.length <= 1}>
                       <Trash2 className="h-3.5 w-3.5" />
@@ -200,6 +201,7 @@ ${excludeList.length > 0 ? excludeList.map((x) => `  - "${x}"`).join("\n") : "  
                                j === i ? { ...e, expected: v.split(",").map((s) => s.trim()).filter(Boolean) } : e))} />
                     </div>
                     <Button variant="ghost" size="sm"
+                            aria-label={`Remove critical entity ${ent.name}`}
                             onClick={() => removeEntity(i)}
                             disabled={entities.length <= 1}>
                       <Trash2 className="h-3.5 w-3.5" />
@@ -215,7 +217,7 @@ ${excludeList.length > 0 ? excludeList.map((x) => `  - "${x}"`).join("\n") : "  
             <Card className="mt-6">
               <CardHeader>
                 <CardTitle className="text-base">Hard exclusions</CardTitle>
-                <CardDescription>Silos or tables that must never be materialised. <Badge variant="excluded" className="text-[9px] ml-1">payroll</Badge></CardDescription>
+                <CardDescription>Silos or tables that must never be materialised. <Badge variant="excluded" className="ml-1" size="sm">payroll</Badge></CardDescription>
               </CardHeader>
               <CardContent>
                 <Field label="Exclude any silo / table / column matching" placeholder="nomina, salario, irpf, …"
@@ -248,6 +250,7 @@ ${excludeList.length > 0 ? excludeList.map((x) => `  - "${x}"`).join("\n") : "  
               </CardHeader>
               <CardContent>
                 <textarea
+                  aria-label="framework.yml source"
                   className="w-full h-[480px] font-mono text-xs rounded-md border bg-background p-4 focus:outline-none focus:ring-1 focus:ring-ring"
                   defaultValue={buildYaml()}
                   key={buildYaml().length}
@@ -301,10 +304,17 @@ function Field({ label, placeholder, defaultValue, mono, type, value, onChange }
   const [inner, setInner] = React.useState(value ?? defaultValue ?? "");
   const isControlled = value !== undefined;
   const v = isControlled ? value! : inner;
+  // Five of the ten call sites render inside a `.map()`, so a hand-written
+  // `id` would collide across rows. `useId` is stable per instance and is what
+  // makes `label htmlFor` -> `input id` bind correctly for all of them. Without
+  // this the visible label was never programmatically associated with its
+  // control: Lighthouse read 18 of 19 labels on this page as unassociated.
+  const id = React.useId();
   return (
     <div className="space-y-1.5">
-      <label className="text-xs font-medium">{label}</label>
+      <label htmlFor={id} className="text-xs font-medium">{label}</label>
       <Input
+        id={id}
         placeholder={placeholder}
         value={v}
         onChange={(e) => {

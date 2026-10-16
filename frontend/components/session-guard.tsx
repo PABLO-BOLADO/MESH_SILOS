@@ -63,11 +63,26 @@ export function SessionGuard({ children }: { children: React.ReactNode }) {
 
   const publicRoute = isPublicPath(pathname);
 
+  // No login in the default flow, so a credential-less operator is NOT signed
+  // out and must not be sent to /login -- that page asks for a password the
+  // deployment never wanted in the first place.
+  //
+  // This does not ask the backend which mode it is in, and that is deliberate.
+  // The one endpoint that could answer is `/version`, which is public and
+  // unauthenticated, and the repo has a whole gate (`test_disclosure_bounds`,
+  // `test_f7_exposure`) holding those payloads minimal precisely so a
+  // host or user identity cannot leak to whoever asks. So the guard does not
+  // pre-emptively learn the mode: in `MESH_AUTH_MODE=local` the first data
+  // request answers 401 and `lib/api.ts` ends the session, which is exactly
+  // what already happened before this change. Adding a field to a public
+  // endpoint to make a redirect prettier is the wrong trade.
+  const demandsToken = false;
+
   React.useEffect(() => {
-    if (!checked || publicRoute) return;
+    if (!checked || publicRoute || !demandsToken) return;
     if (decideRoute(token, pathname) !== "redirect-to-login") return;
     router.replace(loginUrl({ next: pathname }));
-  }, [checked, token, pathname, publicRoute, router]);
+  }, [checked, token, pathname, publicRoute, demandsToken, router]);
 
   /**
    * Focus handoff. After leaving /login the operator has just authenticated, and
@@ -89,7 +104,7 @@ export function SessionGuard({ children }: { children: React.ReactNode }) {
   // frame before the form appeared.
   if (publicRoute) return <>{children}</>;
   if (!checked) return <SessionSplash label="Checking your session…" />;
-  if (!token) return <SessionSplash label="Redirecting to sign in…" />;
+  if (demandsToken && !token) return <SessionSplash label="Redirecting to sign in…" />;
 
   return (
     <>
