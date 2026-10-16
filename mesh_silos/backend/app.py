@@ -109,6 +109,7 @@ from mesh_silos.connectors import open_silo
 from mesh_silos.core import CandidatePair
 from mesh_silos.matching.relationship_graph import build_relationship_graph
 
+from .artefacts import _data_roots, _install_root, _out_dir
 from .auth import (
     Principal,
     UserStore,
@@ -122,6 +123,7 @@ from .auth import (
 from .errors import E010_RATE_LIMITED, E011_INVALID_PARAMETER, MeshSilosError
 from .jobs import JobQueue
 from .observability import RequestTrackerMiddleware, healthcheck_deep, metrics
+from .paging import _DEFAULT_PAGE, paginate, silo_summary
 from .state import StateManager
 
 # ---------------------------------------------------------------------------
@@ -1624,122 +1626,12 @@ def _rewrite_dsn_database(inner: str, database: Path) -> str:
     return inner[:start] + target + inner[start + len(split.path):]
 
 
-def _install_root() -> Path:
-    """The directory the package lives in — the repository root in a checkout.
-
-    For the two values that belong to the *installation* rather than to the
-    operator's data: the fallback data root and ``sbom.json``. Deliberately
-    not ``os.getcwd()``; see :func:`_data_roots`.
-    """
-    return Path(__file__).resolve().parents[2]
-
-
-def _explicit_data_roots() -> list[Path]:
-    """Roots named by ``$MESH_DATA_ROOTS`` then ``$MESH_DATA_ROOT``, in order.
-
-    Split out from :func:`_data_roots` because two callers need to know
-    whether a root was *configured* rather than what the fallback is: the
-    warning in :func:`_data_roots`, and the relative-``$MESH_OUT_DIR``
-    resolution in :func:`_out_dir`.
-    """
-    roots: list[Path] = []
-    multi = os.environ.get("MESH_DATA_ROOTS")
-    if multi:
-        for part in multi.split(os.pathsep):
-            part = part.strip()
-            if part:
-                roots.append(Path(part).resolve())
-    single = os.environ.get("MESH_DATA_ROOT")
-    if single:
-        p = Path(single).resolve()
-        if p not in roots:
-            roots.append(p)
-    return roots
-
-
-#: Warn once per process, not once per request: :func:`_data_roots` is on
-#: the hot path of every silo registration.
-_WARNED_UNCONFIGURED_ROOT = False
-
-
-def _warn_unconfigured_root(fallback: Path) -> None:
-    """Say once that no data root is configured, and where the boundary is.
-
-    A service started from ``/`` (a unit file with no ``WorkingDirectory``)
-    used to get a trust boundary of ``/data``, because the fallback was
-    ``Path("./data")`` — the *process working directory*. Which directories
-    a silo may be registered from therefore moved with the caller's CWD.
-    The fallback is now anchored to the installation; this warning exists so
-    that change is visible rather than silent.
-    """
-    global _WARNED_UNCONFIGURED_ROOT
-    if _WARNED_UNCONFIGURED_ROOT:
-        return
-    _WARNED_UNCONFIGURED_ROOT = True
-    logging.getLogger(__name__).warning(
-        "no $MESH_DATA_ROOT / $MESH_DATA_ROOTS configured: local silos are "
-        "restricted to %s, anchored to the installation rather than to the "
-        "working directory. Set $MESH_DATA_ROOT for a deployment.",
-        fallback,
-    )
-
-
-def _data_roots() -> list[Path]:
-    """Directories under which a local silo file may live.
-
-    ``$MESH_DATA_ROOT`` is the historical single-root setting and keeps
-    working. ``$MESH_DATA_ROOTS`` (os.pathsep-separated) adds more,
-    which real deployments need: silos usually live on a network share
-    or a mounted volume, not inside the application directory.
-
-    v0.6.1: this also fixes a Windows bug. The previous implementation
-    only stripped a leading ``/`` (POSIX absolute), so a Windows
-    absolute path such as ``sqlite:C:\\data\\bank.sqlite`` was joined
-    onto the root as ``Path("./data") / "C:\\data\\bank.sqlite"``;
-    pathlib then discards the left operand entirely because the right
-    one carries a drive letter, so the candidate escaped the root and
-    *every* absolute Windows silo path was rejected with a bogus
-    "path traversal" error.
-
-    The fallback when nothing is configured is anchored to the
-    installation, not to ``os.getcwd()`` — a trust boundary that moves
-    with the caller's working directory is not a trust boundary. See
-    :func:`_warn_unconfigured_root`.
-    """
-    roots = _explicit_data_roots()
-    if not roots:
-        fallback = (_install_root() / "data").resolve()
-        _warn_unconfigured_root(fallback)
-        roots.append(fallback)
-    return roots
-
-
-def _out_dir() -> Path:
-    """Where MESH_SILOS writes and reads artefacts (``$MESH_OUT_DIR``).
-
-    A *relative* setting is resolved against the first configured data root,
-    so the API and the CLI agree whichever directory the process was started
-    from; without a configured root the process working directory is kept,
-    which is the documented development default.
-
-    ``/api/compliance`` and the compliance document download used to read
-    ``Path("./out/compliance/DPIA.md")`` — the process CWD, and not even
-    ``$MESH_OUT_DIR`` — so a DPIA written under ``$MESH_DATA_ROOT/out`` was
-    invisible to the endpoint that reports on it, and the published
-    compliance score depended on the directory the service was launched
-    from. Measured: with the DPIA present under the data root and the
-    process started elsewhere, ``rgpd_score`` was 0.71 and the DPIA was
-    simply not credited.
-    """
-    raw = Path(os.environ.get("MESH_OUT_DIR", "./out"))
-    if raw.is_absolute():
-        return raw
-    explicit = _explicit_data_roots()
-    if explicit:
-        return (explicit[0] / raw).resolve()
-    return raw.resolve()
-
-
+# Path resolution — the data roots, the output directory and the installation
+# root — lives in :mod:`mesh_silos.backend.artefacts`. It is the one block in this
+# module that depends on nothing else here, and it is what the CLI, the API and
+# the tools have to agree about, so it is a module rather than four functions
+# buried in the largest file in the tree. Imported at the top under the private
+# names the rest of this module already uses, so the move is not also a rename.
 def _is_within(candidate: Path, roots: list[Path]) -> bool:
     """True when ``candidate`` is a root itself or lives under one.
 
@@ -2178,7 +2070,7 @@ def overview(_: Principal = Depends(get_principal)) -> dict[str, Any]:
     last = p.latest_job()
     return {
         "name": p.name,
-        "silos": [_silo_summary(s) for s in p.silos],
+        "silos": [silo_summary(s) for s in p.silos],
         "total_columns": p.total_columns(),
         "total_rows": p.total_rows(),
         "last_run_at": p.last_run_at,
@@ -2192,70 +2084,10 @@ def overview(_: Principal = Depends(get_principal)) -> dict[str, Any]:
     }
 
 
-#: Largest page any list route will serve, whatever ``limit`` asks for.
-#:
-#: The point of a paged endpoint is that a response has a bound. A caller that
-#: asks for 10 000 gets 1 000 and a ``limit`` in the response saying so.
-_MAX_PAGE = 1000
-
-#: Page size when the caller does not choose one.
-_DEFAULT_PAGE = 200
-
-
-def _silo_summary(silo: dict[str, Any]) -> dict[str, Any]:
-    """A registered silo without its asset catalogue.
-
-    Counting rather than listing is not a nicety: one silo in the warehouse
-    fixture holds 300 tables and 2 400 columns, so the catalogue is the entire
-    payload and the counts are what a dashboard actually shows. The four fields
-    are the ones every consumer needed.
-    """
-    assets = silo.get("assets") or []
-    return {
-        "name": silo.get("name"),
-        "uri": silo.get("uri"),
-        "assets": len(assets),
-        "columns": sum(len(a.get("columns") or []) for a in assets),
-        "rows": sum(max(0, a.get("row_count") or 0) for a in assets),
-    }
-
-
-def _paginate(
-    items: list[dict[str, Any]],
-    *,
-    q: str | None,
-    offset: int,
-    limit: int,
-    searchable: Callable[[dict[str, Any]], str],
-    sort_key: Callable[[dict[str, Any]], Any],
-) -> dict[str, Any]:
-    """Filter, sort and page a list of dicts, and report the totals.
-
-    One definition, because the list routes grew their own pagers one at a time
-    and two of them then disagreed about what ``total`` meant. Here:
-
-    * ``total`` is after **every** filter, so a client's pager is real;
-    * ``count`` is the size of the window actually returned, so "showing 50 of
-      3 000" needs no arithmetic on the client;
-    * ``limit`` comes back clamped, so a caller that asked for more than
-      :data:`_MAX_PAGE` can see what it got rather than assume.
-    """
-    matched = items
-    if q and q.strip():
-        needle = q.strip().lower()
-        matched = [i for i in matched if needle in searchable(i).lower()]
-    ordered = sorted(matched, key=sort_key)
-    total = len(ordered)
-    offset = max(0, int(offset or 0))
-    limit = max(1, min(_MAX_PAGE, int(_DEFAULT_PAGE if limit is None else limit)))
-    window = ordered[offset : offset + limit]
-    return {
-        "items": window,
-        "total": total,
-        "count": len(window),
-        "offset": offset,
-        "limit": limit,
-    }
+# Paging — the envelope, the page cap and the silo summary — lives in
+# :mod:`mesh_silos.backend.paging`. Every list route here goes through it, which
+# is the point: the routes had grown their own pagers one at a time and two of
+# them then disagreed about what ``total`` meant.
 
 
 @app.get("/api/silos")
@@ -2281,8 +2113,8 @@ def list_silos(
     but the envelope is the same one every other list route returns so a client
     has one shape to learn.
     """
-    return _paginate(
-        [_silo_summary(s) for s in _state.project.silos],
+    return paginate(
+        [silo_summary(s) for s in _state.project.silos],
         q=q,
         offset=offset,
         limit=limit,
@@ -2312,7 +2144,7 @@ def list_silo_assets(
     silo = next((s for s in _state.project.silos if s.get("name") == name), None)
     if silo is None:
         raise MeshSilosError("MESH_E007", f"Silo {name!r} is not registered", http_status=404)
-    return _paginate(
+    return paginate(
         list(silo.get("assets") or []),
         q=q,
         offset=offset,

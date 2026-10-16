@@ -253,10 +253,10 @@ export default function SilosPage() {
     () =>
       activeSilo
         ? getSiloAssets(activeSilo, {
-            limit: CATALOGUE_PAGE,
-            offset: cataloguePage * CATALOGUE_PAGE,
-            q: filter,
-          })
+          limit: CATALOGUE_PAGE,
+          offset: cataloguePage * CATALOGUE_PAGE,
+          q: filter,
+        })
         : Promise.resolve(EMPTY_PAGE),
     [activeSilo, cataloguePage, filter],
   );

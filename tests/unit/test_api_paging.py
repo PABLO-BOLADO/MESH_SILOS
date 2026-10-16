@@ -7,9 +7,9 @@ never the problem; the bytes were, because a dashboard that reads
 
 So there are two changes and both need pinning:
 
-* ``_silo_summary`` — a silo *counted*, not listed. The assertion that matters is
+* ``silo_summary`` — a silo *counted*, not listed. The assertion that matters is
   the absence: no ``assets`` list may come back, or the payload regrows.
-* ``_paginate`` — one pager for the list routes, with a bounded window and a
+* ``paginate`` — one pager for the list routes, with a bounded window and a
   ``total`` that is after every filter.
 
 The routes themselves are exercised in ``test_backend_e2e.py``, where a client
@@ -20,11 +20,7 @@ from __future__ import annotations
 
 import unittest
 
-import pytest
-
-pytest.importorskip("fastapi", reason="fastapi not installed")
-
-import mesh_silos.backend.app as app_mod  # noqa: E402
+from mesh_silos.backend import paging as paging_mod
 
 
 def _asset(name: str, columns: list[str], rows: int = 10, schema: str = "") -> dict:
@@ -40,7 +36,7 @@ class TestSiloSummaryDoesNotCarryTheCatalogue(unittest.TestCase):
             "uri": "sqlite:/tmp/a.db",
             "assets": [_asset("t1", ["a", "b", "c"], rows=5), _asset("t2", ["x"], rows=7)],
         }
-        summary = app_mod._silo_summary(silo)
+        summary = paging_mod.silo_summary(silo)
         self.assertEqual(summary["name"], "warehouse_a")
         self.assertEqual(summary["uri"], "sqlite:/tmp/a.db")
         self.assertEqual(summary["assets"], 2)
@@ -54,19 +50,19 @@ class TestSiloSummaryDoesNotCarryTheCatalogue(unittest.TestCase):
         assets. Counting them is the fix; carrying them and hoping a client
         ignores them is not.
         """
-        summary = app_mod._silo_summary({"name": "s", "uri": "u",
+        summary = paging_mod.silo_summary({"name": "s", "uri": "u",
                                         "assets": [_asset("t", ["a"])]})
         self.assertNotIn("assets", [k for k in summary if isinstance(summary[k], list)])
 
     def test_a_silo_with_no_assets_is_not_an_error(self):
         self.assertEqual(
-            app_mod._silo_summary({"name": "empty", "uri": "u"}),
+            paging_mod.silo_summary({"name": "empty", "uri": "u"}),
             {"name": "empty", "uri": "u", "assets": 0, "columns": 0, "rows": 0},
         )
 
     def test_a_deferred_row_count_is_not_negative(self):
         """``-1`` means "not counted yet", and must not become ``-1`` in a total."""
-        summary = app_mod._silo_summary(
+        summary = paging_mod.silo_summary(
             {"name": "s", "uri": "u", "assets": [_asset("t", ["a"], rows=-1)]}
         )
         self.assertEqual(summary["rows"], 0)
@@ -81,7 +77,7 @@ class TestPaginate(unittest.TestCase):
         kwargs.setdefault("q", None)
         kwargs.setdefault("offset", 0)
         kwargs.setdefault("limit", 10)
-        return app_mod._paginate(
+        return paging_mod.paginate(
             items,
             searchable=lambda i: i["name"],
             sort_key=lambda i: i["name"],
@@ -105,8 +101,8 @@ class TestPaginate(unittest.TestCase):
 
     def test_a_limit_above_the_cap_is_clamped_and_reported(self):
         page = self._page(self._items(5000), limit=100_000)
-        self.assertEqual(page["limit"], app_mod._MAX_PAGE)
-        self.assertEqual(page["count"], app_mod._MAX_PAGE)
+        self.assertEqual(page["limit"], paging_mod._MAX_PAGE)
+        self.assertEqual(page["count"], paging_mod._MAX_PAGE)
 
     def test_a_zero_or_negative_limit_still_returns_something(self):
         """A page of zero is a client bug, not a reason to return everything."""
@@ -144,9 +140,9 @@ class TestTheCapIsStated(unittest.TestCase):
 
     def test_the_page_cap_is_a_number_the_budget_can_rely_on(self):
         """`_MAX_PAGE` bounds a response, which is what makes a byte budget real."""
-        self.assertIsInstance(app_mod._MAX_PAGE, int)
-        self.assertGreater(app_mod._MAX_PAGE, 0)
-        self.assertLessEqual(app_mod._DEFAULT_PAGE, app_mod._MAX_PAGE)
+        self.assertIsInstance(paging_mod._MAX_PAGE, int)
+        self.assertGreater(paging_mod._MAX_PAGE, 0)
+        self.assertLessEqual(paging_mod._DEFAULT_PAGE, paging_mod._MAX_PAGE)
 
 
 if __name__ == "__main__":

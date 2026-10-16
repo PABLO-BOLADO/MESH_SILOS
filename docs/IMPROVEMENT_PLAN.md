@@ -440,7 +440,7 @@ This is the audit that was missing. Measured on the current tree:
 
 **What U-02 actually fixed — verified, and it should be said plainly.**
 `frontend/app/silos/page.tsx` *does* page the catalogue: `CATALOGUE_PAGE` + `slice`
-+ a literal "showing *N* of *M* columns" counter (lines 141, 451-453), asset cards
+- a literal "showing *N* of *M* columns" counter (lines 141, 451-453), asset cards
 cap at `ASSETS_PER_CARD` (8) behind a toggle, and each card renders
 `columns.slice(0, 12)` (line 336). The old finding — one `<TableRow>` per column
 per table per silo, 150 000 rows — **is fixed**, and the DOM is bounded. Re-listing
@@ -599,7 +599,7 @@ lines moved.
 Both are wrong behaviour rather than slow behaviour, and for both the blast radius
 has been reviewed and is small. They go before any optimisation.
 
-3. **§2.6 — stop resolving artefact paths against `os.getcwd()`.** All four sites,
+1. **§2.6 — stop resolving artefact paths against `os.getcwd()`.** All four sites,
    not just the one:
    - `app.py:3141-3145` `_compliance_payload` → project output dir (the score);
    - `app.py:1612` `_allowed_data_roots()` fallback → explicit error instead of
@@ -608,7 +608,7 @@ has been reviewed and is small. They go before any optimisation.
      guard and the path use the same string (the `dpia.md` case bug);
    - `slm/train/{qlora,merge}.py` defaults → resolve from the data root.
    One helper, used by all four. Test: each path, with CWD ≠ data root.
-4. **§2.7 — make `SemanticWorker.candidates` lazy.** `return [...]` → `yield from`,
+2. **§2.7 — make `SemanticWorker.candidates` lazy.** `return [...]` → `yield from`,
    matching `EmbeddingWorker` and `IdentifierWorker`, and correct the docstring that
    still describes the old orchestrator. No caller changes: the only product caller
    (`orchestrator.py:200`) already iterates, and all 14 test call sites already
@@ -635,15 +635,15 @@ has been reviewed and is small. They go before any optimisation.
 
 In the order set by §2.9, so each item is checkable:
 
-13. Server-driven paging / filter / sort for the catalogue, so `catalogueRows`
+ 1. Server-driven paging / filter / sort for the catalogue, so `catalogueRows`
     stops being built over the whole payload (§2.4 + §2.9).
-14. Build the frontend scale fixture and load the UI against 3 000 tables; record
+ 2. Build the frontend scale fixture and load the UI against 3 000 tables; record
     what breaks. This is the measurement that earns the right to claim UX quality.
-15. Route-split the 520 KB cytoscape chunk and state a per-route byte budget,
+ 3. Route-split the 520 KB cytoscape chunk and state a per-route byte budget,
     gated like the API budgets from Phase 0.
-16. Publish the coverage number and the frontend budgets in `docs/PERFORMANCE.md`
+ 4. Publish the coverage number and the frontend budgets in `docs/PERFORMANCE.md`
     beside the backend ones, so every claim in this plan has one home.
-17. The product feature from §2.9 item 4 (transition/conversion tables + review
+ 5. The product feature from §2.9 item 4 (transition/conversion tables + review
     workflow). **Blocked on a user decision about semantics** — not scheduled
     until that decision exists.
 
@@ -749,16 +749,16 @@ and the emission order, which is the only property the list form bought.
 
 ### Findings discovered while implementing (new, not in §2)
 
-* **`docs/RUNBOOK.md`'s `app.py:NNN` citations are stale by hundreds of lines** —
+- **`docs/RUNBOOK.md`'s `app.py:NNN` citations are stale by hundreds of lines** —
   it cites `app.py:475-481` for `MESH_DATA_ROOT`, which lives near line 1 600.
   No test checks documentation citations: `test_compliance_citations_wide.py`
   scans `mesh_silos/compliance/*.py` only. The four rows this change touched were
   converted to `::symbol` form; the rest of the document is still stale.
-* **`docs/RUNBOOK.md` documented a behaviour that no longer exists**: "[the data
+- **`docs/RUNBOOK.md` documented a behaviour that no longer exists**: "[the data
   root is a]lso searched for `models/*.gguf`". Nothing in `mesh_silos/backend/`
   looks for a GGUF — that auto-detection was removed when the LLM became opt-in.
   Dropped from the table.
-* **`test_backend.py::test_compliance_md_downloads` wrote its fixture to a
+- **`test_backend.py::test_compliance_md_downloads` wrote its fixture to a
   hard-coded `./out/compliance`**, so it passed only while the endpoint read the
   process CWD. It now writes to `_out_dir()/compliance`, which is the contract it
   means to test.
@@ -768,7 +768,7 @@ and the emission order, which is the only property the list form bought.
 Without this, every later phase would be "I optimised it, trust me". Two budgets
 and one gate:
 
-* **SQL statements per column** — `tools/_measure_weave_budget.py --statements N`.
+- **SQL statements per column** — `tools/_measure_weave_budget.py --statements N`.
   Counted with `sqlite3.Connection.set_trace_callback`, attached by wrapping
   `sqlite3.connect`, rather than by patching `execute`. Two measured reasons for
   that choice: the callback fires for every statement SQLite actually *runs*, so a
@@ -782,13 +782,13 @@ and one gate:
   `sqlalchemy+sqlite:///` silo reads **zero** here, because SQLAlchemy's dialect
   holds its own reference to the DBAPI `connect` and bypasses the wrapper —
   measured, not assumed. `sqlite:` is also the connector §2.1 is about.
-* **API response bytes per route** — `tools/_measure_api_budget.py --tables N`.
+- **API response bytes per route** — `tools/_measure_api_budget.py --tables N`.
   Registers the warehouse through the real `POST /api/silos` and weaves it through
   the real job queue, then compares each route's **warm body** in bytes against a
   per-route ceiling. Measured at 600 tables: `/api/silos` 211.6 KB and
   `/api/overview` 212.8 KB, which cross-checks §2.4's 1 045 KB at 3 000 tables
   (5× tables, 5.0× bytes — the linear scaling *is* the defect).
-* **Coverage, gated.** `tools/ci.py` gained `budget` and `coverage` steps, both in
+- **Coverage, gated.** `tools/ci.py` gained `budget` and `coverage` steps, both in
   its `all`; `make verify` now runs `test air-gap demo budget coverage` plus
   `_audit_stubs.py`. The old `make coverage` could never pass — its `pip install`
   line also fails on an uv-managed venv, which has **no pip** — so it was fixed to
@@ -889,13 +889,13 @@ problem was never the number of silos, it was *one* silo holding 300 tables and
 2 400 columns, so paging by silo would have left the response byte-for-byte as
 large. What actually fixes it is not inlining the catalogue at all:
 
-* `/api/silos` and `/api/overview` return a **summary** (`name`, `uri`, and
+- `/api/silos` and `/api/overview` return a **summary** (`name`, `uri`, and
   `assets` / `columns` / `rows` counts) — constant-size, so their byte ceilings
   are absolute rather than a pre-fix regression guard;
-* the catalogue moved to `GET /api/silos/{name}/assets`, paged and filterable
+- the catalogue moved to `GET /api/silos/{name}/assets`, paged and filterable
   server-side, where a **page** is bounded by `limit` rather than by the table
   count;
-* the envelope (`items`/`total`/`count`/`offset`/`limit`) is the one `/api/pairs`
+- the envelope (`items`/`total`/`count`/`offset`/`limit`) is the one `/api/pairs`
   already returned, so there is one pager shape in the API rather than three.
 
 Adding a route means the authorisation matrix, so `GET /silos/{name}/assets` is
@@ -921,3 +921,44 @@ which is in this commit.
 `tools/_measure_api_budget.py` now measures ten routes including the paged
 catalogue, and the ceilings are sets of absolute byte counts rather than
 "pre-paging" guards.
+
+### Phase 4 — structure: item 11 done, two modules extracted, **route split deferred**
+
+**Item 11 (the line-form citation). Done in an earlier commit** — `app.py:2829`
+is `app.py::save_intake` now, verified against the file's definitions rather
+than against a line number. That was the prerequisite: it is what makes editing
+`app.py` safe, and it is what made the rest of this work possible.
+
+**Two modules extracted, which is 187 lines out of the file:**
+
+| module | lines | what |
+| --- | --- | --- |
+| `backend/artefacts.py` | 120 | data roots, `$MESH_OUT_DIR`, the installation root |
+| `backend/paging.py` | 67 | the paged envelope, the page cap, the silo summary |
+
+`app.py`: **3 296 → 2 925 lines**. Both modules depend on nothing in `app.py`,
+which is why they are the two that can move without a circular import: the
+paging helpers are pure, and the path helpers are what the CLI, the API and the
+tools have to agree about — an agreement that was living inside the largest file
+in the tree.
+
+**The `routes/*.py` split in §2.8 is deferred, and it is deferred on purpose.**
+The other four modules in that proposal all need `_state`, `_queue`,
+`_user_store`, `record_audit` and `_compliance_payload`, which today live in
+`app.py` — so moving the routes requires a new `deps.py` holding every singleton
+first, or the routes import `app.py` while `app.py` imports the routes. That is
+a multi-file refactor of route registration, the four-layer read-only enforcement
+tree and the authorisation matrix at once, and it is a *maintainability* change
+rather than a product one: nothing a user or an evaluator sees changes.
+
+Deferring it is the same call as §2.2, with a different reason. §2.2 was declined
+because the measurement said the gain was not there. This one is deferred because
+the remaining verification budget would not cover it to the standard the rest of
+this plan holds itself to — and a half-split `app.py` is worse than an unsplit
+one, because the invariants that make the split safe (no import cycles, the
+matrix in one place, `_state` written once) are exactly the ones a partial move
+breaks. The next step is written down so it is a plan and not a shrug: extract
+`deps.py` holding the singletons and the identity helpers, extract the
+`compliance_view.py` module from §2.8, then move the routes — one router at a
+time, re-running `test_role_matrix.py` and `test_token_revocation.py` between
+steps so a broken boundary cannot travel.
