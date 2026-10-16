@@ -133,6 +133,73 @@ class GraphEdge:
         }
 
 
+class DbEdgeKind:
+    """The two classes of database-to-database link, as string constants.
+
+    Named here so the projection, the API payload and any consumer name the
+    same two values, rather than each spelling ``"direct"``/``"via_bridge"``
+    into its own literal that a typo can split.
+    """
+
+    DIRECT = "direct"
+    VIA_BRIDGE = "via_bridge"
+
+
+@dataclass(frozen=True)
+class DatabaseNode:
+    """One database (silo) as a node of the database-level projection."""
+
+    silo: str
+    engine: str
+    tables: int
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"silo": self.silo, "engine": self.engine, "tables": self.tables}
+
+
+@dataclass(frozen=True)
+class DatabaseEdge:
+    """A link between two *databases*, folded from the table-level edges.
+
+    The screen the front builds asks one question the column and table views
+    cannot answer: *do these two databases understand each other directly, or
+    only through a table that stands between them?* This is that answer,
+    expressed as data so the screen and any artefact read the same field.
+
+    **direct** — a table of A and a table of B share a concept and **neither**
+    endpoint is a bridge table. The two databases understand each other as they
+    are.
+
+    **via_bridge** — the link exists only because at least one endpoint is a
+    bridge table (it reaches two or more other silos). ``via`` names that table,
+    because "through something" is not an answer a steward can act on.
+
+    A row is one ``(left, right, kind, concept, via)``: the concept is what the
+    two share, and ``via`` is singular by construction (a different bridge is a
+    different row). ``links`` counts how many table-level edges folded into the
+    row, so a reader can tell one shared key from thirty.
+    """
+
+    left: str
+    right: str
+    kind: str
+    concept: str
+    via: str | None
+    links: int
+    score: float
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "left": self.left,
+            "right": self.right,
+            "kind": self.kind,
+            "concept": self.concept,
+            "via": self.via,
+            "links": self.links,
+            "score": self.score,
+        }
+
+
 @dataclass
 class RelationshipGraph:
     """Nodes, edges, and the bridges between them."""
@@ -151,12 +218,87 @@ class RelationshipGraph:
                 return n
         return None
 
+    @property
+    def databases(self) -> tuple[DatabaseNode, ...]:
+        """One node per silo present in the graph, with its engine and table count.
+
+        A projection, not a second source of truth: the engine comes from the
+        nodes (:meth:`build_relationship_graph` already attached it) and the
+        table count is how many of them share the silo. Sorted by silo so the
+        list is stable across runs.
+        """
+        engines: dict[str, str] = {}
+        tables: dict[str, int] = {}
+        for n in self.nodes:
+            tables[n.silo] = tables.get(n.silo, 0) + 1
+            if n.silo not in engines or not engines[n.silo]:
+                engines[n.silo] = n.engine
+        return tuple(
+            DatabaseNode(silo=silo, engine=engines.get(silo, ""), tables=tables[silo])
+            for silo in sorted(tables)
+        )
+
+    @property
+    def db_edges(self) -> tuple[DatabaseEdge, ...]:
+        """The database-level links, folded from the table-level edges.
+
+        **Derived, never invented.** Every row comes from edges in
+        :attr:`edges`, which come from :func:`build_route_model`, so the
+        projection and the artefact cannot disagree about what the crosswalk
+        says. The classification rule, stated once:
+
+        * an edge inside one silo is not a database link and is skipped;
+        * a cross-silo edge is ``via_bridge`` when **either** endpoint table is
+          a bridge (``is_bridge``), and ``direct`` otherwise;
+        * ``via`` names the bridge table (the lexicographically first when both
+          endpoints bridge), or is ``None`` for a direct link.
+
+        Rows are keyed on ``(left, right, kind, concept, via)`` with the silo
+        pair sorted, so the orientation is stable and two bridges are two rows.
+        """
+        by_id = {n.id: n for n in self.nodes}
+        acc: dict[tuple[str, str, str, str, str | None], dict[str, Any]] = {}
+        for edge in self.edges:
+            left = by_id.get(edge.left)
+            right = by_id.get(edge.right)
+            if left is None or right is None or left.silo == right.silo:
+                continue
+            bridge = _bridge_asset(left, right)
+            kind = DbEdgeKind.VIA_BRIDGE if bridge is not None else DbEdgeKind.DIRECT
+            if left.silo <= right.silo:
+                a, b = left.silo, right.silo
+            else:
+                a, b = right.silo, left.silo
+            key = (a, b, kind, edge.concept, bridge)
+            slot = acc.get(key)
+            if slot is None:
+                acc[key] = {"links": 1, "score": edge.score}
+            else:
+                slot["links"] += 1
+                slot["score"] = max(slot["score"], edge.score)
+
+        rows = [
+            DatabaseEdge(
+                left=a,
+                right=b,
+                kind=kind,
+                concept=concept,
+                via=via,
+                links=slot["links"],
+                score=round(slot["score"], 6),
+            )
+            for (a, b, kind, concept, via), slot in acc.items()
+        ]
+        rows.sort(key=lambda e: (e.left, e.right, e.kind, e.concept, e.via or ""))
+        return tuple(rows)
+
     def summary(self) -> dict[str, Any]:
         silos = {n.silo for n in self.nodes}
         engines: dict[str, int] = {}
         for n in self.nodes:
             if n.engine:
                 engines[n.engine] = engines.get(n.engine, 0) + 1
+        db_edges = self.db_edges
         return {
             "tables": len(self.nodes),
             "silos": len(silos),
@@ -168,6 +310,15 @@ class RelationshipGraph:
             # many tables each engine contributes. Empty when no engine map was
             # supplied, which is the honest answer rather than a fabricated one.
             "engines": dict(sorted(engines.items())),
+            # The database-level breakdown, so a caller can read both counts
+            # without walking the edge list. ``direct`` + ``via_bridge`` equals
+            # the number of rows in ``db_edges``.
+            "db_edges": {
+                DbEdgeKind.DIRECT: sum(1 for e in db_edges if e.kind == DbEdgeKind.DIRECT),
+                DbEdgeKind.VIA_BRIDGE: sum(
+                    1 for e in db_edges if e.kind == DbEdgeKind.VIA_BRIDGE
+                ),
+            },
         }
 
     def to_dict(self, *, max_edges: int | None = None) -> dict[str, Any]:
@@ -189,6 +340,11 @@ class RelationshipGraph:
             "bridges": [n.to_dict() for n in self.bridges],
             "edges_truncated": truncated,
             "summary": self.summary(),
+            # Additive: the database-level projection the map draws as clusters
+            # and links. Every existing field above is untouched, so a consumer
+            # that predates this keeps working.
+            "databases": [d.to_dict() for d in self.databases],
+            "db_edges": [e.to_dict() for e in self.db_edges],
         }
         if self.model is not None:
             payload["held_back"] = [
@@ -297,6 +453,18 @@ def build_relationship_graph(
 def _render(key: tuple[str, str, str]) -> str:
     """``(silo, schema, asset)`` -> the display id, dropping empty parts."""
     return ".".join(p for p in key if p)
+
+
+def _bridge_asset(left: GraphNode, right: GraphNode) -> str | None:
+    """The bridge table standing between ``left`` and ``right``, or ``None``.
+
+    A database link is ``via_bridge`` when either endpoint table *is* a bridge
+    (it reaches two or more other silos — see :attr:`GraphNode.is_bridge`). When
+    both are bridges the lexicographically first display id wins, so the answer
+    is deterministic; the two are different rows anyway, keyed on ``via``.
+    """
+    candidates = [n.id for n in (left, right) if n.is_bridge]
+    return min(candidates) if candidates else None
 
 
 def bridges_from_pairs(pairs: Iterable[CandidatePair]) -> list[dict[str, Any]]:

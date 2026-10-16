@@ -20,7 +20,7 @@ interruption still shows where the work stopped. Provenance is marked:
 | Phase | State |
 | --- | --- |
 | K0 — re-baseline the gates | **DONE** |
-| K1 — database-level projection in `/api/graph` | in progress |
+| K1 — database-level projection in `/api/graph` | **DONE** (commit pending) |
 | K2 — documentation citation gate | not started |
 | K3 — backup / restore | not started |
 | K4 — browser E2E journeys | not started |
@@ -113,6 +113,118 @@ the staged copy.
 `ci.py all`'s `budget` step measured **207.9 ms / 1k rows** against a **400**
 ceiling — PASS. (The previous goal recorded 539 ms under load vs 194.6/195.8 ms
 isolated; this run sat in between and passed.) No action.
+
+---
+
+## K1 — the database-level projection in `/api/graph`
+
+### The semantics: I read the front's rule, and I agree with it — with one spelling difference
+
+The front band's client (`frontend/components/silo-map.tsx::deriveDbLinks`)
+classifies a cross-silo edge as **DIRECT** when neither endpoint table is
+`is_bridge`, and **VIA A BRIDGE** when one is. That rule reads correctly against
+the code, so I **did not correct it**; the server now computes the same thing.
+
+I confirm it against `mesh_silos/matching/relationship_graph.py`, not by
+courtesy: a table is a bridge when it reaches ≥ 2 silos *other than its own*
+(`GraphNode.is_bridge`), which is exactly "a table that stands between two
+databases that share nothing directly". An edge whose endpoints are both
+non-bridges is a link the two databases hold on their own.
+
+**The one difference — a separator, stated not hidden.** The client's union spell
+the second class `"via-bridge"` (hyphen); the server payload spells it
+`"via_bridge"` (underscore), which is the value this goal's §K1 specifies. A
+consumer maps it with `kind.replace("-", "_")`, or the client aligns when it
+adopts the field. This is a **data** difference, not a semantics one — the
+classification is identical. It is pinned by
+`tests/unit/test_db_projection.py::test_kind_constants_are_the_documented_strings`
+so a later rename cannot slip, and stated here so the front is not surprised.
+The field is **additive**: the front's existing reads of `nodes`/`edges`/`bridges`
+are untouched.
+
+### Shape (additive)
+
+Two new top-level arrays on `GET /api/graph`, alongside the existing ones:
+
+```jsonc
+{
+  "databases": [
+    {"silo": "csv_file", "engine": "csv", "tables": 1},
+    {"silo": "sqlite_file", "engine": "sqlite", "tables": 2}
+  ],
+  "db_edges": [
+    {"left": "csv_file", "right": "parquet_file", "kind": "via_bridge",
+     "concept": "dni", "via": "csv_file.clientes.csv", "links": 1, "score": 1.0},
+    {"left": "dwh", "right": "mdm", "kind": "direct",
+     "concept": "phone", "via": null, "links": 1, "score": 1.0}
+  ],
+  "summary": {
+    // … existing fields, plus:
+    "db_edges": {"direct": 0, "via_bridge": 3}
+  }
+}
+```
+
+- `databases[]` — one per silo present in the graph, its `engine` (from the
+  nodes' `engine`, added in B0b) and its `tables` count.
+- `db_edges[]` — one row per `(left, right, kind, concept, via)`, with the silo
+  pair sorted low→high so orientation is stable. `via` names the bridge table for
+  a `via_bridge` row (the lexicographically first when both endpoints bridge), or
+  is `null`. `links` counts how many table-level edges folded into the row.
+- `summary.db_edges` — the two class counts, so a reader gets the breakdown
+  without walking the list.
+
+### Derived, never invented
+
+`db_edges` is a **fold over `graph.edges` and `graph.nodes`**, and both come from
+`build_route_model` — the same function the SQL/dbt/Cypher exporters use. So the
+screen and the artefact cannot disagree: they read the same model. The test
+`test_every_row_folds_a_real_cross_silo_edge` re-folds the graph's own edges the
+way the screen does and requires the identical row set, and
+`test_the_route_model_is_the_single_source` asserts the graph's model *is* the
+route model's concepts.
+
+### Acceptance numbers, measured `[M]`
+
+Unit fixture (`test_db_projection.py`, five silos, a direct link and two bridged
+ones):
+
+| Quantity | Value |
+| --- | --- |
+| databases | 5 (`crm`/`erp`/`billing`/`dwh`/`mdm`) |
+| `db_edges` total | 3 |
+| `direct` | 1 (`dwh↔mdm`, `phone`) |
+| `via_bridge` | 2 (`crm↔erp`, `billing↔erp`) |
+| bridge named per `via_bridge` row | `erp.hub` (both) |
+| every `via_bridge` names a real `is_bridge` table | yes |
+
+Real-engine fixture (`mesh_silos/fixtures/real_engines`, three silos, all sharing
+`dni`):
+
+| Quantity | Value |
+| --- | --- |
+| databases | 3 (`csv_file`, `parquet_file`, `sqlite_file`) — engines `csv`/`parquet`/`sqlite` |
+| table-level nodes / edges / bridges | 4 / 4 / 3 |
+| `db_edges` total | 3 |
+| `direct` | 0 |
+| `via_bridge` | 3, each naming a real bridge table (`csv_file.clientes.csv`, `parquet_file.polizas.parquet`, `sqlite_file.puente`) |
+
+Every cross-silo link in this fixture goes through a table that also reaches a
+third silo, so all three are `via_bridge` — the honest result for a three-database
+fixture where one identifier (`dni`) is shared by all three. The `direct` case is
+pinned by the unit fixture above, which has an isolated two-silo link.
+
+### Scope — what this does and does not claim
+
+- It adds a **derived projection** to the API. It does **not** change the
+  client's code, and the client's derivation is not removed: until the front
+  adopts `db_edges`, the screen computes the same thing from `nodes`/`edges`/`is_bridge`.
+- It does **not** touch `viz/map_html.py::inter_silo_edges`. That name is a
+  `dict[(silo_a, silo_b) -> list[CandidatePair]]` — pairs grouped by silo pair,
+  with **no** direct/via_bridge classification — so it is not a third copy of
+  this projection, it is a cruder one (`mesh_silos/viz/map_html.py:55-58`). This
+  change does not claim to unify the two; noted here so the pair of names is not
+  mistaken for the pair of implementations.
 
 ---
 
