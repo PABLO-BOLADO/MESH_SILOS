@@ -162,6 +162,18 @@ deps:
 air-gap:
 	@$(PY) -m mesh_silos check-air-gap
 
+#: The whole product against **live** database engines (opt-in, needs Docker).
+#: Runs the sweep in tools/_live_engines_e2e.py: register -> weave -> decide ->
+#: export -> verify artefact set -> uninstall -> measure residue, against SQLite /
+#: CSV / Parquet / DuckDB (always) and PostgreSQL / MySQL / MongoDB (when up).
+#: Deliberately NOT in `make verify`: a suite that needs servers must not turn a
+#: machine without them red. Exits 3 (SKIP) when no live server is reachable —
+#: the leading `-` keeps make from aborting on that code, and the tool's own
+#: output prints SKIP, which is never a pass.
+.PHONY: e2e-live
+e2e-live:
+	-@$(PY) tools/ci.py live
+
 .PHONY: sbom
 sbom:
 	@$(PY) tools/gen_sbom.py > sbom.json

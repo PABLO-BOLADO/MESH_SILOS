@@ -368,6 +368,23 @@ def step_coverage() -> int:
     ])
 
 
+def step_live() -> int:
+    """The whole product against **live** database engines (opt-in).
+
+    Runs ``tools/_live_engines_e2e.py``: register -> weave -> decide -> export ->
+    verify the artefact set -> uninstall -> measure the residue, against SQLite /
+    CSV / Parquet / DuckDB **always** and PostgreSQL / MySQL / MongoDB **when
+    reachable**.
+
+    Deliberately **not** part of :data:`ALL_STEPS` (``ci.py all``) and not part of
+    ``make verify``: a suite that needs Docker must not turn a machine without it
+    red. The tool returns :data:`SKIPPED` when no live server was reachable, and
+    this step propagates it, so a machine without servers reports **SKIP** — which
+    :func:`report` prints as ``SKIP`` and never as ``PASS``.
+    """
+    return run([sys.executable, str(ROOT / "tools" / "_live_engines_e2e.py")])
+
+
 STEPS = {
     "lint": step_lint,
     "unit": step_unit,
@@ -377,6 +394,7 @@ STEPS = {
     "deps": step_deps,
     "dockerfile": step_dockerfile,
     "coverage": step_coverage,
+    "live": step_live,
 }
 
 
@@ -430,6 +448,12 @@ def main(argv: list[str] | None = None) -> int:
             return 1
 
     report(results)
+    # The opt-in `live` step surfaces its SKIP as the process exit code when it is
+    # the only thing asked for, so `make e2e-live` / `ci.py live` can be read by a
+    # script. `all` keeps its rule (a skip is reported, and does not fail the
+    # aggregate), so an offline machine still passes `make verify`.
+    if selected == ["live"]:
+        return results["live"]
     return 1 if any(rc not in (0, SKIPPED) for rc in results.values()) else 0
 
 
