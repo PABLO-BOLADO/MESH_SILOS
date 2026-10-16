@@ -368,13 +368,13 @@ undocumented gap fails. See also
 
 Two related rules, both learned the hard way in the same audit:
 
-* **Pass the full pair list to the compliance generators, not the promoted
+- **Pass the full pair list to the compliance generators, not the promoted
   subset.** They count `EXCLUDED` and `REDUCED` promotions in what they are
   handed, and neither can be in the subset by definition — so a DPIA reported
   "0 pair(s) excluded" while a payroll column had been withheld. Safe because the
   generators read only promotion counts and silo names off the pairs, never a
   column name; keep it that way.
-* **Never hash a timestamped artefact into `artefacts.sha256`.** The audit log
+- **Never hash a timestamped artefact into `artefacts.sha256`.** The audit log
   and the compliance bundle embed a generation time, so a manifest covering them
 differs on every run and certifies nothing. The rule is `NOT_HASHED` in the
   product code, not a comment in a test.
