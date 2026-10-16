@@ -635,6 +635,49 @@ failure was real, but my first characterisation of both was wrong. *The lesson i
 the one the whole report keeps making:* capture the element at native resolution
 before believing what you see at page resolution.
 
+## 19. F6: what ran, what could not run, and why `[M]`
+
+**The capability disappeared mid-session.** The Chrome DevTools MCP server was
+available for the first passes and is gone now. Evidence, not a guess:
+
+```
+mavis mcp list  ->  {"servers": []}
+mcp__chrome-devtools__navigate_page -> "Tool ... not found"
+mcp__chrome-devtools__new_page      -> "Tool ... not found"
+```
+
+No MCP server is configured in this runtime at all. `axe-core` 4.13.0 is sitting
+in `frontend/node_modules`, and there is no Playwright, Puppeteer, Selenium or
+Chrome DevTools available to run it in; the in-app Browser has no arbitrary
+JavaScript, so it cannot be injected either. Installing a browser driver would
+add a dependency, which this band may not do without approval.
+
+**So axe and Lighthouse were not run, and this report does not claim a score.**
+
+What was run instead, and what it actually proves:
+
+| check | how | result |
+|---|---|---|
+| accessible names on interactive elements | in-app Browser `inspect`, accessibility tree | `/audit`: every control named. `role=searchbox` "Filter the loaded audit entries by kind or payload", `role=textbox` "Search silos, assets and columns", `role=button` "Recent audit entries", `role=button` "Toggle theme" — the icon-only buttons carry names |
+| landmarks | same | `role=main`, `role=navigation name="Governance sections"`, `role=navigation name="Workspace"` |
+| headings | same | one `role=heading level=1` per route sampled |
+| table semantics | same | `role=columnheader` for Timestamp / Kind / Payload / Custody / Chain hash |
+| form fields without `id`/`name` | source sweep of every `<Input>`, `<input>`, `<textarea>`, `<select>` | 2 found, both fixed (`40d5b25`) |
+
+The two fields had an `aria-label`, so they were not unnamed to a screen reader;
+what they lacked was an `id`, a `name`, and `type="search"`. Without them Chrome
+logs "a form field element should have an id or name attribute", no `<label for>`
+can target them, and browser autofill cannot predict what they are. After the fix
+the audit filter reports `role=searchbox` in the accessibility tree, which is
+the observable proof that the new build is the one being served.
+
+**Still not measured, and not claimed:** axe scores on the 12 routes, Lighthouse
+scores, `prefers-reduced-motion` behaviour in the browser, and the focus walk.
+The last one matters most: the map's keyboard cursor is drawn as a grey
+underlay that, in a screenshot, is indistinguishable from a selected node. Whether
+that is only a screenshot artefact or a real "is this selected?" ambiguity needs
+a focus walk, and a focus walk needs a browser I can drive.
+
 ## STATUS
 
 | phase | state |
@@ -644,7 +687,7 @@ before believing what you see at page resolution.
 | F3 honesty in the 12 routes | **DONE for the shipped mechanism and `/audit`** (`ea6f02c`); the per-route sweep has 20 open rows, one of them higher severity than the ones closed |
 | F4 `/intake` YAML editor | code DONE (`f11f59a`), browser acceptance still not run |
 | F5 polish per route | **NOT STARTED** |
-| F6 accessibility and motion | **PARTIAL**: contrast measured in both themes and one AA failure found and fixed (`896422e`); axe, Lighthouse, focus, live regions and reduced motion **not run** |
+| F6 accessibility and motion | **PARTIAL**: contrast measured in both themes, one AA failure found and fixed (`896422e`), two unnamed-by-`id` fields fixed (`40d5b25`), accessible names and landmarks verified on `/audit`. axe, Lighthouse, reduced motion and the focus walk **BLOCKED** on a capability the runtime lost (section 19) |
 | F7 i18n | **NOT STARTED** |
 | F8 this report | **DONE**, twice: the honesty pass and the contrast pass |
 | canvas fit 1280x800 / 1440x900 | **DONE** (1280x802 and 1442x828, both fully visible, no scroll, no overlap) |
