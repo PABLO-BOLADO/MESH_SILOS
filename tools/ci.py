@@ -257,19 +257,19 @@ def step_frontend() -> int:
 #: The measured floor for the suite's coverage, in percent.
 #:
 #: It is 81 rather than the 85 `make coverage` used to claim, and the reason is
-#: recorded rather than implied. Measured when this step was added: the suite
-#: covers 82 % of `mesh_silos` (9 439 statements, 1 702 missed). 85 % is not
-#: reachable in this environment because `mesh_silos/slm/train/` — 370
-#: statements, 3.9 % of the tree — sits at 0 % and cannot be exercised without
-#: `torch`, which is an optional extra. Nothing about the training code is
-#: covered by *any* test: `tests/unit/test_slm_train.py` imports only
-#: `slm/train/dataset.py`, which is why that one file reads 100 %.
+#: recorded rather than implied. Measured: the suite covers **82 %** of the whole
+#: shipped package (9 816 statements, 1 722 missed).
 #:
-#: A threshold that has never been run and cannot pass is worse than a lower
-#: one that is enforced: the 85 was in a Makefile target nothing invoked, so
-#: nobody noticed it had stopped being true. This is a **floor** — it moves up
-#: when coverage rises and never down. Lowering it is a change to this constant
-#: with a reason, not an edit to a command line.
+#: 85 is unreachable while the training path has no tests: `mesh_silos/slm/train/`
+#: is 483 statements at 0 % — `qlora` 72, `merge` 128, `hf2gguf` 113, `cli` 57 —
+#: and no test imports any of them. `.coveragerc` used to exclude three of the
+#: four, which read 84.5 %; that exclusion is gone, because all four import
+#: cleanly here and are therefore untested rather than untestable. Excluding
+#: testable code raises the headline without adding an assertion.
+#:
+#: It is a **floor** and a one-way ratchet: it moves up when coverage rises and
+#: never down. Lowering it is a change to this constant with a reason, not an edit
+#: to a command line.
 COVERAGE_MIN = 81
 
 

@@ -35,13 +35,21 @@ PYTEST ?= $(PY)
 OUT  ?= out
 VENV ?= .venv
 
-#: Coverage floor, in percent. Measured when the gate was added: 82 % of
-#: ``mesh_silos`` (9 439 statements, 1 702 missed). It is 81 rather than the 85
-#: this target used to claim because 85 is not reachable here --
-#: ``mesh_silos/slm/train/`` (370 statements, 3.9 % of the tree) is at 0 % and
-#: needs ``torch``, an optional extra, to run at all. A threshold nothing
-#: invokes and cannot pass is worse than a lower one that is enforced. This is
-#: a floor: it moves up as coverage rises, never down.
+#: Coverage floor, in percent. Measured when the gate was added, and re-measured
+#: after `.coveragerc` was fixed: **82 %** of the whole shipped package (9 816
+#: statements, 1 722 missed).
+#:
+#: It is a floor, not the aspiration: it moves up as coverage rises and never
+#: down.
+#:
+#: Why not 85, in one line: 85 is unreachable while the training path has no
+#: tests. ``slm/train/`` is 483 statements at 0 % — ``qlora`` 72, ``merge`` 128,
+#: ``hf2gguf`` 113, ``cli`` 57, all importing torch/transformers/peft at call
+#: time — and no test imports any of them. ``.coveragerc`` used to exclude three
+#: of those four, which read 84.5 %; that exclusion is gone because every one of
+#: them imports cleanly in this environment, so they are untested rather than
+#: untestable, and excluding testable code raises the headline without adding an
+#: assertion. The fix is tests, not an exemption. See docs/PRODUCT_AUDIT.md.
 COVERAGE_MIN ?= 81
 
 .DEFAULT_GOAL := help

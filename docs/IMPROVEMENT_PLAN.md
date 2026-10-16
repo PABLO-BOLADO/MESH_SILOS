@@ -441,6 +441,7 @@ This is the audit that was missing. Measured on the current tree:
 
 **What U-02 actually fixed — verified, and it should be said plainly.**
 `frontend/app/silos/page.tsx` *does* page the catalogue: `CATALOGUE_PAGE` + `slice`
+
 - a literal "showing *N* of *M* columns" counter (lines 141, 451-453), asset cards
 cap at `ASSETS_PER_CARD` (8) behind a toggle, and each card renders
 `columns.slice(0, 12)` (line 336). The old finding — one `<TableRow>` per column
@@ -540,16 +541,51 @@ is not read as "82 % of everything works".
 **Decision taken (Phase 0), recorded here so it is not re-litigated silently:**
 the floor is **81**, enforced by `COVERAGE_MIN` in the `Makefile` and
 `COVERAGE_MIN` in `tools/ci.py`, and it is a one-way ratchet — it moves up when
-coverage rises and never down. The 85 was not achievable, because
-`slm/train/`'s 370 statements cannot be exercised without `torch`; a threshold
-that nothing invokes and cannot pass is worse than a lower one that is enforced.
-The reason is written next to the constant in both places, not only here.
+coverage rises and never down. The 85 was not achievable because
+`slm/train/`'s 370 statements are exercised by no test; a threshold that nothing
+invokes and cannot pass is worse than a lower one that is enforced. The reason is
+written next to the constant in both places, not only here.
+
+**Correction, found while writing `docs/PRODUCT_AUDIT.md` (v0.8.67).** The
+`.coveragerc` that shipped alongside this section did not do what it said. Every
+path in its `omit` list was prefixed `silos/` — the package name from before the
+v0.8.62 rename to `mesh_silos` — and coverage matches those literally, so **not one
+exclusion applied**. Two consequences, both invisible in the number that was being
+quoted:
+
+- The 82 % above was measured with no exclusions active, while the config claimed
+  to have excluded the training path and the external-warehouse connectors. That is
+  why re-measuring the same tree later gave 9 523 and then 9 816 statements for the
+  same 82 %: the identity of the denominator had been drifting between runs.
+- `fail_under = 85` was written for the configuration the file *intended*. With the
+  intended exclusions applied the figure is **84.5 %**. So the "85 is not
+  achievable" conclusion above was reached through a config that was inert — the
+  right conclusion for the wrong reason, which is the failure mode this whole plan
+  is about.
+
+Fixing the prefix was the obvious repair and it is **not** the one taken. Every
+module the list wanted to omit — `qlora.py`, `merge.py`, `cli.py` — **imports
+cleanly in this environment** (measured, by importing them; the torch calls are
+inside function bodies). So they are *untested*, not *untestable*, and omitting
+untested-but-testable code raises the headline figure without adding an assertion.
+`omit` is therefore gone entirely, `fail_under` is gone with it (the floor has one
+home, `COVERAGE_MIN`), and the measured state is:
+
+```
+TOTAL   9816 statements   1722 missed   82%
+```
+
+with `slm/train/` — 483 statements, counting `hf2gguf.py` which the old list never
+mentioned — at 0 % in plain sight. 85 stays out of reach until that path has tests
+rather than an exemption, and the gap is now attributable rather than mysterious.
 
 **Expected gain.** A number that cannot regress, and a precise statement of what is
 untested instead of an aggregate that flatters.
 
 **Risk.** Low for the gate itself. The real risk is publishing 82 % as a quality
-claim without (c).
+claim without (c). The `.coveragerc` defect adds a second risk worth naming: a gate
+can be **present and inert at the same time**, and the only way to tell is to make
+the tool's output disagree with the document.
 
 **Test that pins it.** The ratchet: a commit that lowers total coverage fails.
 
@@ -685,14 +721,23 @@ between this plan and a wish list.
 3. Test coverage + code quality — **measured**: **82 %** overall, `slm/train/`
    **0 %**, `slm/reasoner.py` 81 % (§2.10). The threshold decision is taken and the
    gate is wired (Phase 0, done).
-4. Frontend/UX vs a professional BI standard — **audited** (§2.9). The
-   requirements are now concrete and numbered; the implementation is Phase 5.
+4. Frontend/UX vs a professional BI standard — **audited** (§2.9) and **partly
+   implemented** (Phase 5, done): the catalogue is server-paged, per-route JS is
+   measured and gated. The Power BI-grade review/promote workflow is the one item
+   still open, and it is blocked on a semantics decision, not on work.
 5. Real product gaps (incremental weave, review/promote workflow, live warehouse
-   connections, i18n in the UI) — **not assessed.** Note: `OrchestratorConfig`
-   exposes `use_cache=True` with `cache_path=None`, so the intended caching path is
-   **not active by default**; whether that is deliberate is unconfirmed and needs
-   a decision, not a guess.
-6. This plan's implementation — Phase 0 onward.
+   connections, i18n in the UI) — **assessed and numbered** in §2.9 and
+   `docs/PRODUCT_AUDIT.md` §4. Incremental weave and the review workflow are open;
+   `OrchestratorConfig.use_cache=True` with `cache_path=None` is confirmed to leave
+   the signature cache **inactive by default** — recorded as a finding with a
+   decision needed, and it is item 4 in the audit's leverage list.
+6. ~~This plan's implementation — Phase 0 onward.~~ — **done.** Phases 0–5
+   landed in seven commits (`1dbec42` … `3a9d5e6`), each with the measurement that
+   justifies it in §7 below. Two of the plan's hypotheses were retired by their own
+   measurements rather than implemented (§2.2, §2.9 item 3), one defect was found
+   inside the plan's own coverage config (§7, "Findings discovered while
+   implementing"), and the resulting product audit is `docs/PRODUCT_AUDIT.md`.
+   What remains open is enumerated in that document's §4, ranked by leverage.
 
 ---
 
@@ -769,6 +814,17 @@ and the emission order, which is the only property the list form bought.
   hard-coded `./out/compliance`**, so it passed only while the endpoint read the
   process CWD. It now writes to `_out_dir()/compliance`, which is the contract it
   means to test.
+- **`.coveragerc` was inert, and had been for the whole rename.** Every path in its
+  `omit` list began `silos/`, the package name from before v0.8.62 renamed it to
+  `mesh_silos`. Coverage matches those literally, so no exclusion ever applied —
+  while `make coverage`'s `fail_under = 85` had been written for the configuration
+  the file *intended*, which measures **84.5 %**. This was found by writing
+  `docs/PRODUCT_AUDIT.md` and trying to make its central number reproducible: the
+  document said 82 % and the tool said 82 %, but for a different tree than the file
+  described. It also explains why the same source measured 9 523 and then 9 816
+  statements across passes — the denominator had been drifting.
+  Resolved conservatively: `omit` is **empty**, `fail_under` is **deleted**, and
+  the training path's 483 statements sit at 0 % in the report. See §2.10.
 
 ### Phase 0 — make the work measurable: done
 

@@ -280,15 +280,27 @@ is now measured and gated rather than assumed.
 `coverage run --source=mesh_silos -m pytest tests -q`:
 
 ```
-TOTAL   9439 statements   1702 missed   82%
+TOTAL   9816 statements   1722 missed   82%
 ```
 
 Enforced by `COVERAGE_MIN = 81` in both the `Makefile` and `tools/ci.py`, and it
 is a **one-way ratchet**: it moves up as coverage rises and never down. It is 81
-rather than 85 because 85 is unreachable here — `mesh_silos/slm/train/` holds 370
-statements at **0 %** and needs `torch`, an optional extra, to run at all. No test
-imports `qlora.py`, `merge.py`, `hf2gguf.py` or `cli.py`; `tests/unit/test_slm_train.py`
-imports only `slm/train/dataset.py`, which is why that one file reads 100 %.
+rather than 85 because 85 is unreachable here — `mesh_silos/slm/train/` holds
+**483 statements at 0 %** (`qlora` 72, `merge` 128, `hf2gguf` 113, `cli` 57) and
+imports `torch`/`transformers`/`peft` at call time, none of which is an installed
+extra. No test imports any of the four; `tests/unit/test_slm_train.py` imports
+only `slm/train/dataset.py`, which is why that one file reads 100 %.
+
+Those 483 statements are **counted, not excluded**, and that is deliberate.
+`.coveragerc` used to list three of the four in `omit`, but every path in that
+list was prefixed `silos/` — the package name from before the v0.8.62 rename to
+`mesh_silos` — so the list had never applied to anything. Repairing the prefix
+would have read 84.5 %. It was not repaired: all four modules **import cleanly in
+this environment** (measured, by importing them), so they are *untested* rather
+than *untestable*, and omitting testable code raises the headline figure without
+adding an assertion. `omit` is empty, the duplicate `fail_under = 85` is gone,
+and the gap between 82 and 85 is now attributable to a named, visible 483-line
+hole that only tests can close.
 
 The distribution matters more than the total, so it is stated beside it. The
 largest miss in *reachable* code is `slm/reasoner.py` — 317 statements at 81 % —
