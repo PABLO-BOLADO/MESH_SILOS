@@ -138,7 +138,7 @@ frontend:
 	@cd frontend && npm run build
 
 .PHONY: verify
-verify: test air-gap demo budget deps dockerfile coverage
+verify: test air-gap demo budget deps dockerfile docs coverage
 	@$(PY) tools/_audit_stubs.py
 	@echo "[make verify] all green."
 
@@ -147,6 +147,15 @@ verify: test air-gap demo budget deps dockerfile coverage
 .PHONY: dockerfile
 dockerfile:
 	@$(PY) tools/_verify_dockerfile.py
+
+#: Every `file:line` citation in a living document must resolve. The claim
+#: register and the compliance package had their citations checked; docs/ did
+#: not, so RUNBOOK.md accumulated ~13 anchors pointing at lines that had moved.
+#: Audits of a named past revision are exempt with a reason; a new document
+#: with citations that is in neither set fails, forcing the decision.
+.PHONY: docs
+docs:
+	@$(PY) tools/_verify_doc_citations.py
 
 #: Known vulnerabilities in the dependencies, with a reviewed allowlist that
 #: expires. Needs network on the first run (the advisory database); when it is

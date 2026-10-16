@@ -102,7 +102,7 @@ Four record types, all in `mesh_silos/core.py`, all `@dataclass(frozen=True)`.
 | `ColumnMeta` | `asset`, `column`, `header`, `signature`, `extras` | Frozen, but `extras` is a mutable dict by design — the documented escape hatch for pre-computed artefacts (`workers/base.py:18-23`). |
 
 **Promotion is a property, not a field.** `CandidatePair.promotion`
-(`mesh_silos/core.py:362-452`) is computed from the evidence list every time it is
+(`mesh_silos/core.py::promotion`) is computed from the evidence list every time it is
 read. There is no `promotion="MATCH"` sitting in a JSON file that could have
 been written by something else. That is the single most important structural
 decision in the project: the answer cannot drift from the reasoning, because
@@ -154,17 +154,18 @@ values at all — is a **veto** (§5). A hospital *type* column and a hospital
 *name* column have identical shape and zero shared values. Shape alone must not
 promote them; the veto exists exactly so it does not.
 
-> **Caveat, verified:** a sample of raw shared values is written into the
-> evidence `extras["examples"]` (`mesh_silos/matching/workers/value_overlap_worker.py:272`)
-> and therefore into `weave.json`. On a synthetic fixture that is harmless; on
-> a real estate it puts real personal data into the artefact you hand to an
-> auditor. See §8.6.
+> **Caveat (v0.7.3).** This used to write a sample of **raw** shared values into
+> the evidence `extras["examples"]`, and therefore into `weave.json`. It no
+> longer does: the record carries salted digests instead (`extras["shared_digests"]`,
+> `mesh_silos/matching/workers/value_overlap_worker.py:296`), which let two runs
+> prove they saw the same value without disclosing it. See §8.6 for the fix and
+> why it matters on a real estate.
 
 ---
 
 ## 5. Promotion
 
-`mesh_silos/core.py:362-452`. Evaluated in strict precedence order:
+`mesh_silos/core.py::promotion`. Evaluated in strict precedence order:
 
 | Result | Condition |
 | --- | --- |
@@ -178,17 +179,17 @@ promote them; the veto exists exactly so it does not.
 matter how strong the structural evidence (`core.py:376-379`). The compliance
 officer must never be handed a payroll column as a match.
 
-**The veto.** `CandidatePair._vetoed` (`core.py:397-406`) is true when any
+**The veto.** `CandidatePair._vetoed` (`mesh_silos/core.py::_vetoed`) is true when any
 `NEGATIVE_EVIDENCE` record is present. It blocks `MATCH` and
 `CANDIDATE_LIKELY` outright. The docstring claims negative evidence "never
 *downgrades* an existing strong-evidence match" — that sentence is stale
-(`core.py:365-370`); the code below it does exactly the opposite, and the
+(`mesh_silos/core.py::promotion`); the code below it does exactly the opposite, and the
 downgrade is the intended behaviour. The comment has not caught up with the
 0.6.0 fix.
 
 ### 5.1 The LLM tie-breaker cannot run the show
 
-`_semantic_promotion()` (`core.py:408-452`) lets a high-confidence
+`_semantic_promotion()` (`mesh_silos/core.py::_semantic_promotion`) lets a high-confidence
 `SEMANTIC` verdict promote an under-supported pair, **but only if at least one
 non-`SEMANTIC` medium corroborates it.** A noisy model cannot promote a pair the
 algorithm rejected entirely. Combined with the fact that the whole pipeline runs
@@ -272,7 +273,7 @@ containment test, not a status read.
 **What this does not seal.** The guard operates at the CPython socket API. Code
 that does not go through it — a C extension, a subprocess, a vendored library
 with its own networking — is out of scope. The tests themselves run with
-`MESH_ALLOW_NETWORK=1` (`scripts/run_tests.py:24`) because pyarrow and the
+`MESH_ALLOW_NETWORK=1` (`scripts/run_tests.py:59`) because pyarrow and the
 sqlite drivers may open sockets internally.
 
 ---
@@ -369,7 +370,7 @@ Closed in v0.8.65, by making the path real rather than by deleting it:
 
 - The SHA-256 embedding is **deleted, not gated**. A plausible implementation
   behind a disabled flag is one edit away from being believed again, and
-  `tests/unit/test_embedding_worker.py::TestTheFakeBackendIsGone` asserts both
+  `tests/unit/test_embedding_worker.py::TestNoFalseModelClaim` asserts both
   private helpers stay gone.
 - `mesh_silos/embeddings/` is no longer a "sprint 2 / BGE-M3" placeholder. It
   holds an `EmbeddingBackend` protocol and `set_backend()` / `get_backend()`.

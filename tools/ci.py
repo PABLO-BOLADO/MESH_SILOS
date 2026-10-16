@@ -339,6 +339,21 @@ def step_dockerfile() -> int:
     return run([sys.executable, str(ROOT / "tools" / "_verify_dockerfile.py")])
 
 
+def step_docs() -> int:
+    """Every ``file:line`` citation in a living document must resolve.
+
+    The claim register and the compliance package had their citations checked;
+    ``docs/`` did not, so ``docs/RUNBOOK.md`` accumulated ~13 anchors pointing at
+    lines that had moved — a reader following the runbook lands on the wrong
+    line and cannot tell. Living documents (runbook, architecture, security,
+    engine, performance, user guide) are checked; audits of a named past
+    revision are exempt with a stated reason; a new document with citations that
+    is in neither set fails, so the decision is forced. See
+    ``tools/_verify_doc_citations.py``.
+    """
+    return run([sys.executable, str(ROOT / "tools" / "_verify_doc_citations.py")])
+
+
 def step_coverage() -> int:
     """The whole suite under coverage, gated on :data:`COVERAGE_MIN`.
 
@@ -393,6 +408,7 @@ STEPS = {
     "budget": step_budget,
     "deps": step_deps,
     "dockerfile": step_dockerfile,
+    "docs": step_docs,
     "coverage": step_coverage,
     "live": step_live,
 }
@@ -417,7 +433,7 @@ def report(results: dict[str, int]) -> None:
 #: Steps ``all`` runs. ``frontend`` is excluded because it needs Node. The
 #: order matters only in that ``coverage`` re-runs the whole suite under the
 #: tracer, so it goes last.
-ALL_STEPS = ("lint", "unit", "integration", "budget", "deps", "dockerfile", "coverage")
+ALL_STEPS = ("lint", "unit", "integration", "budget", "deps", "dockerfile", "docs", "coverage")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -426,7 +442,7 @@ def main(argv: list[str] | None = None) -> int:
         "steps",
         nargs="*",
         choices=[*STEPS, "all"],
-        help="steps to run; 'all' = the five Python steps (the default)",
+        help="steps to run; 'all' = the offline Python steps (the default)",
     )
     parser.add_argument(
         "--keep-going",

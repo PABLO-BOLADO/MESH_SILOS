@@ -19,9 +19,9 @@ interruption still shows where the work stopped. Provenance is marked:
 
 | Phase | State |
 | --- | --- |
-| K0 — re-baseline the gates | **DONE** |
-| K1 — database-level projection in `/api/graph` | **DONE** (commit pending) |
-| K2 — documentation citation gate | not started |
+| K0 — re-baseline the gates | **DONE** (commit `91bf7fd`) |
+| K1 — database-level projection in `/api/graph` | **DONE** (commit `35754c9`) |
+| K2 — documentation citation gate | **DONE** (commit pending) |
 | K3 — backup / restore | not started |
 | K4 — browser E2E journeys | not started |
 | K5 — incremental candidate generation | not started |
@@ -225,6 +225,111 @@ pinned by the unit fixture above, which has an isolated two-silo link.
   this projection, it is a cruder one (`mesh_silos/viz/map_html.py:55-58`). This
   change does not claim to unify the two; noted here so the pair of names is not
   mistaken for the pair of implementations.
+
+---
+
+## K2 — a citation gate for the documentation, and the stale anchors it found
+
+### The hole
+
+Every *claim* in `mesh_silos/compliance/generators.py` has its citations checked
+(`tests/unit/test_compliance_claims.py::EXPECTED_CITATION_SYMBOLS`), and so does
+the compliance package's own prose (`tests/unit/test_compliance_citations_wide.py`).
+`docs/` had **nothing**. So `docs/RUNBOOK.md` — the document an operator follows
+at 3 a.m. — had accumulated anchors pointing at lines that had **moved**, at lines
+that were **blank**, and at symbols that **no longer existed**. A reader following
+the runbook lands on the wrong line and has no way to tell. That is worse than no
+citation: a wrong anchor reads as authority.
+
+### What the gate is
+
+`tools/_verify_doc_citations.py`. For every ``file:line``, ``file:start-end`` and
+``file::symbol`` citation in a **living** document it requires:
+
+1. the cited file exists;
+2. the cited line is within the file — and **not blank**;
+3. for ``path::symbol``, the symbol names a real definition in that file
+   (parsed with ``ast``, so a symbol mentioned in a docstring is not mistaken for
+   a definition);
+4. `path::symbol` is preferred over `path:line` precisely because a line number
+   goes stale on every edit and a symbol does not.
+
+A short ``core.py`` is resolved against the package bases in order, so a document
+may cite a file the way a reader thinks of it.
+
+### Living vs point-in-time — the decision the gate forces
+
+Some documents describe the tree **as it is**; their anchors must resolve today.
+Others are pinned to a named past revision and are *correct for that revision*:
+`docs/APPLIANCE_AUDIT.md` opens with "Revision: `d959a81`" and its `app.py:2159`
+anchors are right *for `d959a81`*. Re-pointing them at the current tree would make
+the audit **lie about what it reviewed**. So the two sets are declared explicitly
+in the tool:
+
+- `LIVE_DOCS` — `ARCHITECTURE.md`, `ENGINE.md`, `PERFORMANCE.md`, `RUNBOOK.md`,
+  `SECURITY.md`, `USER_GUIDE.md`: citations must resolve;
+- `POINT_IN_TIME_DOCS` — **20** entries, **each with a stated reason** (an audit of
+  a named revision, a prompt, a plan, a verbatim log, or the other band's document);
+- a document with citations that is in **neither** set **fails the gate** — adding
+  a new document forces the decision rather than defaulting to "unchecked". That
+  is the opposite of an allowlist that grows silently.
+
+### What it found, and what was corrected
+
+`RUNBOOK.md`: **~13 anchors** re-pointed at the symbol that carries the claim, not
+at a remembered number — `MESH_API_SECRET` `auth.py:77 → 191`, `MESH_AUTH_DB`
+`auth.py:112 → 330`, the bootstrap tokens `auth.py:311/312/323 → 842/843/856`,
+the rate-limit vars `app.py:300/301/302 → 929/927/910`, `MESH_ALLOW_NETWORK`
+`cli.py:469 → 1467`, CORS `app.py:381 → 1138`, CSRF `app.py:164 → 654`,
+`REQUEST_MAX_BYTES` `app.py:234,941 → 732`, `PORT` `launcher.py:146 → 472`,
+`MAX_CALLS` `semantic_worker.py:63 → 150`, `LLM_DISABLED` `reasoner.py:692 →
+1003 / semantic_worker.py:78 → 183`, `validate_uri` `app.py:451-553 → 1836`, and
+the rest. It also carried a **stale caveat**: it warned that the launcher's banner
+printed `POST /auth/token` (a 404). The launcher now prints `/api/auth/token`
+(`launcher.py:507`); the warning was removed rather than left to mislead.
+
+`ARCHITECTURE.md`: seven anchors, one of which was a **claim that had become
+false**, not merely an off-by-N:
+
+- §3's caveat said a sample of **raw** shared values is written into
+  `extras["examples"]` and therefore into `weave.json`. That was true until v0.7.3,
+  which replaced it with **salted digests** (`extras["shared_digests"]`,
+  `value_overlap_worker.py:296`). The document was asserting a privacy defect the
+  code had already fixed — the mirror image of the usual failure, and invisible to
+  any reader who did not open the file. The caveat now says what the code does
+  (digests let two runs prove they saw the same value without disclosing it) and
+  points at §8.6 for the history.
+- §7 cited `tests/unit/test_embedding_worker.py::TestTheFakeBackendIsGone`; that
+  class does not exist. The test that actually pins the deletion is
+  `TestNoFalseModelClaim`.
+- §1/§5's promotion caveat cited `core.py:362-452`, `:365-370`, `:408-452` — ranges
+  ending on blank lines. Re-anchored by symbol: `core.py::promotion`,
+  `core.py::_vetoed`, `core.py::_semantic_promotion`. These survive an edit.
+- `scripts/run_tests.py:24` → `:59` (the line that sets `MESH_ALLOW_NETWORK`).
+
+### Negative tests, not just a passing gate
+
+A gate that only ever says PASS is decoration. `tests/unit/test_doc_citation_gate.py`
+pins the **failure** direction: a missing file, a line past the end, a blank line,
+a bogus symbol, and an **unclassified document with citations** must each produce
+a problem; the two classifications must be disjoint; every exemption must name a
+file that exists and a non-empty reason; and the shipped tree must be green. 11
+tests.
+
+### Wired in, not opt-in
+
+The gate is a step in `tools/ci.py` (so `ci.py all` runs it) and a target in the
+`Makefile` (`make verify`), both offline and sub-second. It is **not** in the
+opt-in `live` step: it needs no server, so there is no reason a machine without
+one should skip it.
+
+### Incidental: the pinned test count was stale
+
+`README.md` and `docs/USER_GUIDE.md` pin the collected test count
+(`tests/unit/test_readme_truth.py`), and it read **2040** while the tree collected
+**2064** — K1's 13 tests and K2's 11 were added without the number moving. The pin
+is the point of that test (a number that drifts silently stops describing
+anything), so both documents now read **2064**, measured `[M]`.
 
 ---
 
