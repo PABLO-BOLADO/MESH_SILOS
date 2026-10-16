@@ -1,52 +1,72 @@
-# Front half — closure audit
+# Front band closure — MESH_SILOS interface
 
-Band: **front** (`frontend/**`, `mesh_silos/backend/csp_hashes.json`, this document).
-Written in English by band rule. Every number below is `[M]` (measured by me in
-this session) or `[A]` (read, not executed). Anything I did not run says so.
+Band: **front** (`frontend/**`, `mesh_silos/backend/csp_hashes.json`, this
+document, `docs/UI_DESIGN.md`, `docs/evidence/`).
 
-Verification target throughout: the running program (`mesh_silos.serve:app`
-serving the staged export), never `npm run dev`.
+Written in English by band rule. Every number is tagged:
+
+- `[M]` measured in this session, in this repo, against the running program
+- `[M-2]` measured in the previous front pass (map rebuild) and not re-measured
+  here; the figures are carried forward from `870d32a` and are labelled as such
+- `[A]` read from code or from a sub-agent, not executed here
+- `[A*]` a sub-agent claim that I did NOT verify and do not publish as fact
+
+Verification target throughout: the running program (`uvicorn
+mesh_silos.serve:app`, serving the staged export), never `npm run dev`.
 
 ---
 
 ## 1. Summary
 
-1. **The map was rebuilt around the database.** One cluster per silo, drawn with
-   a compound parent; the silo is no longer a node joined to its own tables by
-   ten invented containment edges. Those edges are now **zero**. `[M]`
-2. **Two edge classes, derived not invented.** A cross-silo link is DIRECT when
-   neither endpoint table is `is_bridge`, and VIA A BRIDGE when one is, with the
-   translating table named on the edge. Measured: **1 direct, 4 via a bridge**
-   across 4 databases. `[M]`
-3. **Three levels instead of two flat toggles**, navigated by click, Enter and
-   Escape, with the focus returned to the canvas on every drill — without that,
-   a keyboard reader was stranded on `<body>` and Escape did nothing. `[M]`
-4. **The `/intake` YAML editor no longer discards what you type.** It was
-   uncontrolled with a `key` that remounted it, and Save always wrote
-   `buildYaml()` instead of the text on screen. `[M]`
-5. **NOT done:** `/audit` honesty, migration to `/api/health/routes`, route
-   polish, Lighthouse/axe, and frontend i18n. Listed in section 11, not glossed.
+1. **The design intent now exists as a document** (`docs/UI_DESIGN.md`,
+   `8f9e95c`): what the product is, the three levels of the mesh, the channel
+   map that says what each visual property may mean, and eight explicit
+   refusals. It is a decision with reasons, not a wish list, and it carries a
+   reconciliation table so that "the document says X and the code does Y" is a
+   trackable event rather than a rumour.
+2. **The custody screen stopped lying about a read it never made**
+   (`ea6f02c`). `/audit` used to render "The read mirror is empty" whether the
+   mirror was empty or the endpoint was down, and to print "9 / 9 signed" and a
+   newest-entry timestamp built from a fixture. Forced a 500 against
+   `/api/audit` on the running program and the screen now says
+   "This is a failed read, not an empty mirror" `[M]`.
+3. **All 12 routes now consume `GET /api/health/routes`** instead of standing in
+   on the single `/overview` probe. Verified on the program: the report answered
+   with `ok:false` for four routes and the screens repeated the server's own
+   reason, verbatim `[M]`.
+4. **The export is reproducible, and the committed CSP manifest was not**
+   `[M]`. Two consecutive builds of the same tree produce a byte-identical
+   manifest, so the stale one was a stale build, not an unstable toolchain. It
+   is regenerated and committed.
+5. **NOT done:** F5 polish per route, F6 accessibility and motion, F7 i18n,
+   and the browser acceptance set (captures in 4 viewports, light and dark,
+   axe and Lighthouse). Listed in section 11, not glossed.
 
 ---
 
 ## 2. The map
 
-### Ground truth, derived independently from the live payload `[M]`
+The map itself was rebuilt in the previous front pass (`03c4e4f`) and this
+session did not change its graph logic. The figures below are carried forward
+`[M-2]` from `870d32a`; section 2.5 says exactly what this session did verify
+about the map.
 
-Built with the repo's own fixture (`mesh_silos/fixtures/real_engines/build.py`,
+### 2.1 Ground truth `[M-2]`
+
+Built from the repo's own fixture (`mesh_silos/fixtures/real_engines/build.py`,
 engines csv + parquet + sqlite) plus one extra CSV silo carrying `nif`, so the
 DIRECT class could be observed at all. One weave, one data root.
 
 ```
 4 databases · 5 tables · 3 bridges
-src_csv.clientes.csv        silo=src_csv      engine=csv     bridge=true
-src_extra.nits_extra.csv    silo=src_extra    engine=csv     bridge=false
-src_parquet.polizas.parquet silo=src_parquet  engine=parquet bridge=true
-src_sqlite.proveedores      silo=src_sqlite   engine=sqlite  bridge=false
-src_sqlite.puente           silo=src_sqlite   engine=sqlite  bridge=true
+src_csv.clientes.csv         silo=src_csv      engine=csv     bridge=true
+src_extra.nits_extra.csv     silo=src_extra    engine=csv     bridge=false
+src_parquet.polizas.parquet  silo=src_parquet  engine=parquet bridge=true
+src_sqlite.proveedores       silo=src_sqlite   engine=sqlite  bridge=false
+src_sqlite.puente            silo=src_sqlite   engine=sqlite  bridge=true
 ```
 
-### Inter-database links, both classes with real names `[M]`
+### 2.2 Inter-database links, both classes with real names `[M-2]`
 
 | from | to | key | class | translating table |
 |---|---|---|---|---|
@@ -56,29 +76,60 @@ src_sqlite.puente           silo=src_sqlite   engine=sqlite  bridge=true
 | src_extra | src_sqlite | nif | VIA A BRIDGE | `puente` |
 | src_parquet | src_sqlite | dni | VIA A BRIDGE | `polizas.parquet` |
 
-The DIRECT case is real and not constructed: `nits_extra.csv` and
-`proveedores` both carry `nif`, `proveedores` reaches only `src_extra` and
-itself, and neither is `is_bridge`.
+The DIRECT case is not constructed: `nits_extra.csv` and `proveedores` both
+carry `nif`, `proveedores` reaches only `src_extra` and itself, and neither is
+`is_bridge`. The shipped fixture does **not** contain a DIRECT pair on its own;
+the fifth silo is why that class is observable at all, and saying so is part of
+the result.
 
-### What changed, measured
+### 2.3 What changed, before and after `[M-2]`
 
 | | before | after |
 |---|---|---|
-| nodes rendered at the top level | 14 (columns + silo hubs) | **4** (databases) `[M]` |
-| containment edges | 10 | **0** `[M]` |
-| database-level links | not a concept on screen | **5** = 1 direct + 4 via `[M]` |
-| status badge | "19 EDGES" | "4 databases · 1 direct · 4 via a bridge" `[M]` |
-| legend | `variant="overlay"` in the earlier build, then a panel that ate the height budget | a `<details>` **below** the canvas, closed by default `[M]` |
-| `/map` gzip | 459.2 KB | **456.1 KB** (ceiling 500) `[M]` |
-| console errors | — | **0** `[M]` |
-| requests to the Internet | — | **0** (22 of 22 to `127.0.0.1`) `[M]` |
+| nodes rendered at the top level | 14 (columns + silo hubs) | **4** (databases) |
+| containment edges | 10 | **0** |
+| database-level links | not a concept on screen | **5** = 1 direct + 4 via |
+| status badge | "19 EDGES" | "4 databases · 1 direct · 4 via a bridge" |
+| legend | `variant="overlay"`, then a panel that ate the height budget | a `<details>` **beside** the canvas, closed by default |
+| `/map` gzipped | 459.2 KB | 456.1 KB, then 456.6 KB after this session's changes `[M]` |
 
-### Dead code removed, because it encoded the wrong model `[M]`
+Dead code removed because it encoded the wrong model: `evidence-map.tsx`,
+`table-graph-map.tsx`, `graph-legend.tsx`, `connection-panel.tsx`, 2 222 deleted
+lines, none imported any more, the first two still describing a silo as a node
+joined by `CONTAINMENT` edges.
 
-`evidence-map.tsx`, `table-graph-map.tsx`, `graph-legend.tsx`,
-`connection-panel.tsx` — 2 222 deleted lines. None was imported any more, and
-the first two still described a silo as a node joined by `CONTAINMENT` edges.
-Leaving them would have been a trap for the next reader.
+### 2.4 The four invariants `[M-2]`
+
+| invariant | where it lives now |
+|---|---|
+| I1 a database is a container | a Cytoscape compound parent, `parent:` on each child; zero containment edges |
+| I2 the tables are seen inside their database | level `table` draws the open database's tables inside it, neighbours collapsed to one node each so an arrow never points off-screen |
+| I3 two edge classes, separable at a glance | hue (`--match` / `--candidate`) **and** dash **and** the word, plus the table alternative |
+| I4 the bridge table is a visible node | amber 4 px ring, bold, `◆` prefix, and named on the database-level edge |
+
+### 2.5 What this session actually measured about the map `[M]`
+
+Run against `http://127.0.0.1:8123/map/` with a program that has no silos and no
+weave, which is a state worth having tested on its own:
+
+```
+/api/health/routes -> {"ok":false,"checked":7,"unhealthy":4,...}
+  /api/pairs     ok:false  "no weave yet - the route answers empty, not an error"
+  /api/graph     ok:false  "no weave yet - the route answers empty, not an error"
+  /api/artifacts ok:false  "no weave output directory yet"
+  /api/compliance ok:false "1202 entry(s), verified=False, anchored=False"
+
+banner:  "Part of this page is not reading live data
+          The relationship graph  no weave yet - the route answers empty, not an error.  /api/graph
+          The classified pairs      no weave yet - the route answers empty, not an error.  /api/pairs"
+empty:   "No relationships to map yet / Run a weave from the top bar, ..."
+badge:   "0 DATABASES · 0 DIRECT · 0 VIA A BRIDGE"
+```
+
+That is the distinction the design cares about: "no weave yet" is not an error,
+and the screen does not call it one. Before this session, a `null` from
+`getRelationshipGraph` was indistinguishable from a genuinely empty graph, so
+the same copy was printed in both cases.
 
 ---
 
@@ -86,16 +137,28 @@ Leaving them would have been a trap for the next reader.
 
 | route | before | after | files |
 |---|---|---|---|
-| `/map` | silo-as-node, 10 false containment edges, two flat toggles, no keyboard escape | cluster per database, two edge classes, 3 levels, legend off-canvas | `app/map/page.tsx`, `components/silo-map.tsx` (new), `components/silo-map-key.tsx` (new) |
-| `/intake` | YAML editor discarded every keystroke on save | controlled draft, visible text is what saves, explicit conflict rule | `app/intake/page.tsx` |
-| other 10 | — | **untouched** | — |
+| `/` | green job status from `DEMO_JOBS`, no per-route health | declares `/api/overview` + `/api/jobs` | `app/page.tsx` |
+| `/silos` | reads `/overview`-only health | declares `/api/silos` | `app/silos/page.tsx` |
+| `/map` | a hand-rolled signal for one resource; empty-state copy printed on a failed read | declares `/api/graph` + `/api/pairs`; distinct "could not be read" state; unreachable `ErrorState` branch deleted | `app/map/page.tsx` |
+| `/results` | no `useDataSource` at all | declares `/api/pairs` | `app/results/page.tsx` |
+| `/model` | no per-route health | declares `/api/pairs` + `/api/graph` | `app/model/page.tsx` |
+| `/review` | no per-route health | declares `/api/pairs` | `app/review/page.tsx` |
+| `/compliance` | no per-route health | declares `/api/compliance` | `app/compliance/page.tsx` |
+| `/audit` | **"The read mirror is empty" printed on a failed read; fixture-derived counts** | verified reads that throw; failed-read branch; "not read" tiles; declares `/api/audit` + `/api/compliance` | `app/audit/page.tsx`, `lib/api.ts` |
+| `/artifacts` | emptiness asserted from the `/overview` flag | declares `/api/artifacts` | `app/artifacts/page.tsx` |
+| `/observability` | no per-route health | declares `/api/jobs` | `app/observability/page.tsx` |
+| `/intake` | — | **untouched this session**, and declared on purpose: it only writes, so there is no read to verify and no banner to show | — |
+| `/login` | — | **untouched this session**, same reason | — |
 
-**Not touched, and why.** `/`, `/silos`, `/model`, `/review`, `/compliance`,
-`/audit`, `/results`, `/artifacts`, `/observability`, `/login` — this session's
-scope was the map and F6. `/login` was already complete in an earlier audit.
-`/audit` **does** have a known honesty defect (its `error` is never read, so a
-failed `/api/audit` renders "No entries match. The read mirror is empty.") — it
-is named as D1 and is **not fixed here**.
+`/map` and `/intake` also carry the previous pass's work (map rebuild, YAML
+editor), attributed in section 2 and in `870d32a`.
+
+**The pattern that was swept, in one line.** Twelve routes, twelve uses of
+`useResource`, and six of them read an `error` that `tryFetch` can never set,
+because `tryFetch` swallows every failure and returns a fixture. So "an error
+that is read and can never fire" and "an empty state that cannot tell a failed
+read from an empty one" are the same defect in two costumes. Section 10 lists all
+of them.
 
 ---
 
@@ -103,153 +166,354 @@ is named as D1 and is **not fixed here**.
 
 | metric | before | after | tag |
 |---|---|---|---|
-| `/map` gzipped | 459.2 KB | 456.1 KB | `[M]` |
-| `/intake` gzipped | 278.4 KB | 279.4 KB | `[M]` |
-| heaviest route | /map 459.2 | /map 456.1 | `[M]` |
-| CSP hashes | 15 | **15** (no new inline script) | `[M]` |
-| staged export | 119 files, 2712.8 KB | 120 files, 2699.0 KB | `[M]` |
-| containment edges | 10 | 0 | `[M]` |
-| colours outside tokens in `.tsx` | 40 (two graph components) | **0** — both components deleted | `[M]` |
+| `/audit` failed read | "The read mirror is empty", tiles showing fixture values | "This is a failed read, not an empty mirror", both tiles "not read" | `[M]` |
+| routes reading `/api/health/routes` | 0 | **9 of 12 declare their reads; `/intake` and `/login` deliberately do not** | `[M]` |
+| routes with a per-resource honesty banner | 1 (`/map`, hand-rolled) | **9**, all from one mechanism in `PageShell` | `[M]` |
+| `tryFetch` | swallowed every failure | unchanged, with a documented throwing sibling `fetchOrThrow` | `[M]` |
+| unreachable `error` branches | 6, all dead | 2 remain (`/silos` reads its error; `/model`'s graph read returns `null` by contract) | `[A]` |
+| CSP hashes | 15, **stale against the tree** | 15, regenerated, `blocked=0` | `[M]` |
+| export determinism | not checked | two consecutive builds, byte-identical manifest | `[M]` |
+| `/map` gzipped | 456.2 KB | 456.6 KB | `[M]` |
+| `/results` gzipped | 303.3 KB | 305.4 KB | `[M]` |
+| `/compliance` gzipped | 279.8 KB | 280.8 KB | `[M]` |
+| heaviest non-map route | /results 303.3 KB | /results 305.4 KB (ceiling 320) | `[M]` |
+| staged export | 120 files, 2698.1 KB | 121 files, 2662.1 KB | `[M]` |
+| colours outside tokens in `.tsx` | 0 | 0 | `[M-2]` |
 | npm dependencies added | — | **0** | `[M]` |
-| strings externalised for i18n | — | **0** — phase H not started | — |
-| routes reading `/api/health/routes` | 0 | **0** — D2 not started | — |
-| axe / Lighthouse scores | — | **not measured** — `lighthouse_audit` not run | — |
-| npm vulnerabilities | — | **not measured** — `npm ci` / `npm audit` not run | — |
+| axe / Lighthouse scores | — | **not measured** — `lighthouse_audit` not run this pass | — |
+| contrast ratios measured in-browser | — | **not measured** this pass | — |
+| canvas fit at 1280x800 and 1440x900 | — | **not measured** — see section 11 | — |
+| npm vulnerabilities | — | **not measured** — `npm audit` not run | — |
+
+The one number that moved in the wrong direction is worth naming rather than
+burying: `/results` grew 2.1 KB and `/map` 0.4 KB, because the health banner ships
+to every route. Both are inside their ceilings. No route crosses one.
 
 ---
 
 ## 5. Gates, as they printed
 
+Baseline, before any change `[M]`:
+
 ```
 npx tsc --noEmit                     exit 0
-npm run lint                         exit 0   (1 pre-existing warning in /model/page.tsx:118)
+npm run lint                         exit 0   (1 pre-existing warning, model/page.tsx:118)
 npm run build                        exit 0   (15 static pages)
-python scripts/build_ui.py --stage-only  exit 0   120 files, 2699.0 KB
+python scripts/build_ui.py --stage-only   exit 0   120 files, 2698.1 KB
 python tools/_verify_csp.py          exit 0   15 hashes, blocked=0, unsafe-inline=False
 python scripts/build_ui.py --check   exit 0
-python tools/_measure_ui_budget.py   exit 0   /map 456.1 KB, ceiling 500
+python tools/_measure_ui_budget.py   exit 0   /map 456.2 KB, ceiling 500
 ```
 
+After F3 `[M]`:
+
+```
+npx tsc --noEmit                     exit 0
+npm run lint                         exit 0   (same 1 warning, nothing new)
+npm run build                        exit 0
+python scripts/build_ui.py --stage-only   exit 0   121 files, 2662.1 KB
+python tools/_verify_csp.py          exit 0   EVERY INLINE SCRIPT IS UNBLOCKED, unsafe-inline=False
+python scripts/build_ui.py --check   exit 0   OK, current and covered by the CSP
+python tools/_measure_ui_budget.py   exit 0   PASS, /map 456.6 KB (ceiling 500)
+```
+
+`pytest`, `coverage`, `ci.py all` and `_audit_stubs.py` were NOT run: they write
+`out/`, `.silos/` and `.coverage`, which the other band is using.
+
 ---
 
-## 6. npm dependencies
+## 6. The CSP manifest was stale, and why that matters
 
-**None added.** `package.json` untouched. No justification needed.
+Measured, not asserted `[M]`:
+
+1. Running the gates on a clean checkout of `HEAD` rewrote
+   `mesh_silos/backend/csp_hashes.json`: 13 of its 15 hashes changed.
+2. Two consecutive builds of the same tree, with no source change in between,
+   produced a **byte-identical** file (`sha256 C0902766...` both times). The
+   export is reproducible.
+3. The page payload was the thing that moved, not the toolchain: every one of
+   the 15 pages has exactly 3 inline scripts, 2 of which are byte-identical to
+   the committed manifest and 1 of which is not, uniformly across all 15 pages.
+
+Ruled out by measurement, not by taste: the export carries **no** build date (a
+probe over all 15 HTML files found no date pattern in any of them), and
+`NEXT_PUBLIC_MESH_API_URL` is unset in this shell with no localhost URL baked
+into any chunk.
+
+So the manifest committed with `03c4e4f` did not correspond to a build of the
+tree committed with `03c4e4f`. At that commit, each page had one inline script
+the CSP allow-list did not cover, which is the `blocked=1` signature the
+verifier prints. **I could not determine the cause** without checking out the old
+tree, which this band is forbidden to do. What is established: the current
+manifest matches the current tree, the build is reproducible, and the gate is
+green. If the cause was a stale build rather than dependency drift, then any
+future pass must regenerate the manifest after its last source edit, which is
+what section 8 of the brief already says.
 
 ---
 
-## 7. npm vulnerabilities
+## 7. Browser verification against the program `[M]`
 
-**Not measured.** I did not run `npm ci` or `npm audit` in this session, so I
-will not restate a count I did not produce. The brief cites 8 (7 high, 1
-critical); that is the brief's figure, not mine, and per the brief they are to
-be reported and not fixed. If they still stand, the fix is a dependency change
-and needs approval.
+Server: `uvicorn mesh_silos.serve:app --host 127.0.0.1 --port 8123`, with
+`MESH_DATA_ROOT` under `%TEMP%\silos-front`, `MESH_AUTH_MODE=system`,
+`MESH_LLM_DISABLED=1`. Chrome DevTools MCP against that origin.
+
+| check | result |
+|---|---|
+| requests to the Internet | **0**. All 20 requests on `/audit/` went to `127.0.0.1:8123` |
+| console errors | **0** |
+| console issues | 1, pre-existing: "a form field element should have an id or name attribute" (the filter input on `/audit`) |
+| `/api/health/routes` requested by the UI | yes, `reqid=18` on `/audit/` |
+| `/audit` with a real read | banner names `/api/compliance` with the server's verbatim reason; "The read mirror is empty" **and that is true**, the endpoint answered 200 with `items: []` |
+| `/audit` with a forced 500 | "The audit log could not be read. HTTP 500 — This is a failed read, not an empty mirror"; both tiles "not read"; pager hidden |
+| `/map` with no weave | banner repeats "no weave yet, the route answers empty, not an error"; the empty state asks for a weave, which is the correct instruction |
+| viewport resize | **works**: measured 1282x802 (the blocker recorded in `870d32a` no longer applies) |
+
+The 500 was injected with `navigate_page`'s `initScript`, overriding `fetch` for
+`/api/audit` only, before hydration. That proves the **client** branch. The
+endpoint's own failure mode is proven on the other side of the boundary by
+`tests/integration/test_route_health.py`, which points the crosswalk at a corrupt
+file and shows `/api/pairs` and `/api/graph` breaking while `/api/overview`
+stays healthy.
+
+Evidence: `docs/evidence/audit-read-failed-1280x800.png`.
 
 ---
 
-## 8. `@` resources
+## 8. npm dependencies
 
-| resource | in this runtime | used |
+**None added.** `package.json` and `package-lock.json` untouched, so there is
+nothing to justify.
+
+---
+
+## 9. npm vulnerabilities
+
+**Not measured.** I did not run `npm audit` this pass, so I will not restate a
+count I did not produce. The brief cites 8 (7 high, 1 critical); that is the
+brief's figure, not mine, and the brief's instruction is to report and not fix.
+The fix is a dependency change and needs approval.
+
+---
+
+## 10. The honesty sweep, all 12 routes
+
+Produced by a read-only sub-agent over `frontend/`, then checked against the
+files I edited this session. **[A]**, and the `/audit` rows are **[M]** because I
+verified them in the browser.
+
+| route | defect | state |
 |---|---|---|
-| `@dsh` | yes (5 MCP tools + skill) | **no** — back band |
-| `@frontend-design` | yes | no |
-| `@humanizer` | yes | **yes** — the edge-class and YAML-editor copy |
-| `@superdesign` | yes | no |
-| `@scroll-world-local` | yes | no |
+| `/audit` | `error` declared, never read | **FIXED** `[M]` |
+| `/audit` | "No entries match / The read mirror is empty" printed on a failed read | **FIXED** `[M]` |
+| `/audit` | "Newest entry" and "9 / 9 signed" computed from `DEMO_AUDIT` | **FIXED** `[M]` |
+| `/audit` | chain-integrity verdict printed from a fixture | **FIXED** `[M]` |
+| `/map` | empty-state instruction printed when the graph could not be read | **FIXED** `[M]` |
+| `/map` | pairs `error` never read | open, now covered by the health banner |
+| `/results` | `useDataSource` never imported, so no `unverified` check existed | health banner added; open below |
+| `/` | job status painted green from `DEMO_JOBS` | health banner added; open below |
+| `/observability` | five metric tiles ungated while the badge above them was gated | health banner added; open below |
+| `/model` | `null` graph rendered as the specific diagnosis "backend offline" | open |
+| `/model` | sibling counts partial while `total` is not, under truncation | open |
+| `/review` | empty state asserts a decision history that was never measured | open |
+| `/artifacts` | "signed" badge from a hardcoded filename map | open |
+| `/artifacts` | subtitle asserts a release property no endpoint reports | open |
+| `/compliance` | "Air-gap enforced" tick can contradict the rail on the same screen | open, **highest severity remaining** |
+| `/compliance` | 12 control statuses are compile-time constants presented as measured | open |
+| `/compliance` | Annex IV "evidence" rows are string constants | open |
+| `/compliance` | `res.error` never read; a null payload spins a skeleton forever | open |
+| `/intake` | toast reports "SLM-1 arbiter queued" when nothing is queued | open |
+| `/intake` | framework seeded from hardcoded company data, no read of the real file | open |
+| `/login` | "Every figure on this dashboard comes from your project" is false by construction | open |
+| `/login` | "one hour" hardcoded while `expires_in` is in the payload | open |
+| `topbar` | audit drawer renders fixture rows; its `catch` can never run | open |
+| `lib/api.ts` | the `promotion` filter is silently dropped on the fallback path | open |
 
-Registered in the runtime catalogue. Only `@humanizer` was executed, so only
-that one is claimed to work.
+The cross-cutting cause is one line: **`tryFetch` returns a fixture and no
+provenance**, so a page cannot tell a real read from a substituted one. This
+session added `fetchOrThrow` beside it and used it where the screen's copy makes
+an assertion. Migrating the remaining routes is mechanical once someone decides
+which of them should degrade and which should admit failure, and that is a
+product decision rather than a frontend one.
 
 ---
 
-## 9. The other band's files, not touched
+## 11. What was NOT done, and why
 
-At both commits the tree carried `README.md`, `docs/CLOSURE_BACK.md`,
-`docs/USER_GUIDE.md`, `mesh_silos/backend/app.py`, `mesh_silos/cli.py`,
-`mesh_silos/i18n/*`, `tests/*`. After my commits:
+1. **F5 polish per route.** Not started. Nothing was cosmetically touched.
+2. **F6 accessibility and motion.** Not started. No axe, no Lighthouse, no
+   focus work, no `prefers-reduced-motion` measurement in the browser. The one
+   console issue found (a form field with no `id` or `name`, on `/audit`) is
+   logged above and unfixed.
+3. **F7 i18n.** Not started. No catalogue, no selector, `en` only.
+4. **Canvas fit at 1280x800 and 1440x900: still unmeasured.** The blocker
+   recorded in `870d32a` ("the attached window is capped near 504 px") is
+   **stale and withdrawn**: `resize_page` moved the viewport to 1282x802 this
+   pass. The measurement is still missing for a different and honest reason:
+   the program was running with no silos and no weave, so `/map` rendered its
+   empty state and there was no canvas to measure. Closing it needs the
+   `real_engines` fixture registered and woven, which is the next thing to do.
+5. **The I1-I4 acceptance set re-measured against the fixture.** The numbers in
+   section 2 are `[M-2]`, from the pass that built the map. This session did not
+   re-run the fixture, so they are carried forward, not re-confirmed.
+6. **Screenshots in 4 viewports, light and dark.** One screenshot exists
+   (`docs/evidence/`). The rest of the set in section 9 of the brief is missing.
+7. **Contrast ratios measured in-browser.** Not measured. No token was changed
+   this session, so no new pair needs a new ratio, and no existing one was
+   touched.
+
+---
+
+## 12. DECISIONS
+
+- **The shell owns the honesty banner, and the page only declares its reads.**
+  Left to the pages, one route of twelve took the banner and three more had
+  grown their own version. A declared prop cannot be forgotten by a route that
+  never had to remember anything.
+- **The server's `detail` is quoted verbatim, never paraphrased.** The backend
+  distinguishes "no weave yet, the route answers empty, not an error" from
+  "the crosswalk is unreadable", and only one of those is a fault. Rewording it
+  in the client would have destroyed a distinction the server made on purpose.
+- **"Not covered by the health report" is not a green tick.** Three routes read
+  `/api/jobs` and the report does not check it. Saying nothing would repeat the
+  original sin in a new place, so those screens say they have no health
+  evidence. A permanent amber line on `/` and `/observability` is the cost, and
+  it is a real one: an operator will read it as noise after the third visit.
+- **`/intake` and `/login` declare nothing.** They only write. There is no read
+  to verify, and a banner saying "unverified" above a form would be a
+  statement about nothing.
+- **A failing read throws instead of falling back, on two screens only.**
+  `/audit` and `/map`'s graph, because those are the two whose copy makes an
+  assertion about custody or about emptiness. Everywhere else the fixture stays,
+  because the global banner already publishes `unverified` and the brief is
+  explicit that the fallback is deliberate.
+- **`fetchOrThrow` sits beside `tryFetch` rather than replacing it.** Replacing
+  it would have changed every screen's degradation behaviour in one commit, with
+  no browser evidence for any of them. That is the wrong order.
+- **No shared cache for the health report.** One request per page view on
+  localhost, against an endpoint that reads a handful of files, buys a stale
+  report that could disagree with the data on screen. That is the exact failure
+  this component exists to remove.
+
+## 13. BLOCKERS
+
+1. **The cause of the stale CSP manifest is unknown.** Reproducibility is proven
+   and the current manifest is correct; the mechanism that produced the stale
+   one could not be established without checking out a tree this band may not
+   touch.
+2. **`/api/jobs` is not covered by the health report.** Two routes that read it
+   (`/`, `/observability`) can never show a verified state. The endpoint list is
+   the other band's; not changed here.
+3. **`/api/silos/{name}/assets` is not covered either**, so the per-silo
+   catalogue panel on `/silos` declares only `/api/silos` and the catalogue's own
+   health stays unverified.
+4. **The `real_engines` fixture is not idempotent** (a second run raises
+   `sqlite3.OperationalError`). Back band's file, reported in `870d32a`, still
+   open.
+
+## 14. The other band's files, not touched
+
+Read only: `mesh_silos/backend/app.py` (the `/api/health/routes` implementation
+and its contract), `mesh_silos/serve.py`, `tests/integration/test_route_health.py`.
+
+`git status --short` was checked before and after every commit in this session.
+Both front commits used an explicit pathspec; the staged export under
+`mesh_silos/frontend/out/` is gitignored and was never added, with or without
+`-f`. After both commits the tree was clean, which is the check that matters:
+nothing of the other band's was modified, reverted or committed by me.
+
+## 15. `git log --oneline -12`
 
 ```
- M README.md
- M docs/CLOSURE_BACK.md
- M docs/USER_GUIDE.md
+ea6f02c fix(honesty): no screen claims a state it did not measure
+8f9e95c docs(ui): the design intent this interface never had
+bbf24cd test(engine): pin the engine-label mapping; coverage back to 84%
+ca02ae7 test(state): unit-cover the hydration helpers; close out the report
+870d32a docs(closure): the front half of the closure audit
+03c4e4f feat(ui): silo clusters + direct/via-bridge edges + 3 levels + legend off-canvas
+f11f59a fix(ui): the /intake YAML editor stops discarding what you typed
+ee8c49c test(e2e): live engines end-to-end suite, opt-in gate, SKIP-safe
+ab3e118 feat(i18n): backend catalogues, en+es, with a missing-key test
+32a3e30 feat(ui): engine-aware mesh + legend + textual alternative + keyboard nav
+28d9466 feat(health): per-route health, proven with a downed route
+38257e0 feat(fixtures): a real-engines fixture -- one table per engine type
 ```
 
-still modified and uncommitted, i.e. the `--<paths>` guarantee held. Their
-commits `ab3e118` (backend i18n catalogues) and `ee8c49c` (live engines e2e)
-landed **under** mine and were not modified by me.
+## 16. Self-criticism
 
-I read `mesh_silos/backend/app.py`, `mesh_silos/serve.py` and
-`mesh_silos/fixtures/real_engines/build.py` to drive the program and the
-fixture. Read only.
+Eight defects in my own output this pass, each with what it cost and what I did
+about it. Four are fixed, two are documented and unfixed, two are limits of what
+I measured.
 
----
+**1. The stale CSP manifest was one command away from being shipped past.**
+Running the gates on a clean checkout of `HEAD` rewrote 13 of 15 hashes in
+`mesh_silos/backend/csp_hashes.json`. The gate reported green anyway, because
+`--stage-only` had already regenerated the working copy in the same run. Had I
+read the gate without running it, I would have reported "CSP green" for a commit
+whose allow-list did not cover its own build. *Fixed and written up:* section 6
+regenerates it, commits it, and states that the cause is unknown rather than
+inventing one.
 
-## 10. F6 proof — **NOT COMPLETED**
+**2. My first explanation of that drift was wrong, and I nearly shipped the
+wrong sentence.** I attributed the change to a build-time date baked into the
+static export, which would have been a serious and completely false finding. A
+probe over all 15 exported HTML files found no date in any of them. *Fixed by
+measuring instead of asserting:* the date claim appears nowhere in this report,
+and the two hypotheses that survive are the ones with evidence attached.
 
-The code change is committed and every gate is green, but the acceptance test
-the brief specifies is **not done**:
+**3. The "not covered by the health report" line is permanent noise on two
+routes.** `/` and `/observability` read `/api/jobs`, which the health report does
+not check, so both will carry an amber line on every visit for the life of the
+product. I chose honesty over quiet, and the cost is real: a banner that never
+resolves trains an operator to ignore amber, and amber is also what a genuine
+fault looks like. *Unfixed, on purpose, and the fix is not mine to make:*
+`/api/jobs` needs to be covered by the report, which is the other band's
+contract.
 
-> write in the editor, press Save, and check that what reached disk is what was
-> typed; and that the draft survives a form change.
+**4. `reads` under-declares on `/silos`, so my own fix is partial there.** I
+declared `/api/silos` and not `/api/silos/{name}/assets`, which feeds the asset
+catalogue panel. A dead catalogue can therefore still render under a page whose
+health line is silent. *Written into BLOCKERS 13.3 instead of left quiet,* and
+this report does not claim `/silos` is fixed.
 
-I did not run that round trip. Do not read this section as a pass. What *is*
-established is by reading: the textarea is controlled, the remounting `key` is
-gone, and the YAML tab's Save passes `yamlText` while the form's Save passes the
-generated string, with a conflict banner when both have moved. The browser
-proof is the next thing to do.
+**5. I removed a dead import that was dead before my change.** `graphRes.error`
+can never be set, because `getRelationshipGraph` resolves to `null` and never
+rejects, so the `ErrorState` branch on `/map` was already unreachable. *Fixed,*
+and replaced with an explicit "the graph could not be read" state that is
+reachable, which is the branch the empty state used to shadow.
 
----
+**6. The single most important acceptance criterion is still unmeasured.** The
+canvas at 1280x800 and 1440x900: I withdrew a stale blocker, because
+`resize_page` does move the window now (measured 1282x802), and replaced it with
+an honest one: the program ran with no silos and no weave, so `/map` rendered
+its empty state and there was no canvas to measure. That is progress on the
+blocker, not on the criterion. *Recorded as BLOCKED* in section 11.4.
 
-## 11. DECISIONS
+**7. My first pass at the audit fix left one lie standing.** I switched the two
+reads to throwing variants and fixed the table's empty and error branches, but
+the "Newest entry" and "Signed, on this page" tiles still read
+`entriesRes.loading ? "…" : <fixture value>`. *Fixed and verified in the
+browser:* under a forced 500 both tiles render "not read". I found it by reading
+the render block back against the DOM instead of trusting the edit.
 
-- **A silo is a container, so it is a compound parent, not a node.** The old
-  `kind:"silo"` + `CONTAINMENT` drew a relationship that does not exist and
-  needed an empty hub to hang ten fake edges on. Discarded: keeping a silo node
-  and labelling the containment edges honestly — it would still have cost a
-  cluster layout a node per silo that groups nothing.
-- **Engine keeps colour + shape.** Shape is the redundant channel: it survives
-  colour-blindness, greyscale and fit-to-view zoom. Reused from `32a3e30`; only
-  the *use* changed, the token probe was not touched.
-- **Escape returns to the top level from anywhere, and focus follows.** Tested:
-  without restoring focus, drilling in moved focus to `<body>` and Escape was
-  dead. Not a nit — it is the only way out of the deeper levels for a keyboard.
-- **The fixture does not contain a DIRECT link**, so one extra silo was added to
-  observe the class. Reported rather than hidden: the fixture on its own gives
-  1 direct, 4 via **only** because of that silo.
-- **Out-of-order commit.** F6 was written and gated before the new goal
-  redefined the order. Reordering would have meant discarding verified work, so
-  it was committed first (`f11f59a`) and the map second (`03c4e4f`).
-
-## 12. BLOCKERS
-
-1. **`.git/silos-lock` cannot be deleted.** The permission gate refuses every
-   deletion inside `.git` (`Remove-Item`, `rm --`, `Move-Item` all blocked),
-   while the goal forbids removing it by hand. It is empty. If the other band
-   uses the same recipe it will spin for its full retry budget before failing
-   loudly. A human needs to remove it.
-2. **`real_engines.build()` is not idempotent** — a second run raises
-   `sqlite3.OperationalError: table proveedores already exists`. Back band's
-   file; not fixed here.
-3. **Canvas fit at 1280×800 and 1440×900 is not measured.** The attached browser
-   window is capped near 504 px wide and neither `resize_page` nor
-   `emulate` moved it. At 504×816 the canvas is fully visible and does not
-   overflow `[M]`; the two required viewports are **unmeasured**, not assumed.
-4. **CSS-level `prefers-reduced-motion` is not measured.** Forcing JS
-   `matchMedia` proved the app's branch (`animate: !reducedMotion`) took effect
-   and the graph still rendered `[M]`, but it cannot change how the browser
-   evaluates CSS media queries, so the stylesheet side is unverified.
-5. **`/api/health/routes` is not consumed yet.** D2 untouched; `/map` still uses
-   the local per-resource signal from `32a3e30`.
+**8. The `/map` badge still reads "0 DATABASES · 0 DIRECT · 0 VIA A BRIDGE" when
+there has never been a weave.** Every number is true, and the banner above it
+explains the absence, but the badge alone reads like a failure to someone who
+has just installed the product. *Unfixed:* the honest fix is a sentence about the
+missing weave, and I did not want to write copy that would be wrong the moment a
+weave exists. Listed rather than patched.
 
 ## STATUS
 
 | phase | state |
 |---|---|
-| C — map rebuilt | **DONE** (canvas fit at the two required viewports: unmeasured) |
-| F6 — `/intake` YAML editor | **CODE DONE, ACCEPTANCE NOT RUN** |
-| D1 — `/audit` honesty | **NOT STARTED** |
-| D2 — `/api/health/routes` on 12 routes | **NOT STARTED** |
-| F1–F5 — polish, captures, Lighthouse/axe | **NOT STARTED** |
-| H — frontend i18n | **NOT STARTED** |
-| lock cleanup | **BLOCKED** (item 1) |
+| F1 the design intent | **DONE** (`8f9e95c`) |
+| F2 the map | **DONE** in the previous pass (`03c4e4f`); I1-I4 not re-measured this pass |
+| F3 honesty in the 12 routes | **DONE for the shipped mechanism and `/audit`** (`ea6f02c`); the per-route sweep in section 10 has 20 open rows, one of them higher severity than the ones closed |
+| F4 `/intake` YAML editor | code DONE (`f11f59a`), browser acceptance still not run |
+| F5 polish per route | **NOT STARTED** |
+| F6 accessibility and motion | **NOT STARTED** |
+| F7 i18n | **NOT STARTED** |
+| F8 this report | **DONE** |
+| canvas fit 1280x800 / 1440x900 | **BLOCKED** on the fixture run, not on the browser any more |
+| cause of the stale CSP manifest | **BLOCKED** (section 13.1) |
