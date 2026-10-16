@@ -104,7 +104,7 @@ export default function CompliancePage() {
                         <span className="font-medium">{label}</span>
                         <span className="tabular-nums">{(score * 100).toFixed(0)}%</span>
                       </div>
-                      <Progress value={score * 100} />
+                      <Progress value={score * 100} label={`${label} readiness`} />
                       <p className="text-xs text-muted-foreground">
                         {score >= 0.9 ? "Ready for auditor walk-through." : score >= 0.7 ? "Improvements documented; gaps in audit log + release signing." : "Material gaps; do not claim certification."}
                       </p>
@@ -256,7 +256,7 @@ function FrameworkCard({ name, score, region }: { name: string; score: number; r
           <span className="text-3xl font-semibold tabular-nums">{(score * 100).toFixed(0)}</span>
           <span className="text-xs text-muted-foreground">/ 100</span>
         </div>
-        <Progress value={score * 100} className="mt-2" />
+        <Progress value={score * 100} className="mt-2" label={`${name} readiness`} />
         <Badge variant={tone} className="mt-2" size="sm">
           {tone === "match" ? "ready for auditor" : tone === "candidate" ? "improvements logged" : "gaps open"}
         </Badge>

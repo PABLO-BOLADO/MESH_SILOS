@@ -6,6 +6,8 @@ import { PageShell } from "@/components/page-shell";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { DataSourceCallout } from "@/components/data-source-notice";
+import { useDataSource } from "@/components/data-source-provider";
 import { downloadArtifact, getArtifacts } from "@/lib/api";
 import { Download, FileSpreadsheet, FileCode2, FileJson, FileImage, FileText, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
@@ -93,6 +95,7 @@ function toArtifact(r: { name: string; size: number }): Artifact {
 }
 
 export default function ArtifactsPage() {
+  const { unverified } = useDataSource();
   const [items, setItems] = React.useState<Artifact[] | null>(null);
   const [downloading, setDownloading] = React.useState<string | null>(null);
 
@@ -143,10 +146,17 @@ export default function ArtifactsPage() {
       title="Artefacts"
       subtitle="Downloadable outputs the orchestrator produces. Each release pins a SHA-256 manifest."
       status={{
-        label: items === null ? "loading" : `${items.length} artefacts`,
-        tone: items !== null && items.length > 0 ? "match" : "neutral",
+        // When the read fell back to fixtures, the count is not a count. Saying
+        // "0 artefacts" in the header contradicts the banner directly above it.
+        label:
+          items === null ? "loading"
+          : unverified ? "not read"
+          : `${items.length} artefacts`,
+        tone: unverified || items === null || items.length === 0 ? "neutral" : "match",
       }}
     >
+      <DataSourceCallout />
+
       <div className="flex justify-end">
         <Button variant="outline" size="sm" onClick={reload}>
           <RefreshCw className="h-3.5 w-3.5" /> Refresh
@@ -164,8 +174,25 @@ export default function ArtifactsPage() {
       {items !== null && items.length === 0 && (
         <Card>
           <CardContent className="p-12 text-center text-muted-foreground text-sm space-y-2">
-            <p>No artefacts yet.</p>
-            <p className="text-xs">Click <strong>Run weave</strong> in the topbar to generate the orchestrator output.</p>
+            {/* `getArtifacts()` falls back to `[]` on any failure, so an empty
+                list here is ambiguous: it can mean "there are none" or "we
+                could not ask". Asserting the first one directly under a banner
+                that says the figures are not trustworthy is the one thing this
+                screen must not do. Only claim emptiness when the read was real. */}
+            {unverified ? (
+              <>
+                <p>No artefact list could be read.</p>
+                <p className="text-xs">
+                  This is not a statement about your artefacts — the backend did
+                  not return them. The status above says why.
+                </p>
+              </>
+            ) : (
+              <>
+                <p>No artefacts yet.</p>
+                <p className="text-xs">Click <strong>Run weave</strong> in the topbar to generate the orchestrator output.</p>
+              </>
+            )}
           </CardContent>
         </Card>
       )}
