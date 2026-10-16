@@ -60,7 +60,43 @@ This is the central measurement, and it was **not** in the brief.
 product's data does not reach its own API. This is not a rendering bug and not a
 colour bug: there is nothing arriving to render.
 
-**Root cause: ISOLATED (partly), and it is not a UI problem at all. `[M]`**
+**CORRECTION — this section previously reported a defect that does not exist.**
+
+It said `POST /api/silos` "refuses every local URI", based on five probes that
+all returned `MESH_E001`, and concluded the appliance had no working way to
+register a local silo. **That was my error, twice over.** [M, re-measured]
+
+1. A relative URI is resolved **against the data root**, not the working
+   directory. So `sqlite:data/customers_es.sqlite` becomes
+   `<install>/data/data/customers_es.sqlite` — a path that cannot exist. The
+   prefix `data/` must not be in the URI:
+
+```
+sqlite:data/customers_es.sqlite -> C:\...\MESH_SILOS-corp\data\data\customers_es.sqlite
+sqlite:customers_es.sqlite       -> C:\...\MESH_SILOS-corp\data\customers_es.sqlite      ✓
+```
+
+2. Between probe runs I deleted the `data/` directory I had just populated,
+   so the later probes had nothing to open.
+
+With the URI written correctly and the files present, registration works:
+
+```
+sqlite:customers_es.sqlite -> 201    csv:branches.csv -> 201    json:kyc_records.json -> 201
+/api/silos -> 3 items, each resolved to its absolute path under the data root
+```
+
+**There is no bug here.** The two claims that survive are narrower: the
+server's `ProjectState` is still populated only through the API and never
+reads `mesh_silos.json`, so the **CLI's** registry is not the **server's**;
+and `/api/graph` reports zeros until a weave has been run *against that
+server*, because it is built from the promoted pairs of a served run rather
+than from `out/weave.json`.
+
+The lesson is the one this document keeps earning: five identical failures
+across five different inputs is a signal that the *harness* is wrong, not
+that the subject is. Every one of those probes shared two mistakes I never
+varied.
 
 The server's state is **API-only**. `StateManager.__init__` builds
 `ProjectState(name="default")` and **nothing ever reads `mesh_silos.json` into it**
