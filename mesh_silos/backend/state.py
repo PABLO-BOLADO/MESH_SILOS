@@ -7,6 +7,7 @@ thread-safe; all mutations go through the ``RWLock``.
 
 from __future__ import annotations
 
+import json
 import threading
 import time
 import uuid
@@ -130,6 +131,40 @@ class ProjectState:
             raise make_error(E104_NO_MESH_SILOS, "No silos registered", http_status=404)
 
 
+def load_project_registry(path: Path) -> list[dict[str, Any]]:
+    """Read a CLI project's ``mesh_silos.json`` into registered-silo records.
+
+    The CLI and the server used to keep two registries with no bridge between
+    them: ``mesh_silos silo add`` writes ``mesh_silos.json`` while the server's
+    :class:`ProjectState` was populated **only** by ``POST /api/silos``. A
+    project the CLI had fully built therefore answered ``/api/silos`` with
+    ``total: 0`` (see ``docs/APPLIANCE_AUDIT.md`` §2.1).
+
+    The returned records have the same shape :meth:`ProjectState.register_silo`
+    stores, so an absorbed silo is indistinguishable from one registered through
+    the API. A malformed file raises (``ValueError``/``OSError``) rather than
+    silently returning nothing, so the caller can decide whether to warn; a
+    missing file is the caller's own existence check. Rows without a ``name``
+    and ``uri`` are dropped rather than turned into an unopenable silo.
+    """
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(payload, dict):
+        return []
+    silos = payload.get("silos")
+    if not isinstance(silos, list):
+        return []
+    out: list[dict[str, Any]] = []
+    for raw in silos:
+        if not isinstance(raw, dict):
+            continue
+        name = raw.get("name")
+        uri = raw.get("uri")
+        if not name or not uri:
+            continue
+        out.append({"name": name, "uri": uri, "assets": raw.get("assets") or []})
+    return out
+
+
 class StateManager:
     """Thread-safe single-project state holder.
 
@@ -151,6 +186,50 @@ class StateManager:
         with self._lock:
             self._project = ProjectState(name=name)
             self._inflight.clear()
+
+    def absorb_registry(self, silos: list[dict[str, Any]]) -> int:
+        """Load CLI-registered silos into the project; return how many were new.
+
+        Idempotent by silo **name**: hydrating twice (a restart, a re-import in
+        tests) adds nothing the second time, and a silo already registered
+        through the API is not duplicated. The most recently registered silo of
+        a given name wins nothing — the first one is kept, because a duplicate
+        name is a mistake in the registry, not an instruction to overwrite the
+        server's own view.
+        """
+        with self._lock:
+            known = {s.get("name") for s in self._project.silos}
+            added = 0
+            for silo in silos:
+                name = silo.get("name")
+                if not name or name in known:
+                    continue
+                self._project.silos.append(silo)
+                known.add(name)
+                added += 1
+            return added
+
+    def adopt_weave(self, weave_path: Path) -> bool:
+        """Point the served-crosswalk slots at ``weave_path`` if they are empty.
+
+        Returns True when the path was adopted. A run *served* by this process
+        always wins: this only fills slots that are still ``None``, so an
+        API-woven run and a disk-hydrated one can never disagree about which
+        crosswalk ``/api/pairs``, ``/api/graph``, ``/api/artifacts`` and
+        ``/api/compliance`` are showing.
+
+        ``candidates_json_path`` and ``weave_json_path`` are both set to the
+        same file on purpose: the CLI writes one artefact (``out/weave.json``)
+        in the ``by_promotion`` shape that ``write_candidates_json`` produces,
+        so it is simultaneously the crosswalk ``/api/pairs`` pages over and the
+        anchor ``/api/artifacts`` lists the ``out/`` directory from.
+        """
+        with self._lock:
+            if self._project.candidates_json_path is not None:
+                return False
+            self._project.weave_json_path = weave_path
+            self._project.candidates_json_path = weave_path
+            return True
 
     def lock_project(self) -> threading.RLock:
         return self._lock

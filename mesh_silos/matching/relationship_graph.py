@@ -78,6 +78,13 @@ class GraphNode:
     silos_reached: tuple[str, ...] = ()
     #: Rows in the table, when the silo reported a count; -1 when unknown.
     row_count: int = -1
+    #: The engine the silo is backed by — ``csv``, ``sqlite``, ``postgres``, …
+    #: Empty when the caller supplied no engine map. It lives on the node so the
+    #: interface can colour and label by *engine* without cross-referencing
+    #: ``/api/silos``: the previous payload had no way to say it, which is why
+    #: a per-engine legend was impossible to draw (``docs/APPLIANCE_AUDIT.md``
+    #: §2.3).
+    engine: str = ""
 
     @property
     def is_bridge(self) -> bool:
@@ -100,6 +107,7 @@ class GraphNode:
             "silos_reached": list(self.silos_reached),
             "is_bridge": self.is_bridge,
             "row_count": self.row_count,
+            "engine": self.engine,
         }
 
 
@@ -145,6 +153,10 @@ class RelationshipGraph:
 
     def summary(self) -> dict[str, Any]:
         silos = {n.silo for n in self.nodes}
+        engines: dict[str, int] = {}
+        for n in self.nodes:
+            if n.engine:
+                engines[n.engine] = engines.get(n.engine, 0) + 1
         return {
             "tables": len(self.nodes),
             "silos": len(silos),
@@ -152,6 +164,10 @@ class RelationshipGraph:
             "bridges": len(self.bridges),
             "held_back": len(self.model.held_back) if self.model else 0,
             "concepts": len(self.model.concepts) if self.model else 0,
+            # A legend the interface can render without a second request: how
+            # many tables each engine contributes. Empty when no engine map was
+            # supplied, which is the honest answer rather than a fabricated one.
+            "engines": dict(sorted(engines.items())),
         }
 
     def to_dict(self, *, max_edges: int | None = None) -> dict[str, Any]:
@@ -193,13 +209,21 @@ def build_relationship_graph(
     *,
     promoted: Sequence[str] = PROMOTED,
     row_counts: dict[str, int] | None = None,
+    silo_engines: dict[str, str] | None = None,
 ) -> RelationshipGraph:
     """Turn a crosswalk into a table-level graph.
 
     ``row_counts`` maps a table id (the display form, :func:`table_id`) to its
     row count, when the caller has it; it is decoration, never used to decide
     anything.
+
+    ``silo_engines`` maps a silo name to the engine backing it (``csv``,
+    ``sqlite``, ``postgres``, …). It is decoration too, but the kind the
+    interface needs: each node carries its engine so a legend can be drawn
+    without a second request. An absent map leaves every node's engine empty,
+    which is an honest "not supplied" rather than a guess.
     """
+    engines = silo_engines or {}
     model = build_route_model(pairs, promoted=promoted)
 
     Key = tuple[str, str, str]
@@ -262,6 +286,7 @@ def build_relationship_graph(
                 concepts=tuple(sorted(concepts_of[key])),
                 silos_reached=tuple(sorted(reached[key] | {silo})),
                 row_count=counts.get(display, -1),
+                engine=engines.get(silo, ""),
             )
         )
 

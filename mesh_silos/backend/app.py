@@ -125,7 +125,7 @@ from .errors import E010_RATE_LIMITED, E011_INVALID_PARAMETER, MeshSilosError
 from .jobs import JobQueue
 from .observability import RequestTrackerMiddleware, healthcheck_deep, metrics
 from .paging import _DEFAULT_PAGE, paginate, silo_summary
-from .state import StateManager
+from .state import StateManager, load_project_registry
 
 # ---------------------------------------------------------------------------
 # Module-level singletons (no lifespan dance — works in TestClient too).
@@ -138,6 +138,177 @@ _user_store = UserStore()
 # called without an account check (see mesh_silos/backend/auth.py).
 set_active_store(_user_store)
 bootstrap_admin(_user_store)
+
+
+# ---------------------------------------------------------------------------
+# CLI <-> server link (B0).
+#
+# The CLI and the server each kept their own project state: the CLI writes
+# ``mesh_silos.json`` (its registry) and ``out/weave.json`` (its last run),
+# while the server's ``ProjectState`` was populated *only* through
+# ``POST /api/silos`` and its graph built *only* from a run the server itself
+# had served. Measured consequence (``docs/APPLIANCE_AUDIT.md`` §2.1): a project
+# the CLI had fully built answered ``/api/silos -> total: 0`` and
+# ``/api/graph -> nodes: 0, edges: 0``, and ``/map`` drew "Nothing to draw yet"
+# over a crosswalk the CLI had just produced.
+#
+# The contract, decided here and documented in ``docs/CLOSURE_BACK.md``:
+#
+#   1. **Startup hydrates the registry.** The silos the CLI registered are
+#      loaded into ``ProjectState`` so ``/api/silos``, ``/api/overview`` and
+#      ``/api/silos/{name}/assets`` answer for them without re-registration.
+#   2. **The crosswalk falls back to the on-disk weave.** When no run has been
+#      *served* by this process yet, ``candidates_json_path`` is pointed at the
+#      ``weave.json`` the CLI wrote — the same ``by_promotion`` payload a served
+#      run produces, so the two are interchangeable and every consumer
+#      (``/api/pairs``, ``/api/graph``, ``/api/artifacts``, ``/api/compliance``)
+#      agrees.
+#
+# A served run always wins: hydration never overwrites state a job has set, so
+# weaving through the API and hydrating from disk cannot disagree about which
+# crosswalk is shown. The on-disk state is read from, in order,
+# ``$MESH_PROJECT_ROOT`` and then the configured data root(s) — the directories
+# an operator's CLI actually wrote to. The install root is deliberately *not* a
+# candidate: loading a checkout's own ``mesh_silos.json`` into every test
+# process would be a side effect nobody asked for.
+# ---------------------------------------------------------------------------
+
+#: scheme -> engine label, for a local-file connector.
+_ENGINE_BY_SCHEME = {
+    "csv": "csv", "tsv": "csv",
+    "json": "json", "jsonl": "json", "ndjson": "json",
+    "parquet": "parquet", "pq": "parquet",
+    "xlsx": "xlsx", "excel": "xlsx",
+    "sqlite": "sqlite", "sqlite3": "sqlite",
+    "mongo": "mongo", "mongodb": "mongo",
+}
+
+#: SQLAlchemy dialect -> engine label. The dialect is what names the database.
+_ENGINE_BY_DIALECT = {
+    "postgresql": "postgres", "postgres": "postgres",
+    "mysql": "mysql", "mariadb": "mysql",
+    "mssql": "mssql", "oracle": "oracle",
+    "duckdb": "duckdb", "sqlite": "sqlite",
+    "trino": "trino", "redshift": "redshift",
+    "snowflake": "snowflake", "bigquery": "bigquery", "databricks": "databricks",
+}
+
+#: File extension -> engine label, for a silo registered as a bare path (the
+#: CLI accepts ``silo add data/bank.csv``; a Windows drive letter matches
+#: ``_URI_SCHEME_RE`` as a one-letter "scheme", so it is routed here too).
+_ENGINE_BY_SUFFIX = {
+    ".csv": "csv", ".tsv": "csv",
+    ".json": "json", ".jsonl": "json", ".ndjson": "json",
+    ".parquet": "parquet", ".pq": "parquet",
+    ".xlsx": "xlsx", ".xls": "xlsx",
+    ".sqlite": "sqlite", ".sqlite3": "sqlite", ".db": "sqlite",
+}
+
+
+def _engine_from_path(path: str) -> str:
+    """Engine label for a silo registered as a filesystem path."""
+    return _ENGINE_BY_SUFFIX.get(Path(path).suffix.lower(), "unknown")
+
+
+def _silo_engine(uri: str) -> str:
+    """The engine a registered silo is backed by, as a short stable label.
+
+    Reported per node by ``/api/graph`` so the interface can colour and label by
+    engine without knowing the connector registry. Derived from the URI's scheme
+    (and, for a SQLAlchemy DSN, its dialect), never from a second hand-written
+    list, so a newly registered connector reports its own name rather than
+    falling into "unknown". A bare path is inferred from its extension.
+    """
+    m = _URI_SCHEME_RE.match(uri or "")
+    if not m:
+        return _engine_from_path(uri)
+    scheme = m.group(1).lower()
+    # A one-letter "scheme" is a Windows drive letter, not a connector: a bare
+    # path like ``C:\data\bank.csv`` must be read as a file, not as scheme "c".
+    if len(scheme) == 1:
+        return _engine_from_path(uri)
+    remainder = uri[m.end():]
+    if scheme.startswith("sqlalchemy+"):
+        dialect = scheme.split("+", 1)[1].split("+", 1)[0]
+        return _ENGINE_BY_DIALECT.get(dialect, dialect or "sqlalchemy")
+    if scheme == "sqlalchemy":
+        dialect = _dsn_dialect(remainder)
+        return _ENGINE_BY_DIALECT.get(dialect, dialect or "sqlalchemy")
+    if scheme.startswith("file+"):
+        inner = scheme.split("+", 1)[1]
+        return _ENGINE_BY_SCHEME.get(inner, inner)
+    return _ENGINE_BY_SCHEME.get(scheme, scheme)
+
+
+def _silo_engines() -> dict[str, str]:
+    """``{silo name: engine label}`` for every registered silo."""
+    return {
+        str(s.get("name") or ""): _silo_engine(str(s.get("uri") or ""))
+        for s in _state.project.silos
+    }
+
+
+def _project_roots() -> list[Path]:
+    """Candidate project roots for the CLI's on-disk state, in priority order."""
+    roots: list[Path] = []
+    explicit = os.environ.get("MESH_PROJECT_ROOT")
+    if explicit:
+        roots.append(Path(explicit).resolve())
+    for r in _data_roots():
+        if r not in roots:
+            roots.append(r)
+    return roots
+
+
+def _weave_candidates() -> list[Path]:
+    """Where the CLI's last weave may live, in priority order."""
+    candidates: list[Path] = []
+    for base in [_out_dir(), *(_r / "out" for _r in _project_roots())]:
+        candidate = base / "weave.json"
+        if candidate not in candidates:
+            candidates.append(candidate)
+    return candidates
+
+
+def hydrate_project_state() -> dict[str, Any]:
+    """Load the CLI's on-disk project into the server's state (see the block
+    above). Idempotent: re-running never duplicates a silo and never overwrites
+    a crosswalk a served run already claimed.
+    """
+    summary: dict[str, Any] = {
+        "project_root": None,
+        "registry": None,
+        "silos_added": 0,
+        "weave": None,
+    }
+    for root in _project_roots():
+        registry = root / "mesh_silos.json"
+        if not registry.exists():
+            continue
+        try:
+            silos = load_project_registry(registry)
+        except (OSError, ValueError) as exc:
+            # A malformed registry must not stop startup, but it must not be
+            # silent either: say which file and why.
+            logging.getLogger("silos.api").warning(
+                "ignoring unreadable %s (%s)", registry, exc
+            )
+            continue
+        summary["project_root"] = str(root)
+        summary["registry"] = str(registry)
+        summary["silos_added"] = _state.absorb_registry(silos)
+        break
+    for candidate in _weave_candidates():
+        if candidate.exists() and _state.adopt_weave(candidate):
+            summary["weave"] = str(candidate)
+            break
+    return summary
+
+
+#: Run at import, like ``bootstrap_admin`` above and for the same reason: the
+#: backend is exercised through ``TestClient`` without a lifespan, so a startup
+#: event would never fire in the tests that are supposed to see this.
+_hydrated = hydrate_project_state()
 
 
 # ---------------------------------------------------------------------------
@@ -2474,7 +2645,9 @@ def graph(
             )
             row_counts[tid] = int(asset.get("row_count", -1))
 
-    built = build_relationship_graph(pairs, row_counts=row_counts)
+    built = build_relationship_graph(
+        pairs, row_counts=row_counts, silo_engines=_silo_engines()
+    )
     return built.to_dict(max_edges=max_edges)
 
 
