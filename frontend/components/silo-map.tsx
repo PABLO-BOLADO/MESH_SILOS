@@ -231,23 +231,27 @@ export const SiloMap = React.forwardRef<SiloMapHandle, SiloMapProps>(function Si
   const elements = React.useMemo<cytoscape.ElementDefinition[]>(() => {
     const out: cytoscape.ElementDefinition[] = [];
     const pushDb = (silo: string, tableCount: number) => {
-      const engine = engineFor(engines, silo);
-      out.push({
-        group: "nodes",
-        data: {
-          id: `db:${silo}`,
-          label: `${silo}\n${engine.label} · ${tableCount} table${tableCount === 1 ? "" : "s"}`,
-          kind: "db",
-          silo,
-          engineLabel: engine.label,
-          tableCount,
-          shape: level === "table" ? "round-rectangle" : engine.shape,
-          fill: token(engine.token),
-          cycle: String(engine.cycle),
-        },
-        classes: level === "table" ? "compound" : "",
-      });
-    };
+        const engine = engineFor(engines, silo);
+        out.push({
+          group: "nodes",
+          data: {
+            id: `db:${silo}`,
+            /* One line, no "\\n". Cytoscape rendered the newline as a literal
+               glyph (a tofu box) and ran the two halves together, so the node
+               read "extra csv␊1 table" at a zoom where it was already only a
+               few pixels tall. Wrapping on width does the same job properly. */
+            label: `${silo} · ${engine.label} · ${tableCount} table${tableCount === 1 ? "" : "s"}`,
+            kind: "db",
+            silo,
+            engineLabel: engine.label,
+            tableCount,
+            shape: level === "table" ? "round-rectangle" : engine.shape,
+            fill: token(engine.token),
+            cycle: String(engine.cycle),
+          },
+          classes: level === "table" ? "compound" : "",
+        });
+      };
 
     if (level === "db") {
       const counts = new Map<string, number>();
@@ -393,13 +397,24 @@ export const SiloMap = React.forwardRef<SiloMapHandle, SiloMapProps>(function Si
           },
         },
         {
+          /* The label is the only thing that tells a reader this node is a
+             database and what is inside it, so it has to be readable.
+             Measured in the browser at the fit-to-view zoom this layout uses:
+             --foreground directly on the engine fill gives 3.23:1 (engine-1)
+             through 4.19:1 (engine-3) — all six engine tokens FAIL WCAG AA
+             4.5:1 for normal text. Drawing the label inside the node was
+             therefore illegible and non-compliant at the same time.
+             Fix: let the base `node` style draw the label under the node on a
+             --surface-1 chip, which measures 15.73:1. The node keeps its full
+             colour, and the fill-versus-surface requirement (>= 3:1, measured
+             3.75:1 to 4.87:1) is untouched. */
           selector: "node[kind = 'db']",
           style: {
-            "text-valign": "center",
-            "text-margin-y": 0,
-            "font-size": 11,
+            "font-size": 13,
             "font-weight": 700,
-            "text-background-opacity": 0,
+            /* Wrap on width instead of on a newline glyph. */
+            "text-wrap": "wrap",
+            "text-max-width": "104px",
             width: "82px",
             height: "82px",
           },
