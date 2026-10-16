@@ -72,4 +72,4 @@ htmlcov/
 
 
 # Scratch: commit messages are written to a file (no PS heredoc) and must not be tracked.
-_commit_*.txt
+_commit_*
