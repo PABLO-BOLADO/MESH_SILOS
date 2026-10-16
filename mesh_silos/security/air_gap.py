@@ -217,6 +217,119 @@ def _name_may_resolve(host: Any) -> bool:
     return False
 
 
+def _egress_allowlist() -> tuple[tuple[str, int | None], ...]:
+    """The operator's declared database destinations.
+
+    ``MESH_EGRESS_ALLOW="10.20.0.0/16:5432,10.20.1.5:3306,db.corp.local:27017"``
+
+    Each entry is a network (an IP literal or a CIDR) optionally followed by
+    ``:port``. A missing port means any port. Parsing is deliberately
+    forgiving about a host that carries colons of its own (a bare IPv6
+    literal): only a trailing ``:<digits>`` is read as a port.
+
+    Empty is the default, and empty denies everything that is not loopback.
+    An allowlist only ever widens what the operator wrote down.
+    """
+    raw = os.environ.get("MESH_EGRESS_ALLOW", "")
+    entries: list[tuple[str, int | None]] = []
+    for part in raw.split(","):
+        token = part.strip()
+        if not token:
+            continue
+        port: int | None = None
+        head, sep, tail = token.rpartition(":")
+        if sep and tail.isdigit() and head:
+            token, port = head, int(tail)
+        # A bare IPv6 literal contains colons but its last group is hex, so
+        # `tail.isdigit()` is only true for an IPv4-ish tail or a real port.
+        entries.append((token.strip().lower(), port))
+    return tuple(entries)
+
+
+def _network_matches(candidate: str, network: str) -> bool:
+    try:
+        addr = ipaddress.ip_address(candidate)
+    except ValueError:
+        return False
+    try:
+        net = ipaddress.ip_network(network, strict=False)
+    except ValueError:
+        return False
+    return addr.version == net.version and addr in net
+
+
+def _resolved_ips(host: Any, port: Any) -> tuple[str, ...]:
+    """Every address ``host`` currently resolves to, via the *original* resolver.
+
+    The ORIGINAL is used deliberately: the patched ``getaddrinfo`` would
+    re-enter the guard, and a name-based check that cannot see the final
+    address is not a security boundary. An empty result means the name does
+    not resolve, which is treated as "not allowed" rather than as a pass.
+    """
+    text = str(host).strip()
+    if not text:
+        return ()
+    try:
+        ipaddress.ip_address(text.strip("[]").split("%", 1)[0])
+        return (text.strip("[]").split("%", 1)[0],)
+    except ValueError:
+        pass
+    # The ORIGINAL resolver is used deliberately: the patched ``getaddrinfo``
+    # would re-enter the guard, and a name-based check that cannot see the final
+    # address is not a security boundary.
+    #
+    # Before the guard is installed ``_ORIGINALS`` has no entry, and calling the
+    # patched name would ask the guard whether it may resolve -- so fall back to
+    # whatever ``socket.getaddrinfo`` currently is.
+    resolver = _ORIGINALS.get("getaddrinfo")
+    if resolver is None:
+        resolver = socket.getaddrinfo
+    try:
+        infos = resolver(text, port, type=socket.SOCK_STREAM)
+    except OSError:
+        return ()
+    seen: list[str] = []
+    for info in infos or ():
+        sockaddr = info[4]
+        if not sockaddr:
+            continue
+        candidate = str(sockaddr[0]).strip("[]").split("%", 1)[0]
+        if candidate and candidate not in seen:
+            seen.append(candidate)
+    return tuple(seen)
+
+
+def _egress_allows(host: Any, port: Any) -> bool:
+    """Whether ``host:port`` is one of the destinations the operator declared.
+
+    Every address the name resolves to must fall inside a declared network —
+    an answer containing even one address outside the allowlist is refused.
+    That is what stops a name whose DNS flips between an allowed and a
+    disallowed address from being waved through.
+    """
+    entries = _egress_allowlist()
+    if not entries:
+        return False
+    try:
+        wanted_port = int(port) if port is not None else None
+    except (TypeError, ValueError):
+        wanted_port = None
+    resolved = _resolved_ips(host, port)
+    if not resolved:
+        return False
+    for candidate in resolved:
+        ok = False
+        for network, allowed_port in entries:
+            if allowed_port is not None and wanted_port is not None and allowed_port != wanted_port:
+                continue
+            if _network_matches(candidate, network):
+                ok = True
+                break
+        if not ok:
+            return False
+    return True
+
+
 def _refused(vector: str) -> AirGapViolation:
     _GUARD_HITS[vector] = _GUARD_HITS.get(vector, 0) + 1
     return AirGapViolation(
@@ -246,7 +359,11 @@ def _hardened_connect(self, address, *args, **kwargs):
     if _is_unix_socket(self):
         return _ORIGINALS["connect"](self, address, *args, **kwargs)
     host = address[0] if isinstance(address, tuple) and address else address
+    port = address[1] if isinstance(address, tuple) and len(address) > 1 else None
     if _is_loopback(host):
+        return _ORIGINALS["connect"](self, address, *args, **kwargs)
+    if _egress_allows(host, port):
+        _GUARD_HITS["egress.allowed"] = _GUARD_HITS.get("egress.allowed", 0) + 1
         return _ORIGINALS["connect"](self, address, *args, **kwargs)
     raise _refused("socket.connect")
 
@@ -261,7 +378,11 @@ def _hardened_connect_ex(self, address, *args, **kwargs):
     if _is_unix_socket(self):
         return _ORIGINALS["connect_ex"](self, address, *args, **kwargs)
     host = address[0] if isinstance(address, tuple) and address else address
+    port = address[1] if isinstance(address, tuple) and len(address) > 1 else None
     if _is_loopback(host):
+        return _ORIGINALS["connect_ex"](self, address, *args, **kwargs)
+    if _egress_allows(host, port):
+        _GUARD_HITS["egress.allowed"] = _GUARD_HITS.get("egress.allowed", 0) + 1
         return _ORIGINALS["connect_ex"](self, address, *args, **kwargs)
     _GUARD_HITS["socket.connect_ex"] = _GUARD_HITS.get("socket.connect_ex", 0) + 1
     return errno.ENETUNREACH
@@ -363,6 +484,11 @@ def status() -> dict[str, Any]:
         "air_gap_enforced": air_gap_enforced(),
         "escape_hatch": escape_hatch(),
         "dns_allowlist": list(_dns_allowlist()),
+        "egress_allow": [
+            network if port is None else f"{network}:{port}"
+            for network, port in _egress_allowlist()
+        ],
+        "egress_allowed_count": _GUARD_HITS.get("egress.allowed", 0),
         "patched": _patched_map(),
         "refusals": dict(_GUARD_HITS),
         "note": (

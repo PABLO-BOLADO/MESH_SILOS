@@ -89,10 +89,10 @@ VERIFIED_CONTROLS: dict[str, str] = {
         "only under `--out-dir`."
     ),
     "air_gap": (
-        "`mesh_silos/security/air_gap.py:300` patches `socket.create_connection`, "
+        "`mesh_silos/security/air_gap.py:421` patches `socket.create_connection`, "
         "`socket.socket.connect`, `connect_ex`, `socket.sendto` and "
         "`socket.sendmsg` (loopback and `AF_UNIX` excepted), plus "
-        "`getaddrinfo`. `probe()` (`mesh_silos/security/air_gap.py:486`) exercises "
+        "`getaddrinfo`. `probe()` (`mesh_silos/security/air_gap.py:612`) exercises "
         "the **live** callables - `create_connection`, `socket.connect`, "
         "`getaddrinfo`, UDP `socket.sendto` - and only an `AirGapViolation` "
         "counts as blocked, so the honest answer can be `no`. `connect_ex` and "
@@ -330,7 +330,7 @@ def _air_gap_facts() -> dict[str, Any]:
             "blocked": None,
             "escapees": [],
             "guard_installed": None,
-            "evidence": "mesh_silos/security/air_gap.py:486 (probe)",
+            "evidence": "mesh_silos/security/air_gap.py:612 (probe)",
         }
     if report.blocked:
         status, detail = "verified", report.detail
@@ -343,7 +343,7 @@ def _air_gap_facts() -> dict[str, Any]:
         "blocked": report.blocked,
         "escapees": list(report.escapees),
         "guard_installed": bool(installed and report.guard_installed),
-        "evidence": "mesh_silos/security/air_gap.py:486 (probe) — live callables, "
+        "evidence": "mesh_silos/security/air_gap.py:612 (probe) — live callables, "
                     "only an AirGapViolation counts as blocked",
     }
 
@@ -873,7 +873,7 @@ def write_eu_ai_act_annex_iv(
 
     cybersecurity = [
         "Read-only SQLite (mode=ro) — mesh_silos/connectors/sqlite_connector.py:66",
-        f"Air-gap guard, probed live at generation time — mesh_silos/security/air_gap.py:486 "
+        f"Air-gap guard, probed live at generation time — mesh_silos/security/air_gap.py:612 "
         f"→ {air_gap['status']}: {air_gap['detail']}",
         f"Ed25519 audit-log signing — mesh_silos/compliance/signed_audit_log.py:128 "
         f"→ {audit['status']}: {audit['detail']}",
@@ -1040,7 +1040,7 @@ def write_eu_ai_act_annex_iv(
                     "reasoner outcomes are labelled but no job-level failure "
                     "metric exists.",
                     "Air-gap probe on demand (GET /air-gap, "
-                    "mesh_silos check-air-gap, mesh_silos/security/air_gap.py:486) — not "
+                    "mesh_silos check-air-gap, mesh_silos/security/air_gap.py:612) — not "
                     "on every request, as this file previously claimed.",
                     "Chain-of-custody SHA-256 manifest per `mesh_silos verify` run "
                     "(mesh_silos/cli.py:1386), not per release.",
@@ -1118,7 +1118,7 @@ def write_ens_readiness(
         0.20,
         air_status,
         air_gap["detail"],
-        "mesh_silos/security/air_gap.py:486 (probe, live callables)",
+        "mesh_silos/security/air_gap.py:612 (probe, live callables)",
     ))
 
     audit = _signed_audit_facts(out_dir)
