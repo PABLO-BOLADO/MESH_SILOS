@@ -28,6 +28,145 @@ installed package understated what it contained.
 
 ## [Unreleased]
 
+### 0.8.66
+
+A deep audit of the whole program, prompted by two questions: does it really work
+without Docker, and are all the technical debts closed with no stubs left? The
+Docker answer is yes and is now enforced by a test. The stub answer was *nearly*:
+one real unimplemented path and one broken export were still there.
+
+#### Fixed — `export` wrote ten artefacts where `verify` wrote sixteen
+
+`cmd_export`'s docstring claimed both paths rendered "the same set from the same
+source". They did not, and had not since v0.7.1. `export` — the command the
+README tells an operator to run on their own data — omitted the compliance
+bundle: **DPIA, DPA, EU AI Act Annex IV, ENS readiness**, plus the checksum
+manifest.
+
+That gap mattered more than a missing file usually does, because `verify` is the
+one command that ignores the operator's silos: it builds the bundled synthetic
+bank and weaves that. So the only way to obtain a DPIA was to run it against a
+fixture, and no command produced one about the data the operator had actually
+registered. For a product whose headline output is a DPIA, that is the
+difference between a demo and the thing.
+
+Closed by giving the set one definition (`mesh_silos/outputs/artefact_set.py`)
+that both commands call, and by adding
+`tests/integration/test_artefact_set_parity.py`, which runs both commands as
+subprocesses and compares what lands on disk. The test is the fix; the two calls
+are only the instance. What legitimately differs is declared as data
+(`VERIFY_ONLY`) and the test asserts the difference equals the declaration.
+
+#### Fixed — the DPIA reported withheld pairs as structural zeros
+
+The generators count `EXCLUDED` and `REDUCED` promotions in the list they are
+handed, and both commands handed them the *promoted* subset — from which those
+two are excluded by definition. A DPIA therefore printed `EXCLUDED=0` and
+"0 pair(s) excluded this run" while a payroll column had been detected and
+withheld. In the register whose premise is that every number it prints is
+measured.
+
+Both callers now pass the full pair list. Checked rather than assumed before
+changing it: the generators read only promotion counts and `ref.silo` names off
+the pairs, and no `.column` access appears anywhere in `generators.py`, so the
+P0 Art. 9 rule is not weakened — a REDUCED pair's column *header* is the
+sensitive signal and no header is emitted.
+
+#### Fixed — the compliance documents were not attributable to anyone
+
+The DPA shipped `Controller: __TODO__: controller name` and the DPIA shipped
+`Project: default`, with no flag for either. `Project: default` is the same
+defect wearing a friendlier face: a reader cannot distinguish "a project called
+default" from "no name was supplied".
+
+Both are unmistakable markers now, reasoned in
+`mesh_silos/compliance/identity.py`, and settable with `--controller` /
+`--processor` / `--project-name` on `export` and `verify`. A DPA that invents a
+Controller forges the document whose function is to record who the parties are.
+
+#### Fixed — a manifest that could not have covered what it is for
+
+The first draft of the above hashed the compliance documents into
+`artefacts.sha256`; the manifest then differed on every run, which is
+self-defeating for a chain of custody whose only job is to prove the set is
+unchanged.
+
+The rule — the audit log and the compliance bundle embed a generation timestamp
+and are therefore never hashed — existed only inside
+`tests/unit/test_reproducibility.py`. It is now `NOT_HASHED` /
+`NOT_IN_MANIFEST` in the product code, because a rule only a test knows is a
+rule the next person writing code instead of tests will break. Manifest entries
+are also written relative to the output directory, so a nested artefact such as
+`compliance/DPIA.md` resolves instead of colliding on a bare filename.
+
+#### Added — a gate for the project's own "no stubs" rule
+
+`CONTRIBUTING.md` has said "ningún stub; todo funcional" for several versions
+and nothing checked it. `tools/_audit_stubs.py` now walks the AST and classifies
+by **reachability**, because the rule cannot be enforced by grep: the correct way
+to write a template-method hook is `raise NotImplementedError`, and the correct
+body for a `Protocol` method is `...`. A checker that flags those is one people
+disable, which is how a real stub survives beside a loud false positive.
+
+It reports dead ends (empty body, nothing overrides it), phantom `__all__`
+exports, empty non-package modules, and fill-me-in constants, with a reasoned
+allowlist for the deliberate placeholders — the same shape as the skips in
+`.bandit`. `tests/unit/test_no_stubs.py` runs it and also pins the
+classification itself, so a legitimate `Protocol` must pass and an unoverridden
+`raise NotImplementedError` must fail.
+
+Its first run found one real defect (below) and one latent one: `protocol`
+detection could miss a transitively-declared base, and the tool crashed on its
+own output on a cp1252 console — a checker that cannot print its findings is a
+checker nobody runs.
+
+The same sweep found **four phantom exports**: `mesh_silos/backend/__init__.py`
+listed `app`, `auth`, `state` and `jobs` in `__all__` while importing only
+`errors`, so `from mesh_silos.backend import *` raised `AttributeError` on all
+four. Plain `from mesh_silos.backend import app` still worked, because the import
+system falls back to loading a submodule, which is why nothing caught it. They
+are resolved on first access now (PEP 562), so `__all__` is accurate without
+importing the FastAPI app on `import mesh_silos.backend`.
+
+#### Added — the Docker-independence claim is now a test
+
+The documentation says it twice ("No database server, no Docker, no cloud
+account"; "**Docker is not required** — by the product or by any check here") and
+nothing pinned it. `tests/unit/test_no_container_runtime_required.py` walks the
+AST for any executed call whose literal argv names a container runtime, asserts
+shipped code never gates on one being present, and asserts no test is skipped
+because a daemon is absent.
+
+`Dockerfile` and `docker-compose.yml` still ship, and that is not in tension with
+any of this: they are one optional way to deploy the server, and
+`tools/_verify_real_db_engines.py` carries a `docker run` recipe in its docstring
+because a real Postgres and a real MySQL are how that check is run. A recipe a
+human follows is fine; a subprocess call is not.
+
+#### Verified, not changed
+
+Re-checked against the tree rather than trusted from the document: §8.1, §8.2,
+§8.5, §8.7, §8.11, §8.12, §8.13, §8.14 (all closed or notes), §8.10 (the
+reasoner's speed is inherent to the model; the stub half closed in v0.8.65).
+§8.15 is new: it records this release's artefact-set finding, which the section
+did not list, because the audit was of the program and not of the section.
+
+#### Changed — citations re-anchored
+
+The audit moved lines in `mesh_silos/cli.py` and `mesh_silos/core.py`, so eight
+`file:line` citations moved with them. Two were also *wrong*, not merely stale:
+`artefact_manifest` pointed at `total` and `present` inside `cmd_uninstall`,
+variables that name nothing about a manifest, while
+`tools/_gen_citation_table.py` held an override keyed on a line the claim no
+longer cited — so the override never applied and read as a hand-checked anchor.
+It is removed; the anchors now name `required = [` and
+`write_checksum_manifest(...)`, whose tokens the auto-picker chooses correctly.
+
+Also corrected: a claim that "the exporters only ever receive the promoted
+subset ... so `REDUCED` pairs never reach an artefact" is no longer literally
+true once the compliance documents receive the full list, and now says what
+happens instead — no header is emitted, only counts.
+
 ### 0.8.65
 
 The remaining items of `docs/ARCHITECTURE.md` §8, plus a pass over that section

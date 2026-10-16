@@ -96,6 +96,7 @@ frontend:
 
 .PHONY: verify
 verify: test air-gap demo
+	@$(PY) tools/_audit_stubs.py
 	@echo "[make verify] all green."
 
 .PHONY: air-gap

@@ -342,15 +342,73 @@ figure; a deployment with a real key relationship can supply one through
 
 ### 7.3 No hardcoded compliance score
 
-There used to be a `score = 98` in the compliance generator. It is gone.
-`mesh_silos/compliance/readiness.py:1-21` explains why: a self-awarded number is not
+There used to be a `score = 98` in the compliance generator. It is gone.`mesh_silos/compliance/readiness.py:1-21` explains why: a self-awarded number is not
 an assessment, and publishing one is a compliance liability. Every score is now
 computed from evidence that exists in the artefacts —
 `mesh_silos/compliance/readiness.py:_score` returns `0.0` when there are no controls,
 rather than defaulting to a flattering value. If you add a control, it must be
 derived from something the pipeline actually did, and it must fail closed.
 
-### 7.4 Two more you will run into
+### 7.4 No artefact set that differs between entry points
+
+`export` and `verify` wrote **different artefact sets** from v0.7.1 to v0.8.66
+while `cmd_export`'s docstring claimed the opposite, and nothing checked. `export`
+— the command the README tells an operator to run on their own silos — omitted
+the compliance bundle: DPIA, DPA, EU AI Act Annex IV, ENS readiness. The only
+command that produced a DPIA was `verify`, which ignores the operator's data and
+weaves the bundled synthetic fixture.
+
+The rule: the set has **one definition**, `mesh_silos/outputs/artefact_set.py`
+(`PRODUCED_BY_EVERY_PATH`), every entry point calls the same writers, and
+`tests/integration/test_artefact_set_parity.py` runs the commands and compares
+what lands on disk. If a legitimate difference exists, declare it in `VERIFY_ONLY`
+with the reason; the test asserts the difference **equals** the declaration, so an
+undocumented gap fails. See also
+[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) §8.15.
+
+Two related rules, both learned the hard way in the same audit:
+
+* **Pass the full pair list to the compliance generators, not the promoted
+  subset.** They count `EXCLUDED` and `REDUCED` promotions in what they are
+  handed, and neither can be in the subset by definition — so a DPIA reported
+  "0 pair(s) excluded" while a payroll column had been withheld. Safe because the
+  generators read only promotion counts and silo names off the pairs, never a
+  column name; keep it that way.
+* **Never hash a timestamped artefact into `artefacts.sha256`.** The audit log
+  and the compliance bundle embed a generation time, so a manifest covering them
+differs on every run and certifies nothing. The rule is `NOT_HASHED` in the
+  product code, not a comment in a test.
+
+### 7.5 No stubs, and no unverified claim of "no stubs"
+
+This rule has been in this file for several versions and nothing enforced it.
+`tools/_audit_stubs.py` does now, and `tests/unit/test_no_stubs.py` runs it as
+part of the suite.
+
+It classifies by **reachability**, not by spelling, because grep cannot tell the
+two apart: `raise NotImplementedError` is the correct way to write a
+template-method hook and `...` is the correct body for a `Protocol` method. A
+checker that flags those is one people disable — which is how a real stub
+survives beside a loud false positive.
+
+The test also pins the classification itself: a `Protocol` method must pass, an
+unoverridden `raise NotImplementedError` must fail. If you add an exception, put
+it in `ALLOWED_PLACEHOLDERS` **with the reason**, the way `.bandit` skips are
+justified.
+
+### 7.6 No container runtime in any executed path
+
+The product and the suite must run with no Docker installed; this machine has
+no daemon, and a gate that is permanently skipped measures nothing.
+
+`tests/unit/test_no_container_runtime_required.py` walks the AST for any executed
+call whose literal argv names a container runtime, and asserts shipped code never
+consults one before deciding what to do. `Dockerfile`,
+`docker-compose.yml` and the `docker run` recipe in
+`tools/_verify_real_db_engines.py`'s docstring all stay: **a recipe a human runs
+is fine; a subprocess call is not.**
+
+### 7.7 Two more you will run into
 
 - **`llama-cpp-python` does not have a Windows wheel.** It needs CMake and a C
   toolchain, so `[all]` deliberately excludes it and the `.[llm]` extra

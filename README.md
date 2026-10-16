@@ -89,6 +89,28 @@ description of the current build — the code is.
 | `artefacts.sha256` | Checksums of everything above |
 | `translation_tables/` | Per-concept code mappings (`canonical,silo,observed`). The CLI writes the directory; it is **populated only when a value provider is supplied** — see *From crosswalk to BI tools* below |
 
+**Which command writes what.** `mesh_silos weave` produces `weave.json` and the
+declared-key sidecar; `mesh_silos export` renders the rest of the table from it;
+`mesh_silos verify` does both in one process for the bundled fixture. The set is
+defined once, in
+[`mesh_silos/outputs/artefact_set.py`](mesh_silos/outputs/artefact_set.py)
+(`PRODUCED_BY_EVERY_PATH`), and
+`tests/integration/test_artefact_set_parity.py` asserts it against isolated runs
+of `export` and `verify` — because between v0.7.1 and v0.8.66 `export` silently
+wrote ten of these and `verify` sixteen, and the six-file gap was the DPIA, the
+DPA, the Annex IV, the ENS report and this manifest.
+
+Two artefacts belong to the run rather than to the rendering, and only `verify`
+writes them: `audit.jsonl` (the signed, hash-chained decision trail — append-only,
+so it is written where the decisions are made) and `declared_keys.csv` (read from
+the live catalogue, or from the sidecar `weave` leaves for `export`).
+
+The Controller named in the DPA and the project name in the DPIA are settable:
+`--controller`, `--processor`, `--project-name` on `export` and `verify`. Unset,
+each renders an unmistakable placeholder rather than a plausible-looking name,
+because a DPA that invents a Controller forges the document whose function is to
+record who the parties are.
+
 Every promotion carries the evidence that produced it. Two columns
 reach `MATCH` only when values actually overlap — not because they
 look alike.
@@ -245,7 +267,7 @@ run in a fresh virtualenv with nothing from this repository on the path
 
 | | exit | what you see |
 | --- | --- | --- |
-| CLI importable and versioned | **0** | `mesh_silos 0.8.65` |
+| CLI importable and versioned | **0** | `mesh_silos 0.8.66` |
 | air-gap holds | **0** | `[air-gap] OK — MESH_SILOS refused the network call.` |
 | maps a local silo end to end | **0** | `[verify] promotion counts: {'NO': 335, 'MATCH': 23, 'CANDIDATE_LIKELY': 5}` |
 | Snowflake silo | 1 | `snowflake-connector-python is required … Install with uv pip install snowflake-connector-python.` |
@@ -501,7 +523,7 @@ different questions:
 
 ```bash
 pip install -e .[dev]
-pytest tests               # 1697 tests collected (count it yourself: pytest tests --collect-only -q)
+pytest tests               # 1739 tests collected (count it yourself: pytest tests --collect-only -q)
 ruff check .
 cd frontend && npm install && npm run build
 ```
@@ -521,6 +543,7 @@ python tools/build_standalone.py       # the standalone folder builds and self-t
 python tools/_verify_readme.py         # every documented command runs
 python tools/_verify_audit_chain.py    # the signed chain is tamper-evident
 python tools/_verify_csp.py            # no inline script is CSP-blocked
+python tools/_audit_stubs.py           # no dead-end function or placeholder (also run by the suite)
 python tools/_verify_all_pythons.py    # the suite passes on 3.11-3.14
 python tools/_verify_extras_matrix.py  # every extra installs or degrades with a message
 python tools/_verify_real_db_engines.py # the connector reads real Postgres/MySQL servers

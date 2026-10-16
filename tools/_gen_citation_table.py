@@ -72,10 +72,14 @@ MANUAL: dict[tuple[str, str, int], str] = {
     # `payload` is a common word on a `def append` line; the method name
     # is what the claim is really pointing at.
     ("signed_audit_log", "mesh_silos/compliance/signed_audit_log.py", 100): "append",
-    # `def cmd_verify` holds only a bare `try:` before the weave call.
-    # The manifest is written by the block that hashes `required` over
-    # the artefact list, so cli.py:865 is the anchor that names it.
-    ("artefact_manifest", "mesh_silos/cli.py", 865): "sha_path",
+    # Removed in v0.8.66: this held a key for
+    # ("artefact_manifest", "mesh_silos/cli.py", 865) -> "sha_path", which was
+    # already stale — the claim cited 1011/1038 while the override named 865, so
+    # the override never applied and the anchors had drifted to `total` and
+    # `present` in `cmd_uninstall`, which name nothing about a manifest. They now
+    # point at `required = [` and `write_checksum_manifest(...)`, whose longest
+    # tokens the auto-picker chooses correctly. An override that is silently
+    # unused is worse than no override: it reads as a hand-checked anchor.
 }
 
 

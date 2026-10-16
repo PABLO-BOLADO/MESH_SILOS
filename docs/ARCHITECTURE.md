@@ -629,6 +629,77 @@ It passes now, both alone and in full-suite runs on all four interpreters, so
 whatever removed the temporary static-files directory no longer does. Kept as a
 note rather than deleted: if it returns, this is where it was seen first.
 
+### 8.15 `export` and `verify` wrote different artefact sets — **closed in v0.8.66**
+
+*(Found while auditing this section, not listed in it. Kept because the false
+claim is the instructive part.)*
+
+`cmd_export`'s docstring said: "*Running `export` then `inspect` gave you a
+different artefact set than `verify` ... Both paths now render the same set from
+the same source.*" The first half was true; the second was not, and had not been
+since v0.7.1.
+
+| | artefacts written |
+| --- | --- |
+| `mesh_silos verify` | 16 (10 top-level + `audit.jsonl` + `compliance/` × 5 + `fixtures/`) |
+| `mesh_silos export` | 10 |
+
+The six-file gap was the **compliance bundle** — DPIA, DPA, EU AI Act Annex IV,
+ENS readiness — plus the checksum manifest. Nothing tested the claim, so it
+survived seven versions.
+
+**Why that gap mattered more than a missing file usually does.** `verify` is the
+one command that ignores the operator's silos: it builds the bundled synthetic
+bank and weaves that. So the only way to obtain a DPIA was to run it against a
+fixture, and *no command produced one about the data the operator had actually
+registered*. For a product whose headline output is a DPIA, that is the
+difference between a demo and the thing. Contracting parties appear in a DPA;
+endpoints in an Annex IV.
+
+Closed by giving the set one definition, `mesh_silos/outputs/artefact_set.py`,
+which both commands call, plus `tests/integration/test_artefact_set_parity.py`
+running both commands as subprocesses and comparing what lands on disk. The test
+is the fix — the two calls are only the instance. The parts that legitimately
+differ are declared as data (`VERIFY_ONLY`), and the test asserts the difference
+equals the declaration rather than trusting it.
+
+**Three further defects fell out of the same audit**, all now fixed:
+
+1. **The DPIA reported withheld pairs as structural zeros.** The generators
+   count `EXCLUDED` and `REDUCED` promotions in the list they are handed, and
+   both commands handed them the *promoted* subset — from which those two are
+   excluded by definition. So a DPIA printed `EXCLUDED=0` and "0 pair(s)
+   excluded this run" while a payroll column had been detected and withheld, in
+   the register whose premise is that every number it prints is measured. Both
+   callers now pass the full list. Checked before changing: the generators read
+   only promotion counts and `ref.silo` names off the pairs — no `.column`
+   access appears anywhere in `generators.py` — so the P0 Art. 9 rule (a REDUCED
+   pair's column *header* is the sensitive signal, and no header is emitted) is
+   not weakened.
+2. **The identity fields were not settable.** The DPA shipped
+   `Controller: __TODO__: controller name` and the DPIA shipped
+   `Project: default`, and no flag existed for either. `Project: default` is the
+   same defect wearing a friendlier face: a reader cannot tell "a project called
+   default" from "no name was supplied". Both are markers now, documented in
+   `mesh_silos/compliance/identity.py` with the reasoning, and settable with
+   `--controller` / `--processor` / `--project-name`.
+3. **The manifest could not have covered the bundle anyway.** The first draft of
+   this fix hashed the compliance documents, and the manifest then differed on
+   every run — self-defeating, since proving the set is unchanged is its entire
+   purpose. The rule (audit log and compliance bundle embed a generation
+   timestamp and are therefore never hashed) existed only in
+   `tests/unit/test_reproducibility.py`. It is now `NOT_HASHED` /
+   `NOT_IN_MANIFEST` in the product code, because a rule only a test knows is a
+   rule the next person writing code instead of tests will break.
+
+Also removed while re-anchoring: `("artefact_manifest", "mesh_silos/cli.py",
+865) -> "sha_path"` in `tools/_gen_citation_table.py` was an override whose key
+no longer matched any citation while the claim cited 1011/1038 — so it never
+applied, and the anchors had drifted to `total` and `present` inside
+`cmd_uninstall`, variables that name nothing about a manifest. They now point at
+`required = [` and `write_checksum_manifest(...)`. An override that is silently
+unused reads as a hand-checked anchor; there is none needed now.
+
 ---
 
 ## 9. Where to look

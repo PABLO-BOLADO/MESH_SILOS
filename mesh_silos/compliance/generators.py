@@ -47,6 +47,7 @@ from pathlib import Path
 from typing import Any
 
 from ..core import STRONG_EVIDENCE, CandidatePair, EvidenceType
+from .identity import CONTROLLER_PLACEHOLDER, project_name
 
 # ---------------------------------------------------------------------------
 # Claim registry — the single place that decides what may be asserted.
@@ -109,9 +110,13 @@ VERIFIED_CONTROLS: dict[str, str] = {
         "printed in the record."
     ),
     "artefact_manifest": (
-        "`mesh_silos/cli.py:1038` writes `artefacts.sha256` over the artefact list "
-        "declared at `mesh_silos/cli.py:1011`. The compliance bundle itself is *not* "
-        "in that list, so these documents are not covered by it."
+        "`mesh_silos/cli.py:1328` writes `artefacts.sha256` over the artefact list "
+        "declared at `mesh_silos/cli.py:1298`. The compliance bundle itself is *not* "
+        "in that list: each document stamps its generation time and the DPIA hashes "
+        "its own contents, so a manifest covering them would differ on every run "
+        "and certify nothing. The rule is stated in the code, at "
+        "`mesh_silos/outputs/artefact_set.py:141` (`NOT_HASHED`), rather than left "
+        "in a comment."
     ),
     "signature_cache": (
         "`mesh_silos/profilers/cache.py` fingerprints each source file as "
@@ -137,9 +142,13 @@ VERIFIED_CONTROLS: dict[str, str] = {
     "art9_blocking": (
         "`SPECIAL_PATTERNS` (`mesh_silos/core.py:116`) → `PII.SPECIAL` "
         "(`mesh_silos/profilers/pii.py:36`) → promotion `REDUCED` "
-        "(`mesh_silos/core.py:431`). The exporters only ever receive the promoted "
-        "subset (`mesh_silos/cli.py:760`), so `REDUCED` pairs never reach an "
-        "artefact. They are blocked, *not* pseudonymised."
+        "(`mesh_silos/core.py:431`). The artefact writers receive the promoted "
+        "subset (`mesh_silos/cli.py:875`), so a `REDUCED` pair's column *header* "
+        "never reaches one. The compliance documents are the exception and are "
+        "reasoned: `write_compliance_documents` hands them the full pair list, "
+        "because the counts they print of withheld pairs would otherwise be "
+        "structural zeros, and no generator reads `.column` — only promotion "
+        "counts and silo names. They are blocked, *not* pseudonymised."
     ),
     "promotion_rules": (
         "`STRONG_EVIDENCE` / `MEDIUM_EVIDENCE` / `NEGATIVE_EVIDENCE` are declared "
@@ -526,6 +535,13 @@ def write_dpia(
     *,
     knowledge_framework: dict | None = None,
 ) -> Path:
+    """Render the Article 35 DPIA.
+
+    The ``**Project**`` line comes from :func:`mesh_silos.compliance.identity.
+    project_name`, which renders a visible marker when no name was supplied.
+    It used to print the literal ``default``, which read as a project genuinely
+    called "default" rather than as a missing value.
+    """
     """Render a DPIA in Markdown.
 
     Sections follow AEPD's template. Every control is either verified
@@ -554,7 +570,7 @@ def write_dpia(
     body = f"""# Data Protection Impact Assessment (DPIA)
 *Article 35 RGPD · LOPDGDD §77*
 
-- **Project**: {getattr(project, "name", "default")}
+- **Project**: {project_name(project)}
 - **Generated**: {generated}
 - **SHA-256 (this document)**: `{_DIGEST_PLACEHOLDER}` — SHA-256 of this file
   with the digest field set to the literal `{_DIGEST_PLACEHOLDER}`.
@@ -590,7 +606,7 @@ What "virtual" means precisely, because the boundary matters:
 Scope limit: `write_translation_tables()`
 (`mesh_silos/outputs/real_artefacts.py:90`) **can** emit sampled source values
 into CSV when a caller supplies a `fetch_values` provider. No shipped CLI
-path does (`mesh_silos/cli.py:424`, `:502`), so `mesh_silos verify` and `mesh_silos export`
+path does (`mesh_silos/cli.py:874`, `:1261`), so `mesh_silos verify` and `mesh_silos export`
 write metadata only. An integrator who passes a provider inherits the
 obligation to treat those CSVs as personal data.
 
@@ -642,7 +658,8 @@ its own when one algorithmic medium corroborates it
   re-profiled;
 * Ed25519-signed, hash-chained audit log written per promoted pair;
 * `artefacts.sha256` manifest over the artefact list declared in
-  `mesh_silos/cli.py:1011` — the compliance bundle is **not** in that list;
+  `mesh_silos/cli.py:1298` — the compliance bundle is **not** in that list, and
+  `mesh_silos/outputs/artefact_set.py:141` gives the reason;
 * role-based access control in the HTTP backend (not in the CLI);
 * the analyst's Knowledge Framework draft is consumed by
   `FrameworkWorker` as `FRAMEWORK_GUIDED` strong evidence — but only when
@@ -706,7 +723,7 @@ def write_dpa(
     project: Any,
     out_dir: Path,
     *,
-    controller: str = "__TODO__: controller name",
+    controller: str = CONTROLLER_PLACEHOLDER,
     processor: str = "PABLO-BOLADO",
 ) -> Path:
     out_dir = Path(out_dir)
@@ -775,7 +792,7 @@ Implemented — evidence in `DPIA.md` §6:
   at generation time (result above);
 * Ed25519-signed, hash-chained audit log, one entry per promoted pair;
 * SHA-256 chain-of-custody manifest over the artefacts listed in
-  `mesh_silos/cli.py:1011`.
+  `mesh_silos/cli.py:1298`.
 
 **Required by Art. 32 / Art. 28 but NOT implemented** — the Processor
 makes no representation on these, and the Controller must cover them
@@ -969,8 +986,8 @@ def write_eu_ai_act_annex_iv(
                     },
                     {
                         "risk": "Art. 9 leakage into artefacts",
-                        "mitigation": "SPECIAL evidence forces promotion REDUCED; the exporters "
-                                      "only receive the promoted subset (mesh_silos/cli.py:760).",
+                        "mitigation": "SPECIAL evidence forces promotion REDUCED; the artefact "
+                                      "writers receive the promoted subset (mesh_silos/cli.py:875).",
                     },
                 ],
             },
@@ -999,7 +1016,7 @@ def write_eu_ai_act_annex_iv(
                     "mesh_silos check-air-gap, mesh_silos/security/air_gap.py:486) — not "
                     "on every request, as this file previously claimed.",
                     "Chain-of-custody SHA-256 manifest per `mesh_silos verify` run "
-                    "(mesh_silos/cli.py:1038), not per release.",
+                    "(mesh_silos/cli.py:1328), not per release.",
                 ],
             },
         ],
@@ -1132,7 +1149,7 @@ def write_ens_readiness(
     ]
     body = f"""# ENS-media readiness — Spain
 
-- **Project**: {getattr(project, "name", "default")}
+- **Project**: {project_name(project)}
 - **Generated**: {_now_iso()}
 - **Score**: **{score * 100:.0f} / 100** over {len(assessed)} assessed dimension(s)
   ({total_weight * 100:.0f} of 100 weighted points)
@@ -1174,7 +1191,7 @@ def write_compliance_bundle(
     out_dir: Path,
     *,
     knowledge_framework: dict | None = None,
-    controller: str = "__TODO__: controller name",
+    controller: str = CONTROLLER_PLACEHOLDER,
     processor: str = "PABLO-BOLADO",
 ) -> list[Path]:
     out_dir = Path(out_dir)

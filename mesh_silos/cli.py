@@ -216,6 +216,47 @@ def _add_llm_flags(p: argparse.ArgumentParser) -> None:
     )
 
 
+def _add_identity_flags(p: argparse.ArgumentParser) -> None:
+    """Attach the flags that name the parties in the compliance documents.
+
+    Attached only to the commands that actually write those documents
+    (``export`` and ``verify``). A flag that a command ignores is the same
+    defect as a declared evidence type nothing can emit, so it is not put on
+    ``weave``: that command produces the evidence graph, not the documents.
+
+    Each field has a visible, unmistakable placeholder when unset — the
+    Controller line in the DPA and the Project line in the DPIA and the ENS
+    report. That is deliberate: a DPA that invents a Controller asserts a
+    processing relationship between parties nobody named. The flags exist so the
+    marker is a choice rather than the only possible output.
+    """
+    p.add_argument(
+        "--controller",
+        default=None,
+        metavar="NAME",
+        help=(
+            "Data Controller named in the DPA/DPIA. Unset renders a visible "
+            "placeholder, because inventing one would forge the document."
+        ),
+    )
+    p.add_argument(
+        "--processor",
+        default=None,
+        metavar="NAME",
+        help="Processor named in the DPA. Unset keeps the shipped default.",
+    )
+    p.add_argument(
+        "--project-name",
+        dest="project_name",
+        default=None,
+        metavar="NAME",
+        help=(
+            "Project name printed by the DPIA and the ENS report. Unset renders "
+            "a visible placeholder."
+        ),
+    )
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="mesh_silos",
@@ -297,6 +338,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="JSON file mapping each silo to its physical [schema, table].",
     )
+    _add_identity_flags(ex)
 
     mp = sub.add_parser("map", help="Render the offline map.html.")
     mp.add_argument("--from", dest="src", type=Path, default=Path("out/weave.json"))
@@ -341,6 +383,7 @@ def build_parser() -> argparse.ArgumentParser:
     vf.add_argument("--out-dir", type=Path, default=Path("out"))
     vf.add_argument("--expect-matches", type=int, default=6, help="Minimum MATCH pairs required to pass.")
     _add_llm_flags(vf)
+    _add_identity_flags(vf)
 
     # ``mesh_silos train ...`` is a forwarder to ``mesh_silos.slm.train.cli.main``
     # so the dataset / qlora / merge subcommands live next to the
@@ -554,12 +597,18 @@ def cmd_weave(args: argparse.Namespace) -> int:
     return 0
 
 
-def _write_signed_audit(out_dir: Path, graph, promoted_pairs: list) -> Path:
+def _write_signed_audit(out_dir: Path, promoted_pairs: list) -> Path:
     """Record every promoted pair in the hash-chained signed log.
 
     Returns the log path. A signing key that is not configured is
     reported, not silently skipped: an unsigned audit trail is not an
     audit trail.
+
+    v0.8.66 dropped a second parameter, ``graph``, that this function never
+    read — it iterates ``promoted_pairs`` and nothing else. A parameter taking an
+    object the body does not touch is the same defect as a declared evidence
+    type nobody emits: it tells a reader the signature depends on something it
+    does not.
     """
     from .compliance.signed_audit_log import SignedAuditLog
 
@@ -731,17 +780,38 @@ def _resolve_emitters(specs: list[str] | None, dialect: str) -> list[tuple[str, 
 def cmd_export(args: argparse.Namespace) -> int:
     """Render the evidence graph into the full artefact set.
 
-    v0.7.1: this used to write only the crosswalk, while `mesh_silos verify`
-    wrote seven more files from the same graph. Running `export` then
-    `inspect` gave you a *different* artefact set than `verify`, which
-    made the README's table a lie and left an operator with no golden
-    records and no compliance bundle. Both paths now render the same
-    set from the same source.
+    **This is the command the README tells an operator to run on their own
+    silos**, so it writes the whole set — including the compliance documents.
+
+    v0.7.1 claimed it did: "Running `export` then `inspect` gave you a
+    *different* artefact set than `verify` ... Both paths now render the same
+    set from the same source." It did not, and nothing tested it, so the claim
+    survived to v0.8.66 while `export` wrote ten artefacts and `verify` wrote
+    sixteen. The six-file gap was the compliance bundle — DPIA, DPA, EU AI Act
+    Annex IV, ENS readiness — plus the checksum manifest. For a product whose
+    headline output is a DPIA, the documented workflow on real data produced
+    none, and the only command that did was `verify`, which ignores the
+    operator's silos and weaves the bundled synthetic bank instead.
+
+    Both paths now call :func:`mesh_silos.outputs.artefact_set.
+    write_compliance_documents` and `write_checksum_manifest`, and
+    `tests/integration/test_artefact_set_parity.py` asserts the shared set
+    against :data:`mesh_silos.outputs.artefact_set.PRODUCED_BY_EVERY_PATH`. The
+    test is the fix; the two calls are only the instance.
+
+    What still differs from `verify`, and why — see `VERIFY_ONLY` in the same
+    module:
+
+    * ``audit.jsonl`` — the signed, hash-chained decision trail. Append-only, so
+      it is written where the decisions are made, by the command holding the
+      graph and the signing key; re-emitting it from `weave.json` would either
+      duplicate signed entries or rewrite a chain of custody.
+    * ``weave.json`` — produced by ``weave``, and read here as this command's
+      input.
 
     `--emit` adds the route exporters (SQL / dbt / Cypher). They are
-    opt-in: the eight base artefacts keep their exact previous
-    behaviour, and `export` never fails because a warehouse dialect is
-    missing.
+    opt-in: the base artefacts keep their exact previous behaviour, and
+    `export` never fails because a warehouse dialect is missing.
 
     P0 (Art. 9 export leak): every artefact writer below is handed
     `pairs`. This is the GDPR Art. 9 fix — see
@@ -754,6 +824,11 @@ def cmd_export(args: argparse.Namespace) -> int:
     # Deferred: see the module header. `.outputs` and `.viz` drag in
     # pyarrow; only the command that actually writes artefacts pays it.
     from .outputs import write_crosswalk_csv, write_crosswalk_parquet
+    from .outputs.artefact_set import (
+        DocumentIdentity,
+        write_checksum_manifest,
+        write_compliance_documents,
+    )
     from .outputs.real_artefacts import (
         write_compliance_readiness_html,
         write_declared_key_rows,
@@ -808,9 +883,53 @@ def cmd_export(args: argparse.Namespace) -> int:
     )
     write_map_html(promoted, out_dir / "map.html")
 
+    # The compliance documents and the checksum manifest. Before v0.8.66 these
+    # two blocks did not exist here: `export` wrote ten artefacts where `verify`
+    # wrote sixteen, and the six-file gap was the DPIA/DPA/Annex IV/ENS bundle
+    # plus this manifest. See the docstring.
+    identity = DocumentIdentity(
+        project_name=getattr(args, "project_name", None),
+        controller=getattr(args, "controller", None),
+        processor=getattr(args, "processor", None),
+    )
+    # The full pair list, not `promoted`. The generators count EXCLUDED and
+    # REDUCED promotions in what they are handed, and neither can be in
+    # `promoted` by definition — so passing the subset made the DPIA report
+    # "0 pair(s) excluded" while a payroll column had been withheld. See
+    # `write_compliance_documents`.
+    write_compliance_documents(out_dir, pairs=pairs, identity=identity)
+
+    # Hash the byte-reproducible artefacts. The compliance bundle is
+    # deliberately absent and the reason is recorded in the product code rather
+    # than only in a test: each document stamps its generation time and the
+    # DPIA hashes itself, so hashing them would produce a manifest that changes
+    # on every run. A chain of custody that changes certifies nothing.
+    # See `mesh_silos.outputs.artefact_set.NOT_HASHED`.
+    produced = [
+        out_dir / "id_crosswalk.csv",
+        out_dir / "id_crosswalk.parquet",
+        out_dir / "golden_records.csv",
+        out_dir / "validation_rules.yaml",
+        out_dir / "fk_candidates.csv",
+        out_dir / "temporal_windows.csv",
+        out_dir / "executive_summary.html",
+        out_dir / "compliance_readiness.html",
+        out_dir / "map.html",
+    ]
+    # `declared_keys.csv` is optional: it exists only for a run whose silos
+    # declared primary or foreign keys. Filtering it in rather than appending it
+    # unconditionally, because `write_checksum_manifest` raises on an artefact it
+    # cannot read — by design, since a manifest that silently omits what it could
+    # not read cannot be checked for completeness.
+    if (out_dir / "declared_keys.csv").is_file():
+        produced.append(out_dir / "declared_keys.csv")
+    manifest = write_checksum_manifest(out_dir, produced)
+
     print(f"[export] wrote {len(promoted)} promoted pair(s) "
           f"({dropped} non-promoted withheld: NO/REDUCED/EXCLUDED) "
           f"under {out_dir}.")
+    print(f"[export] compliance/ plus {manifest.path.name} "
+          f"({len(manifest)} artefact(s) hashed).")
 
     # Route exporters (master prompt §9). Opt-in, and a failure here is
     # reported rather than raised: the eight base artefacts are already
@@ -1119,7 +1238,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
     # asserting four scores while writing no audit log at all — so the
     # ENS integrity control could never pass, and the scores were
     # fiction. One entry per promoted pair, hash-chained.
-    audit_path = _write_signed_audit(out_dir, graph, promoted)
+    audit_path = _write_signed_audit(out_dir, promoted)
 
     # Real artefact generators (master prompt §9).
     write_golden_records_csv(promoted, out_dir)
@@ -1148,10 +1267,24 @@ def cmd_verify(args: argparse.Namespace) -> int:
     readiness = _readiness_for(graph, promoted, audit_path)
     write_compliance_readiness_html(out_dir, compliance=readiness)
 
-    # Compliance generators (DPIA / DPA / Annex IV / ENS).
-    from .compliance.generators import write_compliance_bundle
+    # Compliance generators (DPIA / DPA / Annex IV / ENS) and the checksum
+    # manifest, through the same two helpers `cmd_export` uses. Before v0.8.66
+    # this command called `write_compliance_bundle` directly and built its
+    # manifest inline, which is how the two paths drifted to sixteen artefacts
+    # and ten without anything noticing.
+    from .outputs.artefact_set import (
+        DocumentIdentity,
+        write_checksum_manifest,
+        write_compliance_documents,
+    )
 
-    write_compliance_bundle(graph, promoted, out_dir / "compliance")
+    identity = DocumentIdentity(
+        project_name=getattr(args, "project_name", None),
+        controller=getattr(args, "controller", None),
+        processor=getattr(args, "processor", None),
+    )
+    # `all_pairs`, not `promoted`: see `write_compliance_documents`.
+    write_compliance_documents(out_dir, pairs=all_pairs, identity=identity)
 
     by = {k: len(v) for k, v in graph.by_promotion().items()}
     n_match = by.get("MATCH", 0)
@@ -1187,20 +1320,18 @@ def cmd_verify(args: argparse.Namespace) -> int:
         return 1
 
     # SHA-256 chain of custody on the artefacts (MASTER_PROMPT §2.10).
-    import hashlib
-
-    sha_path = out_dir / "artefacts.sha256"
-    lines = []
-    for p in required:
-        h = hashlib.sha256(p.read_bytes()).hexdigest()
-        lines.append(f"{h}  {p.name}")
-    sha_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    # Hashed over `required`, exactly as before v0.8.66. The compliance bundle
+    # and `audit.jsonl` are deliberately excluded — both embed a generation
+    # timestamp, so a manifest covering them would differ on every run. The rule
+    # is written down in `mesh_silos.outputs.artefact_set.NOT_HASHED` instead of
+    # living only in a test, which is what it did until v0.8.66.
+    manifest = write_checksum_manifest(out_dir, required)
     # v0.8.21: this said "4 artefact(s)" with a literal 4 while hashing
     # len(required), which is 10. A number in the one line a CI log
     # reader sees should be the number the command actually produced.
     print(
         f"[verify] OK - {n_match} MATCH pair(s), "
-        f"{len(lines)} artefact(s) + sha256 written."
+        f"{len(manifest)} artefact(s) + sha256 written."
     )
     return 0
 
