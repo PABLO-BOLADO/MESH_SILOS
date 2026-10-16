@@ -408,8 +408,8 @@ only moves for the five tests that pin the _gate's_ behaviour
 
 | Gate | Result |
 | --- | --- |
-| `pytest tests -q` | `1971 passed, 22 skipped, 2 xfailed, 481 subtests passed` — **0 failed**, 1995 collected |
-| `coverage report --fail-under=83` (own `COVERAGE_FILE`) | `TOTAL 10227 1720 83%` — **exit 0** |
+| `pytest tests -q` | `2015 passed, 22 skipped, 2 xfailed, 481 subtests passed` — **0 failed**, 2040 collected |
+| `coverage report --fail-under=83` (own `COVERAGE_FILE`) | `TOTAL 10227 1683 84%` — **exit 0** |
 | `python -m ruff check .` | `All checks passed!` for **every file this band owns**; the command currently reports 3 errors in `_front_seed_extra.py` / `_front_seed_once.py`, two **untracked scratch files owned by the front band** (see the note below) |
 | `python tools/_audit_stubs.py` | `0 failure(s), 19 reviewable interface(s)` — exit 0 |
 | `python tools/_verify_dockerfile.py` | `PASS: 34 instruction(s), 2 stage(s), 18 COPY` — exit 0 |
@@ -438,8 +438,8 @@ was green because those scratch files did not exist at that moment.
 
 | Metric | Before (`b27df96`) | After | Source |
 | --- | --- | --- | --- |
-| tests collected | 1970 | **2007** | `pytest --collect-only` |
-| coverage | 84 % (9965 stmts) | **83 %** (10227 stmts) | `coverage report` |
+| tests collected | 1970 | **2040** | `pytest --collect-only` |
+| coverage | 84 % (9965 stmts) | **84 %** (10227 stmts) | `coverage report` |
 | SQL statements / column (weave) | 1.13 | **1.13** | `_measure_weave_budget --statements` |
 | `/api/silos` payload | 0.4 KB | **0.34 KB** | `_measure_api_budget` / scratch |
 | `/api/overview` payload | 1.6 KB | **1.6 KB** | unchanged |
@@ -449,9 +449,17 @@ was green because those scratch files did not exist at that moment.
 
 All measured in this session (`[M]`). No figure is estimated.
 
+**Retraction, recorded on purpose.** The commit `ca02ae7` message says coverage was
+"restored to 84%" when it was **83 %** at that moment (the unit tests it added
+raised the number of _statements_ covered but not the percentage). It is **84 %**
+now, after `test_engine_label.py` (33 tests) landed, but the commit message was a
+figure that was not measured before it was written. Stated here so it is not read
+as true of `ca02ae7`.
+
 ## COMMITS (this band)
 
 ```
+ca02ae7 test(state): unit-cover the hydration helpers; close out the report
 ee8c49c test(e2e): live engines end-to-end suite, opt-in gate, SKIP-safe
 ab3e118 feat(i18n): backend catalogues, en+es, with a missing-key test
 28d9466 feat(health): per-route health, proven with a downed route
@@ -460,13 +468,16 @@ d1d0601 docs(closure): record the A0 gate baseline and the D/E end-to-end eviden
 04d9298 fix(state): the server reads the silo registry; the graph carries the engine
 ```
 
-One boundary note, stated for honesty: the README / USER_GUIDE test-count bump to
-**1995** was staged into the `ab3e118` (H) commit, but the five tests that make it
-1995 arrive in `ee8c49c` (I). So at `ab3e118` the pinned count is five ahead of
-the collected count, and `test_readme_truth` would be red at that single commit.
-The final tree (`ee8c49c`) is green, which is what the acceptance requires; the
-intermediate commit is disclosed rather than rewritten (rewriting history under a
-shared index while another band commits is the larger risk).
+Plus a follow-up commit that adds `tests/unit/test_engine_label.py` (33 tests) and
+moves the pinned count to **2040** and coverage back to **84 %**.
+
+One boundary note, stated for honesty: the README / USER_GUIDE test-count bump was
+staged into an earlier commit's message before the tests that justify it arrived
+in a later one, so at that single intermediate commit the pinned count is ahead of
+the collected count and `test_readme_truth` would be red there. The final tree is
+green, which is what the acceptance requires; the intermediate commit is disclosed
+rather than rewritten (rewriting history under a shared index while another band
+commits is the larger risk). The same is true of the coverage figure noted above.
 
 ## BLOCKERS
 
