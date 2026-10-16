@@ -5,5 +5,35 @@
   "verify": {
     "ok": "OK",
     "fail": "FALLO"
+  },
+  "errors": {
+    "auth_header_missing": "Falta la cabecera de autorización",
+    "bearer_required": "Se requiere el esquema Bearer",
+    "silo_not_registered": "El silo '{name}' no está registrado",
+    "user_not_found": "No se encontró el usuario '{username}'",
+    "job_not_found": "No se encontró el trabajo '{job_id}'",
+    "no_artefacts_yet": "Todavía no hay artefactos: ejecute primero un weave",
+    "cannot_disable_own_account": "No se puede deshabilitar su propia cuenta",
+    "invalid_artefact_name": "Nombre de artefacto inválido: '{name}'",
+    "path_traversal_blocked": "Se bloqueó un salto de ruta: '{name}'",
+    "connector_uri_invalid": "URI del conector inválida: {error}",
+    "no_silos_registered": "No hay silos registrados"
+  },
+  "compliance": {
+    "titles": {
+      "dpia": "Evaluación de Impacto relativa a la Protección de Datos (EIPD)",
+      "dpa": "Acuerdo de Encargo del Tratamiento (DPA)",
+      "ens": "Preparación para el ENS — España"
+    }
+  },
+  "cli": {
+    "init_created": "Proyecto mesh_silos creado en {root}.",
+    "init_kept_config": "[init] se conserva el {config} existente ({size} bytes).",
+    "init_kept_readme": "[init] se conserva el {readme} existente ({size} bytes).",
+    "silo_added": "Silo '{name}' añadido con {n} activo(s).",
+    "weave_no_project": "No hay mesh_silos.json en {root}; ejecute antes `mesh_silos silo add`.",
+    "weave_no_silos": "No hay silos registrados.",
+    "weave_done": "[weave] {pairs} par(es) candidato(s); {matches} MATCH. Escrito en {out}.",
+    "missing_source": "Falta el origen {src}; ejecute antes `mesh_silos weave`."
   }
 }

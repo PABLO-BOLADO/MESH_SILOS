@@ -22,9 +22,9 @@ interruption still shows where the work stopped. Provenance is marked:
 | A0 — coverage + `ci.py all` | **DONE** (baseline recorded; red is a wall-clock step, see below) |
 | A0b — D/E end-to-end | **DONE** |
 | B1 — real-engines fixture | **DONE** (commit `38257e0`) |
-| C6 — per-route health | **DONE** (commit pending) |
-| H — i18n backend | pending |
-| I — live-engines E2E | pending |
+| C6 — per-route health | **DONE** (commit `28d9466`) |
+| H — i18n backend | **DONE** (commit pending) |
+| I — live-engines E2E | **DONE** (commit pending) |
 
 _(This table is rewritten at the end of every phase.)_
 
@@ -251,7 +251,7 @@ also makes the csv and parquet tables bridges under the same definition.
 - `routes[].path` — the API route the panel reads (the same string the UI fetches).
 - `routes[].ok` — that route's health; `routes[].detail` — a one-line reason.
 - `ok` — AND over `routes[].ok`; `unhealthy` — the count of failures.
-- **Front rule:** a panel is *verified* iff **its own** route's entry is `ok`.
+- **Front rule:** a panel is _verified_ iff **its own** route's entry is `ok`.
   This replaces the single probe to `/api/overview`, which marked every page from
   one route's answer.
 
@@ -263,6 +263,92 @@ a good file and the report flips back to `ok: true`. Pinned by
 
 ---
 
+## H — i18n backend: acceptance numbers
+
+`mesh_silos/i18n/__init__.py` gains `current_lang()` (``$MESH_LANG``, default
+`en`, unknown falls back to `en`), `catalogue()`, `flat_keys()` and `tp()` (named
+placeholder interpolation). Catalogues `en/messages.json` and `es/messages.json`.
+
+| Quantity | Measured `[M]` |
+| --- | --- |
+| keys **used** by the product (AST scan of `t()`/`tp()`) | **22** |
+| keys **defined** per catalogue (`en`, `es`) | **25** each, identical sets |
+| externalized surfaces | API errors (11 keys), compliance document titles (3), CLI messages (8) |
+| defined-but-unused keys | 3 (`app.tagline`, `verify.ok`, `verify.fail`) — declared in the test |
+
+The **surfaces** are named, and what is _not_ translated is named too:
+
+- **API errors** — `errors.<name>`: the 401 detail messages, the 404s for an
+  unknown silo / user / job, the artefact-name and path-traversal guards, the
+  “no artefacts yet” and “no silos registered” messages, and the connector-URI
+  error. English output is byte-identical to before, so the tests that assert it
+  (`test_disclosure_bounds`, `test_tls_path_boundary`) are unaffected.
+- **Compliance document titles** — `compliance.titles.{dpia,dpa,ens}`.
+- **CLI output** — `cli.*`: `init` (created / kept), `silo add`, `weave`
+  (no project / no silos / done) and `Missing source`.
+- **Not translated, on purpose:** internal identifiers, JSON keys, error codes
+  (`MESH_E007`), promotion labels (`MATCH`), silo/column names, and anything
+  that is a backend↔frontend wire contract.
+
+**The gate:** `tests/unit/test_i18n_catalogue.py` (6 tests) AST-scans
+`mesh_silos/` for every `t("…")`/`tp("…")` call and fails when a used key is
+missing from **either** language, when the two catalogues disagree about which
+keys exist, when the scan finds implausibly few keys, when a newly-unused key is
+not declared, or when a key's `{placeholders}` differ between languages.
+
+---
+
+## I — live-engines end-to-end: acceptance numbers
+
+`python tools/ci.py live` (alias `make e2e-live`) → `tools/_live_engines_e2e.py`.
+The whole product in one sweep: **register → weave → decide (review + direction)
+→ export → verify the artefact set → uninstall → measure the residue**, against
+SQLite / CSV / Parquet / DuckDB **always** and PostgreSQL / MySQL / MongoDB
+**when reachable**.
+
+Measured `[M]` on this machine (no Docker running):
+
+| Check | Result |
+| --- | --- |
+| engines exercised (file) | **3** — `csv`, `parquet`, `sqlite` |
+| engines `[MISSING]` | **3** — `postgres` (connection timeout), `mysql` (WinError 10061), `mongo` (pymongo not installed) |
+| silos registered via the API | **3** |
+| candidate pairs | **24** |
+| graph nodes / edges / bridges | **4 / 4 / 3** |
+| pairs crossing engines | **3** |
+| **artefacts produced vs declared** | **12 / 12** (`PRODUCED_BY_EVERY_PATH`) — none missing |
+| **residue after `uninstall`** | **0** files under `out/` + `.silos/` (measured) |
+| audit chain verifies at the end | **yes** (`SignedAuditLog.verify` → ok, > 0 entries) |
+| egress report | a non-allowlisted destination is **refused** (guard vectors all blocked) |
+| exit code | **3 (SKIP)** — no live server was reached, so the live property was not proven |
+
+Every file-engine check is `[OK]`; the sweep is a real end-to-end run, not a
+smoke test.
+
+### The gate is opt-in and SKIP-safe
+
+- **Not** in `ci.py all` nor `make verify` — a suite that needs Docker must not
+  turn a machine without it red.
+- `tools/ci.py live` returns the step's exit code, so a machine without servers
+  gets **exit 3 = SKIP**, printed as `SKIP` and never as `PASS`.
+- Pinned by `tests/unit/test_ci_live_gate.py` (5 tests): `live` is a step, is not
+  in `ALL_STEPS`, `SKIPPED == 3`, and `report()` labels 3 as SKIP (never PASS).
+
+**Honesty (goal §I5):** every unavailable server is `[MISSING]` with its reason,
+is not counted as exercised, and the engine count drops. Nothing is estimated.
+
+### B-02 (I) — the live engines were not exercised on this machine
+
+Postgres, MySQL and MongoDB are all `[MISSING]` here: Docker is not installed
+(removed on 2026-10-11 by the operator's request, see the machine notes) and
+`pymongo` is absent. The sweep **ran** and every file-engine check passed; the
+_live_ property is unproven and reported as such. To exercise it: bring up the
+three containers (the recipe is in `tools/_verify_real_db_engines.py`'s docstring,
+plus `mongo:7` on port 57017) and re-run `python tools/ci.py live` — it will then
+exit 0 and count the engines it reached. No code change is needed.
+
+---
+
 ## BLOCKERS
 
 ### B-01 (B1) — DuckDB silo not built: the `duckdb` package is not installed
@@ -270,7 +356,7 @@ a good file and the report flips back to `ok: true`. Pinned by
 `mesh_silos/fixtures/real_engines/build.py` builds a DuckDB silo **only when the
 `duckdb` driver is importable**. On this machine it is not
 (`importlib.util.find_spec("duckdb")` → `None`), so the fixture reports
-`skipped: {"duckdb": "the`duckdb`package is not installed (optional extra)"}`
+`skipped: {"duckdb": "the duckdb package is not installed (optional extra)"}`
 and the engine count is **3**, not 4.
 
 **What is needed:** nothing from the front band. Either approve adding the

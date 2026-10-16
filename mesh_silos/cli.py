@@ -54,6 +54,10 @@ from .security.air_gap import install_air_gap_guard as _install_air_gap_guard
 
 _install_air_gap_guard()
 
+# i18n is stdlib-only, so it is safe to import this early. It resolves the
+# language from ``$MESH_LANG`` at call time, not at import.
+from .i18n import t as _t  # noqa: E402
+from .i18n import tp as _tp
 
 # ---------------------------------------------------------------------------
 # Console guard — the CLI must never die on a character it chose to print.
@@ -424,8 +428,7 @@ def cmd_init(args: argparse.Namespace) -> int:
     # below was written to stop, one line up and still unguarded.
     config = root / "mesh_silos.json"
     if config.exists():
-        print(f"[init] kept the existing {config} "
-              f"({config.stat().st_size} bytes).")
+        print(_tp("cli.init_kept_config", config=config, size=config.stat().st_size))
     else:
         config.write_text(json.dumps({"silos": []}, indent=2), encoding="utf-8")
 
@@ -441,8 +444,7 @@ def cmd_init(args: argparse.Namespace) -> int:
     # there. A pre-existing README is left alone and reported.
     readme = root / "README.md"
     if readme.exists():
-        print(f"[init] kept the existing {readme} "
-              f"({readme.stat().st_size} bytes).")
+        print(_tp("cli.init_kept_readme", readme=readme, size=readme.stat().st_size))
     else:
         readme.write_text(
             "# mesh_silos project\n\n"
@@ -450,7 +452,7 @@ def cmd_init(args: argparse.Namespace) -> int:
             encoding="utf-8",
         )
 
-    print(f"Created mesh_silos project at {root}.")
+    print(_tp("cli.init_created", root=root))
     return 0
 
 
@@ -489,7 +491,7 @@ def cmd_silo_add(args: argparse.Namespace) -> int:
         }
     )
     config_path.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
-    print(f"Added silo '{name}' with {len(assets)} asset(s).")
+    print(_tp("cli.silo_added", name=name, n=len(assets)))
     return 0
 
 
@@ -554,12 +556,12 @@ def cmd_weave(args: argparse.Namespace) -> int:
     root = Path(args.project).resolve()
     config_path = root / "mesh_silos.json"
     if not config_path.exists():
-        print(f"No mesh_silos.json in {root}; run `mesh_silos silo add` first.", file=sys.stderr)
+        print(_tp("cli.weave_no_project", root=root), file=sys.stderr)
         return 2
 
     cfg = json.loads(config_path.read_text(encoding="utf-8"))
     if not cfg.get("silos"):
-        print("No silos registered.", file=sys.stderr)
+        print(_t("cli.weave_no_silos"), file=sys.stderr)
         return 2
 
     connectors = []
@@ -623,7 +625,7 @@ def cmd_weave(args: argparse.Namespace) -> int:
     n_semantic = sum(
         1 for e in graph.audit_log() if e.evidence_type.value == "SEMANTIC"
     )
-    print(f"[weave] {len(list(graph.all_pairs()))} candidate pair(s); {n_match} MATCH. Wrote {args.out}.")
+    print(_tp("cli.weave_done", pairs=len(list(graph.all_pairs())), matches=n_match, out=args.out))
     print(f"[weave] SLM arbitration: {'ON' if n_semantic else 'OFF'} "
           f"({n_semantic} SEMANTIC evidence record(s)).")
     return 0
@@ -900,7 +902,7 @@ def cmd_export(args: argparse.Namespace) -> int:
     from .viz import write_map_html
 
     if not args.src.exists():
-        print(f"Missing source {args.src}; run `mesh_silos weave` first.", file=sys.stderr)
+        print(_tp("cli.missing_source", src=args.src), file=sys.stderr)
         return 2
     pairs = _load_pairs_from_json(args.src)
     out_dir = _pin_out_dir(args.out_dir)
@@ -1057,7 +1059,7 @@ def cmd_map(args: argparse.Namespace) -> int:
     from .viz import write_map_html
 
     if not args.src.exists():
-        print(f"Missing source {args.src}; run `mesh_silos weave` first.", file=sys.stderr)
+        print(_tp("cli.missing_source", src=args.src), file=sys.stderr)
         return 2
     pairs = _load_pairs_from_json(args.src)
     promoted = promoted_pairs(pairs)

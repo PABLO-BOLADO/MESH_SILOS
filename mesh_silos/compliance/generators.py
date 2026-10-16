@@ -47,6 +47,7 @@ from pathlib import Path
 from typing import Any
 
 from ..core import STRONG_EVIDENCE, CandidatePair, EvidenceType
+from ..i18n import t
 from .identity import CONTROLLER_PLACEHOLDER, project_name
 
 # ---------------------------------------------------------------------------
@@ -110,8 +111,8 @@ VERIFIED_CONTROLS: dict[str, str] = {
         "printed in the record."
     ),
     "artefact_manifest": (
-        "`mesh_silos/cli.py:1386` writes `artefacts.sha256` over the artefact list "
-        "declared at `mesh_silos/cli.py:1356`. The compliance bundle itself is *not* "
+        "`mesh_silos/cli.py:1388` writes `artefacts.sha256` over the artefact list "
+        "declared at `mesh_silos/cli.py:1358`. The compliance bundle itself is *not* "
         "in that list: each document stamps its generation time and the DPIA hashes "
         "its own contents, so a manifest covering them would differ on every run "
         "and certify nothing. The rule is stated in the code, at "
@@ -160,7 +161,7 @@ VERIFIED_CONTROLS: dict[str, str] = {
         "`SPECIAL_PATTERNS` (`mesh_silos/core.py:116`) → `PII.SPECIAL` "
         "(`mesh_silos/profilers/pii.py:36`) → promotion `REDUCED` "
         "(`mesh_silos/core.py:431`). The artefact writers receive the promoted "
-        "subset (`mesh_silos/cli.py:933`), so a `REDUCED` pair's column *header* "
+        "subset (`mesh_silos/cli.py:935`), so a `REDUCED` pair's column *header* "
         "never reaches one. The compliance documents are the exception and are "
         "reasoned: `write_compliance_documents` hands them the full pair list, "
         "because the counts they print of withheld pairs would otherwise be "
@@ -588,7 +589,7 @@ def write_dpia(
 
     generated = _now_iso()
 
-    body = f"""# Data Protection Impact Assessment (DPIA)
+    body = f"""# {t('compliance.titles.dpia')}
 *Article 35 RGPD · LOPDGDD §77*
 
 - **Project**: {project_name(project)}
@@ -679,7 +680,7 @@ its own when one algorithmic medium corroborates it
   re-profiled;
 * Ed25519-signed, hash-chained audit log written per promoted pair;
 * `artefacts.sha256` manifest over the artefact list declared in
-  `mesh_silos/cli.py:1356` — the compliance bundle is **not** in that list, and
+  `mesh_silos/cli.py:1358` — the compliance bundle is **not** in that list, and
   `mesh_silos/outputs/artefact_set.py:141` gives the reason;
 * role-based access control in the HTTP backend (not in the CLI);
 * the analyst's Knowledge Framework draft is consumed by
@@ -752,7 +753,7 @@ def write_dpa(
     out = out_dir / "DPA.md"
     air_gap = _air_gap_facts()
 
-    body = f"""# Data Processing Agreement (DPA)
+    body = f"""# {t('compliance.titles.dpa')}
 *RGPD Article 28*
 
 - **Controller**: {controller}
@@ -813,7 +814,7 @@ Implemented — evidence in `DPIA.md` §6:
   at generation time (result above);
 * Ed25519-signed, hash-chained audit log, one entry per promoted pair;
 * SHA-256 chain-of-custody manifest over the artefacts listed in
-  `mesh_silos/cli.py:1356`.
+  `mesh_silos/cli.py:1358`.
 
 **Required by Art. 32 / Art. 28 but NOT implemented** — the Processor
 makes no representation on these, and the Controller must cover them
@@ -1014,7 +1015,7 @@ def write_eu_ai_act_annex_iv(
                     {
                         "risk": "Art. 9 leakage into artefacts",
                         "mitigation": "SPECIAL evidence forces promotion REDUCED; the artefact "
-                                      "writers receive the promoted subset (mesh_silos/cli.py:933).",
+                                      "writers receive the promoted subset (mesh_silos/cli.py:935).",
                     },
                 ],
             },
@@ -1043,7 +1044,7 @@ def write_eu_ai_act_annex_iv(
                     "mesh_silos check-air-gap, mesh_silos/security/air_gap.py:612) — not "
                     "on every request, as this file previously claimed.",
                     "Chain-of-custody SHA-256 manifest per `mesh_silos verify` run "
-                    "(mesh_silos/cli.py:1386), not per release.",
+                    "(mesh_silos/cli.py:1388), not per release.",
                 ],
             },
         ],
@@ -1176,7 +1177,7 @@ def write_ens_readiness(
         "**Access control on the CLI**: none. RBAC exists in the HTTP backend "
         "(`mesh_silos/backend/auth.py:94`), not in `mesh_silos weave` / `verify` / `export`.",
     ]
-    body = f"""# ENS-media readiness — Spain
+    body = f"""# {t('compliance.titles.ens')}
 
 - **Project**: {project_name(project)}
 - **Generated**: {_now_iso()}

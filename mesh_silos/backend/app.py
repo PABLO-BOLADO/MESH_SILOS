@@ -107,6 +107,7 @@ from mesh_silos import __version__
 from mesh_silos.compliance.signed_audit_log import SignedAuditLog
 from mesh_silos.connectors import open_silo
 from mesh_silos.core import CandidatePair
+from mesh_silos.i18n import t, tp
 from mesh_silos.matching.relationship_graph import build_relationship_graph
 
 from .artefacts import _data_roots, _install_root, _out_dir
@@ -1251,7 +1252,7 @@ def get_principal(authorization: str | None = Header(default=None)) -> Principal
             status_code=401,
             detail={
                 "code": "MESH_E004",
-                "message": "Authorization header missing",
+                "message": t("errors.auth_header_missing"),
             },
         )
     scheme, _, token = authorization.partition(" ")
@@ -1260,7 +1261,7 @@ def get_principal(authorization: str | None = Header(default=None)) -> Principal
             status_code=401,
             detail={
                 "code": "MESH_E004",
-                "message": "Bearer scheme required",
+                "message": t("errors.bearer_required"),
             },
         )
     try:
@@ -2200,9 +2201,9 @@ def disable_user(username: str, principal: Principal = Depends(get_principal)) -
     """
     require_role(principal, "DELETE /auth/users/{username}")
     if username == principal.sub:
-        raise MeshSilosError("MESH_E005", "Refusing to disable your own account", http_status=400)
+        raise MeshSilosError("MESH_E005", t("errors.cannot_disable_own_account"), http_status=400)
     if not _user_store.get_user(username):
-        raise MeshSilosError("MESH_E007", f"User {username!r} not found", http_status=404)
+        raise MeshSilosError("MESH_E007", tp("errors.user_not_found", username=username), http_status=404)
     _user_store.disable_user(username)
     record_audit("user.disable", {"username": username, "by": principal.sub})
     return {"username": username, "disabled": True, "by": principal.sub}
@@ -2327,7 +2328,7 @@ def list_silo_assets(
     """
     silo = next((s for s in _state.project.silos if s.get("name") == name), None)
     if silo is None:
-        raise MeshSilosError("MESH_E007", f"Silo {name!r} is not registered", http_status=404)
+        raise MeshSilosError("MESH_E007", tp("errors.silo_not_registered", name=name), http_status=404)
     return paginate(
         list(silo.get("assets") or []),
         q=q,
@@ -2361,7 +2362,7 @@ def register_silo(req: SiloRegisterRequest, _: Principal = Depends(get_principal
         # connectors (pyarrow, sqlalchemy, snowflake) raise it on import,
         # and it is a BaseException, so ``except Exception`` let it escape
         # the request entirely.
-        raise MeshSilosError("MESH_E001", f"Connector URI invalid: {e}", http_status=400)
+        raise MeshSilosError("MESH_E001", tp("errors.connector_uri_invalid", error=e), http_status=400)
     finally:
         if conn is not None:
             try:
@@ -2819,7 +2820,7 @@ def get_job(job_id: str, _: Principal = Depends(get_principal)) -> dict[str, Any
     for j in _state.project.jobs:
         if j.id == job_id:
             return j.__dict__
-    raise MeshSilosError("MESH_E007", f"Job {job_id} not found", http_status=404)
+    raise MeshSilosError("MESH_E007", tp("errors.job_not_found", job_id=job_id), http_status=404)
 
 
 @app.post("/api/jobs/weave", status_code=202)
@@ -2854,16 +2855,16 @@ def _safe_artifact_path(name: str) -> Path:
     per-artefact download endpoint below.
     """
     if not name or ".." in name or "/" in name or "\\" in name:
-        raise MeshSilosError("MESH_E001", f"Invalid artefact name: {name!r}", http_status=400)
+        raise MeshSilosError("MESH_E001", tp("errors.invalid_artefact_name", name=name), http_status=400)
     base = _state.project.weave_json_path
     if not base:
-        raise MeshSilosError("MESH_E001", "No artefacts yet — run a weave first", http_status=404)
+        raise MeshSilosError("MESH_E001", t("errors.no_artefacts_yet"), http_status=404)
     out_dir = base.parent.resolve()
     target = (out_dir / name).resolve()
     try:
         target.relative_to(out_dir)
     except ValueError:
-        raise MeshSilosError("MESH_E001", f"Path traversal blocked: {name!r}", http_status=400)
+        raise MeshSilosError("MESH_E001", tp("errors.path_traversal_blocked", name=name), http_status=400)
     if not target.is_file():
         raise MeshSilosError("MESH_E007", f"Artefact not found: {name}", http_status=404)
     return target

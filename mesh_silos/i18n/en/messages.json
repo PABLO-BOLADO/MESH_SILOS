@@ -5,5 +5,35 @@
   "verify": {
     "ok": "OK",
     "fail": "FAIL"
+  },
+  "errors": {
+    "auth_header_missing": "Authorization header missing",
+    "bearer_required": "Bearer scheme required",
+    "silo_not_registered": "Silo '{name}' is not registered",
+    "user_not_found": "User '{username}' not found",
+    "job_not_found": "Job '{job_id}' not found",
+    "no_artefacts_yet": "No artefacts yet — run a weave first",
+    "cannot_disable_own_account": "Refusing to disable your own account",
+    "invalid_artefact_name": "Invalid artefact name: '{name}'",
+    "path_traversal_blocked": "Path traversal blocked: '{name}'",
+    "connector_uri_invalid": "Connector URI invalid: {error}",
+    "no_silos_registered": "No silos registered"
+  },
+  "compliance": {
+    "titles": {
+      "dpia": "Data Protection Impact Assessment (DPIA)",
+      "dpa": "Data Processing Agreement (DPA)",
+      "ens": "ENS-media readiness — Spain"
+    }
+  },
+  "cli": {
+    "init_created": "Created mesh_silos project at {root}.",
+    "init_kept_config": "[init] kept the existing {config} ({size} bytes).",
+    "init_kept_readme": "[init] kept the existing {readme} ({size} bytes).",
+    "silo_added": "Added silo '{name}' with {n} asset(s).",
+    "weave_no_project": "No mesh_silos.json in {root}; run `mesh_silos silo add` first.",
+    "weave_no_silos": "No silos registered.",
+    "weave_done": "[weave] {pairs} candidate pair(s); {matches} MATCH. Wrote {out}.",
+    "missing_source": "Missing source {src}; run `mesh_silos weave` first."
   }
 }
