@@ -208,14 +208,24 @@ class SemanticWorker:
         the reasoner reach algorithmic-ambiguous pairs in the middle of
         the column set.
 
-        Returned as a deterministic list (not a generator) so the
-        orchestrator can :func:`list` it once and reuse it.
+        Yielded lazily, like :class:`EmbeddingWorker` and
+        :class:`IdentifierWorker`. This used to ``return`` a materialised
+        list, justified by "so the orchestrator can :func:`list` it once
+        and reuse it" — which describes the orchestrator as it was
+        *before* it was changed to consume candidates in bounded batches.
+        The orchestrator streams now and its own comment
+        (``orchestrator.py``) documents exactly why: ``list(w.candidates(metas))``
+        at 50 000 columns is ~1.25e9 tuples and the process does not
+        survive it. The list was the last thing on this path that could
+        still allocate the whole pair space before the coordinator could
+        bound it. Emission order is unchanged.
         """
         if not self._enabled:
-            return []
+            return
         from itertools import combinations
 
-        return [(i, j) for i, j in combinations(range(len(metas)), 2)]
+        for i, j in combinations(range(len(metas)), 2):
+            yield i, j
 
     def evidence(self, left: ColumnMeta, right: ColumnMeta) -> Iterable[Evidence]:
         """Ask the reasoner for a verdict; yield 0 or 1 evidence records."""

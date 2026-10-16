@@ -346,8 +346,14 @@ class TestNewEndpoints(unittest.TestCase):
     def test_compliance_md_downloads(self):
         from pathlib import Path as _P
         token = self._token("carol", "carol-passphrase-1")
-        # Create stub files so we can test the happy path.
-        comp_dir = _P("./out/compliance").resolve()
+        # Create stub files so we can test the happy path. Written to the
+        # directory the endpoint actually reads -- `_out_dir()` honours
+        # `$MESH_OUT_DIR` and resolves a relative value against the configured
+        # data root, so `./out` (this module sets MESH_DATA_ROOT to the temp
+        # dir) is not it. Writing to a hard-coded `./out` made this test pass
+        # only while the endpoint was reading the process CWD, which is the
+        # defect `test_artefact_paths_follow_the_data_root` pins.
+        comp_dir = _app_module._out_dir() / "compliance"
         comp_dir.mkdir(parents=True, exist_ok=True)
         dpia = comp_dir / "DPIA.md"
         dpa = comp_dir / "DPA.md"

@@ -1,6 +1,7 @@
 # Improvement plan — measured, prioritised, honest
 
-**Status:** proposal. Nothing in this document is implemented yet.
+**Status:** **in progress.** Phase 4 item 11 and Phase 1 are implemented; the rest
+is not. See §7 for what landed and what was deliberately not done.
 **Baseline:** `v0.8.66` (`917260c`).
 **Every number below was measured on this machine, on the fixture named. Where a
 claim is *not* measured, it says so explicitly.**
@@ -657,3 +658,79 @@ between this plan and a wish list.
    **not active by default**; whether that is deliberate is unconfirmed and needs
    a decision, not a guess.
 6. This plan's implementation — Phase 0 onward.
+
+---
+
+## 7. Implementation log
+
+Kept here, next to the analysis, so the plan and what actually happened cannot
+drift apart. Deviations from the plan are recorded as deviations, not quietly.
+
+### Phase 4 item 11 — done first, because it unblocks the rest
+
+The claim register cited `mesh_silos/backend/app.py:2829` by line, and `app.py:3170`
+records that this is why the module is append-only. That anchor is now
+`mesh_silos/backend/app.py::save_intake` — line-independent, and verified against
+the *definitions* in the file rather than against a line number, so it cannot rot
+when `app.py` is edited (which Phase 1 required) or split (Phase 4).
+
+This is a stronger check than the one it replaces, not a weaker one. The line form
+proved "this token is on line N"; the release-gate history in
+`test_compliance_claims.py` documents seven citations that passed that check while
+naming the wrong thing. The symbol form proves "this file defines this name", with
+`ast`, so a mention in a comment does not count. `test_compliance_claims.py` gained
+`SYMBOL_CITATIONS` and `test_every_symbol_citation_names_a_real_definition`, and
+`tools/_gen_citation_table.py` learned the form so a citation it cannot see cannot
+be silently omitted from the table it maintains.
+
+### Phase 1 — the two defects: done, and both grew under review
+
+**§2.6 (CWD-relative paths). Fixed: five sites, not the four the plan listed.**
+A fifth site was found while implementing: `MESH_INTAKE_DIR` defaulted to
+`./data/intake`, i.e. the working directory. `sbom.json` was a sixth read, anchored
+to the installation because `python tools/gen_sbom.py > sbom.json` writes it to the
+repo root — it is a build artefact, not a data artefact.
+
+One helper, `_out_dir()`, resolves `$MESH_OUT_DIR` against the first *configured*
+data root when it is relative. The compliance score, the compliance-document
+download and the intake directory now go through it; `_data_roots()`'s fallback is
+anchored to the installation and warns once instead of silently following the CWD.
+`test_artefact_paths_follow_the_data_root.py` (12 tests) pins each path with the CWD
+deliberately different from the data root.
+
+**Two deliberate deviations, both about migration rather than correctness:**
+
+1. `$MESH_API_AUDIT_LOG` (`./.silos/api-audit.jsonl`) and `$MESH_AUTH_DB`
+   (`./.silos/auth.sqlite`) are **left CWD-relative**. They are custody and
+   credential state: repointing their defaults would orphan an existing
+   deployment's signed audit chain and its user accounts. That is a migration with
+   a cutover, not a bug fix, and it must not be smuggled into this one. Artefacts
+   that can be regenerated (`out/`, `intake/`) may move; state that cannot may not.
+2. `slm/train/{qlora,merge}.py` defaults are **left CWD-relative**. They are
+   human-invoked CLI defaults, overridable with a flag, in the same convention
+   every CLI uses; they are never read by the service. The plan graded them "low —
+   CLI-overridable" and that grading was right.
+
+**§2.7 (`semantic_worker` O(n²)). Fixed, and it was an outlier.** `candidates()`
+now `yield`s, matching `EmbeddingWorker` and `IdentifierWorker`, which already did.
+The docstring that justified the list described an orchestrator that no longer
+exists. Blast radius was checked rather than assumed: exactly one product caller
+(`orchestrator.py`, already a `for` loop) and all 14 test call sites already coerce
+to `list`/`set`. `test_semantic_worker_candidates.py` (5 tests) pins the laziness
+and the emission order, which is the only property the list form bought.
+
+### Findings discovered while implementing (new, not in §2)
+
+* **`docs/RUNBOOK.md`'s `app.py:NNN` citations are stale by hundreds of lines** —
+  it cites `app.py:475-481` for `MESH_DATA_ROOT`, which lives near line 1 600.
+  No test checks documentation citations: `test_compliance_citations_wide.py`
+  scans `mesh_silos/compliance/*.py` only. The four rows this change touched were
+  converted to `::symbol` form; the rest of the document is still stale.
+* **`docs/RUNBOOK.md` documented a behaviour that no longer exists**: "[the data
+  root is a]lso searched for `models/*.gguf`". Nothing in `mesh_silos/backend/`
+  looks for a GGUF — that auto-detection was removed when the LLM became opt-in.
+  Dropped from the table.
+* **`test_backend.py::test_compliance_md_downloads` wrote its fixture to a
+  hard-coded `./out/compliance`**, so it passed only while the endpoint read the
+  process CWD. It now writes to `_out_dir()/compliance`, which is the contract it
+  means to test.

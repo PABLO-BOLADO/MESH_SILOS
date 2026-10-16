@@ -138,10 +138,10 @@ Check your posture with `GET /version` → `outbound_network_blocked: true`.
 
 | Variable | Default | Source | What it does |
 | --- | --- | --- | --- |
-| `MESH_DATA_ROOT` | `./data` | `mesh_silos/backend/app.py:475-481` | Single root under which local silo files may live. Path traversal outside every configured root is rejected with `MESH_E001`. Also searched for `models/*.gguf`. |
-| `MESH_DATA_ROOTS` | unset | `mesh_silos/backend/app.py:469` | `os.pathsep`-separated (`;` on Windows, `:` on POSIX) list of roots. Added on top of `MESH_DATA_ROOT`. |
-| `MESH_OUT_DIR` | `./out/api` for the job queue (`mesh_silos/backend/app.py:77`); `./out` for the healthcheck (`mesh_silos/backend/observability.py:262`) | `mesh_silos/backend/app.py:77` | Where job artefacts are written. **The two defaults differ** — set it explicitly so you know where artefacts land. |
-| `MESH_INTAKE_DIR` | `./data/intake` | `mesh_silos/backend/app.py:931` | Where `POST /intake/save` writes YAML drafts. |
+| `MESH_DATA_ROOT` | unset ⇒ `<installation>/data` | `mesh_silos/backend/app.py::_data_roots` | Single root under which local silo files may live. Path traversal outside every configured root is rejected with `MESH_E001`. When unset, the fallback is anchored to the **installation** rather than to the working directory — a trust boundary that moves with the caller's CWD is not one — and a warning is logged once per process. |
+| `MESH_DATA_ROOTS` | unset | `mesh_silos/backend/app.py::_explicit_data_roots` | `os.pathsep`-separated (`;` on Windows, `:` on POSIX) list of roots. Added on top of `MESH_DATA_ROOT`. |
+| `MESH_OUT_DIR` | `./out/api` for the job queue; `./out` for the healthcheck and the compliance-artefact lookups | `mesh_silos/backend/app.py::_out_dir` | Where job artefacts are written, **and** where `/api/compliance` and `/api/compliance/{doc}` look for the compliance documents. A *relative* value is resolved against the first configured data root, so the API and the CLI agree whichever directory the process was started from; **the two default values still differ** — set it explicitly so you know where artefacts land. |
+| `MESH_INTAKE_DIR` | `<data root>/intake` | `mesh_silos/backend/app.py::save_intake` | Where `POST /intake/save` writes YAML drafts. Defaults to `<first data root>/intake`, not to `./data/intake`. |
 | `MESH_AUDIT_PRIVATE_KEY_PEM` | unset ⇒ a fresh Ed25519 key per process | `mesh_silos/compliance/signed_audit_log.py:61` | PEM-encoded private key used to sign the audit log. Unset means old signatures cannot be verified after a restart. |
 
 ### 2.4 HTTP surface

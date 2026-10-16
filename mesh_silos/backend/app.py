@@ -1579,6 +1579,66 @@ def _rewrite_dsn_database(inner: str, database: Path) -> str:
     return inner[:start] + target + inner[start + len(split.path):]
 
 
+def _install_root() -> Path:
+    """The directory the package lives in — the repository root in a checkout.
+
+    For the two values that belong to the *installation* rather than to the
+    operator's data: the fallback data root and ``sbom.json``. Deliberately
+    not ``os.getcwd()``; see :func:`_data_roots`.
+    """
+    return Path(__file__).resolve().parents[2]
+
+
+def _explicit_data_roots() -> list[Path]:
+    """Roots named by ``$MESH_DATA_ROOTS`` then ``$MESH_DATA_ROOT``, in order.
+
+    Split out from :func:`_data_roots` because two callers need to know
+    whether a root was *configured* rather than what the fallback is: the
+    warning in :func:`_data_roots`, and the relative-``$MESH_OUT_DIR``
+    resolution in :func:`_out_dir`.
+    """
+    roots: list[Path] = []
+    multi = os.environ.get("MESH_DATA_ROOTS")
+    if multi:
+        for part in multi.split(os.pathsep):
+            part = part.strip()
+            if part:
+                roots.append(Path(part).resolve())
+    single = os.environ.get("MESH_DATA_ROOT")
+    if single:
+        p = Path(single).resolve()
+        if p not in roots:
+            roots.append(p)
+    return roots
+
+
+#: Warn once per process, not once per request: :func:`_data_roots` is on
+#: the hot path of every silo registration.
+_WARNED_UNCONFIGURED_ROOT = False
+
+
+def _warn_unconfigured_root(fallback: Path) -> None:
+    """Say once that no data root is configured, and where the boundary is.
+
+    A service started from ``/`` (a unit file with no ``WorkingDirectory``)
+    used to get a trust boundary of ``/data``, because the fallback was
+    ``Path("./data")`` — the *process working directory*. Which directories
+    a silo may be registered from therefore moved with the caller's CWD.
+    The fallback is now anchored to the installation; this warning exists so
+    that change is visible rather than silent.
+    """
+    global _WARNED_UNCONFIGURED_ROOT
+    if _WARNED_UNCONFIGURED_ROOT:
+        return
+    _WARNED_UNCONFIGURED_ROOT = True
+    logging.getLogger(__name__).warning(
+        "no $MESH_DATA_ROOT / $MESH_DATA_ROOTS configured: local silos are "
+        "restricted to %s, anchored to the installation rather than to the "
+        "working directory. Set $MESH_DATA_ROOT for a deployment.",
+        fallback,
+    )
+
+
 def _data_roots() -> list[Path]:
     """Directories under which a local silo file may live.
 
@@ -1595,22 +1655,44 @@ def _data_roots() -> list[Path]:
     one carries a drive letter, so the candidate escaped the root and
     *every* absolute Windows silo path was rejected with a bogus
     "path traversal" error.
+
+    The fallback when nothing is configured is anchored to the
+    installation, not to ``os.getcwd()`` — a trust boundary that moves
+    with the caller's working directory is not a trust boundary. See
+    :func:`_warn_unconfigured_root`.
     """
-    roots: list[Path] = []
-    multi = os.environ.get("MESH_DATA_ROOTS")
-    if multi:
-        for part in multi.split(os.pathsep):
-            part = part.strip()
-            if part:
-                roots.append(Path(part).resolve())
-    single = os.environ.get("MESH_DATA_ROOT")
-    if single:
-        p = Path(single).resolve()
-        if p not in roots:
-            roots.append(p)
+    roots = _explicit_data_roots()
     if not roots:
-        roots.append(Path("./data").resolve())
+        fallback = (_install_root() / "data").resolve()
+        _warn_unconfigured_root(fallback)
+        roots.append(fallback)
     return roots
+
+
+def _out_dir() -> Path:
+    """Where MESH_SILOS writes and reads artefacts (``$MESH_OUT_DIR``).
+
+    A *relative* setting is resolved against the first configured data root,
+    so the API and the CLI agree whichever directory the process was started
+    from; without a configured root the process working directory is kept,
+    which is the documented development default.
+
+    ``/api/compliance`` and the compliance document download used to read
+    ``Path("./out/compliance/DPIA.md")`` — the process CWD, and not even
+    ``$MESH_OUT_DIR`` — so a DPIA written under ``$MESH_DATA_ROOT/out`` was
+    invisible to the endpoint that reports on it, and the published
+    compliance score depended on the directory the service was launched
+    from. Measured: with the DPIA present under the data root and the
+    process started elsewhere, ``rgpd_score`` was 0.71 and the DPIA was
+    simply not credited.
+    """
+    raw = Path(os.environ.get("MESH_OUT_DIR", "./out"))
+    if raw.is_absolute():
+        return raw
+    explicit = _explicit_data_roots()
+    if explicit:
+        return (explicit[0] / raw).resolve()
+    return raw.resolve()
 
 
 def _is_within(candidate: Path, roots: list[Path]) -> bool:
@@ -2511,12 +2593,19 @@ def download_artifact(name: str, _: Principal = Depends(get_principal)) -> FileR
 
 @app.get("/api/compliance/{doc_name}")
 def download_compliance_doc(doc_name: str, _: Principal = Depends(get_principal)) -> FileResponse:
-    if doc_name.upper() not in {"DPIA.MD", "DPA.MD"}:
+    # The guard and the path must agree on the *same* string. The guard
+    # tested ``doc_name.upper()`` while the path used the raw ``doc_name``,
+    # so ``dpia.md`` passed the guard and was then opened verbatim: it
+    # resolved on a case-insensitive filesystem (Windows) and 404'd on
+    # Linux for the same input. The guard still canonicalises for the
+    # comparison, and the *canonical on-disk name* is what is opened.
+    canonical = {"DPIA.MD": "DPIA.md", "DPA.MD": "DPA.md"}.get(doc_name.upper())
+    if canonical is None:
         raise MeshSilosError("MESH_E001", f"Unknown compliance doc: {doc_name!r}", http_status=400)
-    target = (Path("./out/compliance") / doc_name).resolve()
+    target = (_out_dir() / "compliance" / canonical).resolve()
     if not target.is_file():
-        raise MeshSilosError("MESH_E007", f"{doc_name} not generated yet", http_status=404)
-    return FileResponse(target, filename=doc_name, media_type="text/markdown")
+        raise MeshSilosError("MESH_E007", f"{canonical} not generated yet", http_status=404)
+    return FileResponse(target, filename=canonical, media_type="text/markdown")
 
 
 class ReviewRequest(BaseModel):
@@ -2694,7 +2783,9 @@ class IntakeSaveRequest(BaseModel):
         return v
 
 
-_INTAKE_DIR = Path(os.environ.get("MESH_INTAKE_DIR", "./data/intake")).resolve()
+_INTAKE_DIR = Path(
+    os.environ.get("MESH_INTAKE_DIR") or (_data_roots()[0] / "intake")
+).resolve()
 
 
 def _reject_if_oversize(request: Request) -> None:
@@ -2834,7 +2925,7 @@ def save_intake(
 ) -> dict[str, Any]:
     """Persist the analyst's framework draft.
 
-    Lives under ``$MESH_INTAKE_DIR`` (default ``./data/intake``),
+    Lives under ``$MESH_INTAKE_DIR`` (default ``<data root>/intake``),
     never reaches the silo data the orchestrator already holds.
     The audit log captures the file size + content sha256 so the
     draft is reproducible.
@@ -3138,11 +3229,19 @@ def _compliance_payload(project) -> dict[str, Any]:
     # unanchored case is still reported, under a name that does not
     # over-read it.
     has_signed = signed_ok and signed_anchored
-    has_dpia = Path("./out/compliance/DPIA.md").exists()
-    has_dpa = Path("./out/compliance/DPA.md").exists()
-    has_annex = Path("./out/compliance/annex_iv.md").exists()
-    has_ens = Path("./out/compliance/ens_readiness.md").exists()
-    has_sbom = Path("./sbom.json").exists()
+    # Resolved through one helper rather than four hard-coded ``./out``
+    # strings: the score used to be computed against the *process working
+    # directory*, so a DPIA written under ``$MESH_DATA_ROOT/out`` was not
+    # credited and the number a reader was shown depended on where the
+    # service had been launched from. ``sbom.json`` is an installation
+    # artefact (``python tools/gen_sbom.py > sbom.json`` at the repo root),
+    # not a data artefact, so it is anchored to the installation.
+    out_dir = _out_dir()
+    has_dpia = (out_dir / "compliance" / "DPIA.md").exists()
+    has_dpa = (out_dir / "compliance" / "DPA.md").exists()
+    has_annex = (out_dir / "compliance" / "annex_iv.md").exists()
+    has_ens = (out_dir / "compliance" / "ens_readiness.md").exists()
+    has_sbom = (_install_root() / "sbom.json").exists()
     has_chain = any(p.silos for p in [project])
     artefacts = sum([has_dpia, has_dpa, has_annex, has_ens, has_signed, has_sbom, has_chain])
     base = 0.5 + 0.07 * artefacts  # 50 % baseline + 7 % per artefact, cap 99 %
