@@ -153,10 +153,14 @@ export default function AuditPage() {
           <div className="relative">
             <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
             <Input
+              id="audit-filter"
+              name="audit-filter"
+              type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Filter this page…"
               aria-label="Filter the loaded audit entries by kind or payload"
+              autoComplete="off"
               className="pl-8 w-[280px]"
             />
           </div>

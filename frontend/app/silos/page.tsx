@@ -468,6 +468,9 @@ export default function SilosPage() {
                       className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
                     />
                     <Input
+                      id="catalogue-filter"
+                      name="catalogue-filter"
+                      type="search"
                       value={catalogueFilter}
                       onChange={(e) => {
                         setCatalogueFilter(e.target.value);
@@ -475,6 +478,7 @@ export default function SilosPage() {
                       }}
                       placeholder="Filter asset or column…"
                       aria-label="Filter the column catalogue"
+                      autoComplete="off"
                       className="h-8 w-56 pl-7"
                     />
                   </div>
