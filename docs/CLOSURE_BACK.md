@@ -21,8 +21,8 @@ interruption still shows where the work stopped. Provenance is marked:
 | --- | --- |
 | K0 — re-baseline the gates | **DONE** (commit `91bf7fd`) |
 | K1 — database-level projection in `/api/graph` | **DONE** (commit `35754c9`) |
-| K2 — documentation citation gate | **DONE** (commit pending) |
-| K3 — backup / restore | not started |
+| K2 — documentation citation gate | **DONE** (commit `e6b9ea3`) |
+| K3 — backup / restore | **DONE** (commit pending) |
 | K4 — browser E2E journeys | not started |
 | K5 — incremental candidate generation | not started |
 | K6 — decisions and residues | not started |
@@ -126,7 +126,7 @@ classifies a cross-silo edge as **DIRECT** when neither endpoint table is
 the code, so I **did not correct it**; the server now computes the same thing.
 
 I confirm it against `mesh_silos/matching/relationship_graph.py`, not by
-courtesy: a table is a bridge when it reaches ≥ 2 silos *other than its own*
+courtesy: a table is a bridge when it reaches ≥ 2 silos _other than its own_
 (`GraphNode.is_bridge`), which is exactly "a table that stands between two
 databases that share nothing directly". An edge whose endpoints are both
 non-bridges is a link the two databases hold on their own.
@@ -181,7 +181,7 @@ Two new top-level arrays on `GET /api/graph`, alongside the existing ones:
 screen and the artefact cannot disagree: they read the same model. The test
 `test_every_row_folds_a_real_cross_silo_edge` re-folds the graph's own edges the
 way the screen does and requires the identical row set, and
-`test_the_route_model_is_the_single_source` asserts the graph's model *is* the
+`test_the_route_model_is_the_single_source` asserts the graph's model _is_ the
 route model's concepts.
 
 ### Acceptance numbers, measured `[M]`
@@ -232,7 +232,7 @@ pinned by the unit fixture above, which has an isolated two-silo link.
 
 ### The hole
 
-Every *claim* in `mesh_silos/compliance/generators.py` has its citations checked
+Every _claim_ in `mesh_silos/compliance/generators.py` has its citations checked
 (`tests/unit/test_compliance_claims.py::EXPECTED_CITATION_SYMBOLS`), and so does
 the compliance package's own prose (`tests/unit/test_compliance_citations_wide.py`).
 `docs/` had **nothing**. So `docs/RUNBOOK.md` — the document an operator follows
@@ -260,9 +260,9 @@ may cite a file the way a reader thinks of it.
 ### Living vs point-in-time — the decision the gate forces
 
 Some documents describe the tree **as it is**; their anchors must resolve today.
-Others are pinned to a named past revision and are *correct for that revision*:
+Others are pinned to a named past revision and are _correct for that revision_:
 `docs/APPLIANCE_AUDIT.md` opens with "Revision: `d959a81`" and its `app.py:2159`
-anchors are right *for `d959a81`*. Re-pointing them at the current tree would make
+anchors are right _for `d959a81`_. Re-pointing them at the current tree would make
 the audit **lie about what it reviewed**. So the two sets are declared explicitly
 in the tool:
 
@@ -330,6 +330,143 @@ one should skip it.
 **2064** — K1's 13 tests and K2's 11 were added without the number moving. The pin
 is the point of that test (a number that drifts silently stops describing
 anything), so both documents now read **2064**, measured `[M]`.
+
+---
+
+## K3 — a backup and restore that survives the appliance's own rules
+
+### The asymmetry
+
+`mesh_silos uninstall` removes three directories and says exactly what they are.
+Nothing could put them back. Of everything this product writes, exactly one
+artefact cannot be reproduced by any command at any price: the **signed audit
+chain**. A crosswalk can be re-woven, a cache re-filled, a DPIA re-generated — a
+chain of custody is either the log you wrote or it is nothing. An operator who
+tidies up after an evaluation, migrates the appliance, or loses a disk loses it
+today, and no gate in this repository noticed, because _a missing backup is not a
+failing test_.
+
+### Policy is a decision, not a copy
+
+`mesh_silos/backup.py::plan` classifies every file it finds **in both
+directions**, and **every row carries a reason** — either why the file cannot be
+regenerated, or the command that regenerates it. There is no glob and no
+deny-list of things that look like junk, because the two failure modes are not
+symmetric: dropping a file nobody thought about is silent, permanent data loss;
+carrying a derived file nobody thought about costs bytes. So an unrecognised file
+under a walked directory is **carried and named as unclassified**.
+
+| Travels (cannot be regenerated) | Left behind, with the command that rebuilds it |
+| --- | --- |
+| `mesh_silos.json` — the registered silos | `out/map.html` — `mesh_silos map` |
+| `out/weave.json` — the last crosswalk | `out/compliance/**` — `mesh_silos export` |
+| `out/cache.sqlite` — the profile cache | `out/exports/**` — `mesh_silos export` |
+| `out/pair_directions.json` — operator decisions | `out/fixtures/**` — `mesh_silos fixtures` |
+| `out/audit.jsonl` — the **signed chain of custody** | `data/**` — your source data, read in place |
+| `.silos/**` — users, Argon2 hashes, credentials, the API's chain | `models/**` — ~1 GB, re-downloadable |
+
+### D-K3-01 — the at-rest key does not travel
+
+**Decided:** the archive holds the cache as ciphertext and the key's
+**fingerprint**, never the key. `NEVER_CARRIED` enforces it in code, not only in
+prose, so a `.silos/at-rest.key` found by the walk is excluded and named
+"D-K3-01" in the manifest.
+
+**Why.** `mesh_silos/security/at_rest.py` states its own threat model: the key
+"sits next to the data on the same host, so it protects against a copied file, a
+**backup**, a stale disk image". An archive holding both the ciphertext and its
+key is not encrypted, it is obfuscated — it would defeat exactly the threat the
+encryption exists for.
+
+**The consequence, handled rather than hoped for.** `key_mismatch` compares the
+manifest's fingerprint against this host's. If they differ and the cache would be
+written, the restore **refuses** — because an empty cache is _worse_ than an
+absent one: the orchestrator trusts a hit, so a cache restored under the wrong key
+does not read as "no data", it reads as "these columns have no sample values", a
+fact the profiler is supposed to have _measured_. The operator gets the choice
+between the right key and `--skip-cache` (slow, correct re-profile) instead of the
+wrong answer.
+
+### The find: a restore could have truncated a chain of custody
+
+Measured while writing the round-trip test, not predicted: `--overwrite` would
+have replaced `out/audit.jsonl` with the archive's copy, **deleting every signed
+entry written since the backup**. That is the one operation `SignedAuditLog`
+refuses in its own docstring — "truncating it would delete signed decisions from
+the record" — and it is the artefact this whole module exists to protect.
+
+**Fixed, in the design rather than in a warning.** `APPEND_ONLY_RELS` = the two
+signed chains; an entry that already exists on the target is **kept, never
+written**, even under `--overwrite`, because no operator means that. Two chains
+cannot be merged, so the archive's copy stays under the archive's `state/` for
+inspection and the restore is recorded in the chain that is already there. Pinned
+by `test_an_existing_chain_of_custody_is_never_truncated`.
+
+A second, smaller ordering fact was stated rather than left to be discovered:
+`backup.created` is appended to the live chain _after_ `out/audit.jsonl` is
+copied, because the entry's payload is the manifest digest and the manifest cannot
+name its own digest. So the archive holds the chain **as of the copy**, and the
+backup's own entry is the next line on the live chain. That is documented in the
+module and asserted by the tests.
+
+### The rest of the refusals
+
+- **Never inside its own subject.** `backup <project>/archive` is refused: the
+  copy would carry a copy of itself, and it would put the credentials it protects
+  back into the tree they came from.
+- **Never a second manifest in one directory** — that yields a directory that is
+  neither archive, which is silent corruption rather than a loud failure.
+- **The archive is untrusted input.** `_path_problem` refuses an absolute path, a
+  `..` component, a drive letter, and — the one that nearly slipped through — a
+  **backslash**, which `PurePosixPath` does _not_ treat as a separator, so
+  `out\weave.json` would have round-tripped as one long filename on POSIX. Found
+  by the test, not by reading.
+- **Verify-then-write.** Every SHA-256 is checked before the first byte is
+  written; a tampered payload asserts the target does not exist afterwards.
+- **`--yes` is not enough.** Replacing an existing file needs `--overwrite` too:
+  "put the archive back" and "clobber what is there now" are different
+  instructions, and the second is the one that loses work.
+- **No network**, in either direction, at any point.
+
+### Measured
+
+`tests/unit/test_backup_restore.py`, **48 tests**: the full round trip (archive →
+delete the state → restore → every byte compared), every refusal above, the
+at-rest key in both directions, five journeys through the CLI (`--list`
+writes nothing; a restore without `--yes` writes nothing; a second restore needs
+`--overwrite`; both events land in the chain; a destination inside the project is
+refused), and the two handlers called **in process** as well, because a
+subprocess's work is invisible to the coverage tracer and a command body nobody
+measures grows by itself. `[M]` `48 passed`.
+
+### Collateral: the compliance register had to be re-anchored, and one anchor was already rotten
+
+Growing `mesh_silos/cli.py` moved its cited lines. Re-anchored **by symbol** with
+the project's own tool and re-read the register versus the code:
+
+- `write_executive_summary_html` `cli.py:935 → 975` (now the call that receives
+  `promoted`, which is what the claim is about — better than the import line it
+  pointed at before);
+- `required = [` `:1358 → 1398`; `write_checksum_manifest(out_dir, required)`
+  `:1388 → 1428`;
+- `mesh_silos/compliance/readiness.py` cited `cli.py:158`, `:167`, `:727` — two of
+  those pointed at **prose and a blank line** and nobody had noticed, because that
+  file is outside the two scanned registers and only the wide scanner reads it. All
+  three now name the code: the filter that produces the promoted subset (`:183`) and
+  the two writer call sites that receive it (`:974`, `:1361`).
+- `tools/_gen_citation_table.py`'s `MANUAL` override for `ROLE_MATRIX` was keyed to
+  `auth.py:660` while the register cites `auth.py:738`, so it had **never applied**
+  and the auto-picker silently took the longer, less meaningful token from the same
+  line. The table still passed — both tokens are on the line — which is exactly how
+  an unused override goes unnoticed. Keyed to the right line now, with the reason
+  in the comment.
+- The DPIA's own "Scope limit" paragraph cited `cli.py:874` (a docstring sentence)
+  and `:1261` (a blank line). Both replaced with the two `write_translation_tables`
+  call sites, and the text now says _why_ they are the evidence: both pass two
+  arguments, so neither supplies a `fetch_values` provider.
+
+Also re-anchored: the count pinned by `tests/unit/test_readme_truth.py`, which read
+**2064** while the tree collected **2112** once K3's tests landed.
 
 ---
 

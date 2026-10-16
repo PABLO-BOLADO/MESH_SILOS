@@ -186,7 +186,7 @@ Nothing below needs the network.
 | --- | --- |
 | `mesh_silos check-air-gap` | the process refuses an outbound call |
 | `mesh_silos verify` | fixtures → weave → export → map, end to end |
-| `pytest tests -q` | the Python suite (2064 tests collected) |
+| `pytest tests -q` | the Python suite (2112 tests collected) |
 | `python tools/_audit_stubs.py` | no dead-end function, phantom export or fill-me-in constant (also run by the suite) |
 | `ruff check .` | the lint policy |
 | `bandit -c .bandit -r mesh_silos -q -ll` | no medium+ static-analysis finding |
@@ -198,6 +198,26 @@ Nothing below needs the network.
 `mesh_silos uninstall` removes what MESH_SILOS created — artefacts, secrets, the
 audit log — and reports a count of anything left behind. `--dry-run` lists
 without deleting.
+
+### Putting it back
+
+`uninstall` is only safe if there is a way back, so there is one:
+
+| Command | What it does |
+| --- | --- |
+| `mesh_silos backup <dir>` | archives the state that **cannot** be regenerated: `mesh_silos.json`, the weave, the profile cache, the pair-direction decisions, `.silos/` (credentials, users, the API's chain) and the signed audit chain. `--list` prints what would travel and what would not, with a reason for every row, and writes nothing. |
+| `mesh_silos restore <dir> --yes` | puts it back. `--dry-run` prints the plan; without `--yes` it writes nothing; if a destination file already exists it also needs `--overwrite`, because "put it back" and "replace what is here now" are different instructions. |
+
+Three things it deliberately will not do, and they are the point:
+
+- the archive never contains the **at-rest key** — an archive holding both the
+  ciphertext and its key is not encrypted. The manifest records the key's
+  fingerprint instead, and a restore under a different key is refused (or you
+  pass `--skip-cache` and let the next weave re-profile);
+- it never archives **your source data** (`data/`) or the model weights;
+- it never **replaces a chain of custody**. Two audit chains cannot be merged,
+  so an archive's chain is written only onto a host that has none; otherwise it
+  is kept and the restore is appended to the chain already there.
 
 ---
 

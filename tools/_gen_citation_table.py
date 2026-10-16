@@ -75,7 +75,12 @@ MANUAL: dict[tuple[str, str, int], str] = {
     ("payroll_exclusion", "mesh_silos/core.py", 429): "EXCLUSION",
     ("art9_blocking", "mesh_silos/core.py", 431): "SPECIAL",
     # The claim names ROLE_MATRIX; `EndpointPolicy` is only its type.
-    ("backend_rbac", "mesh_silos/backend/auth.py", 660): "ROLE_MATRIX",
+    # v0.8.68: the key said 660 while the register cited 738, so the override
+    # never applied and the auto-picker silently took the longer, less
+    # meaningful token off the same line. The table still passed, because both
+    # tokens are on the line -- which is precisely how an unused override goes
+    # unnoticed. Keyed to the line the register actually cites now.
+    ("backend_rbac", "mesh_silos/backend/auth.py", 738): "ROLE_MATRIX",
     # `payload` is a common word on a `def append` line; the method name
     # is what the claim is really pointing at.
     ("signed_audit_log", "mesh_silos/compliance/signed_audit_log.py", 100): "append",

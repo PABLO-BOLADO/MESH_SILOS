@@ -16,6 +16,9 @@ Commands (see ``MASTER_PROMPT.md`` §16):
     fixtures      (re)build the synthetic bank fixture
     check-air-gap verify the binary makes no outbound network calls
     verify        end-to-end: fixtures + weave + export + map, fail if demo expectations not met
+    uninstall     remove the files MESH_SILOS created (artefacts, secrets, audit log)
+    backup        archive the state that cannot be regenerated (secrets, chain of custody)
+    restore       put an archive back; destructive, so it needs --yes
 """
 
 from __future__ import annotations
@@ -388,6 +391,43 @@ def build_parser() -> argparse.ArgumentParser:
     un.add_argument(
         "--include-models", action="store_true",
         help="Also delete models/ (~1 GB, slow to re-download). Off by default.",
+    )
+
+    bk = sub.add_parser(
+        "backup",
+        help="Archive the state that cannot be regenerated (secrets, chain of custody).",
+    )
+    bk.add_argument(
+        "dest",
+        type=Path,
+        nargs="?",
+        default=None,
+        help="Directory for the archive; must be outside --project. Omit it with --list.",
+    )
+    bk.add_argument("--project", type=Path, default=Path("."), help="Project root (default: current directory).")
+    bk.add_argument(
+        "--list",
+        action="store_true",
+        help="Print what would travel, what would not and why, then write nothing.",
+    )
+
+    rs = sub.add_parser(
+        "restore",
+        help="Put an archive back. Destructive: needs --yes, and --overwrite to replace files.",
+    )
+    rs.add_argument("src", type=Path, help="Archive directory written by `mesh_silos backup`.")
+    rs.add_argument("--into", type=Path, default=Path("."), help="Project root to restore into.")
+    rs.add_argument("--dry-run", action="store_true", help="Print the plan and write nothing.")
+    rs.add_argument("--yes", action="store_true", help="Actually write. Without it the command only reports.")
+    rs.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="Also replace files that already exist. Separately required: it is a different instruction.",
+    )
+    rs.add_argument(
+        "--skip-cache",
+        action="store_true",
+        help="Restore everything except out/cache.sqlite, which the next weave re-profiles.",
     )
 
     mdl = sub.add_parser("model", help="Manage the local reasoning model.")
@@ -1442,6 +1482,10 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_check_air_gap(args)
     if cmd == "uninstall":
         return cmd_uninstall(args)
+    if cmd == "backup":
+        return cmd_backup(args)
+    if cmd == "restore":
+        return cmd_restore(args)
     if cmd == "verify":
         return cmd_verify(args)
     if cmd == "train":
@@ -1493,6 +1537,174 @@ def cmd_model_info(args: argparse.Namespace) -> int:
             print(f"health     = {r.health()}")
         except Exception as e:
             print(f"health     = error: {e}")
+    return 0
+
+
+def _record_state_event(out_dir: Path, kind: str, payload: dict) -> str:
+    """Append one event to the signed chain, and say truthfully what happened.
+
+    Returns a sentence for the operator. A signing key that is not configured
+    is **reported**, not silently skipped: an unsigned audit trail is not an
+    audit trail, and a caller that printed nothing here would be claiming a
+    record it does not have.
+    """
+    from .compliance.signed_audit_log import SignedAuditLog
+
+    path = out_dir / "audit.jsonl"
+    try:
+        log = SignedAuditLog(path)
+    except Exception as exc:  # noqa: BLE001 - reported, never swallowed
+        return f"NOT recorded: signed audit unavailable ({type(exc).__name__}: {exc})"
+    log.append(kind, payload)
+    return f"recorded as `{kind}` in {path}"
+
+
+def cmd_backup(args: argparse.Namespace) -> int:
+    """Archive the state that cannot be regenerated.
+
+    The policy — what travels, what does not, and why each row says so — lives
+    in :mod:`mesh_silos.backup`, together with the two refusals that matter:
+    never inside the project being archived, and never the at-rest key.
+    """
+    from . import backup as bk
+
+    root = Path(args.project).resolve()
+    try:
+        carried, left = bk.plan(root)
+    except OSError as exc:
+        print(f"[backup] cannot read {root}: {exc}", file=sys.stderr)
+        return 2
+
+    if args.list:
+        print(f"[backup] project root: {root}")
+        print(f"[backup] would carry {len(carried)} file(s):")
+        for item in carried:
+            print(f"  + {item.rel:<34} {item.reason}")
+        print(f"[backup] would not carry {len(left)}:")
+        for item in left:
+            print(f"  - {item.rel:<34} {item.reason}")
+        print("[backup] not inspected at all:")
+        for name, reason in bk.NOT_WALKED.items():
+            print(f"  . {name:<34} {reason}")
+        return 0
+
+    if args.dest is None:
+        print("[backup] a destination directory is required, or --list to see the plan first.", file=sys.stderr)
+        return 2
+
+    try:
+        manifest = bk.create(root, Path(args.dest), tool=f"mesh_silos {__version__}")
+    except bk.BackupError as exc:
+        print(f"[backup] {exc}", file=sys.stderr)
+        return 2
+
+    dest = Path(args.dest).resolve()
+    print(f"[backup] {len(manifest.entries)} file(s), "
+          f"{manifest.total_bytes / 1024.0 / 1024.0:,.1f} MB -> {dest}")
+    for entry in manifest.entries:
+        print(f"  + {entry['path']:<34} {entry['reason']}")
+    print(f"[backup] left {len(manifest.not_carried)} behind; every reason is in "
+          f"{dest / bk.MANIFEST_NAME} and `mesh_silos backup --list`.")
+    audit = manifest.audit
+    if audit.get("present"):
+        label = ("custody-verified against $MESH_AUDIT_PUBLIC_KEY_HEX" if audit.get("anchored")
+                 else "internally consistent only, no $MESH_AUDIT_PUBLIC_KEY_HEX anchor")
+        print(f"[backup] audit chain: {audit.get('entries', 0)} entry(ies), "
+              f"intact={audit.get('verified')}, {label}")
+    else:
+        print(f"[backup] audit chain: {audit.get('detail')}")
+    print(f"[backup] at-rest key: NOT carried (D-K3-01); fingerprint "
+          f"{manifest.key_fingerprint or 'none - encryption at rest is off'}")
+    print("[backup] " + _record_state_event(
+        root / "out",
+        "backup.created",
+        {
+            "dest": str(dest),
+            "entries": len(manifest.entries),
+            "total_bytes": manifest.total_bytes,
+            "manifest_digest": manifest.digest(),
+        },
+    ))
+    return 0
+
+
+def cmd_restore(args: argparse.Namespace) -> int:
+    """Put an archive back.
+
+    Three gates before a single byte is written, in this order: the archive
+    must verify (every entry's SHA-256, and every entry path must be a plain
+    relative path — an archive is untrusted input), the profile cache's
+    at-rest key must match this host, and an existing destination file needs
+    ``--overwrite`` on top of ``--yes``. See :mod:`mesh_silos.backup`.
+    """
+    from . import backup as bk
+
+    src = Path(args.src)
+    target_root = Path(args.into).resolve()
+    try:
+        manifest, problems = bk.verify_archive(src, target=target_root)
+    except bk.BackupError as exc:
+        print(f"[restore] {exc}", file=sys.stderr)
+        return 2
+    if problems:
+        print(f"[restore] refusing: {len(problems)} problem(s) with the archive, and a "
+              f"partial restore would leave a tree that is neither the old one nor the new one:",
+              file=sys.stderr)
+        for problem in problems:
+            print(f"  ! {problem}", file=sys.stderr)
+        return 2
+
+    skip = frozenset({bk.CACHE_REL}) if args.skip_cache else frozenset()
+    todo = [entry for entry in manifest.entries if str(entry["path"]) not in skip]
+    print(f"[restore] archive written {manifest.created} by {manifest.tool or 'an unknown build'}")
+    print(f"[restore] target root: {target_root}")
+    print(f"[restore] {len(todo)} file(s), "
+          f"{sum(int(e['size']) for e in todo) / 1024.0 / 1024.0:,.1f} MB:")
+    for entry in todo:
+        print(f"  + {entry['path']:<34} {entry['reason']}")
+    for rel in sorted(skip):
+        print(f"  ~ {rel:<34} skipped at your request: the next weave re-profiles from the sources")
+
+    clashes = sorted(
+        str(entry["path"]) for entry in todo if (target_root / str(entry["path"])).exists()
+    )
+    if clashes:
+        print(f"[restore] {len(clashes)} of those already exist and would be replaced:")
+        for rel in clashes:
+            print(f"  ! {rel}")
+        if not args.overwrite:
+            print("[restore] replacing them needs --overwrite as well as --yes.", file=sys.stderr)
+
+    mismatch = bk.key_mismatch(manifest)
+    if mismatch:
+        print(f"[restore] {mismatch}", file=sys.stderr)
+
+    if args.dry_run:
+        print("\n[restore] dry run - nothing was written.")
+        return 0
+    if not args.yes:
+        print("\n[restore] refusing to write without --yes.", file=sys.stderr)
+        return 1
+
+    try:
+        summary = bk.apply(src, target_root, overwrite=args.overwrite, skip=skip)
+    except bk.BackupError as exc:
+        print(f"[restore] {exc}", file=sys.stderr)
+        return 2
+
+    print(f"[restore] wrote {len(summary['written'])} file(s), "
+          f"{summary['total_bytes'] / 1024.0 / 1024.0:,.1f} MB into {target_root}")
+    for item in summary["kept"]:
+        print(f"  = {item['path']:<34} {item['reason']}")
+    print("[restore] " + _record_state_event(
+        target_root / "out",
+        "restore.applied",
+        {
+            "src": str(src.resolve()),
+            "files": len(summary["written"]),
+            "manifest_digest": summary["manifest_digest"],
+        },
+    ))
     return 0
 
 

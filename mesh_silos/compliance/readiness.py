@@ -322,7 +322,8 @@ def assess(pairs: list[Any], *, pii_flags: int = 0,
         "copies, but no input to assess() observes the artefacts written to "
         "disk, so this cannot be scored here. The CLI path is metadata-only "
         "by construction: every writer receives the result of one filter "
-        "(mesh_silos/cli.py:158) and never the raw pair list (mesh_silos/cli.py:727); a "
+        "(mesh_silos/cli.py:183) and never the raw pair list (mesh_silos/cli.py:974, "
+        ":1361); a "
         "caller that passes a fetch_values provider to "
         "write_translation_tables() is not.",
         {"observed": False},
@@ -361,7 +362,7 @@ def assess(pairs: list[Any], *, pii_flags: int = 0,
                 "A pii_flags of 0 means 'no PII detected' in the `mesh_silos verify` "
                 "path and 'not measured' in the `mesh_silos export` path, which "
                 "reads no signatures: the filter it uses "
-                "(mesh_silos/cli.py:167) tests `p.promotion` and nothing else."
+                "(mesh_silos/cli.py:183) tests `p.promotion` and nothing else."
             ),
             "audit_entries": (
                 "audit_entries / entries count EVERY signed entry in this "
