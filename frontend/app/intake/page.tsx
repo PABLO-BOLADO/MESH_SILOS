@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { Badge } from "@/components/ui/badge";
+import { AlertBanner } from "@/components/ui/alert-banner";
 import { Sparkles, FileText, Save, Upload, Plus, Trash2 } from "lucide-react";
 import { saveIntake } from "@/lib/api";
 import { toast } from "sonner";
@@ -73,11 +74,59 @@ ${excludeList.length > 0 ? excludeList.map((x) => `  - "${x}"`).join("\n") : "  
 `;
   }, [company, processes, entities, excluded]);
 
-  const onSave = React.useCallback(async () => {
+  /**
+   * One document, two editors, and a rule about who is allowed to write it.
+   *
+   * There is exactly one `framework.yml`. The Form tab generates it; the YAML
+   * tab edits it directly. Before, the YAML tab was decorative: `onSave` always
+   * wrote `buildYaml()` no matter what was on screen, and
+   * `key={buildYaml().length}` remounted the textarea every time the generated
+   * YAML changed length, so a draft was destroyed by an unrelated form edit.
+   *
+   * The rule now, last editor wins, stated on screen rather than resolved
+   * silently:
+   *
+   *   - YAML untouched: a form edit regenerates the YAML.
+   *   - YAML edited: the YAML is the document. The form will not overwrite it,
+   *     the page says so, and a button hands control back deliberately.
+   *
+   * Nothing is discarded unless the reader chose to discard it.
+   */
+  const [yamlText, setYamlText] = React.useState(() => buildYaml());
+  const [yamlEdited, setYamlEdited] = React.useState(false);
+  const [conflict, setConflict] = React.useState(false);
+
+  const generated = buildYaml();
+
+  /**
+   * Adjusting state during render rather than in an effect, which is the
+   * pattern React sanctions for "the inputs changed". An effect here would be
+   * a frame late: the form would render once with the old YAML still on screen.
+   */
+  const [lastGenerated, setLastGenerated] = React.useState(generated);
+  if (generated !== lastGenerated) {
+    setLastGenerated(generated);
+    if (yamlEdited) setConflict(true);
+    else setYamlText(generated);
+  }
+
+  /** Hand the document back to the form, deliberately. */
+  const useFormInstead = React.useCallback(() => {
+    setYamlText(generated);
+    setYamlEdited(false);
+    setConflict(false);
+  }, [generated]);
+
+  /** Keep the YAML and stop warning about the form. */
+  const keepYaml = React.useCallback(() => setConflict(false), []);
+
+  const saveYaml = React.useCallback(async (text: string) => {
     setSaving(true);
     try {
-      await saveIntake(buildYaml());
-      toast.success("Intake draft saved", { description: "framework.yml written to disk." });
+      await saveIntake(text);
+      toast.success("Intake draft saved", {
+        description: "framework.yml written to disk.",
+      });
     } catch (e) {
       toast.error("Save failed", {
         description: e instanceof Error ? e.message : String(e),
@@ -85,23 +134,32 @@ ${excludeList.length > 0 ? excludeList.map((x) => `  - "${x}"`).join("\n") : "  
     } finally {
       setSaving(false);
     }
-  }, [buildYaml]);
+  }, []);
+
+  const onSaveForm = React.useCallback(async () => {
+    await saveYaml(generated);
+    setYamlText(generated);
+    setYamlEdited(false);
+    setConflict(false);
+  }, [saveYaml, generated]);
+
+  const onSaveYaml = React.useCallback(async () => {
+    await saveYaml(yamlText);
+    // It is on disk now, so this is no longer unsaved work. A later form edit
+    // may regenerate from here without losing anything.
+    setYamlEdited(false);
+    setConflict(false);
+  }, [saveYaml, yamlText]);
 
   const onRunWithSlm = React.useCallback(async () => {
-    setSaving(true);
-    try {
-      await saveIntake(buildYaml());
-      toast.success("Framework saved", {
-        description: "SLM-1 arbiter queued (model not bundled in 0.3). Try again when reasoner is loaded.",
-      });
-    } catch (e) {
-      toast.error("Failed", {
-        description: e instanceof Error ? e.message : String(e),
-      });
-    } finally {
-      setSaving(false);
-    }
-  }, [buildYaml]);
+    await saveYaml(generated);
+    setYamlText(generated);
+    setYamlEdited(false);
+    setConflict(false);
+    toast.success("Framework saved", {
+      description: "SLM-1 arbiter queued (model not bundled in 0.3). Try again when reasoner is loaded.",
+    });
+  }, [saveYaml, generated]);
 
   const addProcess = () => {
     setProcesses((p) => [...p, { id: `proceso_${p.length + 1}`, departments: "", silos: "" }]);
@@ -126,6 +184,26 @@ ${excludeList.length > 0 ? excludeList.map((x) => `  - "${x}"`).join("\n") : "  
         status={{ label: "draft", tone: "candidate" }}
       />
       <div className="flex-1 p-6 space-y-6">
+        {conflict && (
+          <AlertBanner
+            tone="attention"
+            title="The form changed while you had YAML edits"
+            role="alert"
+            action={
+              <div className="flex gap-2">
+                <Button size="sm" variant="outline" onClick={keepYaml}>
+                  Keep my YAML
+                </Button>
+                <Button size="sm" onClick={useFormInstead}>
+                  Use the form instead
+                </Button>
+              </div>
+            }
+          >
+            Save in the YAML tab writes your YAML. Save in the Form tab writes the
+            form and drops those edits, so the choice has to be yours.
+          </AlertBanner>
+        )}
         <Tabs value={tab} onValueChange={setTab}>
           <TabsList>
             <TabsTrigger value="form">Form</TabsTrigger>
@@ -233,7 +311,7 @@ ${excludeList.length > 0 ? excludeList.map((x) => `  - "${x}"`).join("\n") : "  
             <Separator className="my-6" />
 
             <div className="flex items-center gap-2">
-              <Button onClick={onSave} disabled={saving}>
+              <Button onClick={onSaveForm} disabled={saving}>
                 <Save className="h-4 w-4" /> {saving ? "Saving…" : "Save draft"}
               </Button>
               <Button variant="outline" onClick={onRunWithSlm} disabled={saving}>
@@ -246,22 +324,35 @@ ${excludeList.length > 0 ? excludeList.map((x) => `  - "${x}"`).join("\n") : "  
             <Card>
               <CardHeader>
                 <CardTitle className="text-base">YAML editor</CardTitle>
-                <CardDescription>Direct edit of <code className="text-xs">framework.yml</code>. The form view is a wrapper around this.</CardDescription>
+                <CardDescription>
+                  This is <code className="text-xs">framework.yml</code> itself. Type
+                  here and Save writes exactly the text on screen.
+                </CardDescription>
               </CardHeader>
               <CardContent>
+                <label htmlFor="framework-yaml" className="sr-only">
+                  framework.yml source
+                </label>
                 <textarea
-                  aria-label="framework.yml source"
+                  id="framework-yaml"
                   className="w-full h-[480px] font-mono text-xs rounded-md border bg-background p-4 focus:outline-none focus:ring-1 focus:ring-ring"
-                  defaultValue={buildYaml()}
-                  key={buildYaml().length}
+                  value={yamlText}
+                  spellCheck={false}
+                  onChange={(e) => {
+                    setYamlText(e.target.value);
+                    setYamlEdited(true);
+                  }}
                 />
                 <div className="flex items-center gap-2 mt-3">
-                  <Button size="sm" onClick={onSave} disabled={saving}>
+                  <Button size="sm" onClick={onSaveYaml} disabled={saving}>
                     <Save className="h-3.5 w-3.5" /> {saving ? "Saving…" : "Save"}
                   </Button>
                   <Button size="sm" variant="outline" disabled>
                     <Upload className="h-3.5 w-3.5" /> Load… (file upload disabled in static export)
                   </Button>
+                  <span className="text-xs text-muted-foreground ml-auto">
+                    {yamlEdited ? "Edited by hand, not yet saved." : "Matches the form."}
+                  </span>
                 </div>
               </CardContent>
             </Card>
