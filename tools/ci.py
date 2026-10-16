@@ -24,6 +24,10 @@ Design rules for this gate:
   a patch target without it are deselected *only* when the module is
   genuinely absent; when it is installed, every test runs.
 * **The frontend is a separate job** (needs Node, not Python).
+* **The budgets are steps, not documents.** A performance number that lives
+  in prose is a wish; ``budget`` runs the four tools whose ceilings bite, and
+  asserts *counts and bytes* rather than durations, because a duration is a
+  benchmark for one laptop and a count is a property of the code.
 
 Subcommands::
 
@@ -35,7 +39,10 @@ Subcommands::
                  (the CSP hash sync lives in scripts/build_ui.py: the
                  build is not byte-reproducible, so committed hashes
                  cannot be checked against a fresh build)
-    all          lint + unit + integration
+    budget       the written performance budgets: rows, tables, SQL
+                 statements per column, and response bytes per API route
+    coverage     the whole suite under coverage, gated on COVERAGE_MIN
+    all          lint + unit + integration + budget + coverage
 
 Flags::
 
@@ -247,11 +254,90 @@ def step_frontend() -> int:
     return run([sys.executable, str(ROOT / "scripts" / "build_ui.py"), "--stage-only"])
 
 
+#: The measured floor for the suite's coverage, in percent.
+#:
+#: It is 81 rather than the 85 `make coverage` used to claim, and the reason is
+#: recorded rather than implied. Measured when this step was added: the suite
+#: covers 82 % of `mesh_silos` (9 439 statements, 1 702 missed). 85 % is not
+#: reachable in this environment because `mesh_silos/slm/train/` — 370
+#: statements, 3.9 % of the tree — sits at 0 % and cannot be exercised without
+#: `torch`, which is an optional extra. Nothing about the training code is
+#: covered by *any* test: `tests/unit/test_slm_train.py` imports only
+#: `slm/train/dataset.py`, which is why that one file reads 100 %.
+#:
+#: A threshold that has never been run and cannot pass is worse than a lower
+#: one that is enforced: the 85 was in a Makefile target nothing invoked, so
+#: nobody noticed it had stopped being true. This is a **floor** — it moves up
+#: when coverage rises and never down. Lowering it is a change to this constant
+#: with a reason, not an edit to a command line.
+COVERAGE_MIN = 81
+
+
+def step_budget() -> int:
+    """The written performance budgets, each asserted as a number.
+
+    Four axes, and none of them is a duration in disguise:
+
+    * ``--rows``    — wall time and peak heap per 1 000 rows (streaming);
+    * ``--tables``  — registration and weave per 1 000 tables/columns;
+    * ``--statements`` — **SQL statements per column** (Phase 0 of
+      ``docs/IMPROVEMENT_PLAN.md``). A per-column query returning is invisible
+      in a function-level profile and obvious in a count;
+    * the API byte budget — **response bytes per route** at a stated scale,
+      which is what ``GZipMiddleware`` does *not* fix (it fixes bandwidth, not
+      the server-side materialisation or the browser-side parse).
+
+    Each tool exits non-zero when its ceiling is exceeded, so this step is a
+    gate rather than a report.
+    """
+    for argv in (
+        ["_measure_weave_budget.py", "--rows", "10000"],
+        ["_measure_weave_budget.py", "--tables", "300"],
+        ["_measure_weave_budget.py", "--statements", "300"],
+        ["_measure_api_budget.py", "--tables", "300"],
+    ):
+        rc = run([sys.executable, str(ROOT / "tools" / argv[0]), *argv[1:]])
+        if rc != 0:
+            return rc
+    return 0
+
+
+def step_coverage() -> int:
+    """The whole suite under coverage, gated on :data:`COVERAGE_MIN`.
+
+    ``pytest`` rather than ``unittest discover``: discovery collects TestCase
+    classes only, so a module-level ``def test_*`` is invisible to it — which
+    is how a percentage over roughly a third of the tests could pass a
+    threshold. ``coverage run -m pytest`` needs no ``pytest-cov``.
+    """
+    if run([sys.executable, "-c", "import coverage"]) != 0:
+        print(
+            "\n[ci] coverage is not installed.\n"
+            "     An uv-managed virtualenv has no pip, so install it with:\n"
+            "         uv pip install --python .venv/Scripts/python coverage\n"
+            "     (POSIX: uv pip install --python .venv/bin/python coverage)\n",
+            file=sys.stderr,
+        )
+        return 1
+    rc = run([
+        sys.executable, "-m", "coverage", "run",
+        "--source=mesh_silos", "-m", "pytest", "tests", "-q",
+    ])
+    if rc != 0:
+        return rc
+    return run([
+        sys.executable, "-m", "coverage", "report",
+        f"--fail-under={COVERAGE_MIN}",
+    ])
+
+
 STEPS = {
     "lint": step_lint,
     "unit": step_unit,
     "integration": step_integration,
     "frontend": step_frontend,
+    "budget": step_budget,
+    "coverage": step_coverage,
 }
 
 
@@ -264,7 +350,10 @@ def report(results: dict[str, int]) -> None:
     print(json.dumps({"steps": results, "failed": failed}))
 
 
-ALL_STEPS = ("lint", "unit", "integration")
+#: Steps ``all`` runs. ``frontend`` is excluded because it needs Node. The
+#: order matters only in that ``coverage`` re-runs the whole suite under the
+#: tracer, so it goes last.
+ALL_STEPS = ("lint", "unit", "integration", "budget", "coverage")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -273,7 +362,7 @@ def main(argv: list[str] | None = None) -> int:
         "steps",
         nargs="*",
         choices=[*STEPS, "all"],
-        help="steps to run; 'all' = the three Python steps (the default)",
+        help="steps to run; 'all' = the five Python steps (the default)",
     )
     parser.add_argument(
         "--keep-going",

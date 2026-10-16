@@ -22,6 +22,7 @@ columns.
 
 Run:  python tools/_measure_weave_budget.py [--rows 10000]
       python tools/_measure_weave_budget.py --tables 600
+      python tools/_measure_weave_budget.py --statements 300
 
 Env:  MESH_BUDGET_ROWS  overrides --rows (handy for a quick check).
 """
@@ -30,6 +31,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import sqlite3
 import sys
 import tempfile
 import time
@@ -86,9 +88,18 @@ def main(argv: list[str] | None = None) -> int:
         "(default 0 = the rows axis). Use with --check-tables to gate.",
     )
     ap.add_argument("--seed", type=int, default=20260516)
+    ap.add_argument(
+        "--statements",
+        type=int,
+        default=0,
+        help="measure the SQL-statement axis instead: tables per SQLite silo "
+        "(default 0 = the rows axis). Counts statements and gates per column.",
+    )
     args = ap.parse_args(argv)
     rows_per_silo = args.rows
 
+    if args.statements:
+        return measure_statements(args.statements, args.seed)
     if args.tables:
         return measure_warehouse(args.tables, args.seed)
 
@@ -232,6 +243,131 @@ def measure_warehouse(tables_per_silo: int, seed: int) -> int:
         failures.append("registration")
     if weave_ms_per_1k > BUDGET_MS_PER_1K_COLUMNS:
         failures.append("weave")
+    print()
+    if failures:
+        print(f"[budget] FAIL: over budget on {', '.join(failures)}")
+        return 1
+    print("[budget] PASS: within budget")
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# The third axis: how many SQL statements one weave issues.
+#
+# The two axes above are wall time and heap. Neither answers "did a per-column
+# query come back?": a redundant ``PRAGMA table_info`` inside a loop is cheap
+# per call, invisible in a profile that reads functions rather than statements,
+# and only visible as a *count*. Measured 2026-10-16 on the reference machine
+# (2 SQLite silos, LLM disabled, seed 20261015,
+# ``mesh_silos.fixtures.warehouse`` opened with the plain ``sqlite:`` scheme):
+#
+#   tables/silo  tables  columns  statements  per column
+#   200          400     3,200    13,602      4.25
+#
+# 4.25 statements per column, where the data needs 1: ``values()`` issues a
+# ``PRAGMA table_info`` per *column* for a per-*table* fact, and
+# ``_natural_order()`` re-reads ``sqlite_master`` and ``PRAGMA table_info``
+# again on every call. This is the measurement the schema-cache fix in Phase 2
+# of docs/IMPROVEMENT_PLAN.md is judged on.
+#
+# Counted with ``sqlite3.Connection.set_trace_callback``, attached by wrapping
+# ``sqlite3.connect``, rather than by patching ``conn.execute``. Three reasons:
+# the callback fires for every statement SQLite *actually runs*, so a query
+# routed through the connector's read-only cursor is counted like any other;
+# ``sqlite3.Cursor.execute`` is an immutable C slot and cannot be patched at
+# all (measured); and nothing in ``mesh_silos`` is modified to measure it.
+#
+# **Known limit, stated rather than hidden:** this counts the plain ``sqlite:``
+# connector only. A ``sqlalchemy+sqlite:///`` silo reads zero here, because
+# SQLAlchemy's dialect holds its own reference to the DBAPI ``connect`` and so
+# bypasses the wrapper. That is why this axis opens the fixture with ``sqlite:``
+# — which is also the connector §2.1 is about.
+#
+# The ceiling below is a **regression guard** set above the measured figure. It
+# comes down when Phase 2 lands; the number to watch is per column, because a
+# statement count scales with the catalogue and a time does not.
+BUDGET_STATEMENTS_PER_COLUMN = 6.0
+
+
+class _StatementCounter:
+    """Count every SQL statement the process runs, by wrapping ``sqlite3.connect``.
+
+    ``set_trace_callback`` is the mechanism: it fires once per statement
+    executed, including ``PRAGMA``, and it fires for a connection whose cursors
+    come from a factory subclass — which is how the connector's read-only
+    wrapper is built, so that path is counted too.
+    """
+
+    def __init__(self) -> None:
+        self.count = 0
+        self._orig_connect = sqlite3.connect
+
+    def __enter__(self) -> "_StatementCounter":
+        counter = self
+
+        def _traced(sql: str) -> None:
+            counter.count += 1
+
+        def _connect(*args, **kwargs):
+            conn = counter._orig_connect(*args, **kwargs)
+            try:
+                conn.set_trace_callback(_traced)
+            except Exception:  # pragma: no cover - a connection without the API
+                pass
+            return conn
+
+        sqlite3.connect = _connect
+        return self
+
+    def __exit__(self, *exc: object) -> bool:
+        sqlite3.connect = self._orig_connect
+        return False
+
+
+def measure_statements(tables_per_silo: int, seed: int) -> int:
+    """Weave a warehouse and gate the SQL statements issued, per column."""
+    from mesh_silos.fixtures.warehouse import build as build_warehouse
+
+    with tempfile.TemporaryDirectory(prefix="mesh_silos-statements-") as td:
+        root = Path(td)
+        build_warehouse(root, tables_per_silo=tables_per_silo, seed=seed)
+        dbs = sorted(root.glob("*.db"))
+
+        # Plain `sqlite:` so the trace-callback wrapper attached to
+        # ``sqlite3.connect`` is on the path the connector actually uses.
+        with _StatementCounter() as counter:
+            conns = [open_silo(f"sqlite:{p}", name=p.stem) for p in dbs]
+            assets = [a for c in conns for a in c.assets()]
+            columns = sum(len(a.columns) for a in assets)
+            registration = counter.count
+            counter.count = 0
+            t0 = time.perf_counter()
+            graph = weave(conns)
+            wall = time.perf_counter() - t0
+            weaving = counter.count
+            pairs = sum(1 for _ in graph.all_pairs())
+            for c in conns:
+                c.close()
+
+    total = registration + weaving
+    per_column = total / max(columns, 1)
+    weave_per_column = weaving / max(columns, 1)
+
+    print(f"[budget] silos           : {len(dbs)}")
+    print(f"[budget] tables/columns  : {len(assets):,} / {columns:,}")
+    print(f"[budget] statements      : {total:,} "
+          f"(registration {registration:,}, weaving {weaving:,})")
+    print(f"[budget] per column      : {per_column:.2f} "
+          f"(weaving {weave_per_column:.2f}, ceiling {BUDGET_STATEMENTS_PER_COLUMN:.1f})")
+    print(f"[budget] wall            : {wall:.3f} s")
+    print(f"[budget] pairs           : {pairs}")
+
+    failures = []
+    if per_column > BUDGET_STATEMENTS_PER_COLUMN:
+        failures.append("statements/column")
+        # A count, not a duration: the regression this exists to catch is a
+        # per-column query returning, and that shows up as a count here long
+        # before it shows up as a second on a laptop.
     print()
     if failures:
         print(f"[budget] FAIL: over budget on {', '.join(failures)}")

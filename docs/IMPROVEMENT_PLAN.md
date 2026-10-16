@@ -1,7 +1,7 @@
 # Improvement plan — measured, prioritised, honest
 
-**Status:** **in progress.** Phase 4 item 11 and Phase 1 are implemented; the rest
-is not. See §7 for what landed and what was deliberately not done.
+**Status:** **in progress.** Phase 0, Phase 1 and Phase 4 item 11 are implemented;
+the rest is not. See §7 for what landed and what was deliberately not done.
 **Baseline:** `v0.8.66` (`917260c`).
 **Every number below was measured on this machine, on the fixture named. Where a
 claim is *not* measured, it says so explicitly.**
@@ -510,6 +510,14 @@ measured value with an upward-only rule. (b) Add
 `docs/PERFORMANCE.md` what is **not** covered and why (the `train` extra), so "82 %"
 is not read as "82 % of everything works".
 
+**Decision taken (Phase 0), recorded here so it is not re-litigated silently:**
+the floor is **81**, enforced by `COVERAGE_MIN` in the `Makefile` and
+`COVERAGE_MIN` in `tools/ci.py`, and it is a one-way ratchet — it moves up when
+coverage rises and never down. The 85 was not achievable, because
+`slm/train/`'s 370 statements cannot be exercised without `torch`; a threshold
+that nothing invokes and cannot pass is worse than a lower one that is enforced.
+The reason is written next to the constant in both places, not only here.
+
 **Expected gain.** A number that cannot regress, and a precise statement of what is
 untested instead of an aggregate that flatters.
 
@@ -648,8 +656,8 @@ between this plan and a wish list.
 1. ~~Measure real performance~~ — **done**, §2.1–2.3.
 2. ~~Audit for O(n²)/serialisation~~ — **done**, §2.1, §2.2, §2.7.
 3. Test coverage + code quality — **measured**: **82 %** overall, `slm/train/`
-   **0 %**, `slm/reasoner.py` 81 % (§2.10). What remains is the *decision* about the
-   threshold and then gating it. Phase 0, item 2.
+   **0 %**, `slm/reasoner.py` 81 % (§2.10). The threshold decision is taken and the
+   gate is wired (Phase 0, done).
 4. Frontend/UX vs a professional BI standard — **audited** (§2.9). The
    requirements are now concrete and numbered; the implementation is Phase 5.
 5. Real product gaps (incremental weave, review/promote workflow, live warehouse
@@ -734,3 +742,38 @@ and the emission order, which is the only property the list form bought.
   hard-coded `./out/compliance`**, so it passed only while the endpoint read the
   process CWD. It now writes to `_out_dir()/compliance`, which is the contract it
   means to test.
+
+### Phase 0 — make the work measurable: done
+
+Without this, every later phase would be "I optimised it, trust me". Two budgets
+and one gate:
+
+* **SQL statements per column** — `tools/_measure_weave_budget.py --statements N`.
+  Counted with `sqlite3.Connection.set_trace_callback`, attached by wrapping
+  `sqlite3.connect`, rather than by patching `execute`. Two measured reasons for
+  that choice: the callback fires for every statement SQLite actually *runs*, so a
+  query routed through the connector's read-only cursor is counted like any other,
+  and `sqlite3.Cursor.execute` is an immutable C slot that **cannot be patched at
+  all** (`TypeError: cannot set 'execute' attribute of immutable type`).
+  Reproduces the defect exactly: **13 602 statements / 3 200 columns = 4.25 per
+  column**, identical to the Phase-D figure. Ceiling `6.0/column` as a regression
+  guard; it comes down to ~1.6 in Phase 2.
+  *Stated limit:* this counts the plain `sqlite:` connector only. A
+  `sqlalchemy+sqlite:///` silo reads **zero** here, because SQLAlchemy's dialect
+  holds its own reference to the DBAPI `connect` and bypasses the wrapper —
+  measured, not assumed. `sqlite:` is also the connector §2.1 is about.
+* **API response bytes per route** — `tools/_measure_api_budget.py --tables N`.
+  Registers the warehouse through the real `POST /api/silos` and weaves it through
+  the real job queue, then compares each route's **warm body** in bytes against a
+  per-route ceiling. Measured at 600 tables: `/api/silos` 211.6 KB and
+  `/api/overview` 212.8 KB, which cross-checks §2.4's 1 045 KB at 3 000 tables
+  (5× tables, 5.0× bytes — the linear scaling *is* the defect).
+* **Coverage, gated.** `tools/ci.py` gained `budget` and `coverage` steps, both in
+  its `all`; `make verify` now runs `test air-gap demo budget coverage` plus
+  `_audit_stubs.py`. The old `make coverage` could never pass — its `pip install`
+  line also fails on an uv-managed venv, which has **no pip** — so it was fixed to
+  be uv-aware and gated on the documented floor of 81.
+
+Both new tools are wired into `make verify` and `tools/ci.py`, so they are not
+optional for the next person; and both are written as *counts and bytes*, not
+durations, so they do not fail on a slower machine.

@@ -98,11 +98,77 @@ Both figures are checked by `--tables`, which gates on the ceilings below.
 | memory | **4,000 KB / 1,000 rows** | 14.3× (worst measured 279) |
 | registration | **1,500 ms / 1,000 tables** | 3.2× (worst measured 473) |
 | weave | **1,500 ms / 1,000 columns** | 4.3× (worst measured 348) |
+| **SQL statements** | **6.0 / column** | 1.3× (worst measured 4.50) |
+| **API response bytes** | per route, see below | 1.35× on the worst route |
+
+The last two were added on 2026-10-16, in Phase 0 of
+`docs/IMPROVEMENT_PLAN.md`, and they belong in this file rather than only in
+their tools because they are the two the *other* four cannot see. A redundant
+`PRAGMA table_info` inside a per-column loop is cheap per call and invisible in
+a function-level profile; a 1 MB JSON body is not slow to produce, it is slow to
+*parse on the client* and it is what `GZipMiddleware` does not fix.
+
+Run them:
+
+```
+python tools/_measure_weave_budget.py --statements 300    # SQL statements / column
+python tools/_measure_api_budget.py --tables 300          # bytes / route
+```
+
+Both are also steps of `python tools/ci.py budget` and are run by
+`make verify`/`make budget`.
 
 These are regression ceilings, not a promise for a given laptop. They are
 set to catch a *pathology* — a lost blocking step, an accidental all-pairs,
 a structure that stops being pruned — not to grade a machine. A run that
 trips them is a signal to look, not automatically a broken build.
+
+### Measured, SQL-statement axis (2026-10-16)
+
+Two SQLite silos, `mesh_silos.fixtures.warehouse`, opened with the plain
+`sqlite:` scheme so the trace callback is on the connector's own path, LLM
+disabled, seed 20261015. Counted with `sqlite3.Connection.set_trace_callback`
+(attached by wrapping `sqlite3.connect`), not by patching `execute`: the
+callback fires for every statement SQLite actually runs, and
+`sqlite3.Cursor.execute` is an immutable C slot that cannot be patched at all.
+
+| tables/silo | tables | columns | statements | per column | wall |
+| --- | --- | --- | --- | --- | --- |
+| 200 | 400 | 3,200 | 14,406 (804 registration + 13,602 weaving) | **4.50** | 0.90 s |
+
+**4.25 statements per column are spent in the weave alone, where the data needs
+1.** `values()` issues a `PRAGMA table_info` per *column* for a per-*table*
+fact, and `_natural_order()` re-reads `sqlite_master` **and** `PRAGMA
+table_info` again on every call, because it must agree with `iter_rows()` on row
+order. The fix is a per-`(silo, asset)` schema cache, which is Phase 2 of the
+plan; the ceiling above is the pre-fix regression guard and comes down when that
+lands.
+
+### Measured, API response-size axis (2026-10-16)
+
+Two silos, `--tables 300` (600 tables, 4 800 columns), registered through the
+real `POST /api/silos` and woven through the real job queue, warm bodies:
+
+| route | measured | ceiling |
+| --- | --- | --- |
+| `/api/overview` | **212.8 KB** | 288 KB |
+| `/api/silos` | **211.6 KB** | 288 KB |
+| `/api/pairs?limit=50` | 6.7 KB | 64 KB |
+| `/api/audit` | 1.3 KB | 64 KB |
+| `/api/graph` | 0.7 KB | 64 KB |
+| `/api/compliance` | 0.5 KB | 16 KB |
+| `/api/jobs` | 0.3 KB | 16 KB |
+| `/api/artifacts` | 0.1 KB | 16 KB |
+| `/api/auth/users` | 0.1 KB | 16 KB |
+
+`/api/silos` and `/api/overview` return the **whole column catalogue** and scale
+linearly with it: 211.6 KB at 600 tables cross-checks the plan's 1 045 KB at
+3 000 tables exactly (3000 / 600 = 5×; 211.6 × 5 = 1 058). This is the one place
+where the "not bound by the interpreter" reading below needs a qualifier: those
+two routes are not *slow*, they are *large*, and the 147 ms `/api/overview` and
+133 ms `/api/compliance` measured at 3 000 tables are payload serialisation and
+per-request Ed25519 verification respectively — not interpreter overhead, and
+not something a different language would remove.
 
 ## Related numbers
 
