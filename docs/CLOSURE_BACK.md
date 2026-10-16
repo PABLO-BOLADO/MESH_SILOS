@@ -16,12 +16,12 @@ interruption still shows where the work stopped. Provenance is marked:
 ## STATUS
 
 | Phase | State |
-|---|---|
+| --- | --- |
 | B0a — CLI↔server link | **DONE** (commit `04d9298`) |
 | B0b — engine type in `/api/graph` | **DONE** (commit `04d9298`) |
 | A0 — coverage + `ci.py all` | **DONE** (baseline recorded; red is a wall-clock step, see below) |
 | A0b — D/E end-to-end | **DONE** |
-| B1 — real-engines fixture | pending |
+| B1 — real-engines fixture | **DONE** (commit pending) |
 | C6 — per-route health | pending |
 | H — i18n backend | pending |
 | I — live-engines E2E | pending |
@@ -118,7 +118,7 @@ Measured `[M]` on a project the **CLI** built (two CSVs sharing `dni`/`email`,
 and **no server-side weave**:
 
 | Quantity | Before (brief / `docs/APPLIANCE_AUDIT.md` §2.1) | After |
-|---|---|---|
+| --- | --- | --- |
 | `/api/silos` `total` | 0 | **2** |
 | `/api/overview` silos | 0 | **2** (7 columns, 40 rows) |
 | `/api/graph` `nodes` | 0 | **2** |
@@ -170,7 +170,7 @@ FAIL  budget  (exit 1)
 isolation twice, with the tree quiet:
 
 | Where | ms / 1k rows | ceiling | verdict |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | inside `ci.py all` (suite + other band active) | 539.0 | 400 | FAIL |
 | isolated, run 1 | 194.6 | 400 | PASS |
 | isolated, run 2 | 195.8 | 400 | PASS |
@@ -187,7 +187,7 @@ Run against the **real server** in fresh subprocesses (system-identity mode, no
 token anywhere).
 
 | Check | Result |
-|---|---|
+| --- | --- |
 | Starts and is usable with **nothing configured** (no login) | `GET /healthz` **200**, `GET /api/silos` **200**, `POST /api/review` **201** — no `Authorization` header |
 | Identity in the audit trail is the **OS** (user + host) | `POST /api/review` → `reviewer: PABLO_BOLADO\PABLO_BOLADO`; the signed `review.decision` entry in `/api/audit` carries the same `reviewer` |
 | Air-gap enforced | `GET /version` → `outbound_network_blocked: true`; `GET /air-gap` → `air_gap_enforced: true`, **5** entry points patched, probe vectors all `blocked: true` |
@@ -200,9 +200,51 @@ Pinned by the existing `tests/integration/test_egress_allowlist.py` (15 tests) a
 
 ---
 
+## B1 — real-engines fixture: acceptance numbers
+
+`mesh_silos/fixtures/real_engines/{__init__,build}.py` — no Internet, no servers,
+deterministic. Pinned by `tests/integration/test_real_engines_fixture.py` (5
+tests), against the **real server** in a fresh subprocess.
+
+| Quantity | Measured `[M]` |
+| --- | --- |
+| distinct engines built | **3** — `csv`, `parquet`, `sqlite` |
+| engines skipped | **1** — `duckdb` (driver not installed; see BLOCKERS B-01) |
+| tables written | **4** — `clientes.csv`, `polizas.parquet`, `proveedores`, `puente` |
+| silos registered via the API | **3** (URIs `csv:`, `parquet:`, `sqlite:` — no `data/` prefix) |
+| candidate pairs | **24** |
+| graph nodes / edges | **4 / 4** |
+| **pairs crossing engines** | **3** (≥ 1 required) |
+| **bridges** | **3** (`csv_bank.clientes.csv`, `parquet_ins.polizas.parquet`, `sqlite_erp.puente`) |
+
+The bridge case is real: `sqlite_erp.puente` holds a person `dni` (linking it to
+the csv and parquet silos) **and** a company `nif` (linking it to `proveedores`
+in its own silo), so it reaches two silos other than its own. The shared `dni`
+also makes the csv and parquet tables bridges under the same definition.
+
+`synthetic_bank` and `public_data` are **untouched** — this is an addition.
+
+---
+
 ## BLOCKERS
 
-_(none yet)_
+### B-01 (B1) — DuckDB silo not built: the `duckdb` package is not installed
+
+`mesh_silos/fixtures/real_engines/build.py` builds a DuckDB silo **only when the
+`duckdb` driver is importable**. On this machine it is not
+(`importlib.util.find_spec("duckdb")` → `None`), so the fixture reports
+`skipped: {"duckdb": "the`duckdb`package is not installed (optional extra)"}`
+and the engine count is **3**, not 4.
+
+**What is needed:** nothing from the front band. Either approve adding the
+`duckdb` dependency (it is already an opt-in extra in `pyproject.toml`:
+`[project.optional-dependencies] duckdb`), or accept 3 file engines as the
+no-server baseline. The builder is written to add the DuckDB silo with **no code
+change** the moment the driver is present.
+
+**Status:** not blocking — the fixture degrades honestly and pins it. The live
+engines (Postgres / MySQL / Mongo) are the opt-in `tools/ci.py live` suite, and
+Docker is not installed on this machine, so they report `[MISSING]` there.
 
 ---
 
