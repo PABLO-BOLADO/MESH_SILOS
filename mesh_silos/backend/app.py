@@ -114,7 +114,6 @@ from .auth import (
     Principal,
     UserStore,
     bootstrap_admin,
-    identity_mode,
     issue_token,
     require_role,
     revoke_jti,
