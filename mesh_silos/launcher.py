@@ -28,7 +28,9 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import socket
+import subprocess
 import sys
 import threading
 import time
@@ -332,6 +334,115 @@ def _csp_coverage_warning(static_dir: Path) -> str | None:
 
 
 
+#: Chromium-family browsers, in the order they are looked for. A Chromium in
+#: ``--app`` mode gives a plain window with no address bar, no tabs and no
+#: browser menu — which is the difference between "a program that uses a web
+#: view" and "a website you happen to be running locally". Edge is on every
+#: Windows 11 install, so the desktop path has no new dependency.
+_CHROMIUM_CANDIDATES: tuple[tuple[str, str], ...] = (
+    ("edge", r"%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe"),
+    ("edge", r"%ProgramFiles%\Microsoft\Edge\Application\msedge.exe"),
+    ("chrome", r"%ProgramFiles%\Google\Chrome\Application\chrome.exe"),
+    ("chrome", r"%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe"),
+    ("chrome", r"%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe"),
+)
+
+_POSIX_CHROMIUM: tuple[str, ...] = (
+    "microsoft-edge",
+    "microsoft-edge-stable",
+    "google-chrome",
+    "google-chrome-stable",
+    "chromium",
+    "chromium-browser",
+)
+
+
+def _find_app_browser() -> str | None:
+    """Path to a Chromium-family browser, or ``None``.
+
+    ``$MESH_BROWSER`` wins, so an operator on an unusual install can point at
+    theirs instead of this guessing. Every candidate is stated as a path to an
+    executable that must exist — an arm of this function that returns a name
+    rather than checking the filesystem is how a launcher ends up spawning
+    nothing and reporting success.
+    """
+    override = os.environ.get("MESH_BROWSER")
+    if override:
+        return override if Path(override).is_file() or shutil.which(override) else None
+    for _kind, raw in _CHROMIUM_CANDIDATES:
+        candidate = os.path.expandvars(raw)
+        if Path(candidate).is_file():
+            return candidate
+    for name in _POSIX_CHROMIUM:
+        found = shutil.which(name)
+        if found:
+            return found
+    return None
+
+
+def _app_window_command(browser: str, url: str) -> list[str]:
+    """The argv for a chromeless window on ``url``.
+
+    Split out from the launch so it can be asserted without starting anything.
+    ``--no-first-run`` and ``--no-default-browser-check`` are there because a
+    first-run wizard appearing *instead of* the application is the failure mode
+    this replaced; ``--class`` gives the window its own identity on Linux so a
+    window manager does not group it with the user's browser session.
+    """
+    return [
+        browser,
+        f"--app={url}",
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--new-window",
+    ]
+
+
+def _open_ui(url: str) -> str:
+    """Open the UI. Returns a short description of what was done.
+
+    ``$MESH_WINDOW``:
+
+    * ``app`` (default) — a Chromium application window: no chrome, looks and
+      behaves like a desktop program.
+    * ``browser`` — a normal tab, for an operator who prefers their own
+      browser, their own extensions and their own history.
+    * ``off`` — nothing is opened. This is what a headless run and an automated
+      test use; without it the test suite would launch windows on the machine
+      running it.
+    """
+    mode = (os.environ.get("MESH_WINDOW") or "app").strip().lower()
+    if mode in ("off", "none", "no", "false", "0"):
+        return "no window (MESH_WINDOW=off)"
+    if mode == "browser":
+        webbrowser.open(url, new=2, autoraise=True)
+        return "system browser tab"
+    browser = _find_app_browser()
+    if browser is None:
+        # Fall back rather than fail: a missing browser is not a reason to refuse
+        # to start the server, and the operator can still copy the URL.
+        webbrowser.open(url, new=2, autoraise=True)
+        return "system browser tab (no Chromium-family browser found for app mode)"
+    subprocess.Popen(  # noqa: S603 - argv built here, not a shell string
+        _app_window_command(browser, url),
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    return f"application window ({Path(browser).name})"
+
+
+def _tee_logging() -> Path | None:
+    """Backwards-compatible name for :func:mesh_silos.logboot.tee_stdio.
+
+    The implementation moved to a dependency-free module because the entry point
+    needs it before it decides whether this is a launcher run or a CLI run, and
+    importing this module for that would pull uvicorn into `--version`.
+    """
+    from .logboot import tee_stdio
+
+    return tee_stdio()
+
+
 def _open_browser_when_ready(url: str) -> None:
     def _worker():
         for _ in range(50):  # wait up to 5 s for the server to come up
@@ -342,21 +453,30 @@ def _open_browser_when_ready(url: str) -> None:
             except OSError:
                 continue
         try:
-            webbrowser.open(url, new=2, autoraise=True)
-        except Exception:  # pragma: no cover - browser not available
-            pass
+            print(f"[silos] opening {_open_ui(url)} at {url}")
+        except Exception as exc:  # noqa: BLE001 - a UI that will not open must not stop the server
+            print(f"[silos] could not open a window ({type(exc).__name__}: {exc}); "
+                  f"open {url} yourself")
 
     threading.Thread(target=_worker, daemon=True).start()
 
 
 def main() -> int:
     global _PORT
+    # A frozen build has no console, so this is where its output goes. Also
+    # honoured when $MESH_LOG_FILE is set, which is what the packaging test uses
+    # to read what the binary did without a window on screen.
+    log_path = None
+    if getattr(sys, "frozen", False) or os.environ.get("MESH_LOG_FILE"):
+        log_path = _tee_logging()
     _PORT = int(os.environ.get("MESH_PORT", "0")) or _find_free_port()
     static_dir = _resolve_static_dir()
     if static_dir:
         _mount_static(static_dir)
         url = f"http://127.0.0.1:{_PORT}/"
         print(f"[silos] UI mounted from {static_dir}")
+        if log_path is not None:
+            print(f"[silos] log file: {log_path}")
         # A mounted UI is not a working UI. If the policy does not cover the
         # scripts in the export the page is dead on arrival, and that used to
         # be reported nowhere at all — see `_CSP_DRIFT`.

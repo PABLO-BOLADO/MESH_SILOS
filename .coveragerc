@@ -33,6 +33,13 @@
 source = mesh_silos
 branch = false
 
+[report]
+# These three were written under ``[run]`` when this file was repaired, which
+# coverage ignores with a warning: ``show_missing``, ``skip_empty`` and
+# ``exclude_lines`` are *report* options. The warning was in plain sight on every
+# run and the exclusion therefore did nothing — the same class of defect as the
+# stale ``silos/`` prefix above, one level down. The comment stays because the
+# mistake is easy to repeat.
 exclude_lines =
     pragma: no cover
     raise NotImplementedError

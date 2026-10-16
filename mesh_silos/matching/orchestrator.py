@@ -27,7 +27,7 @@ from typing import Iterable, Sequence
 
 from ..connectors.base import Connector, SiloAsset
 from ..core import PII, CandidatePair, ColumnRef, CType, DistSignature, Evidence, EvidenceType
-from ..profilers.cache import SignatureCache
+from ..profilers.cache import FileFingerprints, SignatureCache
 from ..profilers.pii import pii_for
 from ..profilers.stats import signature_from_values
 from .evidence_graph import EvidenceGraph
@@ -139,6 +139,7 @@ def weave(
     config: OrchestratorConfig | None = None,
     on_progress: "callable | None" = None,
     with_llm: bool | None = None,
+    cache_stats: dict[str, object] | None = None,
 ) -> EvidenceGraph:
     """Run the orchestrator against ``connectors``.
 
@@ -154,12 +155,25 @@ def weave(
 
     It is ignored when ``config`` is supplied, since ``config.workers``
     is then already built.
+
+    ``cache_stats``, if given, is filled in place with what the profile cache
+    did — ``profiles_reused``, ``profiles_profiled``, ``files_hashed``,
+    ``fingerprints_reused`` — so a caller can *report* the incremental saving
+    instead of asserting it. A run that reuses nothing and a run that reuses
+    everything are otherwise indistinguishable from the outside, which is how
+    the cache spent its whole life off without anyone noticing.
     """
     if config is None and with_llm is not None:
         config = OrchestratorConfig(workers=default_workers(with_llm=with_llm))
     cfg = config or OrchestratorConfig()
     graph = EvidenceGraph()
     cache = SignatureCache(cfg.cache_path) if (cfg.use_cache and cfg.cache_path) else None
+    # v0.8.67: one memo per run. Without it, each column of a table re-read and
+    # re-hashed the whole table file -- twice, once for the lookup and once for
+    # the store -- so a 300-table silo with 8 columns each did 4 800 full reads
+    # of 300 files. That redundancy, not the cache itself, is what made caching
+    # measure slower than not caching. The per-column cost is now one ``stat``.
+    fingerprints = FileFingerprints() if cache is not None else None
 
     manifests: list[SiloManifestEntry] = []
     for c in connectors:
@@ -188,7 +202,7 @@ def weave(
 
     with ThreadPoolExecutor(max_workers=min(threads, max(1, len(metas)))) as pool:
         futures = {
-            pool.submit(_profile_meta, c, m.asset, m.column, cache, cfg): i
+            pool.submit(_profile_meta, c, m.asset, m.column, cache, cfg, fingerprints): i
             for i, (c, m) in enumerate(_connector_for_meta(connectors, metas))
         }
         # v0.8.22: ``as_completed`` is safe HERE and only here. Each result
@@ -286,6 +300,24 @@ def weave(
     # this point, so setting the field completes the pair's public shape.
     graph.annotate_direction({_ref(m): m.signature for m in metas})
 
+    if cache_stats is not None:
+        # Reported, not asserted: the point of the counters is that a caller can
+        # check the cache did something on a real run.
+        cache_stats.update(
+            {
+                "enabled": cache is not None,
+                "profiles_reused": sum(1 for m in metas if getattr(m, "from_cache", False)),
+                "profiles_profiled": len(metas) - sum(
+                    1 for m in metas if getattr(m, "from_cache", False)
+                ),
+                "columns": len(metas),
+            }
+        )
+        if fingerprints is not None:
+            cache_stats.update(fingerprints.report())
+        if cache is not None:
+            cache_stats.update(cache.encryption())
+
     if cache is not None:
         cache.close()
     return graph
@@ -318,7 +350,12 @@ def _connector_for_meta(
 
 
 def _profile_meta(
-    c: Connector, asset: SiloAsset, column: str, cache: SignatureCache | None, cfg: OrchestratorConfig
+    c: Connector,
+    asset: SiloAsset,
+    column: str,
+    cache: SignatureCache | None,
+    cfg: OrchestratorConfig,
+    fingerprints: FileFingerprints | None = None,
 ) -> ColumnMeta:
     """Profile a column. Uses the cache when available."""
     # The cache key is the *qualified* name, so a cached signature for
@@ -326,16 +363,28 @@ def _profile_meta(
     # source with no namespace the qualified name equals the bare name, so
     # existing cache rows keep matching.
     cache_key = (c.silo_name, asset.qualified_name, column)
+    # One fingerprint, computed at most once per file per run and reused by
+    # both the lookup below and the store at the end. It used to be computed
+    # twice, per column.
+    fingerprint: tuple[int, str] | None = None
     if cache is not None and asset.location:
         try:
-            from pathlib import Path
-
             p = Path(asset.location.replace("file://", ""))
-            if p.exists():
-                mtime_ns, sha = SignatureCache.fingerprint_file(p)
-                cached = cache.lookup(*cache_key, mtime_ns, sha)
+            fingerprint = (
+                fingerprints.for_path(p)
+                if fingerprints is not None
+                else SignatureCache.fingerprint_file(p)
+            )
+            if fingerprint is not None:
+                cached = cache.lookup(*cache_key, *fingerprint)
                 if cached is not None:
-                    return ColumnMeta(asset=asset, column=column, header=column, signature=cached)
+                    return ColumnMeta(
+                        asset=asset,
+                        column=column,
+                        header=column,
+                        signature=cached,
+                        from_cache=True,
+                    )
         except Exception as exc:
             # v0.8.18: was ``except Exception: pass``. That is how the
             # cache spent its whole life broken -- a cross-thread
@@ -378,14 +427,9 @@ def _profile_meta(
         sample_values=sig.sample_values,
     )
 
-    if cache is not None and asset.location:
+    if cache is not None and fingerprint is not None:
         try:
-            from pathlib import Path
-
-            p = Path(asset.location.replace("file://", ""))
-            if p.exists():
-                mtime_ns, sha = SignatureCache.fingerprint_file(p)
-                cache.store(*cache_key, mtime_ns, sha, sig_live)
+            cache.store(*cache_key, *fingerprint, sig_live)
         except Exception as exc:
             # Same reasoning as the lookup path: a silent store failure is
             # how this looked healthy for its entire life.

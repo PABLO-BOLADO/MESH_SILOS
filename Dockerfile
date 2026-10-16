@@ -62,15 +62,15 @@ RUN apt-get update -qq && apt-get install -y --no-install-recommends \
 
 COPY pyproject.toml ./
 COPY mesh_silos/ ./mesh_silos/
-# `backend` is a top-level package (pyproject declares it), and
-# `pip install .` compiles from source -- so the directory has to be here
-# or the build dies with "package directory 'backend' does not exist".
-# The runtime stage does not need to copy it: `backend` is installed into
-# site-packages, which is where `uvicorn mesh_silos.backend.app:app` imports it from.
-# This COPY was missing until the build was actually run, which is the
-# only reason it was ever found: nothing about the Dockerfile can be
-# verified by reading it.
-COPY backend/ ./backend/
+# REMOVED in v0.8.67: `COPY backend/ ./backend/` used to sit here, added when
+# the build first died with "package directory 'backend' does not exist". That
+# was true while `backend/` was a top-level package. v0.8.65 moved it to
+# `mesh_silos/backend/` and dropped it from `[tool.setuptools] packages`, and
+# this line stayed — so from v0.8.65 onward the build failed at this
+# instruction with "COPY failed: file not found in build context", on a Docker
+# host, in a file that can only be verified by running it. Nothing here had
+# run since. `tools/_verify_dockerfile.py` now checks every COPY source against
+# the tree, so a move that orphans a COPY fails a gate instead of a build.
 COPY scripts/ ./scripts/
 COPY tools/ ./tools/
 COPY tests/ ./tests/

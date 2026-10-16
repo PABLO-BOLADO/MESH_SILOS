@@ -39,7 +39,7 @@ _CI = _REPO_ROOT / "tools" / "ci.py"
 #: ``docs/IMPROVEMENT_PLAN.md``), re-measured after ``.coveragerc`` was fixed.
 #: ``test_the_ratchet_has_not_been_loosened`` fails if either copy is lowered
 #: below it. Raising both copies together is the intended way to move it.
-_RECORDED_FLOOR = 81
+_RECORDED_FLOOR = 83
 
 
 def _coveragerc() -> configparser.ConfigParser:

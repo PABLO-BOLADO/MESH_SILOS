@@ -334,15 +334,15 @@ class TestCitationAnchors(unittest.TestCase):
     EXPECTED_CITATION_SYMBOLS = (
         ("air_gap", "mesh_silos/security/air_gap.py", 300, "install_air_gap_guard"),
         ("air_gap", "mesh_silos/security/air_gap.py", 486, "AirGapReport"),
-        ("art9_blocking", "mesh_silos/cli.py", 875, "write_executive_summary_html"),
+        ("art9_blocking", "mesh_silos/cli.py", 933, "write_executive_summary_html"),
         ("art9_blocking", "mesh_silos/core.py", 116, "SPECIAL_PATTERNS"),
         ("art9_blocking", "mesh_silos/core.py", 431, "SPECIAL"),
         ("art9_blocking", "mesh_silos/profilers/pii.py", 36, "SPECIAL"),
-        ("artefact_manifest", "mesh_silos/cli.py", 1298, "required"),
-        ("artefact_manifest", "mesh_silos/cli.py", 1328, "write_checksum_manifest"),
+        ("artefact_manifest", "mesh_silos/cli.py", 1356, "required"),
+        ("artefact_manifest", "mesh_silos/cli.py", 1386, "write_checksum_manifest"),
         ("artefact_manifest", "mesh_silos/outputs/artefact_set.py", 141, "NOT_HASHED"),
-        ("backend_rbac", "mesh_silos/backend/auth.py", 664, "ROLE_MATRIX"),
-        ("backend_rbac", "mesh_silos/backend/auth.py", 95, "VALID_ROLES"),
+        ("backend_rbac", "mesh_silos/backend/auth.py", 660, "ROLE_MATRIX"),
+        ("backend_rbac", "mesh_silos/backend/auth.py", 91, "VALID_ROLES"),
         ("in_process_metrics", "mesh_silos/backend/observability.py", 104, "Metrics"),
         ("knowledge_framework", "mesh_silos/matching/workers/framework_worker.py", 122, "entidades_criticas"),
         ("knowledge_framework", "mesh_silos/matching/workers/framework_worker.py", 264, "FRAMEWORK_GUIDED"),
@@ -354,7 +354,7 @@ class TestCitationAnchors(unittest.TestCase):
         ("promotion_rules", "mesh_silos/core.py", 193, "STRONG_EVIDENCE"),
         ("promotion_rules", "mesh_silos/core.py", 415, "promotion"),
         ("promotion_rules", "mesh_silos/core.py", 461, "_semantic_promotion"),
-        ("rbac_on_cli", "mesh_silos/backend/auth.py", 95, "VALID_ROLES"),
+        ("rbac_on_cli", "mesh_silos/backend/auth.py", 91, "VALID_ROLES"),
         ("read_only_silos", "mesh_silos/connectors/base.py", 107, "Connector"),
         ("read_only_silos", "mesh_silos/connectors/base.py", 9, "ReadOnlyError"),
         ("read_only_silos", "mesh_silos/connectors/sqlalchemy_connector.py", 589, "ReadOnlyViolationError"),
@@ -368,7 +368,6 @@ class TestCitationAnchors(unittest.TestCase):
     #: listed here and asserted to *exist* rather than quietly skipped --
     #: a new one has to be added deliberately to this tuple.
     UNANCHORED_CITATIONS = (
-        ("encryption_at_rest", "mesh_silos/compliance/signed_audit_log.py"),
         ("eupl_licence", "LICENSE"),
         ("eupl_licence", "pyproject.toml"),
         ("knowledge_framework", "data/intake/framework.yml"),
@@ -382,6 +381,19 @@ class TestCitationAnchors(unittest.TestCase):
     #: :meth:`test_every_symbol_citation_names_a_real_definition`.
     SYMBOL_CITATIONS = (
         ("knowledge_framework", "mesh_silos/backend/app.py", "save_intake"),
+        # v0.8.67: this replaced a `:569` anchor that pointed at a **blank line**.
+        # The control's own claim was fine; the anchor had rotted, and nothing
+        # caught it because the wide scanner only follows citations that carry a
+        # path, and this one was the bare shorthand `:569`. A symbol cannot rot.
+        ("rbac_on_cli", "mesh_silos/backend/auth.py", "require_role"),
+        # v0.8.67: encryption at rest is no longer "nothing is encrypted". The
+        # profile cache — the one store holding verbatim column values — is
+        # AES-256-GCM. The silo payloads themselves are still the storage
+        # layer's job, and that half stays in NOT_IMPLEMENTED. These pin the two
+        # symbols the claim names, so the distinction cannot decay into prose.
+        ("encryption_at_rest", "mesh_silos/security/at_rest.py", "get_cipher"),
+        ("profile_cache_encryption", "mesh_silos/security/at_rest.py", "AtRestCipher"),
+        ("profile_cache_encryption", "mesh_silos/security/permissions.py", "restrict_file"),
     )
 
     @classmethod

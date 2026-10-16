@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Optional
 
 from mesh_silos.connectors import open_silo
-from mesh_silos.matching import weave
+from mesh_silos.matching import OrchestratorConfig, weave
 from mesh_silos.outputs import write_candidates_json
 
 from .errors import E008_ALREADY_RUNNING, make_error
@@ -102,8 +102,20 @@ class JobQueue:
             job.error_message = f"Connector URI invalid: {e}"
             job.finished_at = time.time()
             return
+        # Per-job, not per-queue: two jobs must never share a counter, and the
+        # numbers are reported through the job's own audit entry below.
+        cache_stats: dict[str, object] = {}
         try:
-            graph = weave(connectors)
+            # Same incremental profile cache the CLI uses, kept beside this
+            # job's own output so an API weave and a CLI weave over one
+            # warehouse do not each pay for the full profile pass. The path is
+            # this job's out dir rather than a shared location on purpose: a
+            # job is a unit the operator can delete.
+            graph = weave(
+                connectors,
+                config=OrchestratorConfig(cache_path=out_dir / "cache.sqlite"),
+                cache_stats=cache_stats,
+            )
         except Exception as e:
             job.status = "failed"
             job.error_code = "MESH_E103"
@@ -129,7 +141,17 @@ class JobQueue:
             self._state.project.candidates_json_path = out_dir / "candidates.json"
             write_candidates_json(graph, self._state.project.candidates_json_path)
             self._state.project.last_run_at = time.time()
-            self._state.project.append_audit("job.end", {"job_id": job.id, "pair_count": len(list(graph.all_pairs()))})
+            self._state.project.append_audit(
+                "job.end",
+                {
+                    "job_id": job.id,
+                    "pair_count": len(list(graph.all_pairs())),
+                    # What the profile cache did, so an incremental run is
+                    # distinguishable from a full one in the audit trail rather
+                    # than only in how long it took.
+                    "cache": cache_stats,
+                },
+            )
 
         counts = {k: len(v) for k, v in graph.by_promotion().items()}
         job.status = "succeeded"

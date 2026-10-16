@@ -4,6 +4,21 @@ This document is for the operator who wants to (re)train the
 `silos-slm` model on their own data. The full pipeline is
 implemented in `mesh_silos/slm/train/`.
 
+> **What has been verified here, and what has not.** This document used to
+describe the whole pipeline as if every stage had been run. Split honestly, as
+of v0.8.67:
+>
+> | Stage | State |
+> | --- | --- |
+> | `train dataset` (weave → SFT JSONL) | **Verified.** CPU-only, tested, 100 % covered. |
+> | `train qlora` (the actual fine-tune) | **Never run in this repository.** Needs `torch` + a CUDA GPU, neither present. Its config container, chat template and failure path are tested; the training loop itself is **not**. |
+> | `train merge` (LoRA→HF, HF→GGUF, re-quantise) | **Never run in this repository.** Same reason. The tensor-name mapping and config are tested; the merge and quantise calls are **not**. |
+>
+> So: the CPU half is tested, the GPU half is *unverified*. Nothing about this
+document claims otherwise any more, and `tests/unit/test_slm_train_pipeline.py`
+fails if that statement disappears. Treat the two GPU stages as a recipe to be
+validated on your own host, not as a feature with a passing test suite.
+
 ## 1. Architecture
 
 Two models, both slim European LLMs:
@@ -25,8 +40,8 @@ We do **not** use DeepSeek, Qwen, Yi, or any US closed-source model.
 ## 2. Prerequisites
 
 - A Linux host with a CUDA GPU. We tested with:
-    - **Minimum**: NVIDIA RTX 3060 / 8 GB VRAM (for OpenEuroLLM-1B).
-    - **Recommended**: NVIDIA RTX 4090 / 24 GB (for Mistral-7B).
+  - **Minimum**: NVIDIA RTX 3060 / 8 GB VRAM (for OpenEuroLLM-1B).
+  - **Recommended**: NVIDIA RTX 4090 / 24 GB (for Mistral-7B).
 - Python 3.11+, `uv` recommended.
 - `llama-cpp-python` installed (`pip install ".[llm]"`). You do **not** need a
   `llama.cpp` checkout: it needs CMake plus a C/C++ toolchain on every
@@ -76,7 +91,7 @@ RTX 4090. Mistral-7B with the same settings needs ~16 GB and
 Hyperparameters (override via CLI flags):
 
 | Param | Default | Notes |
-|-------|---------|-------|
+| ------- | --------- | ------- |
 | `epochs` | 2 | |
 | `batch_size` | 4 | |
 | `gradient_accumulation_steps` | 4 | Effective batch = 16 |

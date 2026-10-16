@@ -29,6 +29,11 @@ class ColumnMeta:
     header: str
     signature: DistSignature
     extras: dict = field(default_factory=dict)
+    #: True when the signature came from the profile cache rather than from
+    #: re-reading the source. Reported by ``weave(cache_stats=...)`` so an
+    #: incremental run can be *shown* to have been incremental — the cache was
+    #: off for its whole life precisely because nothing observed it working.
+    from_cache: bool = False
 
 
 class Worker(Protocol):

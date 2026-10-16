@@ -338,6 +338,23 @@ def healthcheck_deep() -> dict:
     # unhealthy; an unusable connector registry does.
     critical_ok = checks["connectors"]["ok"] and checks["out_dir"]["ok"]
 
+    # ---- encryption at rest ---------------------------------------------
+    # Reported, not asserted. "The product encrypts profile payloads" and "this
+    # installation encrypts profile payloads" are different claims, and only the
+    # second one is checkable from here — a deployment that never provisioned a
+    # key is running the cleartext path, and the operator should see that in the
+    # monitoring rather than in the DPIA.
+    try:
+        from mesh_silos.security import at_rest
+
+        state = at_rest.status().to_dict()
+        checks["encryption_at_rest"] = {
+            "ok": bool(state["enabled"]),
+            **state,
+        }
+    except Exception as e:  # noqa: BLE001 - health must not raise
+        checks["encryption_at_rest"] = {"ok": False, "error": f"{type(e).__name__}: {e}"}
+
     return {
         "status": "ok" if critical_ok else "degraded",
         "version": __version__,

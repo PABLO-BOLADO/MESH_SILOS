@@ -57,7 +57,7 @@ def _init_quant_map() -> None:
             _QUANT_MAP[nm] = getattr(GGMLQuantizationType, nm)
 
 
-@dataclass
+@dataclass(frozen=True)
 class MergeConfig:
     base_model: str = "OpenEuroLLM-1B-Instruct"
     adapter_dir: Path = Path("./out/train/adapter")

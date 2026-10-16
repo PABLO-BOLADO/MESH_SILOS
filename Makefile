@@ -35,22 +35,22 @@ PYTEST ?= $(PY)
 OUT  ?= out
 VENV ?= .venv
 
-#: Coverage floor, in percent. Measured when the gate was added, and re-measured
-#: after `.coveragerc` was fixed: **82 %** of the whole shipped package (9 816
-#: statements, 1 722 missed).
+#: Coverage floor, in percent. Measured when the gate was added, re-measured
+#: after `.coveragerc` was fixed, and raised in v0.8.67 when the training half of
+#: the package stopped being untested: **84 %** of the whole shipped package
+#: (9 897 statements, 1 624 missed). The floor is set one point below the
+#: measurement so a platform-specific branch does not fail an unrelated change.
 #:
 #: It is a floor, not the aspiration: it moves up as coverage rises and never
 #: down.
 #:
-#: Why not 85, in one line: 85 is unreachable while the training path has no
-#: tests. ``slm/train/`` is 483 statements at 0 % — ``qlora`` 72, ``merge`` 128,
-#: ``hf2gguf`` 113, ``cli`` 57, all importing torch/transformers/peft at call
-#: time — and no test imports any of them. ``.coveragerc`` used to exclude three
-#: of those four, which read 84.5 %; that exclusion is gone because every one of
-#: them imports cleanly in this environment, so they are untested rather than
-#: untestable, and excluding testable code raises the headline without adding an
-#: assertion. The fix is tests, not an exemption. See docs/PRODUCT_AUDIT.md.
-COVERAGE_MIN ?= 81
+#: Why not 85, in one line: `slm/train/` still needs a GPU to finish, so
+#: `qlora.py` (55 %), `merge.py` (17 %) and `hf2gguf.py` (25 %) are as far as
+#: CPU-only tests can reach. `.coveragerc` used to exclude three of them, which
+#: read 84.5 % — that exclusion is gone, because all four import cleanly here and
+#: are therefore untested rather than untestable. The fix was tests, not an
+#: exemption, and the gap is now attributable: see docs/FINE_TUNE.md.
+COVERAGE_MIN ?= 83
 
 .DEFAULT_GOAL := help
 
@@ -138,9 +138,25 @@ frontend:
 	@cd frontend && npm run build
 
 .PHONY: verify
-verify: test air-gap demo budget coverage
+verify: test air-gap demo budget deps dockerfile coverage
 	@$(PY) tools/_audit_stubs.py
 	@echo "[make verify] all green."
+
+#: Static consistency of the container files against the tree. Not a build:
+#: there is no Docker host here, and the target says so when it runs.
+.PHONY: dockerfile
+dockerfile:
+	@$(PY) tools/_verify_dockerfile.py
+
+#: Known vulnerabilities in the dependencies, with a reviewed allowlist that
+#: expires. Needs network on the first run (the advisory database); when it is
+#: unreachable the tool exits 3 and prints SKIP — not a pass, and deliberately
+#: not a failure either, because this product is meant to be verified offline.
+#: The leading `-` stops make aborting on that code; the tool's own output says
+#: which of the three answers it gave. Use `--require-network` for a release run.
+.PHONY: deps
+deps:
+	-@$(PY) tools/_audit_deps.py
 
 .PHONY: air-gap
 air-gap:

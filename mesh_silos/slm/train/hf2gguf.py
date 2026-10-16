@@ -69,16 +69,34 @@ HF_TO_GGUF: dict[str, str] = {
     "model.layers.{i}.mlp.gate_proj.weight": "blk.{i}.ffn_gate.weight",
     "model.layers.{i}.mlp.up_proj.weight": "blk.{i}.ffn_up.weight",
     "model.layers.{i}.mlp.down_proj.weight": "blk.{i}.ffn_down.weight",
-    "model.layers.{i}.rotary_emb.inv_freq": "blk.{i}.rope_inv_freq",  # optional, ignored
 }
+
+#: HF tensor names that are **not** written to the GGUF, whatever the table above
+#: might suggest. ``rotary_emb.inv_freq`` was listed as a mapping with the
+#: comment "optional, ignored", and ``_map_tensor_name``'s docstring said it
+#: "returns None if the tensor should be skipped (e.g. rotary inv_freq — derived
+#: at inference time)" — but the table mapping wins in the code, so the tensor
+#: was written to the file under ``blk.{i}.rope_inv_freq``. Two comments said
+#: one thing and the code did another; the code now does what both comments say.
+#: Skipping is also the safer direction: the value is recomputed from
+#: ``rope_theta``/``context_length`` at load time, so omitting it cannot break a
+#: file, while an unexpected tensor in a GGUF produces load-time warnings.
+NOT_WRITTEN: tuple[str, ...] = (
+    "rotary_emb.inv_freq",
+    "rotary_emb.cos_cached",
+    "rotary_emb.sin_cached",
+)
 
 
 def _map_tensor_name(hf_name: str, n_layers: int) -> str | None:
     """Map a HF tensor name to its GGUF equivalent.
 
-    Returns None if the tensor should be skipped (e.g. rotary
-    inv_freq — derived at inference time).
+    Returns ``None`` when the tensor must not be written: a rotation cache that
+    is derived at inference (:data:`NOT_WRITTEN`), a layer index outside the
+    model, or a name the table does not know.
     """
+    if hf_name.endswith(NOT_WRITTEN) or any(part in hf_name for part in NOT_WRITTEN):
+        return None
     if hf_name in HF_TO_GGUF:
         return HF_TO_GGUF[hf_name]
     if ".layers." in hf_name:

@@ -256,21 +256,20 @@ def step_frontend() -> int:
 
 #: The measured floor for the suite's coverage, in percent.
 #:
-#: It is 81 rather than the 85 `make coverage` used to claim, and the reason is
-#: recorded rather than implied. Measured: the suite covers **82 %** of the whole
-#: shipped package (9 816 statements, 1 722 missed).
+#: It is 83 rather than the 85 `make coverage` used to claim, and the reason is
+#: recorded rather than implied. Measured: the suite covers **84 %** of the whole
+#: shipped package (9 897 statements, 1 624 missed).
 #:
-#: 85 is unreachable while the training path has no tests: `mesh_silos/slm/train/`
-#: is 483 statements at 0 % — `qlora` 72, `merge` 128, `hf2gguf` 113, `cli` 57 —
-#: and no test imports any of them. `.coveragerc` used to exclude three of the
-#: four, which read 84.5 %; that exclusion is gone, because all four import
-#: cleanly here and are therefore untested rather than untestable. Excluding
-#: testable code raises the headline without adding an assertion.
+#: 85 is within reach now but not reached: the training path needs a GPU to
+#: *finish*, so `qlora.py` (55 %), `merge.py` (17 %) and `hf2gguf.py` (25 %) are
+#: as far as CPU-only tests can take them. `.coveragerc` used to exclude three of
+#: those four, which read 84.5 %; that exclusion is gone, because all four import
+#: cleanly here and are therefore untested rather than untestable.
 #:
 #: It is a **floor** and a one-way ratchet: it moves up when coverage rises and
 #: never down. Lowering it is a change to this constant with a reason, not an edit
-#: to a command line.
-COVERAGE_MIN = 81
+#: to a command line. Raised 81 -> 83 in v0.8.67, which is what the ratchet is for.
+COVERAGE_MIN = 83
 
 
 def step_budget() -> int:
@@ -301,6 +300,43 @@ def step_budget() -> int:
         if rc != 0:
             return rc
     return 0
+
+
+#: Exit code meaning "this step could not check its subject" — deliberately not
+#: zero. `step_deps` uses it when the advisory database is unreachable: an
+#: air-gapped product must stay verifiable offline, and a gate that makes
+#: `make verify` require the network is the wrong gate. Reported as SKIP, never
+#: as PASS, so it is never read as safety it did not establish.
+SKIPPED = 3
+
+
+def step_deps() -> int:
+    """Known vulnerabilities in the installed dependencies, with an expiry.
+
+    The one standard gate this project did not have. It is deliberately not
+    bespoke: ``tools/_audit_deps.py`` runs ``pip-audit`` and fails on any
+    finding that is not in a reviewed allowlist — and fails *again* when an
+    allowlist entry has not been re-reviewed in 180 days, so an exemption
+    cannot quietly become permanent.
+
+    Returns :data:`SKIPPED` when the advisory database cannot be reached. That
+    is reported as SKIP rather than PASS, because "I could not check" and "I
+    checked and it is fine" are different statements — and it is not a failure,
+    because this product runs air-gapped and its verification must work there.
+    """
+    return run([sys.executable, str(ROOT / "tools" / "_audit_deps.py")])
+
+
+def step_dockerfile() -> int:
+    """Static consistency checks on ``Dockerfile`` and ``docker-compose.yml``.
+
+    There is no Docker daemon here, so the image cannot be built — but the file
+    can still be checked against the tree, and that is precisely what was broken
+    for two releases: ``COPY backend/ ./backend/`` survived the move of that
+    package into ``mesh_silos/backend/``, so every build failed at that line and
+    nothing in this repository could tell. See ``tools/_verify_dockerfile.py``.
+    """
+    return run([sys.executable, str(ROOT / "tools" / "_verify_dockerfile.py")])
 
 
 def step_coverage() -> int:
@@ -338,6 +374,8 @@ STEPS = {
     "integration": step_integration,
     "frontend": step_frontend,
     "budget": step_budget,
+    "deps": step_deps,
+    "dockerfile": step_dockerfile,
     "coverage": step_coverage,
 }
 
@@ -346,15 +384,22 @@ def report(results: dict[str, int]) -> None:
     """Print a machine-readable summary; always valid JSON on one line."""
     print("\n--- mesh_silos ci summary ---")
     for name, rc in results.items():
-        print(f"{'PASS' if rc == 0 else 'FAIL'}  {name}  (exit {rc})")
-    failed = [n for n, rc in results.items() if rc != 0]
-    print(json.dumps({"steps": results, "failed": failed}))
+        label = "PASS" if rc == 0 else ("SKIP" if rc == SKIPPED else "FAIL")
+        print(f"{label}  {name}  (exit {rc})")
+    failed = [n for n, rc in results.items() if rc not in (0, SKIPPED)]
+    skipped = [n for n, rc in results.items() if rc == SKIPPED]
+    if skipped:
+        print(
+            f"\nNOTE: {len(skipped)} step(s) could not check their subject: "
+            f"{', '.join(skipped)}. That is not a pass."
+        )
+    print(json.dumps({"steps": results, "failed": failed, "skipped": skipped}))
 
 
 #: Steps ``all`` runs. ``frontend`` is excluded because it needs Node. The
 #: order matters only in that ``coverage`` re-runs the whole suite under the
 #: tracer, so it goes last.
-ALL_STEPS = ("lint", "unit", "integration", "budget", "coverage")
+ALL_STEPS = ("lint", "unit", "integration", "budget", "deps", "dockerfile", "coverage")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -377,13 +422,15 @@ def main(argv: list[str] | None = None) -> int:
     for name in selected:
         rc = STEPS[name]()
         results[name] = rc
-        if rc != 0 and not args.keep_going:
+        # A skipped step does not stop the run: it is a statement about the host,
+        # not about the code, and the remaining steps are still worth running.
+        if rc not in (0, SKIPPED) and not args.keep_going:
             report(results)
             print(f"\n[ci] FAILED at step '{name}' (exit {rc}).", file=sys.stderr)
             return 1
 
     report(results)
-    return 1 if any(rc != 0 for rc in results.values()) else 0
+    return 1 if any(rc not in (0, SKIPPED) for rc in results.values()) else 0
 
 
 if __name__ == "__main__":

@@ -110,8 +110,8 @@ VERIFIED_CONTROLS: dict[str, str] = {
         "printed in the record."
     ),
     "artefact_manifest": (
-        "`mesh_silos/cli.py:1328` writes `artefacts.sha256` over the artefact list "
-        "declared at `mesh_silos/cli.py:1298`. The compliance bundle itself is *not* "
+        "`mesh_silos/cli.py:1386` writes `artefacts.sha256` over the artefact list "
+        "declared at `mesh_silos/cli.py:1356`. The compliance bundle itself is *not* "
         "in that list: each document stamps its generation time and the DPIA hashes "
         "its own contents, so a manifest covering them would differ on every run "
         "and certify nothing. The rule is stated in the code, at "
@@ -121,15 +121,32 @@ VERIFIED_CONTROLS: dict[str, str] = {
     "signature_cache": (
         "`mesh_silos/profilers/cache.py` fingerprints each source file as "
         "`(mtime_ns, sha256)` and keys the profile cache on that pair, so a "
-        "changed source is re-profiled and an unchanged one is not. "
-        "**Opt-in**: `cache_path` defaults to `None`, so it is off unless a "
-        "caller asks for it, and at small data sizes it measured *slower* than "
-        "profiling directly, because it re-hashes every file on every lookup. "
+        "changed source is re-profiled and an unchanged one is not. Since "
+        "v0.8.67 it is **on by default** (`out/cache.sqlite`; `--no-cache` opts "
+        "out) and its payloads are **encrypted** — see "
+        "`profile_cache_encryption`. Measured against the shipped fixtures: 35 "
+        "columns of 20 000 rows went from 5.8 s to 0.13 s on the second pass, "
+        "and the 4 800 columns of a 300-table silo from 0.81 s to 0.58 s. "
         "It is an optimisation, not a control. It was also inert until v0.8.18: "
         "the SQLite connection was opened without `check_same_thread=False`, so "
         "every call from the orchestrator's thread pool raised `ProgrammingError` "
         "and the surrounding `except Exception: pass` swallowed it -- zero rows "
         "written and zero read, for the whole life of the feature."
+    ),
+    "profile_cache_encryption": (
+        "Profile payloads are written **encrypted, AES-256-GCM**, under a key "
+        "stretched per purpose with HKDF-SHA256 "
+        "(`mesh_silos/security/at_rest.py::AtRestCipher`). A profile is not statistics: it "
+        "carries `sample_values` verbatim plus `min_lex`/`max_lex`, so the cache "
+        "file held real emails, NIFs and IBANs in cleartext from its "
+        "introduction until v0.8.67. The key comes from `$MESH_AT_REST_KEY`, "
+        "`$MESH_AT_REST_KEY_FILE` or a generated `$MESH_KEYS_DIR/at-rest.key` "
+        "restricted to its owner (`mesh_silos/security/permissions.py::restrict_file`); with "
+        "no key configured the payloads are written in cleartext and that fact "
+        "is logged once, and `GET /healthz` reports which of the two states is "
+        "in force. **Limit, stated rather than implied:** the key sits beside "
+        "the data, so this protects a copied file, a backup and an accidental "
+        "publication — not an attacker who already reads the whole directory."
     ),
     "payroll_exclusion": (
         "`EXCLUDED_PATTERNS` (`mesh_silos/core.py:84`) flags a payroll-class header; "
@@ -143,7 +160,7 @@ VERIFIED_CONTROLS: dict[str, str] = {
         "`SPECIAL_PATTERNS` (`mesh_silos/core.py:116`) → `PII.SPECIAL` "
         "(`mesh_silos/profilers/pii.py:36`) → promotion `REDUCED` "
         "(`mesh_silos/core.py:431`). The artefact writers receive the promoted "
-        "subset (`mesh_silos/cli.py:875`), so a `REDUCED` pair's column *header* "
+        "subset (`mesh_silos/cli.py:933`), so a `REDUCED` pair's column *header* "
         "never reaches one. The compliance documents are the exception and are "
         "reasoned: `write_compliance_documents` hands them the full pair list, "
         "because the counts they print of withheld pairs would otherwise be "
@@ -160,8 +177,8 @@ VERIFIED_CONTROLS: dict[str, str] = {
     ),
     "backend_rbac": (
         "`VALID_ROLES = (steward, engineer, reviewer, auditor)` "
-        "(`mesh_silos/backend/auth.py:95`) and the single-source role × endpoint matrix at "
-        "`mesh_silos/backend/auth.py:664`, enforced by `require_role()` and regression-"
+        "(`mesh_silos/backend/auth.py:91`) and the single-source role × endpoint matrix at "
+        "`mesh_silos/backend/auth.py:660`, enforced by `require_role()` and regression-"
         "tested cell by cell. Applies to the **HTTP backend only** — the CLI "
         "has no authentication of any kind."
     ),
@@ -192,14 +209,17 @@ VERIFIED_CONTROLS: dict[str, str] = {
 #: :data:`PLANNED`; never asserted in the present tense.
 NOT_IMPLEMENTED: dict[str, str] = {
     "encryption_at_rest": (
-        "**RGPD Art. 32(1)(a) / Art. 28(3)(c) — required, not implemented.** "
-        "No component of MESH_SILOS encrypts silo payloads, caches or emitted "
-        "artefacts; artefacts land on disk in cleartext. The only "
-        "cryptography in the code base is the Ed25519 signature on the audit "
-        "log (`mesh_silos/compliance/signed_audit_log.py`), which protects the log, "
-        "not the data. Until this ships, encryption at rest must come from the "
-        "Controller's volume / full-disk encryption, outside MESH_SILOS. AES-256-GCM "
-        f"is {PLANNED}."
+        "**RGPD Art. 32(1)(a) / Art. 28(3)(c) — required, not implemented for "
+        "the payloads themselves.** MESH_SILOS never copies a silo's rows: the "
+        "connectors read a source in place, so a silo's own bytes are encrypted "
+        "by the Controller's volume or full-disk encryption, outside this "
+        "product. The one store the product *does* write that contains row "
+        "content is the profile cache, and that is encrypted since v0.8.67 "
+        "(`mesh_silos/security/at_rest.py::get_cipher`, AES-256-GCM) — recorded separately "
+        "as `profile_cache_encryption`. Emitted artefacts carry column *names* "
+        "and pair metadata rather than values, and land in cleartext, so volume "
+        "encryption is still required for them. "
+        f"Full-disk encryption of silo payloads is {PLANNED}."
     ),
     "secure_erasure": (
         "**RGPD Art. 17 and Art. 28(3)(g) — required, not implemented.** There "
@@ -214,7 +234,8 @@ NOT_IMPLEMENTED: dict[str, str] = {
     "rbac_on_cli": (
         "**RGPD Art. 32(1)(b) — required, not implemented for the CLI.** "
         "Role-based access control exists in the HTTP backend "
-        "(`mesh_silos/backend/auth.py:95`, `:569`), but `mesh_silos weave`, "
+        "(`mesh_silos/backend/auth.py:91`, `mesh_silos/backend/auth.py::require_role`), "
+        "but `mesh_silos weave`, "
         "`mesh_silos verify` and `mesh_silos export` authenticate nobody and authorise "
         "nothing: anyone with filesystem access to a silo can run them."
     ),
@@ -658,7 +679,7 @@ its own when one algorithmic medium corroborates it
   re-profiled;
 * Ed25519-signed, hash-chained audit log written per promoted pair;
 * `artefacts.sha256` manifest over the artefact list declared in
-  `mesh_silos/cli.py:1298` — the compliance bundle is **not** in that list, and
+  `mesh_silos/cli.py:1356` — the compliance bundle is **not** in that list, and
   `mesh_silos/outputs/artefact_set.py:141` gives the reason;
 * role-based access control in the HTTP backend (not in the CLI);
 * the analyst's Knowledge Framework draft is consumed by
@@ -792,14 +813,18 @@ Implemented — evidence in `DPIA.md` §6:
   at generation time (result above);
 * Ed25519-signed, hash-chained audit log, one entry per promoted pair;
 * SHA-256 chain-of-custody manifest over the artefacts listed in
-  `mesh_silos/cli.py:1298`.
+  `mesh_silos/cli.py:1356`.
 
 **Required by Art. 32 / Art. 28 but NOT implemented** — the Processor
 makes no representation on these, and the Controller must cover them
 contractually or technically on its own side:
 
-* encryption of personal data at rest — **not implemented**; MESH_SILOS writes
-  artefacts in cleartext;
+* encryption of personal data at rest — **not implemented for silo payloads and
+  emitted artefacts**; MESH_SILOS reads silos in place (so their bytes are the
+  Controller's volume encryption to protect) and writes artefacts, which carry
+  column names and pair metadata, in cleartext. The one store it writes that
+  holds row *values* is the profile cache, and that one is encrypted —
+  AES-256-GCM, `mesh_silos/security/at_rest.py`;
 * erasure on request — **not implemented**; no `mesh_silos wipe` subcommand
   exists, and neither shredding nor key destruction is provided.
 
@@ -852,8 +877,10 @@ def write_eu_ai_act_annex_iv(
         f"→ {air_gap['status']}: {air_gap['detail']}",
         f"Ed25519 audit-log signing — mesh_silos/compliance/signed_audit_log.py:128 "
         f"→ {audit['status']}: {audit['detail']}",
-        f"AES-256-GCM at rest — NOT IMPLEMENTED, {PLANNED}. "
-        f"Required by RGPD Art. 32(1)(a); artefacts are written in cleartext.",
+        f"AES-256-GCM at rest — profile cache payloads only "
+        f"(mesh_silos/security/at_rest.py, measured above). Silo payloads are read "
+        f"in place and artefacts land in cleartext: full-disk encryption is not "
+        f"implemented by the product, {PLANNED}.",
     ]
 
     payload = {
@@ -987,7 +1014,7 @@ def write_eu_ai_act_annex_iv(
                     {
                         "risk": "Art. 9 leakage into artefacts",
                         "mitigation": "SPECIAL evidence forces promotion REDUCED; the artefact "
-                                      "writers receive the promoted subset (mesh_silos/cli.py:875).",
+                                      "writers receive the promoted subset (mesh_silos/cli.py:933).",
                     },
                 ],
             },
@@ -1016,7 +1043,7 @@ def write_eu_ai_act_annex_iv(
                     "mesh_silos check-air-gap, mesh_silos/security/air_gap.py:486) — not "
                     "on every request, as this file previously claimed.",
                     "Chain-of-custody SHA-256 manifest per `mesh_silos verify` run "
-                    "(mesh_silos/cli.py:1328), not per release.",
+                    "(mesh_silos/cli.py:1386), not per release.",
                 ],
             },
         ],
@@ -1140,12 +1167,14 @@ def write_ens_readiness(
         "**Disaster recovery**: not exercised. The orchestrator is stateless, "
         "but the profile cache (`out/cache.sqlite`) and any fine-tuned model "
         "are not replicated, and the product ships no backup or restore path.",
-        "**Encryption at rest**: not implemented (RGPD Art. 32(1)(a)) — "
-        "artefacts land in cleartext.",
+        "**Encryption at rest**: profile-cache payloads are encrypted "
+        "(AES-256-GCM, `mesh_silos/security/at_rest.py`); silo payloads are read in "
+        "place and artefacts land in cleartext, so volume encryption is still "
+        "required (RGPD Art. 32(1)(a)).",
         "**Erasure on request**: not implemented — there is no `mesh_silos wipe` "
         "subcommand.",
         "**Access control on the CLI**: none. RBAC exists in the HTTP backend "
-        "(`mesh_silos/backend/auth.py:95`), not in `mesh_silos weave` / `verify` / `export`.",
+        "(`mesh_silos/backend/auth.py:91`), not in `mesh_silos weave` / `verify` / `export`.",
     ]
     body = f"""# ENS-media readiness — Spain
 

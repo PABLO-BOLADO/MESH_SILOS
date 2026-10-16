@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Optional
 
 
-@dataclass
+@dataclass(frozen=True)
 class QLoRAConfig:
     base_model: str = "OpenEuroLLM-1B-Instruct"
     dataset_path: Path = Path("./out/train/dataset.jsonl")

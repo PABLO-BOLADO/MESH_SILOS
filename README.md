@@ -227,6 +227,43 @@ paragraph goes with it.
 
 Python 3.11+. No database server, no Docker, no cloud account.
 
+### The desktop program (a window, not a browser tab)
+
+Two executables are produced from one specification, because one binary cannot be
+both a windowed program and a tool that can talk to a terminal:
+
+```bash
+python -m PyInstaller mesh_silos.spec --clean --noconfirm
+python tools/_verify_packaged.py            # builds, starts, drives both over HTTP
+```
+
+| Binary | What it is |
+| --- | --- |
+| `mesh_silos.exe` | Double-click and the product opens in an **application window** — no address bar, no tabs, no browser menu. There is no terminal flashing up beside it. ~82 MB. |
+| `mesh_silos-cli.exe` | The same program with a console, for a terminal, a script or a scheduled task. `mesh_silos-cli --version`, `... verify`, `... check-air-gap`. |
+
+The windowed build has no console, so its output is teed to
+`%LOCALAPPDATA%\MESH_SILOS\logs\mesh_silos.log` (`$XDG_STATE_HOME` elsewhere;
+`$MESH_LOG_FILE` overrides). **Measured:** a windowed build with
+`console=False` prints *nothing* to a terminal — which is why the console
+counterpart exists rather than being a convenience.
+
+The GGUF reasoner is **not** baked in by default (the one in `models/` is
+996.7 MB). Set `MESH_BUNDLE_MODEL=1` for a build that carries it, or let the
+operator run `mesh_silos model download` on first launch.
+
+`$MESH_WINDOW` chooses how the UI opens: `app` (default, application window),
+`browser` (a normal tab, for an operator who wants their own extensions and
+history) or `off` (nothing opens — used by automated runs).
+
+Everything above is verified by `tools/_verify_packaged.py`, which builds both
+executables and then starts them, talks to `/healthz`, `/version` and `/` over
+HTTP, runs the CLI, checks the log file was written, confirms the air gap is
+enforced and asserts the windowed build opened an application window. Docker is
+still the one path this repository cannot execute: `tools/_verify_dockerfile.py`
+checks every `COPY` source, stage reference, the install ordering rule and the
+`CMD` against the tree, and says so rather than implying the image was built.
+
 ### Standalone folder (nothing installed on the machine)
 
 To run MESH_SILOS where **no Python, no pip and no Docker exist**, build the
@@ -523,7 +560,7 @@ different questions:
 
 ```bash
 pip install -e .[dev]
-pytest tests               # 1809 tests collected (count it yourself: pytest tests --collect-only -q)
+pytest tests               # 1951 tests collected (count it yourself: pytest tests --collect-only -q)
 ruff check .
 cd frontend && npm install && npm run build
 ```

@@ -569,7 +569,7 @@ cleanly in this environment** (measured, by importing them; the torch calls are
 inside function bodies). So they are *untested*, not *untestable*, and omitting
 untested-but-testable code raises the headline figure without adding an assertion.
 `omit` is therefore gone entirely, `fail_under` is gone with it (the floor has one
-home, `COVERAGE_MIN`), and the measured state is:
+home, `COVERAGE_MIN`), and the measured state was:
 
 ```
 TOTAL   9816 statements   1722 missed   82%
@@ -578,6 +578,22 @@ TOTAL   9816 statements   1722 missed   82%
 with `slm/train/` — 483 statements, counting `hf2gguf.py` which the old list never
 mentioned — at 0 % in plain sight. 85 stays out of reach until that path has tests
 rather than an exemption, and the gap is now attributable rather than mysterious.
+
+**Raised again, same day, in the other direction.** The sentence above assumed the
+0 % would stand until a GPU appeared. It did not have to: every heavy import in
+`slm/train/` is inside a function body, so the config containers, the chat
+template, the HF→GGUF tensor mapping, the argument wiring and the failure paths are
+all reachable on a CPU. With those tested, and `train dataset` exercised end to
+end, the measured state is **9 897 statements / 1 624 missed / 84 %** and the floor
+moved **81 → 83** — the ratchet doing what it exists for. The remaining gap is
+`train_qlora` and `merge_lora`, which need a GPU to execute a single line, and
+`docs/FINE_TUNE.md` now opens with a table saying exactly that.
+
+One more thing surfaced in the same file after that raise: the report options
+(`show_missing`, `skip_empty`, `exclude_lines`) were sitting under `[run]`, where
+coverage ignores them with a warning printed on **every run** that nobody read — so
+the `pragma: no cover` exclusions had never applied either. Same defect as the
+stale prefix, one level down.
 
 **Expected gain.** A number that cannot regress, and a precise statement of what is
 untested instead of an aggregate that flatters.
@@ -825,6 +841,44 @@ and the emission order, which is the only property the list form bought.
   statements across passes — the denominator had been drifting.
   Resolved conservatively: `omit` is **empty**, `fail_under` is **deleted**, and
   the training path's 483 statements sit at 0 % in the report. See §2.10.
+- **The same file misplaced its report options, one level down from the defect
+  above.** `show_missing`, `skip_empty` and `exclude_lines` were written under
+  `[run]`, where coverage ignores them — with a `CoverageWarning` printed on
+  **every run** that nobody read. So the `pragma: no cover` exclusions were never
+  applied either. Two inert mechanisms in one config file, and the warning that
+  named one of them was on screen the whole time.
+- **The PyInstaller spec looked one directory above the repository.**
+  `REPO = Path(SPECPATH).parent`, so `frontend_out` never existed, the
+  `if frontend_out.exists()` guard skipped the UI **in silence**, the
+  `models/*.gguf` glob matched nothing, and `datas` then failed outright on
+  `LICENSE` (`Unable to find 'C:\...\Escritorio\LICENSE'`). Found by running the
+  build, which had never been run. A binary from that spec would have served an
+  API with no interface attached.
+- **`mesh_silos/__main__.py` used relative imports, so the packaged binary could
+  never start.** PyInstaller executes the entry script as `__main__` with no
+  parent package: `ImportError: attempted relative import with no known parent
+  package`, before a port was opened. Every test imported `mesh_silos` as a
+  package — the one thing a bundler does not do. `tests/integration/
+  test_entry_point_runs_as_a_script.py` now runs the file the way a bundler does.
+- **`hf2gguf._map_tensor_name` contradicted both of its own comments.**
+  `rotary_emb.inv_freq` was in the mapping table marked "optional, ignored" and the
+  docstring said the function "returns None if the tensor should be skipped (e.g.
+  rotary inv_freq — derived at inference time)". The table won, so the tensor *was*
+  written into the GGUF. Resolved in the direction both comments describe, because
+  skipping cannot break a file while an unexpected tensor produces load warnings.
+- **`tools/_audit_deps.py` — the new gate — was itself blind on its first run.**
+  `pip-audit`'s `skip_reason` is a **string**, and the loop iterated it, reporting
+  74 "skipped packages" that were 74 characters of one sentence. It printed PASS
+  either way. This is the same defect class as the three above, found immediately
+  because the tool's own output was compared against the raw JSON rather than
+  trusted. Fixed, with the parser extracted so it can be tested without network.
+- **The Dockerfile's `COPY backend/ ./backend/` outlived the package it copies.**
+  Added when the build first failed with "package directory 'backend' does not
+  exist", it survived the v0.8.65 move of that package into `mesh_silos/backend/`
+  and removal from `[tool.setuptools] packages` — so from v0.8.65 every container
+  build failed at that instruction. `tools/_verify_dockerfile.py` now checks every
+  COPY source, every stage reference, the install ordering rule and the CMD, and
+  has explicit negative tests for each.
 
 ### Phase 0 — make the work measurable: done
 

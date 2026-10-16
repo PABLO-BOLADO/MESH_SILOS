@@ -30,7 +30,15 @@ import os
 import sys
 
 block_cipher = None
-REPO = Path(os.path.abspath(SPECPATH)).parent
+# `SPECPATH` is the directory holding this file — the repository root. The
+# `.parent` that used to be here pointed one level *above* the repository, so
+# `frontend_out` did not exist, the `if frontend_out.exists()` guard below
+# skipped the UI in silence, the `models/*.gguf` glob matched nothing, and
+# `datas` then failed outright on `LICENSE` (measured: "Unable to find
+# '...\Escritorio\LICENSE'"). A binary built from that spec would have served
+# an API with no interface attached — and it was never noticed because the
+# build had never been run.
+REPO = Path(os.path.abspath(SPECPATH))
 frontend_out = REPO / "frontend" / "out"
 
 # Collect every runtime dep so PyInstaller knows to bundle them.
@@ -107,10 +115,23 @@ datas = []
 if frontend_out.exists():
     datas.append((str(frontend_out), "frontend/out"))
 datas.append((str(REPO / "LICENSE"), "."))
-# Bundle the GGUF model if present so the binary runs offline out-of-the-box.
-models_dir = REPO / "models"
-for gguf in models_dir.glob("*.gguf"):
-    datas.append((str(gguf), "models"))
+
+# The GGUF model is bundled only when $MESH_BUNDLE_MODEL is set, and that is a
+# reversal recorded rather than a silent one. It used to be automatic, which
+# made a ~1 GB model part of a binary that had never been built: measured, the
+# single file in `models/` is 996.7 MB, so the executable would be ~1.1 GB, every
+# build would copy a gigabyte, and every download of the installer would be
+# dominated by a model that only does anything when the operator opts into the
+# local LLM ([llm] extra AND `--with-llm`/`$MESH_LLM_ENABLED`). The offline story
+# does not depend on embedding it: `mesh_silos model download` fetches it, and a
+# GGUF dropped next to the binary is found by the same search path.
+#
+# Set MESH_BUNDLE_MODEL=1 for a genuinely self-contained, self-contained-by-
+# construction build (an air-gapped site that cannot fetch it later).
+if (os.environ.get("MESH_BUNDLE_MODEL") or "").strip() not in ("", "0", "false", "no"):
+    models_dir = REPO / "models"
+    for gguf in models_dir.glob("*.gguf"):
+        datas.append((str(gguf), "models"))
 
 a = Analysis(
     ["mesh_silos/__main__.py"],
@@ -141,6 +162,47 @@ exe = EXE(
     a.datas,
     [],
     name="mesh_silos",
+    debug=False,
+    bootloader_ignore_signals=False,
+    strip=False,
+    upx=True,
+    upx_exclude=[],
+    runtime_tmpdir=None,
+    # console=False: this is the "it is a program, not a web page" half of the
+    # packaging, and it is why `mesh_silos/launcher.py` tees stdout/stderr to a
+    # log file whenever `sys.frozen` is true. Without that tee this line would
+    # throw away the only evidence a failed start leaves.
+    console=False,
+    disable_windowed_traceback=False,
+    argv_emulation=False,
+    target_arch=None,
+    codesign_identity=None,
+    entitlements_file=None,
+    icon=None,
+)
+
+# The same product, with a console. Two executables from one specification,
+# because one binary cannot be both:
+#
+# * `mesh_silos.exe` — windowed. Double-click opens an application window; there
+#   is no terminal flashing up beside it, which is the whole point of shipping a
+#   program rather than "a website you happen to be hosting". Its output goes to
+#   %LOCALAPPDATA%\MESH_SILOS\logs\mesh_silos.log.
+# * `mesh_silos-cli.exe` — console. For a terminal, a script, a scheduled task.
+#   Measured: `mesh_silos.exe --version` printed **nothing** on a console build
+#   with `console=False`, because the process is detached from the terminal. A
+#   tool that silently produces no output is worse than one that errors.
+#
+# Both are the same `mesh_silos/__main__.py`, so neither can drift from the
+# other's behaviour.
+exe_cli = EXE(
+    pyz,
+    a.scripts,
+    a.binaries,
+    a.zipfiles,
+    a.datas,
+    [],
+    name="mesh_silos-cli",
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

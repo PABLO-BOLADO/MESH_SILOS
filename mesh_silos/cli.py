@@ -193,6 +193,20 @@ def _add_llm_flags(p: argparse.ArgumentParser) -> None:
     emergency kill-switch that overrides both.
     """
     p.add_argument(
+        "--no-cache",
+        dest="no_cache",
+        action="store_true",
+        default=False,
+        help=(
+            "Re-profile every column and ignore the incremental profile cache "
+            "(out/cache.sqlite). The cache is on by default: it re-uses the "
+            "profile of any source file whose size, mtime and sha256 are "
+            "unchanged, so a second weave over the same warehouse reads no "
+            "column values at all. Use this to force a clean measurement, or "
+            "after replacing an at-rest key."
+        ),
+    )
+    p.add_argument(
         "--with-llm",
         dest="with_llm",
         action="store_true",
@@ -533,7 +547,8 @@ def cmd_weave(args: argparse.Namespace) -> int:
     # Deferred: see the module header. All three are the connector /
     # matching / outputs matrix; `mesh_silos --version` must not pay for it.
     from .connectors import open_silo
-    from .matching import weave
+    from .matching import OrchestratorConfig, weave
+    from .matching.workers.pipeline import default_workers
     from .outputs import write_candidates_json
 
     root = Path(args.project).resolve()
@@ -549,6 +564,16 @@ def cmd_weave(args: argparse.Namespace) -> int:
 
     connectors = []
     assets: list = []
+    # v0.8.67: the profile cache is ON by default. It used to be reachable only
+    # from Python (``cache_path`` defaulted to None), and it measured slower than
+    # profiling directly when it was on -- because the fingerprint of each source
+    # file was recomputed twice per column, once for the lookup and once for the
+    # store. With the per-run memo that cost is one ``stat`` per column, so the
+    # default flips to on and ``--no-cache`` is the way out.
+    cache_path = (
+        None if getattr(args, "no_cache", False) else args.out.parent / "cache.sqlite"
+    )
+    cache_stats: dict[str, object] = {}
     try:
         for s in cfg["silos"]:
             connectors.append(open_silo(s["uri"], name=s["name"]))
@@ -560,7 +585,13 @@ def cmd_weave(args: argparse.Namespace) -> int:
         for c in connectors:
             assets.extend(c.assets())
         graph = weave(connectors,
-                      with_llm=getattr(args, "with_llm", False),
+                      config=OrchestratorConfig(
+                          workers=default_workers(
+                              with_llm=bool(getattr(args, "with_llm", False))
+                          ),
+                          cache_path=cache_path,
+                      ),
+                      cache_stats=cache_stats,
                       on_progress=lambda msg: print(f"[weave] {msg}"))
     finally:
         for c in connectors:
@@ -568,6 +599,7 @@ def cmd_weave(args: argparse.Namespace) -> int:
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
     write_candidates_json(graph, args.out)
+    _report_cache(cache_stats, cache_path)
 
     # The declared keys travel beside the run, because they cannot be
     # re-derived from it. Awaited: an artefact that claims a *declared* foreign
@@ -595,6 +627,32 @@ def cmd_weave(args: argparse.Namespace) -> int:
     print(f"[weave] SLM arbitration: {'ON' if n_semantic else 'OFF'} "
           f"({n_semantic} SEMANTIC evidence record(s)).")
     return 0
+
+
+def _report_cache(stats: dict, cache_path) -> None:
+    """Say out loud what the profile cache did, or why it did nothing.
+
+    The cache ran for years without this line, which is why nobody noticed it
+    was inert and then that it was off. A run that reuses 2 380 of 2 400
+    profiles and a run that reuses none must not look the same on screen.
+    """
+    if not stats.get("enabled"):
+        if cache_path is None:
+            print("[weave] profile cache: OFF (--no-cache). Every column re-profiled.")
+        return
+    columns = int(stats.get("columns") or 0)
+    reused = int(stats.get("profiles_reused") or 0)
+    encryption = stats.get("encryption", "none")
+    detail = (
+        f"payloads encrypted with {encryption}"
+        if encryption != "none"
+        else "payloads CLEARTEXT (no at-rest key configured)"
+    )
+    print(
+        f"[weave] profile cache: {reused} of {columns} profile(s) reused, "
+        f"{stats.get('files_hashed', 0)} file(s) hashed, "
+        f"{stats.get('fingerprints_reused', 0)} answered by stat alone; {detail}."
+    )
 
 
 def _write_signed_audit(out_dir: Path, promoted_pairs: list) -> Path:
