@@ -34,6 +34,7 @@ The authoritative roles x endpoints matrix is :data:`ROLE_MATRIX`
 |-----------------------------------|:-------:|:--------:|:--------:|:-------:|---------|
 | GET /healthz                      | public  | public   | public   | public  | Liveness probe. |
 | GET /healthz/deep                 | yes     | yes      | yes      | yes     | Dependency healthcheck (auth-protected). |
+| GET /health/routes                | yes     | yes      | yes      | yes     | Per-route health: which data routes are serving, and why not. |
 | GET /metrics                      | public  | public   | public   | public  | Prometheus metrics. |
 | GET /version                      | public  | public   | public   | public  | Version + air-gap state. |
 | POST /auth/token                  | public  | public   | public   | public  | Exchange user+password for a token. |
@@ -641,6 +642,13 @@ _POLICIES: tuple[EndpointPolicy, ...] = (
     # -- health (public) --------------------------------------------------
     EndpointPolicy("GET /healthz", "GET", "/healthz", _PUBLIC, "Liveness probe."),
     EndpointPolicy("GET /healthz/deep", "GET", "/healthz/deep", _AUTHENTICATED, "Dependency healthcheck (auth-protected)."),
+    EndpointPolicy(
+        "GET /health/routes",
+        "GET",
+        "/api/health/routes",
+        _AUTHENTICATED,
+        "Per-route health: which data routes are serving, and why not.",
+    ),
     EndpointPolicy("GET /metrics", "GET", "/metrics", _PUBLIC, "Prometheus metrics."),
     EndpointPolicy("GET /version", "GET", "/version", _PUBLIC, "Version + air-gap state."),
     # -- auth -------------------------------------------------------------

@@ -21,8 +21,8 @@ interruption still shows where the work stopped. Provenance is marked:
 | B0b — engine type in `/api/graph` | **DONE** (commit `04d9298`) |
 | A0 — coverage + `ci.py all` | **DONE** (baseline recorded; red is a wall-clock step, see below) |
 | A0b — D/E end-to-end | **DONE** |
-| B1 — real-engines fixture | **DONE** (commit pending) |
-| C6 — per-route health | pending |
+| B1 — real-engines fixture | **DONE** (commit `38257e0`) |
+| C6 — per-route health | **DONE** (commit pending) |
 | H — i18n backend | pending |
 | I — live-engines E2E | pending |
 
@@ -223,6 +223,43 @@ in its own silo), so it reaches two silos other than its own. The shared `dni`
 also makes the csv and parquet tables bridges under the same definition.
 
 `synthetic_bank` and `public_data` are **untouched** — this is an addition.
+
+---
+
+## C6 — per-route health: the exact contract for the front band
+
+`GET /api/health/routes` — authenticated, any role (`_AUTHENTICATED` row in
+`ROLE_MATRIX`).
+
+```jsonc
+{
+  "ok": false,
+  "checked": 7,
+  "unhealthy": 2,
+  "routes": [
+    {"path": "/api/overview",   "ok": true,  "detail": "2 silo(s) in state"},
+    {"path": "/api/silos",      "ok": true,  "detail": "2 silo(s) in state"},
+    {"path": "/api/pairs",      "ok": false, "detail": "unreadable crosswalk (JSONDecodeError)"},
+    {"path": "/api/graph",      "ok": false, "detail": "unreadable crosswalk (JSONDecodeError)"},
+    {"path": "/api/artifacts",  "ok": true,  "detail": "5 file(s) in out"},
+    {"path": "/api/audit",      "ok": true,  "detail": "signed log api-audit.jsonl present"},
+    {"path": "/api/compliance", "ok": true,  "detail": "no API decisions recorded yet"}
+  ]
+}
+```
+
+- `routes[].path` — the API route the panel reads (the same string the UI fetches).
+- `routes[].ok` — that route's health; `routes[].detail` — a one-line reason.
+- `ok` — AND over `routes[].ok`; `unhealthy` — the count of failures.
+- **Front rule:** a panel is *verified* iff **its own** route's entry is `ok`.
+  This replaces the single probe to `/api/overview`, which marked every page from
+  one route's answer.
+
+Proven with a route that is **genuinely down**: point the crosswalk at a corrupt
+file and `/api/pairs` really returns 500, while the report marks exactly
+`/api/pairs` and `/api/graph` down and `/api/overview` stays healthy; point it at
+a good file and the report flips back to `ok: true`. Pinned by
+`tests/integration/test_route_health.py` (4 tests).
 
 ---
 

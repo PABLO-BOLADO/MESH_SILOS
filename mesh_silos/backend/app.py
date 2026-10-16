@@ -2651,6 +2651,103 @@ def graph(
     return built.to_dict(max_edges=max_edges)
 
 
+def _route_health_report() -> dict[str, Any]:
+    """Probe every data route the interface reads, and say which are serving.
+
+    The interface used to derive a single ``unverified`` flag from **one** probe
+    to ``/api/overview``, so if ``/overview`` answered and ``/artifacts`` was
+    down, the page reported the whole app as verified while one of its panels
+    was serving nothing. This endpoint answers per **route**, so each panel can
+    be marked from its own health.
+
+    A probe is a real precondition, not a declaration: the crosswalk routes are
+    marked down when their file is missing or unparseable, ``/api/artifacts``
+    when its output directory is gone, ``/api/compliance`` when the signed chain
+    fails to verify. ``/api/overview`` and ``/api/silos`` depend only on
+    in-memory state, so they are asserted reachable rather than faked.
+
+    Shape (the contract the front's C6 consumes)::
+
+        {"ok": bool, "checked": int, "unhealthy": int,
+         "routes": [{"path": str, "ok": bool, "detail": str}, ...]}
+
+    ``ok`` is the AND over the routes, so it is true only when every route a
+    page reads is healthy — which is the property the single-probe flag could
+    not express.
+    """
+    p = _state.project
+    routes: list[dict[str, Any]] = []
+
+    def record(path: str, detail: str, healthy: bool = True) -> None:
+        routes.append({"path": path, "ok": healthy, "detail": detail})
+
+    record("/api/overview", f"{len(p.silos)} silo(s) in state")
+    record("/api/silos", f"{len(p.silos)} silo(s) in state")
+
+    # /api/pairs and /api/graph read the same on-disk crosswalk, so they share
+    # one precondition and one failure mode -- reported on both rows, because a
+    # page reads only one of them.
+    cand = p.candidates_json_path
+    if cand is None:
+        for path in ("/api/pairs", "/api/graph"):
+            record(path, "no weave yet — the route answers empty, not an error", healthy=False)
+    elif not Path(cand).exists():
+        for path in ("/api/pairs", "/api/graph"):
+            record(path, f"{Path(cand).name} is missing", healthy=False)
+    else:
+        try:
+            payload = json.loads(Path(cand).read_text(encoding="utf-8"))
+            n = sum(len(v) for v in (payload.get("by_promotion") or {}).values())
+            for path in ("/api/pairs", "/api/graph"):
+                record(path, f"{n} pair(s) in {Path(cand).name}")
+        except (OSError, ValueError) as exc:
+            for path in ("/api/pairs", "/api/graph"):
+                record(path, f"unreadable crosswalk ({type(exc).__name__})", healthy=False)
+
+    if p.weave_json_path is None:
+        record("/api/artifacts", "no weave output directory yet", healthy=False)
+    else:
+        out_dir = Path(p.weave_json_path).parent
+        if out_dir.is_dir():
+            n = sum(1 for f in out_dir.iterdir() if f.is_file())
+            record("/api/artifacts", f"{n} file(s) in {out_dir.name}")
+        else:
+            record("/api/artifacts", f"{out_dir} is missing", healthy=False)
+
+    log = _api_audit_log_path()
+    record("/api/audit", f"signed log {log.name} " + ("present" if log.exists() else "not written yet"))
+
+    verified, entries, anchored = _verify_api_signed_log()
+    if entries == 0 and not verified:
+        # No decisions recorded yet is not a failure: there is nothing to verify.
+        record("/api/compliance", "no API decisions recorded yet")
+    else:
+        record(
+            "/api/compliance",
+            f"{entries} entry(s), verified={verified}, anchored={anchored}",
+            healthy=verified,
+        )
+
+    unhealthy = [r for r in routes if not r["ok"]]
+    return {
+        "ok": not unhealthy,
+        "checked": len(routes),
+        "unhealthy": len(unhealthy),
+        "routes": routes,
+    }
+
+
+@app.get("/api/health/routes")
+def route_health(_: Principal = Depends(get_principal)) -> dict[str, Any]:
+    """Per-route health for the interface's data panels (see the block above).
+
+    Each entry names the API route the panel reads and whether it is serving,
+    with a one-line ``detail`` a person can act on. It replaces the single-probe
+    ``unverified`` flag, which read one route and marked them all.
+    """
+    return _route_health_report()
+
+
 @app.get("/api/audit")
 def audit(
     offset: int = 0,
