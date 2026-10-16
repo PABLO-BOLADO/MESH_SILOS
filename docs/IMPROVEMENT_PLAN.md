@@ -31,9 +31,9 @@ That is real, and it is unusual.
 What is genuinely weak is different, and it is worth naming precisely:
 
 | Dimension | State | Basis |
-|---|---|---|
+| --- | --- | --- |
 | Evidence discipline (citations, provenance, no invented claims) | **Strong** | ~30 hand-anchored `path:line` citations, asserted by test; a gate that fails on an unused placeholder |
-| Test suite | **Strong on volume, unmeasured on coverage** | 142 files / 27,624 LOC; 1739 collected. `make coverage` exists (`--fail-under=85`) but is **not** part of `make verify` or `tools/ci.py` |
+| Test suite | **Strong on volume; 82 % measured, distribution uneven** | 142 files / 27,624 LOC; 1739 collected. `make coverage` exists with `--fail-under=85` and **would fail today** (§2.10) |
 | Correctness at small scale | **Strong** | 1717 passed / 20 skipped / 2 xfailed |
 | **Behaviour at scale** | **Weak, and predictably so** | `weave()` on 3 000 tables = **8.16 s** and **108 004 SQL statements** (§2.1–2.3) |
 | **API shape** | **Weak** | `/api/silos` and `/api/overview` return the *entire* catalogue — **1 045 KB** measured (§2.4) |
@@ -60,7 +60,7 @@ embarrassing in front of an audience (§2.6, §2.7). Those go first.
 24 000 columns, 66 pairs):
 
 | Stage | Statements | Time |
-|---|---|---|
+| --- | --- | --- |
 | `assets()` enumeration | 6 002 | 0.992 s |
 | metas build | 0 | 0.053 s |
 | **profiling** | **102 002** | **≈7.1 s** |
@@ -152,7 +152,7 @@ plus a concurrency test that fails if the connector serialises reads.
 **Measured** (warm, 2 silos / 3 000 tables):
 
 | Route | Payload | Latency | Paged? |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `/api/overview` | **1 045.3 KB** | 147.3 ms | **no** |
 | `/api/silos` | **1 044.2 KB** | 17.0 ms | **no** |
 | `/api/graph` | 3.9 KB | 5.2 ms | no |
@@ -213,7 +213,7 @@ appending an entry invalidates it.
 
 ---
 
-### 2.6 **DEFECT** — the compliance score reads paths relative to the CWD
+### 2.6 **DEFECT** — artefact paths resolve against the CWD, not the data root
 
 **Measured.** `_compliance_payload` computes
 `Path("./out/compliance/DPIA.md").exists()` (and the same for `DPA.md`,
@@ -228,47 +228,106 @@ artefact read in the codebase goes through the project/data root; this one does
 not. A service started from `/` or from a unit file with no `WorkingDirectory`
 reports a *different* compliance score for the same data.
 
-**Change.** Resolve against the project output directory, exactly as
-`/api/artifacts` does via `project.weave_json_path.parent`.
+**Review — it is not one site, it is four, and two of them are not cosmetic.**
+Grepping the package for `Path("./…)` rather than only the line I first found
+gives the real extent:
 
-**Expected gain.** Correctness. This is a compliance score that silently lies
-depending on launch directory — the exact class of defect §8 of
-`docs/ARCHITECTURE.md` was written about.
+| Site | What it decides | Severity |
+| --- | --- | --- |
+| `app.py:3141-3145` `_compliance_payload` | the published **compliance score** and its five artefact flags | high — a number shown to a reader |
+| `app.py:1612` `_allowed_data_roots()` | the fallback **authorisation** root when neither `MESH_DATA_ROOTS` nor `MESH_DATA_ROOT` is set | high — an access-control decision |
+| `app.py:2516` `download_compliance_doc` | serves `DPIA.md` / `DPA.md` | medium — a download that 404s or resolves elsewhere |
+| `slm/train/qlora.py:22-23`, `slm/train/merge.py:63-66` | training input/output defaults | low — CLI-overridable |
 
-**Risk.** None to fix; the risk is *not* fixing it.
+The second row changes the risk assessment. `_allowed_data_roots()` falls back to
+`Path("./data").resolve()`, and `_is_within()` immediately below uses those roots
+to accept or reject a local silo path — so **which directories a silo may be
+registered from depends on the launch directory**. That is an authorisation
+boundary decided by `os.getcwd()`. With `MESH_DATA_ROOT` set (the documented
+deployment) it is inert; with it unset, the trust boundary moves with the caller's
+working directory.
 
-**Test that pins it.** Run the payload with the CWD deliberately different from
-the data root and assert the artefact is credited. Update
-`test_compliance_citations_wide.py` / the anchor table if `app.py` lines move.
+A fifth, smaller defect sits at `app.py:2514-2516`: the guard tests
+`doc_name.upper() not in {"DPIA.MD", "DPA.MD"}` but the path is then built from
+the **raw** `doc_name`. So `dpia.md` passes the guard and is used verbatim — which
+resolves on a case-insensitive filesystem (Windows) and 404s on Linux for the
+same input. The guard and the use must agree on the same string.
+
+**Change.** One helper — resolve relative artefact paths against the project
+output directory, as `/api/artifacts` already does via
+`project.weave_json_path.parent` — applied to all four sites. For
+`_allowed_data_roots()` the fallback should be an explicit "not configured" error
+rather than the CWD.
+
+**Expected gain.** Correctness at four sites, including one authorisation
+boundary. This is the class of defect §8 of `docs/ARCHITECTURE.md` was written
+about: a value that is right in the developer's shell and wrong in a service.
+
+**Risk.** None to fix; the risk is *not* fixing it. One behaviour change to call
+out explicitly: turning the unconfigured data-root case into an error could
+reject a workflow that currently "works" by accident. That must be a deliberate,
+documented decision with a test — not a silent tightening.
+
+**Test that pins it.** Run each of the four paths with the CWD deliberately
+different from the data root and assert resolution comes from the data root.
+Re-anchor the `app.py` citations in the same commit if lines move.
 
 ---
 
-### 2.7 **DEFECT** — `semantic_worker` still materialises O(n²) in memory
+### 2.7 **DEFECT** — `semantic_worker` materialises O(n²); its three siblings do not
 
 **Measured at source.** `matching/workers/semantic_worker.py:218`:
 `return [(i, j) for i, j in combinations(range(len(metas)), 2)]` — a **materialised
 list**, returned with the comment *"Returned as a deterministic list (not a
 generator) so the orchestrator can `list` it once and reuse it."*
 
-At 24 000 columns that is **287 830 001 tuples**. The orchestrator was *already
-fixed* to consume candidates lazily and in batches — its comment at
-`orchestrator.py:191-198` documents precisely this hazard (50 000 columns →
-~1.25e9 tuples). The fix landed in the orchestrator and **missed the worker**,
-so the worker still builds the list before the orchestrator can stream it. The
-worker's own docstring and the orchestrator's comment now contradict each other.
+At 24 000 columns that is **287 830 001 tuples**.
 
-**Change.** Yield lazily (`iter`/generator), or generate pairs per batch, and let
-the coordinator own the budget. Fix the docstring to match.
+**Review — this is an outlier, and the docstring's justification is stale.** Every
+other worker already does it correctly, as a generator:
+
+| Worker | `candidates` |
+| --- | --- |
+| `EmbeddingWorker` (`embedding_worker.py:143-145`) | nested `for`, then `yield i, j` |
+| `IdentifierWorker` (`identifier_worker.py:54-56`) | `yield` from `pairs_with_equal_key` |
+| `SemanticWorker` (`semantic_worker.py:218`) | **`return [...]`** — the only one |
+
+The justification in its docstring — "so the orchestrator can `list` it once and
+reuse it" — **describes the old orchestrator**. That orchestrator was since
+changed to stream candidates lazily in batches, and its own comment
+(`orchestrator.py:191-198`) documents this exact hazard: *"`list(w.candidates(metas))`
+materialised every pair before scoring any of them, which is O(columns²) in
+memory — on a 50 000-column warehouse that is ~1.25e9 tuples and the process
+never survives it."* So the orchestrator now defends itself against a list, and the
+worker still hands it one. The two comments contradict each other on the page.
+
+**The fix is safe, and that is checkable rather than assumed.** Every caller:
+
+- **Product code: exactly one.** `orchestrator.py:200` — `for ij in w.candidates(metas):`
+  — already iterates; a generator is compatible.
+- **Tests: 14 call sites**, every one wrapped in `list(...)` or `set(...)`
+  (`test_candidate_soundness.py`, `test_embedding_worker.py`,
+  `test_framework_worker.py`, `test_matching.py`, `test_matching_workers_extra.py`,
+  `test_lateral_gating.py`). All accept any iterable.
+
+So the change is `return [...]` → `yield`, plus a docstring correction. No caller
+changes, product or test.
+
+**Change.** Yield lazily (nested loop, or `yield from combinations(...)`), matching
+the other three workers, and rewrite the docstring — it currently asserts the
+opposite of what the orchestrator requires.
 
 **Expected gain.** Removes a reachable memory blow-up whenever the semantic worker
-is enabled on a wide schema — i.e. exactly when opt-in users turn it on.
+is enabled on a wide schema — i.e. exactly when an opt-in user turns it on — and
+removes the last disagreement between two comments on the same data path.
 
-**Risk.** Low. Determinism/order must be preserved (the worker promises emission
-order); pagination over `combinations` preserves order by construction.
+**Risk.** Low. The only product caller already streams and all 14 test call sites
+already coerce to `list`/`set`. Emission order must stay as documented, which
+`combinations` preserves by construction.
 
-**Test that pins it.** Enable the worker with a wide synthetic meta list under a
-memory ceiling and assert no materialisation — count peak pairs allocated, or
-assert candidate generation is lazy.
+**Test that pins it.** Assert laziness: with a large `metas` list, the value
+returned by `candidates()` must not be a `list` (and consuming one item must not
+allocate the full pair space).
 
 ---
 
@@ -277,7 +336,7 @@ assert candidate generation is lazy.
 **Measured LOC:**
 
 | Area | Files | LOC |
-|---|---|---|
+| --- | --- | --- |
 | `mesh_silos/` | 113 | 26 509 |
 | ↳ `backend/` | 7 | 4 343 (**`app.py` 3 296**) |
 | `frontend/app` + `components` + `lib` | — | 9 905 |
@@ -345,18 +404,136 @@ cannot hide a regression.
 
 ---
 
+### 2.9 Frontend: the measured surface, and what "Power BI-grade" has to mean
+
+This is the audit that was missing. Measured on the current tree:
+
+| Metric | Value |
+| --- | --- |
+| Routes (`app/**/page.tsx`) | **12** |
+| Static export | **118 files, 2.64 MB** |
+| Largest chunks | 520 KB, 224 KB, 185 KB, 156 KB, 110 KB |
+| Components / `lib` modules | 32 / 7 |
+| Biggest sources | pages at 659 / 589 / 546 / 497 lines; `api.ts` 490; `evidence-map.tsx` 464; `sidebar.tsx` 463; `table-graph-map.tsx` 381 |
+| List virtualisation | **none** (no `react-window`, `react-virtual`, `virtuoso`, `@tanstack/react-virtual`) |
+
+**What U-02 actually fixed — verified, and it should be said plainly.**
+`frontend/app/silos/page.tsx` *does* page the catalogue: `CATALOGUE_PAGE` + `slice`
++ a literal "showing *N* of *M* columns" counter (lines 141, 451-453), asset cards
+cap at `ASSETS_PER_CARD` (8) behind a toggle, and each card renders
+`columns.slice(0, 12)` (line 336). The old finding — one `<TableRow>` per column
+per table per silo, 150 000 rows — **is fixed**, and the DOM is bounded. Re-listing
+it as open debt would be wrong.
+
+**What is still wrong, and it is a data problem rather than a rendering one.**
+`catalogueRows` is a `React.useMemo` over the **entire** `silos.data` array
+(line 121), and `catalogueFilter` is applied client-side (line 99). So the browser
+receives the full catalogue (measured **1 045 KB**, §2.4), **materialises a row
+object for every column in it**, and then displays 50. Paging bounds the DOM but
+neither the payload nor the parse. A server-side `limit` / `q` / `sort` on
+`/api/silos` is therefore the same fix seen from the other end — and it is the
+single change that makes this screen behave at warehouse scale.
+
+**What "Power BI-grade" therefore requires, concretely** — so the phrase stops
+being a mood and becomes a checklist:
+
+1. **Server-driven paging/filter/sort for the catalogue**, so first paint never
+   depends on payload size (§2.4). This is the load-bearing item.
+2. **A scale fixture for the UI.** The backend has `fixtures/warehouse/`; the
+   frontend has no equivalent, so nobody has loaded this UI against 3 000 tables.
+   Without it, "it feels fine" means "I tried it with 20 tables".
+3. **A per-route performance budget.** The 520 KB cytoscape chunk is the largest
+   single cost and should be route-split so it is fetched only when the graph is
+   shown; then state a byte budget per route and gate it.
+4. **The outstanding product feature** from the earlier request: transition /
+   conversion tables and a review workflow that feels like a BI tool rather than a
+   form. Direction editing landed in v0.8.63; this is the rest of it. **Item 4
+   needs the user's decision on semantics before it is scheduled** — items 1–3 are
+   engineering with numbers attached and can start immediately.
+
+---
+
+### 2.10 Test coverage — 82 %, and the existing gate would fail
+
+**Measured** (`coverage run --source=mesh_silos -m pytest tests -q`; 1717 passed /
+20 skipped / 2 xfailed / 536 subtests, in 105.84 s):
+
+```
+TOTAL   9439 statements   1702 missed   82%
+Coverage failure: total of 82 is less than fail-under=85
+```
+
+Two things follow, and the second is the interesting one.
+
+**`make coverage` fails today.** Its `--fail-under=85` was set for a suite that has
+never been run through it — the target is in neither `make verify` nor
+`tools/ci.py`, so nobody noticed it cannot pass. Wiring coverage into the gate list
+(Phase 0) is therefore **not** a one-line change: either coverage rises to 85, or
+the threshold is set to the measured truth and **ratcheted** upward from there.
+Quietly lowering 85 → 80 would be exactly the goalpost move this project's gates
+exist to prevent, so the decision has to be explicit and written down.
+
+**The aggregate hides the real distribution, which is the actual finding.**
+
+| Area | Statements | Coverage | Note |
+| --- | --- | --- | --- |
+| `slm/train/merge.py` | 128 | **0 %** | adapter merge |
+| `slm/train/hf2gguf.py` | 113 | **0 %** | GGUF conversion |
+| `slm/train/qlora.py` | 72 | **0 %** | training |
+| `slm/train/cli.py` | 57 | **0 %** | training CLI |
+| `serve.py` | 14 | **0 %** | uvicorn launcher |
+| **`slm/reasoner.py`** | **317** | **81 %** | 61 statements missed — the LLM core |
+| `profilers/cache.py` | 79 | 77 % | |
+| `workers/distribution_worker.py` | 56 | 77 % | |
+| `security/air_gap.py` | 188 | 87 % | 25 missed |
+| `profilers/streaming.py` | 58 | 88 % | |
+
+**The whole `slm/train/` package — 370 statements — is at 0 %, and it is an absence
+of tests rather than a skip.** The distinction matters and is checkable:
+`tests/unit/test_slm_train.py` imports **only** `mesh_silos.slm.train.dataset`, whose
+`dataset.py` is consequently at **100 %** (65 statements). Nothing imports
+`qlora.py`, `merge.py`, `hf2gguf.py` or `cli.py`. So there is no test that runs when
+torch is installed — installing `[train]` on a GPU host would not execute a single
+assertion over the training code. The torch-free half is tested; the half that
+actually trains, converts and merges is not tested at all. `[train]` is an optional
+extra (`pyproject.toml:160`, torch not installed here), and **this plan does not
+assume the training path works.**
+
+The largest miss in *reachable* code is `slm/reasoner.py` — **317 statements at
+81 %**, i.e. the LLM core that the semantic worker depends on. That is the place to
+look before adding coverage anywhere else.
+
+**Change.** (a) Decide the threshold explicitly — raise coverage, or ratchet at the
+measured value with an upward-only rule. (b) Add
+`coverage report --fail-under=N` to `make verify` + `tools/ci.py`. (c) Record in
+`docs/PERFORMANCE.md` what is **not** covered and why (the `train` extra), so "82 %"
+is not read as "82 % of everything works".
+
+**Expected gain.** A number that cannot regress, and a precise statement of what is
+untested instead of an aggregate that flatters.
+
+**Risk.** Low for the gate itself. The real risk is publishing 82 % as a quality
+claim without (c).
+
+**Test that pins it.** The ratchet: a commit that lowers total coverage fails.
+
+---
+
 ## 3. What this plan deliberately does not claim
 
 - **A throughput number for a real warehouse.** 3 000 tables is a stress fixture.
   A 20-table deployment is fine today. The finding is that *the break point is
   reachable*, not that the product is slow in every case.
-- **Coverage.** Not yet measured (§6, item 3). `make coverage` exists and is not
-  wired into `make verify`; I have no percentage to quote and will not invent one.
-- **Frontend UX quality.** Not audited. The v0.8.63-era `UPGRADE_AUDIT.md` recorded
-  a Silos screen painting one row per column per table per silo with no
-  virtualisation; U-02 partially addressed it. **Whether the current UI is
-  Power BI-grade is an open question and part of "digno de presentar"** — it is
-  scheduled (§6, item 4), not answered.
+- **Coverage as a *quality* claim.** Measured: **82 %** (§2.10), and the graded
+  distribution matters more than the average. `slm/train/` is at 0 % **because no
+  test imports it** — not because a test skips; installing the `train` extra would
+  not execute one assertion over it. The LLM core (`slm/reasoner.py`) is 81 %. This
+  plan does **not** claim that 82 % means 82 % of the product works.
+- **Frontend UX quality — now audited.** See §2.9: 12 routes, 2.64 MB export, no
+  virtualisation, catalogue built client-side from the full payload. The finding
+  the old `UPGRADE_AUDIT.md` recorded **is** fixed (U-02 pages it); a different,
+  measured problem remains. "Power BI-grade" is converted into four concrete
+  requirements there, of which item 4 is **not** answered and needs a decision.
 - **Anything requiring a container runtime.** Docker is uninstalled on this
   machine by user decision, and `tools/_audit_stubs.py` now enforces that no
   executed path needs it. The `Dockerfile` still exists and is unverified here.
@@ -370,17 +547,43 @@ gate list, and re-anchor citations if `cli.py` / `core.py` / `backend/app.py`
 lines moved.
 
 **Phase 0 — make the work measurable (must precede any optimisation).**
+
 1. Extend `tools/_measure_weave_budget.py` with the two new budgets: SQL
    statements per column, and bytes per API route. Both asserted as numbers.
    Rationale: the existing gate already counts tables and columns; adding
    statements and bytes puts every Tier-1/Tier-2 change under a regression gate
    from the first commit.
-2. Wire `make coverage --fail-under=85` into `make verify` so "how much is tested"
-   is a number in the build, not a target in a Makefile.
+2. Wire coverage into the gate list — **but note it cannot pass as `make coverage`
+   is written today.** Measured: total is **82 %** and the target's own
+   `--fail-under=85` therefore fails (§2.10). So this item is a decision before it
+   is a change: either raise coverage to 85, or set the threshold to the measured
+   value and **ratchet** it upward only. Then add
+   `coverage report --fail-under=N` to `make verify` and to `tools/ci.py`.
+   **Environment note, hit while measuring:** the venv is uv-managed and has **no
+   `pip`** — `python -m pip install coverage` dies with `No module named pip`.
+   Install with `uv pip install --python .venv\Scripts\python.exe coverage`.
+   `make coverage`'s own first line *is* a `pip install`, so the target fails on
+   this machine for the same reason; that is a second, smaller fix inside it.
 
-**Phase 1 — defects first (user-visible, small, high-confidence).**
-3. §2.6 CWD-relative compliance artefacts. *(correctness)*
-4. §2.7 `semantic_worker` O(n²) materialisation. *(correctness)*
+**Phase 1 — fix the two defects (user-visible, small, provably safe).**
+
+Both are wrong behaviour rather than slow behaviour, and for both the blast radius
+has been reviewed and is small. They go before any optimisation.
+
+3. **§2.6 — stop resolving artefact paths against `os.getcwd()`.** All four sites,
+   not just the one:
+   - `app.py:3141-3145` `_compliance_payload` → project output dir (the score);
+   - `app.py:1612` `_allowed_data_roots()` fallback → explicit error instead of
+     `./data` (the authorisation boundary);
+   - `app.py:2516` `download_compliance_doc` → project output dir, **and** make the
+     guard and the path use the same string (the `dpia.md` case bug);
+   - `slm/train/{qlora,merge}.py` defaults → resolve from the data root.
+   One helper, used by all four. Test: each path, with CWD ≠ data root.
+4. **§2.7 — make `SemanticWorker.candidates` lazy.** `return [...]` → `yield from`,
+   matching `EmbeddingWorker` and `IdentifierWorker`, and correct the docstring that
+   still describes the old orchestrator. No caller changes: the only product caller
+   (`orchestrator.py:200`) already iterates, and all 14 test call sites already
+   coerce to `list`/`set`. Test: assert `candidates()` is lazy.
 
 **Phase 2 — the measured hot path.**
 5. §2.1 per-asset schema cache in `SQLiteConnector` → the 77 % statement cut.
@@ -399,10 +602,21 @@ lines moved.
 11. Migrate the `app.py` line-form citation in `generators.py` to symbol form.
 12. §2.8 split `backend/app.py`; re-anchor citations in the same commit.
 
-**Phase 5 — product.**
-13. Coverage number published; frontend/UX audit against a real scale fixture;
-    then, and only then, the polish items that audit produces (including the
-    outstanding Power BI-grade review workflow from the earlier request).
+**Phase 5 — product (the "digno de presentar" work).**
+
+In the order set by §2.9, so each item is checkable:
+
+13. Server-driven paging / filter / sort for the catalogue, so `catalogueRows`
+    stops being built over the whole payload (§2.4 + §2.9).
+14. Build the frontend scale fixture and load the UI against 3 000 tables; record
+    what breaks. This is the measurement that earns the right to claim UX quality.
+15. Route-split the 520 KB cytoscape chunk and state a per-route byte budget,
+    gated like the API budgets from Phase 0.
+16. Publish the coverage number and the frontend budgets in `docs/PERFORMANCE.md`
+    beside the backend ones, so every claim in this plan has one home.
+17. The product feature from §2.9 item 4 (transition/conversion tables + review
+    workflow). **Blocked on a user decision about semantics** — not scheduled
+    until that decision exists.
 
 ---
 
@@ -416,6 +630,9 @@ An item is done when **all** of these hold:
 - the gate list is green: `_scan_secrets`, `ruff check .`, `bandit`,
   `_smoke_ui`, `ci.py frontend`, `_verify_csp`, `build_ui.py --check`,
   `_measure_weave_budget`, `_audit_stubs`, `pytest tests`;
+- for the Phase 0 additions: the new statements-per-column, bytes-per-route and
+  coverage gates are green **and** `make verify` runs them, so the check is not
+  optional for the next person;
 - the pinned test count is raised in `README.md` **and** `docs/USER_GUIDE.md`;
 - compliance citations still resolve (symbol on the cited line);
 - `docs/PERFORMANCE.md` carries the measured before/after.
@@ -429,9 +646,11 @@ between this plan and a wish list.
 
 1. ~~Measure real performance~~ — **done**, §2.1–2.3.
 2. ~~Audit for O(n²)/serialisation~~ — **done**, §2.1, §2.2, §2.7.
-3. Test coverage + code quality — **partially done**: inventory only (142 files /
-   27 624 LOC). **No coverage percentage measured.** Phase 0, item 2.
-4. Frontend/UX vs a professional BI standard — **not done.** Phase 5.
+3. Test coverage + code quality — **measured**: **82 %** overall, `slm/train/`
+   **0 %**, `slm/reasoner.py` 81 % (§2.10). What remains is the *decision* about the
+   threshold and then gating it. Phase 0, item 2.
+4. Frontend/UX vs a professional BI standard — **audited** (§2.9). The
+   requirements are now concrete and numbered; the implementation is Phase 5.
 5. Real product gaps (incremental weave, review/promote workflow, live warehouse
    connections, i18n in the UI) — **not assessed.** Note: `OrchestratorConfig`
    exposes `use_cache=True` with `cache_path=None`, so the intended caching path is
