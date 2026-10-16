@@ -30,11 +30,14 @@ sys.path.insert(0, str(ROOT))
 
 from mesh_silos.compliance.generators import NOT_IMPLEMENTED, VERIFIED_CONTROLS  # noqa: E402
 
-#: ``path:line`` and ``path:start-end`` both anchor on the start line.
-#: ``LICENSE`` is matched so the EUPL claim's licence reference is emitted
-#: rather than skipped -- it is a real citation with no line to anchor to.
+#: ``path:line``, ``path:start-end`` and the line-independent
+#: ``path::symbol`` both anchor; the first two on the start line, the third
+#: on a *definition*. ``LICENSE`` is matched so the EUPL claim's licence
+#: reference is emitted rather than skipped -- it is a real citation with no
+#: line to anchor to.
 CITATION = re.compile(
-    r"`([\w./\\-]+\.(?:py|json|toml|md|ya?ml)|LICENSE)(?::(\d+)(?:-(\d+))?)?`"
+    r"`([\w./\\-]+\.(?:py|json|toml|md|ya?ml)|LICENSE)"
+    r"(?:::(?P<symbol>[A-Za-z_]\w*)|:(?P<start>\d+)(?:-(?P<end>\d+))?)?`"
 )
 
 #: Identifiers that say nothing about what the line is.
@@ -131,16 +134,46 @@ def is_prose(source: str, line: int) -> bool:
 
 
 rows: list[str] = []
+symbol_rows: list[str] = []
 unanchored: list[str] = []
 no_line: list[str] = []
+
+
+def defined_names(source: str) -> set[str]:
+    """Names ``source`` defines: functions, classes, assignments, args."""
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return set()
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            names.add(node.name)
+        elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+            names.add(node.id)
+        elif isinstance(node, ast.arg):
+            names.add(node.arg)
+    return names
+
 
 for registry in (VERIFIED_CONTROLS, NOT_IMPLEMENTED):
     for key, text in registry.items():
         for m in CITATION.finditer(text):
-            rel, start = m.group(1), m.group(2)
+            rel, start, symbol = m.group(1), m.group("start"), m.group("symbol")
             path = ROOT / rel
             if not path.exists():
                 unanchored.append(f"{key}: {rel} does not exist")
+                continue
+            if symbol is not None:
+                # ``path::symbol`` -- line-independent. Verified against the
+                # definitions in the file, not against a line number, so it
+                # cannot rot when the module grows.
+                if symbol not in defined_names(path.read_text(encoding="utf-8")):
+                    unanchored.append(
+                        f"{key}: {rel}::{symbol} is not a definition in {rel}"
+                    )
+                    continue
+                symbol_rows.append(f'    ("{key}", "{rel}", "{symbol}"),')
                 continue
             if start is None:
                 # A bare path with no line number cannot be symbol-anchored.
@@ -185,6 +218,11 @@ print("UNANCHORED_CITATIONS = (")
 for row in sorted(set(no_line)):
     print(row)
 print(")")
+print()
+print("SYMBOL_CITATIONS = (")
+for row in sorted(set(symbol_rows)):
+    print(row)
+print(")")
 
 if unanchored:
     print()
@@ -192,4 +230,6 @@ if unanchored:
     for line in unanchored:
         print(f"#   {line}")
     sys.exit(1)
-print(f"\n# {len(set(rows))} line citations anchored, {len(set(no_line))} without a line")
+print(f"\n# {len(set(rows))} line citations anchored, "
+      f"{len(set(symbol_rows))} symbol citations, "
+      f"{len(set(no_line))} without a line")

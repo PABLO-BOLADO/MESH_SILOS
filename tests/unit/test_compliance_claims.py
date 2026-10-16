@@ -39,6 +39,30 @@ from mesh_silos.compliance.generators import (
 from mesh_silos.core import CandidatePair, ColumnRef, Evidence, EvidenceType
 
 
+def _defined_names(source: str) -> set[str]:
+    """Names ``source`` defines: functions, classes, assignments and args.
+
+    Used to check that a ``path::symbol`` citation names something real.
+    AST rather than a text search, so a mention inside a comment or a
+    string literal does not count as a definition -- the same reasoning
+    that makes ``test_no_cited_line_is_only_prose`` necessary for the
+    line form.
+    """
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return set()
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            names.add(node.name)
+        elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+            names.add(node.id)
+        elif isinstance(node, ast.arg):
+            names.add(node.arg)
+    return names
+
+
 def _pair(promo: str) -> CandidatePair:
     evs = {
         "MATCH": (Evidence("identifier_worker_v1", 1.0, "content match", EvidenceType.IDENTIFIER),),
@@ -294,7 +318,14 @@ class TestCitationAnchors(unittest.TestCase):
     ``python tools/_gen_citation_table.py``.
     """
 
-    _PAT = re.compile(r"`([\w./\\-]+\.(?:py|json|toml|md|ya?ml))(?::(\d+))?`")
+    #: ``path``, ``path:123``, ``path:123-125`` and the line-independent
+    #: ``path::symbol``. The last form exists because a line anchor rots the
+    #: moment the file shifts, and the cure for that had become an
+    #: append-only module -- see ``tools/_gen_citation_table.py``.
+    _PAT = re.compile(
+        r"`([\w./\\-]+\.(?:py|json|toml|md|ya?ml)|LICENSE)"
+        r"(?:::(?P<symbol>[A-Za-z_]\w*)|:(?P<line>\d+)(?:-\d+)?)?`"
+    )
     _ROOT = Path(__file__).resolve().parents[2]
 
     #: (control, path, line, symbol) -- the symbol must still be on that
@@ -313,7 +344,6 @@ class TestCitationAnchors(unittest.TestCase):
         ("backend_rbac", "mesh_silos/backend/auth.py", 656, "ROLE_MATRIX"),
         ("backend_rbac", "mesh_silos/backend/auth.py", 94, "VALID_ROLES"),
         ("in_process_metrics", "mesh_silos/backend/observability.py", 104, "Metrics"),
-        ("knowledge_framework", "mesh_silos/backend/app.py", 2829, "save_intake"),
         ("knowledge_framework", "mesh_silos/matching/workers/framework_worker.py", 122, "entidades_criticas"),
         ("knowledge_framework", "mesh_silos/matching/workers/framework_worker.py", 264, "FRAMEWORK_GUIDED"),
         ("knowledge_framework", "mesh_silos/matching/workers/framework_worker.py", 42, "FrameworkWorker"),
@@ -345,52 +375,65 @@ class TestCitationAnchors(unittest.TestCase):
         ("signature_cache", "mesh_silos/profilers/cache.py"),
     )
 
-    @staticmethod
-    def _cited() -> list[tuple[str, str, int | None]]:
-        """(control, path, line) for every citation; line is None if absent.
+    #: ``path::symbol`` citations -- line-independent, so they survive the
+    #: module growing (which is what forced ``mesh_silos/backend/app.py`` to be
+    #: append-only). Listed explicitly so the "no citation without a check"
+    #: rule still holds: each must name a real *definition*, asserted by
+    #: :meth:`test_every_symbol_citation_names_a_real_definition`.
+    SYMBOL_CITATIONS = (
+        ("knowledge_framework", "mesh_silos/backend/app.py", "save_intake"),
+    )
+
+    @classmethod
+    def _cited(cls) -> list[tuple[str, str, int | None, str | None]]:
+        """(control, path, line, symbol) for every citation.
+
+        ``line`` is None when the citation carries no line number;
+        ``symbol`` is set only for the ``path::symbol`` form. Both are None
+        for a bare path.
 
         Also matches the ``file:NN-MM`` range form, which the previous
         regex skipped entirely -- ``core.py:193-225`` was cited and never
         checked by anything.
         """
-        pat = re.compile(r"`([\w./\\-]+\.(?:py|json|toml|md|ya?ml)|LICENSE)"
-                         r"(?::(\d+)(?:-\d+)?)?`")
-        out = []
+        out: list[tuple[str, str, int | None, str | None]] = []
         for reg in (VERIFIED_CONTROLS, NOT_IMPLEMENTED):
             for key, text in reg.items():
-                for m in pat.finditer(text):
-                    out.append((key, m.group(1),
-                                int(m.group(2)) if m.group(2) else None))
+                for m in cls._PAT.finditer(text):
+                    out.append((
+                        key,
+                        m.group(1),
+                        int(m.group("line")) if m.group("line") else None,
+                        m.group("symbol"),
+                    ))
         return out
 
     def test_every_cited_file_exists(self):
-        for registry in (VERIFIED_CONTROLS, NOT_IMPLEMENTED):
-            for key, rel, _line in self._cited():
-                with self.subTest(control=key, path=rel):
-                    self.assertTrue(
-                        (self._ROOT / rel).exists(),
-                        msg=f"{key} cites {rel}, which does not exist",
-                    )
+        for key, rel, _line, _sym in self._cited():
+            with self.subTest(control=key, path=rel):
+                self.assertTrue(
+                    (self._ROOT / rel).exists(),
+                    msg=f"{key} cites {rel}, which does not exist",
+                )
 
     def test_every_cited_line_is_real_and_non_blank(self):
         checked = 0
-        for registry in (VERIFIED_CONTROLS, NOT_IMPLEMENTED):
-            for key, rel, line in self._cited():
-                if line is None:
-                    continue
-                checked += 1
-                target = self._ROOT / rel
-                if not target.exists():
-                    continue  # reported by the sibling test
-                lines = target.read_text(encoding="utf-8").splitlines()
-                self.assertLessEqual(
-                    line, len(lines),
-                    msg=f"{key} cites {rel}:{line}, but the file has {len(lines)} lines",
-                )
-                self.assertTrue(
-                    lines[line - 1].strip(),
-                    msg=f"{key} cites {rel}:{line}, which is a blank line",
-                )
+        for key, rel, line, _sym in self._cited():
+            if line is None:
+                continue
+            checked += 1
+            target = self._ROOT / rel
+            if not target.exists():
+                continue  # reported by the sibling test
+            lines = target.read_text(encoding="utf-8").splitlines()
+            self.assertLessEqual(
+                line, len(lines),
+                msg=f"{key} cites {rel}:{line}, but the file has {len(lines)} lines",
+            )
+            self.assertTrue(
+                lines[line - 1].strip(),
+                msg=f"{key} cites {rel}:{line}, which is a blank line",
+            )
         self.assertGreater(checked, 20, "the register stopped citing anything")
 
     def test_every_line_citation_is_covered_by_the_symbol_table(self):
@@ -402,21 +445,22 @@ class TestCitationAnchors(unittest.TestCase):
         """
         covered = {(c, p, n) for c, p, n, _ in self.EXPECTED_CITATION_SYMBOLS}
         unanchored = {(c, p) for c, p in self.UNANCHORED_CITATIONS}
-        for registry in (VERIFIED_CONTROLS, NOT_IMPLEMENTED):
-            for key, rel, line in self._cited():
-                with self.subTest(control=key, path=rel, line=line):
-                    if line is None:
-                        self.assertIn(
-                            (key, rel), unanchored,
-                            msg=f"{key} cites {rel} with no line number; add it to "
-                                f"UNANCHORED_CITATIONS so the gap is deliberate",
-                        )
-                        continue
+        symbolised = {(c, p) for c, p, _ in self.SYMBOL_CITATIONS}
+        for key, rel, line, _sym in self._cited():
+            with self.subTest(control=key, path=rel, line=line):
+                if line is None:
                     self.assertIn(
-                        (key, rel, line), covered,
-                        msg=f"{key} cites {rel}:{line} with no expected symbol; run "
-                            f"python tools/_gen_citation_table.py and commit the table",
+                        (key, rel), unanchored | symbolised,
+                        msg=f"{key} cites {rel} with no line number; add it to "
+                            f"UNANCHORED_CITATIONS or SYMBOL_CITATIONS so the "
+                            f"gap is deliberate",
                     )
+                    continue
+                self.assertIn(
+                    (key, rel, line), covered,
+                    msg=f"{key} cites {rel}:{line} with no expected symbol; run "
+                        f"python tools/_gen_citation_table.py and commit the table",
+                )
 
     def test_the_symbol_table_has_no_stale_rows(self):
         """A row for a citation that no longer exists is a false pass.
@@ -424,13 +468,37 @@ class TestCitationAnchors(unittest.TestCase):
         Deleting a claim must not leave its anchor behind still asserting
         something.
         """
-        live = set(self._cited())
+        live = {(c, p, n) for c, p, n, _ in self._cited() if n is not None}
         for control, rel, line, _sym in self.EXPECTED_CITATION_SYMBOLS:
             with self.subTest(control=control, path=rel, line=line):
                 self.assertIn(
                     (control, rel, line), live,
                     msg=f"the table still expects {control} -> {rel}:{line}, but no "
                         f"such citation is in the register any more",
+                )
+
+    def test_every_symbol_citation_names_a_real_definition(self):
+        """``path::symbol`` must name something the file actually defines.
+
+        The line form proved "this token is on line N". This form proves
+        "this file defines this name" -- and it cannot rot when the file
+        grows, which is the property the append-only convention traded
+        away. It is the stronger of the two checks, not the weaker.
+        """
+        live = {(c, p, s) for c, p, _line, s in self._cited() if s is not None}
+        for control, rel, symbol in self.SYMBOL_CITATIONS:
+            with self.subTest(control=control, path=rel, symbol=symbol):
+                self.assertIn(
+                    (control, rel, symbol), live,
+                    msg=f"SYMBOL_CITATIONS expects {control} -> {rel}::{symbol}, "
+                        f"but the register no longer cites it",
+                )
+                target = self._ROOT / rel
+                self.assertTrue(target.exists(), f"{control} cites missing {rel}")
+                self.assertIn(
+                    symbol, _defined_names(target.read_text(encoding="utf-8")),
+                    msg=f"{control} cites {rel}::{symbol}, but {rel} defines no "
+                        f"such name",
                 )
 
     def test_every_cited_line_still_contains_the_symbol_it_claims(self):
