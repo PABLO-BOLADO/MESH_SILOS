@@ -46,6 +46,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { DataSourceCallout } from "@/components/data-source-notice";
+import { useDataSource } from "@/components/data-source-provider";
 import { useResource } from "@/components/use-resource";
 import { getSiloAssets, getSilos, registerSilo } from "@/lib/api";
 import type { Page, SiloAsset, SiloSummary } from "@/lib/types";
@@ -221,6 +222,7 @@ function SiloCardAssets({ silo }: { silo: SiloSummary }) {
 
 export default function SilosPage() {
   const silos = useResource<Page<SiloSummary>>(() => getSilos(), []);
+  const { unverified } = useDataSource();
 
   const [showForm, setShowForm] = React.useState(false);
   const [name, setName] = React.useState("");
@@ -310,7 +312,9 @@ export default function SilosPage() {
       status={
         silos.loading
           ? { label: "loading", tone: "neutral" }
-          : { label: `${list.length} silos`, tone: list.length ? "match" : "neutral" }
+          : unverified
+            ? { label: "not read", tone: "neutral" }
+            : { label: `${list.length} silos`, tone: list.length ? "match" : "neutral" }
       }
       showRunWeave={false}
     >

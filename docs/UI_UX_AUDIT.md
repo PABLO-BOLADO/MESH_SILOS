@@ -282,7 +282,7 @@ being bypassed.
 | `any` in a type position | **0** | [M] |
 | `<div onClick>` / `<span onClick>` | **0** | [A] |
 | Hand-rolled `<button>` | 13 across 7 files — all legitimate | [A] |
-| `title=` as the only channel for information | **5 sites** | [A] |
+| `title=` on truncated text | 5 sites, **all supplementary, not defects** — see §6 | [M] |
 | Explicit `aria-hidden` on icons | 81, **not defects** — see §7 | [A] |
 
 **Colours outside tokens: only 2 files, and both are justified.** [M]
@@ -294,11 +294,25 @@ deviations" the Phase B acceptance criterion anticipates. **The acceptance
 target for B4 is therefore not "0" — it is "2, both adjacent to their
 justification, unchanged".**
 
-The 5 `title=` sites (`silos/page.tsx:144,402`; `ui/metric.tsx:108`;
-`data-source-notice.tsx:114`; `audit/page.tsx:165`) are CSS-truncated text whose
-full value exists only in `title` — unreliable on touch and often unexposed to
-screen readers. `ui/metric.tsx:108` is the worst placement because it is inside
-a shared primitive, so every `Metric` with a string hint inherits it. [A]
+**Correction to an earlier claim in this document.** It previously said the
+`title=` sites were text "whose full value exists only in `title`", with no
+fallback for assistive technology. **That was wrong, and re-reading the source
+refutes it.** At every one of the five sites the full string is the element's
+own text content:
+
+| Location | Element | Content |
+|---|---|---|
+| `silos/page.tsx:144` | `<code ... title={label}>` | `{label}` |
+| `silos/page.tsx:402` | `<p ... title={s.uri}>` | `{s.uri}` |
+| `ui/metric.tsx:108` | `<p ... title={hint}>` | `{hint}` |
+| `data-source-notice.tsx:114` | `<span ... title={detail}>` | `{detail}` |
+| `audit/page.tsx:165` | `<TableCell ... title={JSON.stringify(e.payload)}>` | `JSON.stringify(e.payload)` |
+
+A screen reader receives the whole value in all five; only the *visual* is
+truncated by CSS, and `title` is the supplementary affordance for that. There
+is no accessibility defect here and **no fix was made**. The original claim was
+counted from a grep for `title=` without reading what the element contained —
+the same mistake that produced the wrong `text-[Npx]` count in §1.1.
 
 ---
 
@@ -334,7 +348,7 @@ a feeling. "Done" means the criterion reads the stated value.
 | 3 | Bind `/intake` labels | `Field` instances with `htmlFor`/`id` | **0/10 → 10/10**, textarea **0 → 1**, icon-only buttons named **0 → 2** | grep `<label` in `app/intake/page.tsx` |
 | 4 | Fold ad-hoc type sizes into the scale | `text-[Npx]` outside `components/ui/` | **28 → ≤4** (only the two legitimate primitive sites remain) | `grep -c 'text-\[[0-9.]*px\]' frontend/**/*.tsx` |
 | 5 | Stop overriding `Badge size` | sites bypassing the `size` prop | **7 → 0** | grep `Badge[^>]*text-\[` |
-| 6 | Give the 5 `title=`-only texts a real text fallback | sites where `title` is the sole channel | **5 → 0** | grep `title=` + truncate |
+| 6 | ~~Give the 5 `title=`-only texts a real text fallback~~ | — | **withdrawn** | §6: the full text is already the element content in all five |
 | 7 | Replace 9 hand-rolled empty/loading blocks with the existing primitives | duplicated primitives | **9 → 0** | imports of `ui/empty-state` / `ui/skeleton` per route |
 | 8 | Give `<tr>` on `results` real semantics | non-semantic click targets | **1 → 0** | grep `onClick` on `TableRow` |
 

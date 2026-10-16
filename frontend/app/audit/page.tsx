@@ -23,6 +23,7 @@ import { Input } from "@/components/ui/input";
 import { EmptyRow } from "@/components/ui/empty-state";
 import { SkeletonTable } from "@/components/ui/skeleton";
 import { DataSourceCallout } from "@/components/data-source-notice";
+import { useDataSource } from "@/components/data-source-provider";
 import { useResource } from "@/components/use-resource";
 import { getAuditLog, getCompliance, type AuditPage } from "@/lib/api";
 import { formatDateTime } from "@/lib/time";
@@ -49,6 +50,7 @@ export default function AuditPage() {
   );
   const complianceRes = useResource<ComplianceReadiness>(() => getCompliance(), []);
   const [search, setSearch] = React.useState("");
+  const { unverified } = useDataSource();
 
   // `/api/audit` answers a page, not a bare array. Reading `.items` is what
   // keeps this screen from throwing on the first render.
@@ -92,11 +94,15 @@ export default function AuditPage() {
       title="Audit log"
       subtitle="Decisions on the signed, hash-chained trail, newest first. Entries marked 'memory' are operational events that were never signed."
       status={{
-        label:
-          entriesRes.loading || total <= entries.length
+        label: unverified
+          ? "not read"
+          : entriesRes.loading || total <= entries.length
             ? `${total} entries`
             : `${entries.length} of ${total} entries`,
-        tone: "match",
+        // `getAuditPage` falls back to a NON-EMPTY DEMO_AUDIT, so an
+        // unverifiable read used to render a confident green count of rows
+        // that were never counted. The tone was hardcoded "match".
+        tone: unverified || entriesRes.loading ? "neutral" : "match",
       }}
     >
       <DataSourceCallout />

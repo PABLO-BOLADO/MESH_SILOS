@@ -35,6 +35,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { DataSourceCallout } from "@/components/data-source-notice";
+import { useDataSource } from "@/components/data-source-provider";
 import { useResource } from "@/components/use-resource";
 import { CountUp } from "@/components/count-up";
 import { getJobs } from "@/lib/api";
@@ -52,6 +53,7 @@ function statusVariant(status: JobSummary["status"]): StatusVariant {
 
 export default function ObservabilityPage() {
   const res = useResource<JobSummary[]>(() => getJobs(), []);
+  const { unverified } = useDataSource();
   const [autoRefresh, setAutoRefresh] = React.useState(false);
 
   React.useEffect(() => {
@@ -89,10 +91,12 @@ export default function ObservabilityPage() {
       status={
         res.loading
           ? { label: "loading", tone: "neutral" }
-          : {
-            label: `${list.length} runs`,
-            tone: stats.failed > 0 ? "excluded" : list.length ? "match" : "neutral",
-          }
+          : unverified
+            ? { label: "not read", tone: "neutral" }
+            : {
+              label: `${list.length} runs`,
+              tone: stats.failed > 0 ? "excluded" : list.length ? "match" : "neutral",
+            }
       }
       showRunWeave={false}
       eyebrow="Runs"
