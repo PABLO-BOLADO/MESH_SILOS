@@ -131,6 +131,93 @@ and the screen does not call it one. Before this session, a `null` from
 `getRelationshipGraph` was indistinguishable from a genuinely empty graph, so
 the same copy was printed in both cases.
 
+### 2.6 Re-measured this pass, against the running program `[M]`
+
+The previous pass's numbers were carried forward. They have now been measured
+again from scratch, so they are no longer `[M-2]`. The fixture was rebuilt,
+four silos registered through `POST /api/silos`, and a weave run:
+
+```
+weave: succeeded
+/api/graph -> tables=5 silos=4 edges=6 bridges=3 concepts=2
+             engines={csv: 2, parquet: 1, sqlite: 2}
+
+src_csv.clientes.csv         bridge=true   reaches src_csv, src_parquet, src_sqlite
+src_extra.nits_extra.csv     bridge=false  reaches src_extra, src_sqlite
+src_parquet.polizas.parquet  bridge=true   reaches src_csv, src_parquet, src_sqlite
+src_sqlite.proveedores       bridge=false  reaches src_extra, src_sqlite
+src_sqlite.puente            bridge=true   reaches all four
+```
+
+Folded into database-level links exactly as `deriveDbLinks` does:
+
+| from | to | key | class | translating table | links |
+|---|---|---|---|---|---|
+| src_extra | src_sqlite | nif | **DIRECT** | — | 1 |
+| src_csv | src_parquet | dni | VIA A BRIDGE | `clientes.csv` | 1 |
+| src_csv | src_sqlite | dni | VIA A BRIDGE | `clientes.csv` | 1 |
+| src_extra | src_sqlite | nif | VIA A BRIDGE | `puente` | 1 |
+| src_parquet | src_sqlite | dni | VIA A BRIDGE | `polizas.parquet` | 1 |
+
+**1 direct + 4 via a bridge, 0 containment edges**, and the interface's own badge
+read `4 DATABASES · 1 DIRECT · 4 VIA A BRIDGE` at the same moment. The number on
+screen and the number computed here from the payload agree, which is the
+property that `deriveDbLinks` being a single exported function exists to give.
+
+The shipped fixture alone produces no DIRECT pair; the fourth silo carrying
+`nif` is why that class is observable. Stated again because it is part of the
+result, not a footnote.
+
+### 2.7 Canvas fit, measured `[M]`
+
+The blocker in `870d32a` ("the attached window is capped near 504 px") is
+withdrawn: `resize_page` works.
+
+| viewport | canvas | fully visible | page scrolls | overlaps the key panel |
+|---|---|---|---|---|
+| 1280 x 802 | 620 x 459 at top 232 | **yes** | no | no |
+| 1442 x 828 | 782 x 484 at top 204 | **yes** | no | no (canvas right 1070, panel left 1082) |
+
+1440 x 900 was requested; the window reports **1442 x 828**, so that is what was
+measured and that is what is claimed. Zero pixels of overflow in either case.
+
+### 2.8 A defect the measurement missed and the eye caught `[M]`
+
+The first pass at fit-to-view produced node labels that were unreadable, and the
+canvas-only screenshot explained why. Two separate faults:
+
+1. **Contrast.** The database label was drawn inside the node with
+   `--foreground` on the engine fill. Measured in-browser, in both themes:
+
+   | token | label on fill (light) | node vs surface-1 (light) | node vs surface-1 (dark) |
+   |---|---|---|---|
+   | `--engine-1` | **3.23:1** | 4.87:1 | 7.33:1 |
+   | `--engine-2` | **3.37:1** | 4.66:1 | 7.40:1 |
+   | `--engine-3` | **4.19:1** | 3.75:1 | 9.80:1 |
+   | `--engine-4` | **3.59:1** | 4.38:1 | 8.31:1 |
+   | `--engine-5` | **3.61:1** | 4.36:1 | 8.68:1 |
+   | `--engine-6` | **3.40:1** | 4.62:1 | 8.29:1 |
+
+   **All six fail WCAG AA 4.5:1 for normal text.** The node-versus-surface
+   requirement (>= 3:1) passes everywhere, so the token scale itself is sound and
+   the defect was in how the label was placed on it.
+
+2. **A newline rendered as a glyph.** The label was `"${silo}\n${engine} · ${n}
+   table(s)"`. Cytoscape drew the `\n` as a literal tofu box and ran the halves
+   together, so the node read `extra csv␊1 table` at a zoom where it was already
+   a few pixels tall.
+
+Fixed in `896422e`: the label moved out of the node onto the `--surface-1` chip
+the base style already draws for every other label, and the two halves joined by
+a wrap on width instead of a newline glyph. After: **15.73:1 in light, 16.03:1
+in dark**, and the label reads `src_sqlite · sqlite · 2 tables` (see
+`map-labels-BEFORE-1440.png` and `map-labels-AFTER-1440.png`).
+
+This is the clearest argument in the whole report for measuring contrast in a
+browser rather than reading a comment: `globals.css` carries a comment saying
+the engine scale was measured for >= 3:1 against the surface, and it is right,
+and the screen still failed 4.5:1 for the text sitting on it.
+
 ---
 
 ## 3. Per route
@@ -503,17 +590,63 @@ has just installed the product. *Unfixed:* the honest fix is a sentence about th
 missing weave, and I did not want to write copy that would be wrong the moment a
 weave exists. Listed rather than patched.
 
+## 17. Two operational facts, found the hard way `[M]`
+
+**Rebuilding the UI while the program runs breaks every route, and the CSP is
+what tells you.** After changing a component I rebuilt, re-staged and reloaded
+without restarting the server. Every page hung on "Checking your session..." and
+the console said:
+
+```
+[error] Executing inline script violates the following Content Security Policy
+directive 'script-src ... sha256-J9cZHZf5nVZbsm7Pqxc8RsURv1AIXkMgbhfrZvoOs/A=' ...
+Either the 'unsafe-inline' keyword, a hash ('sha256-/MZjg9FnsbdyxS46IPaYHk6n+...')
+or a nonce is required to enable inline execution. The action has been blocked.
+```
+
+The manifest on disk was correct; the running process had loaded the previous one
+at start-up. Two consequences, both worth keeping: **restart the appliance after
+every rebuild**, and note that this is the same failure a stale committed
+manifest would produce, which is the practical proof that section 6 is a real
+defect and not housekeeping.
+
+**The silo registry and the graph live in memory.** After a restart,
+`/api/silos` answered with 0 items and `/api/graph` with 0 nodes, so re-measuring
+the map meant registering the four silos and weaving again. Any future
+verification pass has to budget for that, and any future screenshot session
+should say so rather than presenting an empty map as the product.
+
+## 18. Self-criticism, second pass
+
+**9. I published a contrast measurement that was wrong.** The first probe read
+`getComputedStyle(...).color`, which returned `lab(51.66 1.59 50.33)` for the
+engine tokens, and I parsed those three numbers as if they were RGB. The ratios
+that came out (1.13:1, 1.52:1, 1.18:1) were nonsense: they said the node fills
+were invisible against the canvas, which the screenshot plainly contradicted. The
+correction is a canvas pixel read-back, which forces the browser to convert to
+sRGB, and those are the numbers in section 2.8. A colour measurement taken in the
+wrong colour space is not a rough measurement, it is a fabricated one.
+
+**10. I read a downscaled screenshot as a rendering bug.** The labels looked
+mirrored to me, twice, and I said so before checking. They were not mirrored;
+they were 11 px of dark text on a saturated fill, rendered at a fit-to-view zoom
+and then shown to me at half scale. The tofu box was real and the contrast
+failure was real, but my first characterisation of both was wrong. *The lesson is
+the one the whole report keeps making:* capture the element at native resolution
+before believing what you see at page resolution.
+
 ## STATUS
 
 | phase | state |
 |---|---|
 | F1 the design intent | **DONE** (`8f9e95c`) |
-| F2 the map | **DONE** in the previous pass (`03c4e4f`); I1-I4 not re-measured this pass |
-| F3 honesty in the 12 routes | **DONE for the shipped mechanism and `/audit`** (`ea6f02c`); the per-route sweep in section 10 has 20 open rows, one of them higher severity than the ones closed |
+| F2 the map | **DONE** (`03c4e4f`); I1-I4 re-measured this pass against the live fixture: 4 databases, 1 direct, 4 via, 0 containment |
+| F3 honesty in the 12 routes | **DONE for the shipped mechanism and `/audit`** (`ea6f02c`); the per-route sweep has 20 open rows, one of them higher severity than the ones closed |
 | F4 `/intake` YAML editor | code DONE (`f11f59a`), browser acceptance still not run |
 | F5 polish per route | **NOT STARTED** |
-| F6 accessibility and motion | **NOT STARTED** |
+| F6 accessibility and motion | **PARTIAL**: contrast measured in both themes and one AA failure found and fixed (`896422e`); axe, Lighthouse, focus, live regions and reduced motion **not run** |
 | F7 i18n | **NOT STARTED** |
-| F8 this report | **DONE** |
-| canvas fit 1280x800 / 1440x900 | **BLOCKED** on the fixture run, not on the browser any more |
-| cause of the stale CSP manifest | **BLOCKED** (section 13.1) |
+| F8 this report | **DONE**, twice: the honesty pass and the contrast pass |
+| canvas fit 1280x800 / 1440x900 | **DONE** (1280x802 and 1442x828, both fully visible, no scroll, no overlap) |
+| captures light + dark with real data | **DONE** for `/map`; the other 11 routes not captured |
+| cause of the stale CSP manifest | **BLOCKED** (section 13.1); what it breaks when it happens is now measured (section 17) |
