@@ -83,6 +83,28 @@ ALLOWED = {
         "the entry that records the rename has to say what was renamed, or a "
         "reader who greps the old name concludes they have the wrong repository"
     ),
+    # v0.8.67. A detector for the retired name has to name the retired name — the
+    # same reason CHANGELOG.md is allowed, applied to code rather than prose. These
+    # two files exist *because* the name was found installed on a real host
+    # (`silos-mesh 0.8.58`), so the check that finds it cannot be spelled without
+    # it. Scoped to the two files, not to a pattern, so the exception cannot widen
+    # by accident.
+    "tools/_audit_deps.py": (
+        "the dependency gate lists the retired distribution names it must detect, "
+        "and reports one as a defect rather than an exemption"
+    ),
+    "tests/unit/test_dependency_audit_gate.py": (
+        "the tests for that gate have to assert the detector fires on the very "
+        "name it detects"
+    ),
+    # This file too, and the recursion is the point: an allow-list has to name the
+    # files it allows, so the file holding the allow-list inevitably contains the
+    # name. Listing it explicitly keeps the exception visible — the alternative
+    # (skip the gate's own file) would be an unstated exemption inside the gate.
+    "tests/unit/test_no_retired_name.py": (
+        "the gate's own allow-list names the files it allows, so this file contains "
+        "the name by construction"
+    ),
 }
 
 #: A CLI word that used to follow the retired bare name.

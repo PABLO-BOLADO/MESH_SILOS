@@ -28,6 +28,108 @@ installed package understated what it contained.
 
 ## [Unreleased]
 
+### 0.8.67 — the artefacts that had never been run
+
+The previous audit named five things "this machine cannot test" and scored the
+product 74/100. That was the wrong reading of the problem: **four of the five
+were not untestable, they were untested**, and executing them found **six
+defects**. Every one had been sitting in plain sight, because an artefact that
+certifies a property it no longer checks is indistinguishable from one that
+works — and no amount of reading finds it.
+
+#### Fixed — the packaged program could not have run at all
+
+- `mesh_silos.spec` computed `REPO = Path(SPECPATH).parent`, one directory
+  **above** the repository. `frontend_out` therefore did not exist, the
+  `if frontend_out.exists()` guard skipped the UI **in silence**, the GGUF glob
+  matched nothing, and `datas` then failed outright on `LICENSE`. A binary built
+  from that spec would have served an API with no interface attached.
+- `mesh_silos/__main__.py` used **relative** imports. PyInstaller executes the
+  entry script as `__main__` with no parent package, so the binary died with
+  `ImportError: attempted relative import with no known parent package` before it
+  opened a port. Every test imported `mesh_silos` as a package — the one thing a
+  bundler does not do. `tests/integration/test_entry_point_runs_as_a_script.py`
+  now runs the file the way a bundler does.
+- `console=True` put a terminal window next to what is meant to be an
+  application; with it off, `--version` printed **nothing**. There are now two
+  executables from one specification: `mesh_silos.exe` (windowed, output teed to
+  `%LOCALAPPDATA%\MESH_SILOS\logs`) and `mesh_silos-cli.exe` (console).
+- `COPY backend/ ./backend/` in the `Dockerfile` outlived the v0.8.65 move of
+  that package into `mesh_silos/backend/`, so every container build failed at
+  that instruction since then.
+
+#### Added — an application window, not a browser tab
+
+`$MESH_WINDOW=app` (default) opens the UI in a Chromium **application window** —
+no address bar, no tabs, no browser menu — falling back to a system browser tab
+only when no Chromium-family browser is present. `browser` and `off` are the
+other two values. `tools/_verify_packaged.py` builds both executables, starts
+them, drives `/healthz`, `/version` and `/` over HTTP, runs the CLI, checks the
+log, confirms the air gap and asserts the window was opened.
+
+#### Added — encryption at rest, and the defect that was hiding behind it
+
+`mesh_silos/security/at_rest.py` (AES-256-GCM, subkeys derived per purpose with
+HKDF-SHA256). The profile cache stored `sample_values` — verbatim emails, NIFs,
+IBANs — in cleartext from the day it was written, and the docstring said so.
+Documenting a leak is not closing it. The key comes from `$MESH_AT_REST_KEY`,
+`$MESH_AT_REST_KEY_FILE`, or a generated `$MESH_KEYS_DIR/at-rest.key` restricted
+by a measured DACL (Windows) or mode 0600 (POSIX); `/healthz/deep` reports which
+state is in force. **Scoped on purpose:** silo payloads are read in place and
+remain the storage layer's job; the register says exactly that instead of
+claiming "encryption at rest: yes".
+
+#### Changed — the incremental weave is on by default, and it was measured
+
+The cache was filed as "slower than not caching", which turned out to be true for
+a reason nobody had looked at: `_profile_meta` recomputed each source file's
+fingerprint **twice per column**, so a 300-table silo hashed the same 300 files
+4 800 times. One `FileFingerprints` memo per run (one hash per file, serialised
+per path — the first version raced under a 4-thread pool) plus WAL with
+`synchronous=NORMAL`, because `store()` was fsyncing 4 800 times and populating
+the cache cost **21.3 s against a 0.8 s profiling pass**. That single number is
+why the cache read as pointless.
+
+Measured now, on the shipped fixtures: 35 columns × 20 000 rows **5.783 s →
+0.133 s**; 4 800 columns 0.809 s → 0.575 s; populating the cache 21.3 s →
+1.37 s. `--no-cache` opts out, and every run reports reused/profiled/hashed
+counts, because a cache nobody can observe is how this one stayed off.
+
+#### Added — a dependency-advisory gate, which found two more problems at once
+
+`tools/_audit_deps.py` runs `pip-audit` with a reviewed allowlist that **expires**
+after 180 days, wired into `make verify` and `tools/ci.py all`. Its own
+first version iterated a **string**, reporting 74 skipped packages that were 74
+characters of one sentence — while printing PASS. Then it found
+`silos-mesh 0.8.58`, the pre-rename distribution name, actually **installed**;
+and when the advisory service was unreachable it failed the whole CI, which would
+make `make verify` require the network in an air-gapped product. Exit code 3 now
+means SKIP, reported as SKIP and never as PASS.
+
+#### Fixed — the training path was at 0 %, and did not have to be
+
+Every heavy import in `slm/train/` is inside a function body, so the config
+containers, chat template, HF→GGUF tensor mapping, argument wiring and the
+missing-GPU failure paths are all reachable on a CPU, and `train dataset` now
+runs end to end through the CLI. `_map_tensor_name` contradicted **both of its own
+comments**: `rotary_emb.inv_freq` sat in the mapping table marked "optional,
+ignored" while the docstring said it returns `None`; the table won, so the tensor
+was written. `NOT_WRITTEN` now agrees with both comments.
+`docs/FINE_TUNE.md` opens with a table splitting verified from unverified, stage
+by stage, and a test fails if that statement disappears.
+
+#### Fixed — two more inert artefacts
+
+- `.coveragerc`'s `omit` list had never applied: every path was prefixed with the
+  pre-v0.8.62 package name.
+- The same file's report options (`show_missing`, `skip_empty`,
+  `exclude_lines`) sat under `[run]`, where coverage ignores them — with a
+  warning printed on *every run* that nobody read.
+
+Coverage: 82 % → **84 %** on 9 897 statements with no exclusions, and the floor
+moves 81 → **83**, which is the ratchet doing what it exists for. Tests:
+1 800 → 1 951. `docs/PRODUCT_AUDIT.md`: **74 → 85 / 100**.
+
 ### 0.8.66
 
 A deep audit of the whole program, prompted by two questions: does it really work
@@ -196,21 +298,21 @@ independent support, which is what the 23 duplicate records did.
 
 Closed by making the path real rather than deleting it:
 
-* The SHA-256 embedding is **deleted, not gated**, and
+- The SHA-256 embedding is **deleted, not gated**, and
   `tests/unit/test_embedding_worker.py::TestTheFakeBackendIsGone` asserts both
   private helpers stay gone — a plausible implementation behind a disabled flag
   is one edit away from being believed again.
-* `mesh_silos/embeddings/` is no longer a "sprint 2 / BGE-M3" placeholder. It is
+- `mesh_silos/embeddings/` is no longer a "sprint 2 / BGE-M3" placeholder. It is
   an `EmbeddingBackend` protocol plus `set_backend()` / `get_backend()`, and the
   worker consumes vectors instead of inventing them.
-* With no backend — every shipped configuration — it proposes no candidates and
+- With no backend — every shipped configuration — it proposes no candidates and
   costs nothing. It stays out of `DEFAULT_WORKERS`, because with a backend it
   scores *every* pair and that spend is the operator's call. Wire it as
   `DEFAULT_WORKERS + (EmbeddingWorker,)`.
-* The reachable half is tested, including that an `EMBEDDING` record really
+- The reachable half is tested, including that an `EMBEDDING` record really
   moves `promotion` across the threshold. If that test is deleted, the evidence
   type has to go with it.
-* No `detect_backend()` was added on purpose: three adapters for
+- No `detect_backend()` was added on purpose: three adapters for
   `sentence_transformers`, `fastembed` and `llama_cpp` cannot be exercised on
   this machine, and shipping three unverified code paths to close an
   unreachable-code report is the same debt in a new place.
@@ -256,18 +358,18 @@ declared a non-match with a test pinning it.
 
 #### Removed — a dead function, and three false comments
 
-* `_score_pair` in `mesh_silos/matching/orchestrator.py` returned on the first
+- `_score_pair` in `mesh_silos/matching/orchestrator.py` returned on the first
   yielded evidence. `_score_all` / `_score_batch` replaced it in v0.7.5, but the
   old function survived four versions as dead code — defined, never called,
   which is why §8.8 still read as open. Deleted.
-* `mesh_silos/profilers/stats.py` justified leaving real values in the signature
+- `mesh_silos/profilers/stats.py` justified leaving real values in the signature
   with "the orchestrator never sees the values downstream; the samples are only
   used in the UI". Both halves are false: four workers read `sample_values`
   directly, and `weave.json` is not the UI. Replaced with the true position —
   the values are there by design because pseudonymising them breaks the overlap,
   histogram, month-bucket and Bloom workers *silently*, they are in-process
   only, and no artefact serialises them.
-* Three more of the same family: the P0 note in `stats.py` still asked for a
+- Three more of the same family: the P0 note in `stats.py` still asked for a
   rename to `sample_values` that had already landed; `profilers/cache.py`
   described the field as "a field name that claims it was redacted", which the
   rename made untrue; `profilers/streaming.py` ("Sample kept for UI display")
@@ -362,30 +464,30 @@ scaling claims are measurements now, not projections from the code.
 
 #### Changed — performance at table scale
 
-* **Row counts are deferred above a table threshold.** `POST /api/silos` paid one
+- **Row counts are deferred above a table threshold.** `POST /api/silos` paid one
   `SELECT COUNT(*)` per table — a full scan each — which is what made a
   warehouse-scale source unusable. Registration is reflection only now, the
   payload marks the deferral, and `count_rows()` fetches one on demand.
-* **`DistributionWorker.candidates` no longer applies per-column predicates
+- **`DistributionWorker.candidates` no longer applies per-column predicates
   inside an all-pairs loop.** On the 1,200-table fixture it spent 16.6 s of a
   21.6 s weave and made 46 million `CType` lookups on columns already known to be
   ineligible. Per-1k-column cost went from rising (1036 → 1411 ms) to flat
   (348 → 261 ms).
-* **`IdentifierWorker` and `LateralWorker` group by CType** instead of proposing
+- **`IdentifierWorker` and `LateralWorker` group by CType** instead of proposing
   every pair and discarding inside `evidence`, keeping the exact emission order.
-* Composites of `[all]` gain psycopg, PyMySQL and DuckDB.
+- Composites of `[all]` gain psycopg, PyMySQL and DuckDB.
 
 #### Fixed
 
-* **`sqlalchemy+sqlite:///…` could not be registered through the API at all.**
+- **`sqlalchemy+sqlite:///…` could not be registered through the API at all.**
   `_validate_uri`'s `dsn` branch returned the rewritten *inner* DSN as the
   remainder while the caller re-prefixed the full scheme, so the URI round-tripped
   to a doubled scheme and `POST /api/silos` answered "Could not parse SQLAlchemy
   URL from given URL string". Same for DuckDB and any dialect with a local-file
   database; the CLI was unaffected because it never calls that function.
-* **An empty table was reported as "row count unavailable".** The inherited
+- **An empty table was reported as "row count unavailable".** The inherited
   expression `int(... .scalar() or -1)` mapped a legitimate `0` to `-1`.
-* **`--emit` route exporters no longer disagree with the screen** about what the
+- **`--emit` route exporters no longer disagree with the screen** about what the
   crosswalk says (`route_model` shares one key with the new graph).
 
 #### Documentation
@@ -406,16 +508,16 @@ New tests: 111. Suite 1,640 passed / 20 skipped / 2 xfailed.
 A promoted pair is a *relationship*, and the product never said how many rows on
 one side a row on the other relates to. That is now a first-class property:
 
-* **Inferred.** `mesh_silos/core.py::cardinality_from_uniqueness` maps each
+- **Inferred.** `mesh_silos/core.py::cardinality_from_uniqueness` maps each
   column's profiled uniqueness (`DistSignature.n_uniq_estimate >= n`) to one of
   `1:1`, `1:X`, `X:1`, `X:X`, or `?` when the profiler saw no rows. The
   orchestrator attaches it to every pair (`EvidenceGraph.annotate_direction`), so
   it travels in `weave.json`, the API, and `id_crosswalk.csv` / `.parquet`.
-* **Overridable.** `POST /api/pairs/direction` sets the direction by hand,
+- **Overridable.** `POST /api/pairs/direction` sets the direction by hand,
   role-gated to `steward` / `reviewer`, recorded in the signed audit chain, and
   persisted in `pair_directions.json` beside the weave (which is rewritten on
   every run). The API labels each value `inferred` or `manual`.
-* **Visible.** A new **Model** screen renders the relationships with their
+- **Visible.** A new **Model** screen renders the relationships with their
   cardinality and a selector to change it; the Crosswalk (Results) gains a
   **Direction** column. Both say that a change is auditable before you click.
 
@@ -492,21 +594,21 @@ names are not accepted as aliases anywhere, on the grounds that a control which
 honours several spellings has several ways to be disarmed by accident.
 Concretely, an operator must:
 
-* reinstall — `uv pip install -e .` (or `pip install mesh-silos`); the old
+- reinstall — `uv pip install -e .` (or `pip install mesh-silos`); the old
   distribution and its console script are not upgraded in place, they are left
   behind and must be uninstalled;
-* re-export `MESH_*` variables; `SILOS_*` is ignored;
-* move the signer key directory by hand if they want the existing audit chain
+- re-export `MESH_*` variables; `SILOS_*` is ignored;
+- move the signer key directory by hand if they want the existing audit chain
   to keep verifying. A new directory means a new keypair, and an old chain
   still verifies *internally* but is no longer anchored to the same key;
-* re-login in the browser, because the storage keys changed.
+- re-login in the browser, because the storage keys changed.
 
 #### Fixed — two defects the rename uncovered
 
 Both are the kind this project treats as a defect: a statement that is false,
 with nothing able to contradict it.
 
-* **163 documented invocations of a command that does not exist.** The console
+- **163 documented invocations of a command that does not exist.** The console
   script has been `silos_mesh` since the `silos` → `silos-mesh` rename in
   `05dd183`; there has never been a `silos` script. Yet `silos verify`,
   `silos weave`, `silos export`, `silos --version` and a dozen more appeared
@@ -515,7 +617,7 @@ with nothing able to contradict it.
   and no test looked at the documentation's *commands*. All now say
   `mesh_silos <verb>`, and the rename test pins the class:
   `test_no_documented_command_names_a_script_that_does_not_exist`.
-* **The air-gap CLI test was vacuous on Windows.** `tests/integration/test_cli.py`
+- **The air-gap CLI test was vacuous on Windows.** `tests/integration/test_cli.py`
   set `Silos_ALLOW_NETWORK=1` in every CLI subprocess's environment. On POSIX
   that was inert — a misspelling of the canonical name, so the guard never saw
   it. On Windows environment variables are case-insensitive, so the same line
@@ -535,14 +637,14 @@ with nothing able to contradict it.
 
 #### Added
 
-* **`tests/unit/test_no_retired_name.py`** — the rename as an enforceable claim.
+- **`tests/unit/test_no_retired_name.py`** — the rename as an enforceable claim.
   It is boundary-aware on purpose: the new name *contains* the retired token —
   `MESH_SILOS` ends in `SILOS` — so a naive search matches the new name, and an
   audit that can never report zero cannot tell a finished rename from an
   unfinished one. It also asserts the *positive* side — the distribution, the
   import, the README title, the version metadata — because a rename can fail in
   both directions, and it asserts that the domain noun survived.
-* **`docs/PERFORMANCE.md`** now records a measured non-decision: the backend was
+- **`docs/PERFORMANCE.md`** now records a measured non-decision: the backend was
   not rewritten in Rust, and the numbers that settle it are in the file.
 
 ### 0.8.61
@@ -556,7 +658,7 @@ and all of them survived a screenshot review.
 
 #### Fixed
 
-* **The Jensen-Shannon divergence was wrong, in two copies, and nothing
+- **The Jensen-Shannon divergence was wrong, in two copies, and nothing
   noticed.** `distribution_worker` and `temporal_worker` each carried a private
   implementation that had drifted from the other, and both computed the
   divergence with a `kl` closure that read the *outer* marginals instead of the
@@ -573,7 +675,7 @@ and all of them survived a screenshot review.
   adds 55 tests parametrized over all three entry points — range, symmetry,
   the 0/1 anchors, monotonicity, empty sides, explicit-zero keys, hash-seed
   determinism — and `~15` lines of dead code went with it.
-* **`/api/pairs` reported counts that disagreed with itself.** The interface
+- **`/api/pairs` reported counts that disagreed with itself.** The interface
   computed its own verdict counts from the page it had already fetched, labelled
   them "on this page", and printed them one line from a badge reading the global
   total. The endpoint now returns `total`, `matched` and `facets`
@@ -583,7 +685,7 @@ and all of them survived a screenshot review.
   filters by `silo` server-side, because a browser-side filter over one page
   reports "no results" for a silo whose rows are on another page. It was doing
   exactly that.
-* **The evidence map drew the first 100 of 335 pairs and called it the whole
+- **The evidence map drew the first 100 of 335 pairs and called it the whole
   graph.** `frontend/app/map/page.tsx` called `getPairs()` with no arguments, so
   the endpoint's default `limit=100` applied, under a heading reading "Every
   match decision the orchestrator produced". The edge legend also claimed
@@ -591,7 +693,7 @@ and all of them survived a screenshot review.
   table per verdict class, and `best_score` is never read by the renderer at
   all. Both are corrected, and the badge now names the silo filter as well as
   the truncation.
-* **The review queue was the first 100 rows minus two verdicts.**
+- **The review queue was the first 100 rows minus two verdicts.**
   `frontend/app/review/page.tsx` called `getPairs()`, then filtered `EXCLUDED`
   and `REDUCED` out in the browser and labelled the remainder "Queue size" — on
   a run with 335 pairs. It also keyed each recorded decision by **array index**,
@@ -604,7 +706,7 @@ and all of them survived a screenshot review.
   measured on the synthetic bank, `NO` pairs reach 1.340 and `MATCH` pairs sit at
   1.000, so the number does **not** separate the classes and printing it under a
   heading called "Score" invited the wrong conclusion.
-* **The audit screen showed the oldest entries and labelled them the log.**
+- **The audit screen showed the oldest entries and labelled them the log.**
   The read mirror is bounded and **evicts from the front**, so it retains the
   most recent entries — while `/api/audit` paged from offset 0 in insertion
   order. `frontend/app/audit/page.tsx` called it with no arguments and printed
@@ -617,7 +719,7 @@ and all of them survived a screenshot review.
   in the topbar had the same defect with a `.slice(-15)` on top, so it showed
   fifteen entries from the *middle* of the retained window under the caption
   "The last 15 orchestrator decisions".
-* **The Overview summed every run and the Crosswalk served one.**
+- **The Overview summed every run and the Crosswalk served one.**
   `ProjectState.promotion_counts()` added up all jobs, and each run overwrites
   `candidates_json_path` — the file `/api/pairs` reads. With two runs the
   Overview reported twice the pairs the Crosswalk listed, "Matches 46 of 670
@@ -628,13 +730,13 @@ and all of them survived a screenshot review.
   the lifetime figure, and `runs_counted` says why they differ. The dashboard
   prints the cumulative number in a sentence that explains it counts work done,
   not pairs found.
-* **`EvidenceType` had 11 members where the backend had 12.**
+- **`EvidenceType` had 11 members where the backend had 12.**
   `FRAMEWORK_GUIDED` was emitted by the framework worker and missing from
   `frontend/lib/types.ts`.
 
 #### Added
 
-* **`frontend/lib/evidence.ts`** — one place that says why a pair got its
+- **`frontend/lib/evidence.ts`** — one place that says why a pair got its
   verdict. It mirrors `mesh_silos/core.py::CandidatePair.promotion` rule for
   rule, including the deliberate asymmetry that `VALUE_DISJOINT` vetoes a
   shape-only promotion but never downgrades an existing strong match. The
@@ -645,32 +747,32 @@ and all of them survived a screenshot review.
   too**, because two pages render verdict badges and a third had its own copy:
   the same word must not be green on one screen and grey on another. This is the
   same class of defect as the duplicated Jensen-Shannon, one layer up.
-* **`frontend/scripts/verify-evidence.mjs`** — 52 assertions: enum parity
+- **`frontend/scripts/verify-evidence.mjs`** — 52 assertions: enum parity
   against the backend in both directions, classification parity, the verdict
   vocabulary's completeness and distinctness, 21 promotion-rule cases, sentence
   readability, and degenerate input. Wired into `tools/ci.py`.
-* **`out/_shots/verify-pages.cjs`** — drives the real app in a real browser and
+- **`out/_shots/verify-pages.cjs`** — drives the real app in a real browser and
   asserts what each screen **says**, against what the API returns. It is what
   catches this entire class of defect: a screenshot shows a number, this checks
   the number is the right one. 24 assertions, including a second weave to prove
   the Overview does not inflate.
-* **`tests/integration/test_backend_e2e.py`** grew a `woven` fixture — an
+- **`tests/integration/test_backend_e2e.py`** grew a `woven` fixture — an
   explicitly depended-on, module-scoped weave — so the pair tests no longer
   inherit state from whichever test happened to run first. New tests cover the
   promotion set filter (set total == sum of members), the `limit` clamp, the
   Overview/Crosswalk agreement, and that a re-run does not change the headline
   figures. `tests/unit/test_backend_internals.py` covers the two scopes
   directly.
-* The audit screen now discloses the mirror cap and its eviction count, which
+- The audit screen now discloses the mirror cap and its eviction count, which
   the endpoint had been publishing all along and the interface dropped on the
   floor.
 
 #### Documentation
 
-* `docs/ANTI_SLOP.md` gained the rule this pass was run on: a count, ratio,
+- `docs/ANTI_SLOP.md` gained the rule this pass was run on: a count, ratio,
   percentage or total rendered in the interface must name the set it counts, and
   a page that pages must say so.
-* The `save_intake` citation moved with the code (`mesh_silos/backend/app.py:2495` →
+- The `save_intake` citation moved with the code (`mesh_silos/backend/app.py:2495` →
   `:2517`), in both `mesh_silos/compliance/generators.py` and the test that pins
   it. The README and `docs/USER_GUIDE.md` test counts are current (**1478**).
 
@@ -682,7 +784,7 @@ this?". All four were invisible to 1393 passing tests.
 
 #### Fixed
 
-* **A stale CSP allow-list made the whole interface dead, silently.**
+- **A stale CSP allow-list made the whole interface dead, silently.**
   `mesh_silos/backend/csp_hashes.json` is derived from a build — Next.js writes a fresh
   build-id into every export — and nothing compared the policy a running server
   had *loaded* against the export it was *serving*. Measured while auditing:
@@ -697,19 +799,19 @@ this?". All four were invisible to 1393 passing tests.
   `mesh_silos/security/csp.py`, because the runtime now needs the same answer
   as the build tool and two copies of a security control that can silently
   disagree is the failure being fixed.
-* **An audit response shape drifted and the page crashed.** `/api/audit`
+- **An audit response shape drifted and the page crashed.** `/api/audit`
   answers a page (`{items, total, offset, limit, …}`) and `frontend/lib/api.ts`
   typed it as a bare `AuditEntry[]`, so `entries.filter(…)` threw
   `TypeError: g.filter is not a function`: the Audit screen rendered blank and
   the topbar's audit drawer failed behind a toast. Both callers read `.items`
   now, and `tests/integration/test_zz_audit_and_time_contract.py` pins the key
   set in both directions.
-* **Every clock in the interface read 21 January 1970.** The API sends epoch
+- **Every clock in the interface read 21 January 1970.** The API sends epoch
   seconds; JavaScript's `Date` takes milliseconds. `new Date(1792058029.68)` is
   1970-01-21, not October 2026. All formatting goes through
   `frontend/lib/time.ts`, which decides the unit by magnitude rather than
   trusting the caller.
-* **`frontend/scripts/verify-auth.mjs` was failing on `main`.** It was written,
+- **`frontend/scripts/verify-auth.mjs` was failing on `main`.** It was written,
   committed and run by nothing. A later change made `startWeave` reject on a
   401 — so a mutation cannot report a success that did not happen — and the
   harness still called it unguarded; the unawaited rejection killed the
@@ -718,7 +820,7 @@ this?". All four were invisible to 1393 passing tests.
 
 #### Added
 
-* **`tools/_smoke_ui.py`** — renders the real interface in a real browser and
+- **`tools/_smoke_ui.py`** — renders the real interface in a real browser and
   fails if it is not working. Dependency-free by design: `chrome --headless
   --dump-dom` prints the DOM *after* JavaScript has run, so no test runner and
   no `playwright` package are needed. The signal is a *silence* rather than a
@@ -729,32 +831,32 @@ this?". All four were invisible to 1393 passing tests.
   need a download to build. Verified in both directions: against a deliberately
   corrupted policy the DOMs fell from ~31 000 to ~12 000 characters and it
   exited 1; restored, it exited 0.
-* **`frontend/scripts/verify-time.mjs`** — 23 assertions on the shipped
+- **`frontend/scripts/verify-time.mjs`** — 23 assertions on the shipped
   timestamp module, including the historical value, the 1e12 boundary in both
   directions, ISO strings, absent values and durations.
-* **`tests/integration/test_zz_audit_and_time_contract.py`** — the two
+- **`tests/integration/test_zz_audit_and_time_contract.py`** — the two
   contracts above, asserted where they can be true.
-* **`tests/unit/test_csp_export_match.py`** — 12 tests on the CSP guard, in
+- **`tests/unit/test_csp_export_match.py`** — 12 tests on the CSP guard, in
   both directions, so it cannot become noise an operator learns to scroll past.
 
 #### Documentation
 
-* **`docs/USER_GUIDE.md` rewritten.** It was titled *"Sprint 1"* and quoted
+- **`docs/USER_GUIDE.md` rewritten.** It was titled *"Sprint 1"* and quoted
   numbers from **0.8.37** — sixteen releases stale, and the first document a
   user reads. It now describes 0.8.59: the five things you actually do, the CLI
   surface verified against `--help`, the artefact table, and a "what it does
   not do" section.
-* **The README gained a Documentation index**, and the reason is not
+- **The README gained a Documentation index**, and the reason is not
   decoration: **five documents were linked from nowhere**, so nothing pointed a
   reader at them and nothing noticed when they rotted. Every file in `docs/` is
   now reachable from the README.
-* **`docs/RUNBOOK.md`** current-state examples updated (historical mentions left
+- **`docs/RUNBOOK.md`** current-state examples updated (historical mentions left
   alone, because they are history). **`docs/ANTI_SLOP.md`** rules 6 and 8
   corrected — they still described shipped features as "Sprint 2" — and two
   rules added: every `file:line` citation must resolve to the symbol it names,
   and a user-visible defect found by running the product gets a check at the
   layer that can see it.
-* **`docs/ROADMAP.md` rewritten to record execution**, not intentions: six
+- **`docs/ROADMAP.md` rewritten to record execution**, not intentions: six
   items done with the check that proves each one.
 
 #### Notes for whoever touches the test suite next
@@ -777,7 +879,7 @@ the repository was missing.
 
 #### Fixed
 
-* **The interface did not hydrate at all when the CSP hashes were stale.**
+- **The interface did not hydrate at all when the CSP hashes were stale.**
   `mesh_silos/backend/csp_hashes.json` is derived from a build — Next.js writes a fresh
   build-id into every export — and nothing compared it against the export being
   *served*. When the two drift, `script-src` blocks Next's inline hydration
@@ -785,13 +887,13 @@ the repository was missing.
   no error anywhere except the browser console. Re-running
   `python scripts/build_ui.py` regenerates the file; `docs/ROADMAP.md` item 1 is
   the change that makes the drift impossible to miss.
-* **The Audit page crashed and rendered blank.** `/api/audit` answers a page
+- **The Audit page crashed and rendered blank.** `/api/audit` answers a page
   (`{items, total, offset, limit, …}`) and `frontend/lib/api.ts` typed it as a
   bare `AuditEntry[]`, so `entries.filter(...)` threw
   `TypeError: g.filter is not a function`. `getAuditLog()` now returns the paged
   shape, and both callers — the page and the topbar's audit drawer, which had
   been failing silently behind a toast — read `.items`.
-* **Every clock in the interface read 21 January 1970.** The API sends epoch
+- **Every clock in the interface read 21 January 1970.** The API sends epoch
   *seconds* (Python `time.time()`); JavaScript's `Date` takes *milliseconds*, so
   `new Date(1792058029.68)` is 1970-01-21 and not October 2026. All formatting
   now goes through `frontend/lib/time.ts`, which decides the unit by magnitude
@@ -799,37 +901,37 @@ the repository was missing.
 
 #### Security
 
-* **`tools/_scan_secrets.py`** — an offline secret scanner (stdlib only, about
+- **`tools/_scan_secrets.py`** — an offline secret scanner (stdlib only, about
   a second over the tree) with a reasoned `# allowlist-secret:` opt-out, its own
   test suite, and no network dependency. A hosted scanner would have been the
   one part of this repository that could not run on a disconnected machine,
   which is the whole point of the product.
-* **A `bandit` gate** at medium severity and above, configured by `.bandit`,
+- **A `bandit` gate** at medium severity and above, configured by `.bandit`,
   with both skipped rules and the reasoning written into the file. Running it
   found a real gap: `mesh_silos/extractors/docx.py` handed a `.docx` body part
   straight to `xml.etree` with no DOCTYPE check, so a "billion laughs" document
   could make the parser exhaust memory. The existing `MAX_XML_BYTES` cap does
   not cover it — the compressed part stays tiny while the expansion happens
   inside the parser. A DOCTYPE is now refused before the parser sees it.
-* **A `pip-audit` gate** over the installed dependency set, Dependabot on a
+- **A `pip-audit` gate** over the installed dependency set, Dependabot on a
   monthly grouped schedule, and `.pre-commit-config.yaml` whose hooks are all
   local (no cloned hook repositories), so `pre-commit install` works offline.
-* `.gitattributes`, pinning the line-ending policy (the index is already LF for
+- `.gitattributes`, pinning the line-ending policy (the index is already LF for
   387 of 395 files) and marking generated files as such.
 
 #### Documentation
 
-* **`docs/ROADMAP.md`** — what to do next, ordered by what breaks the product
+- **`docs/ROADMAP.md`** — what to do next, ordered by what breaks the product
   versus what merely annoys, with a check named for every item.
 
 #### Known gaps, stated rather than implied
 
-* **`diskcache 5.6.3` (PYSEC-2026-2447)** is a hard *transitive* dependency of
+- **`diskcache 5.6.3` (PYSEC-2026-2447)** is a hard *transitive* dependency of
   `llama-cpp-python` (`Requires-Dist: diskcache>=5.6.1`) that MESH_SILOS never
   imports, and the advisory has **no fixed version** to move to. It affects only
   the `[llm]` extra. The dependency gate ignores that one ID, with the reason
   recorded in the workflow rather than left implicit.
-* **The `[train]` helpers fetch from the Hugging Face Hub without pinning a
+- **The `[train]` helpers fetch from the Hugging Face Hub without pinning a
   revision** (Bandit B615, 6 sites in `slm/train/*` and
   `fixtures/download_model.py`). Development-only, and the shipped runtime
   never calls them — but it is a real supply-chain exposure on the machines
@@ -844,7 +946,7 @@ repository's own documentation, which had drifted.
 
 #### Fixed
 
-* **The semantic reasoner could not find the model the repository ships.**
+- **The semantic reasoner could not find the model the repository ships.**
   `_default_model_path()` checked a fixed list of exact filenames that did not
   include the `MESH_`-prefixed one actually shipped
   (`models/MESH_EuroLLM-1.7B-Instruct.Q4_K_M.gguf`, 996 MB), so a checkout that
@@ -865,7 +967,7 @@ repository's own documentation, which had drifted.
 
 #### Changed
 
-* **The engine can be baked into the program.** `mesh_silos/slm/engine/` is a
+- **The engine can be baked into the program.** `mesh_silos/slm/engine/` is a
   new seam: `tools/vendor_llm_engine.py` copies the `llama_cpp` runtime into
   the package and the reasoner loads it from *inside* MESH_SILOS instead of from an
   installed dependency. It is genuinely self-contained: the vendored package
@@ -876,17 +978,17 @@ repository's own documentation, which had drifted.
   ~12 MB unpacks, of which ~6 MB is shared libraries; the model is the heavy
   part and is opted in separately. Build the standalone folder with
   `--with-slm [--slm-model <file.gguf>]`.
-* **The baked engine is cross-platform.** The vendored tree is the platform's
+- **The baked engine is cross-platform.** The vendored tree is the platform's
   shared libraries (`*.dll` / `*.so` / `*.dylib`) and the upstream wheel is
   `py3-none-<platform>`, so one bake per OS/arch. `.github/workflows/ci.yml` now
   builds and verifies it on **ubuntu + macos + windows**
   (`tools/_verify_baked_engine.py`), so the claim is checked, not assumed.
   `docs/ENGINE.md` records the whole mechanism.
-* **`[llm]` is the engine only.** It used to drag in `huggingface-hub`,
+- **`[llm]` is the engine only.** It used to drag in `huggingface-hub`,
   `gguf`, `safetensors` and `sentencepiece` — none of which are used to *run*
   the reasoner. They are download/convert/training tooling and now live in the
   new `[llm-tools]` extra and in `[train]`.
-* **`[all]` now includes the engine.** The old exclusion ("no wheels, so pip
+- **`[all]` now includes the engine.** The old exclusion ("no wheels, so pip
   compiles from source and needs CMake") was true of earlier releases and is
   **false for `llama-cpp-python` 0.3.x**, which ships `py3-none-<platform>`
   ctypes wheels (verified: the installed 0.3.36 is `Tag: py3-none-win_amd64`,
@@ -895,28 +997,28 @@ repository's own documentation, which had drifted.
 
 #### Documentation
 
-* The README repeated one paragraph **four** times and the FAQ **three**; each
+- The README repeated one paragraph **four** times and the FAQ **three**; each
   is stated once now.
-* The repository was renamed to `MESH_SILOS` but the install/clone URL, the
+- The repository was renamed to `MESH_SILOS` but the install/clone URL, the
   CONTRIBUTING install line, `CITATION.cff` and the RUNBOOK still pointed at
   `PABLO-BOLADO/MESH_SILOS`. Corrected; `tools/_verify_publication.py` checks the new name.
-* The CLI told users to run `silos …` (its help epilog and four error messages)
+- The CLI told users to run `silos …` (its help epilog and four error messages)
   when the console script is `mesh_silos`. Fixed — the product no longer names
   an unrelated PyPI package in its own instructions.
-* **`uninstall` is documented** (it existed and was tested but appeared in no
+- **`uninstall` is documented** (it existed and was tested but appeared in no
   running doc, and one doc denied it): a README section with `--dry-run`,
   `--yes`, `--include-models`, and the release gate that asserts residue 0.
-* **Getting the crosswalk into Power BI (and Tableau / Looker / …) is
+- **Getting the crosswalk into Power BI (and Tableau / Looker / …) is
   documented**: the CLI flags, the programmatic `run_exporter` path, a table of
   what each exporter emits and what opens it, and the honest note that the CLI
   writes an empty `translation_tables/` (values need a provider).
-* The README worker table listed the inert `EmbeddingWorker` beside the eight
+- The README worker table listed the inert `EmbeddingWorker` beside the eight
   real ones; the row now says it is not in `DEFAULT_WORKERS`.
-* `frontend/README.md` was untouched `create-next-app` boilerplate; replaced
+- `frontend/README.md` was untouched `create-next-app` boilerplate; replaced
   with the real build/staging steps and the server-vs-client-component trap.
-* `docs/GOAL_PROMPT_FINAL.md` (a frozen 0.8.38 brief that self-contradicted on
+- `docs/GOAL_PROMPT_FINAL.md` (a frozen 0.8.38 brief that self-contradicted on
   `uninstall`) is header-flagged as a historical snapshot.
-* The stale "needs CMake / no Windows wheel" claim was corrected in `README`,
+- The stale "needs CMake / no Windows wheel" claim was corrected in `README`,
   `CONTRIBUTING`, `ARCHITECTURE`, `FAQ` and `RUNBOOK`.
 
 ### 0.8.57
@@ -926,7 +1028,7 @@ defects where the product *looked* right and was not. Every one is now pinned
 by a test, and none of them was hypothetical — each was reproduced in the tree
 before it was changed.
 
-* **The compliance dashboard was a build-time server component.** With
+- **The compliance dashboard was a build-time server component.** With
   `output: "export"`, `app/compliance/page.tsx` was evaluated by `next build`,
   so it baked the fixture scores straight into
   `frontend/out/compliance/index.html` (verified: literal `84%`, `92`, `88`,
@@ -938,7 +1040,7 @@ before it was changed.
   a skeleton instead of baked numbers while the read settles. The static
   DPIA / Annex IV tables no longer claim to be "auto-generated from the run".
 
-* **"Chain integrity: Valid" was hardcoded.** `app/audit/page.tsx` drew a green
+- **"Chain integrity: Valid" was hardcoded.** `app/audit/page.tsx` drew a green
   `ShieldCheck` and the word "Valid" unconditionally, ignoring the
   `audit_log_chain_intact` and `audit_log_anchored` fields that existed
   precisely to report it. It now reads them and distinguishes the three real
@@ -947,20 +1049,20 @@ before it was changed.
   `undefined…` for a missing signature (`e.prev.slice`, `e.signature?.replace`);
   both are gone.
 
-* **"Run weave" reported success when the backend was down.** `startWeave()`
+- **"Run weave" reported success when the backend was down.** `startWeave()`
   fell back to `{ id: "demo-job", status: "queued" }` on any error, and the
   topbar announced "Weave started — Job demo-job is queued". Starting a run is
   a mutation, and a mutation that did not happen must reject; the fallback is
   removed and the toast now reports the real failure.
 
-* **`bootstrap_admin` swallowed every failure.** Setting
+- **`bootstrap_admin` swallowed every failure.** Setting
   `$MESH_BOOTSTRAP_USER` / `_PASSWORD` with a password below the 12-char floor
   created no admin and returned `None` — the operator was left believing the
   seed had run because they had configured it. Only the "already exists" case
   is a quiet no-op now (idempotency); every other failure propagates. A new
   regression test covers both halves.
 
-* **The audit mirror mixed signed and unsigned entries under one durability
+- **The audit mirror mixed signed and unsigned entries under one durability
   claim.** `POST /review` and `user.disable` reach the signed Ed25519 chain via
   `record_audit`; `silo.register/remove`, `job.start/end` and `intake.*` were
   written only to the in-memory list. `GET /api/audit` returned that list under
@@ -1701,9 +1803,9 @@ not an exact status.
 
 ### Documentation
 
-* Added `CONTRIBUTING.md` and `docs/ARCHITECTURE.md`, the latter including a
+- Added `CONTRIBUTING.md` and `docs/ARCHITECTURE.md`, the latter including a
   verified list of outstanding technical debt.
-* Rewrote the README to describe what the tool actually does, with measured
+- Rewrote the README to describe what the tool actually does, with measured
   numbers instead of aspirations.
 
 > The `cmd_init` README-overwrite entry that used to sit here was stale: that
@@ -1805,8 +1907,8 @@ print. All ten subcommands survive a real cp1252 stream.
 
 Two numbers were also wrong in the same way:
 
-* `verify` printed `4 artefact(s)` with a literal 4 while hashing ten;
-* `fixtures` returned a manifest listing five files while six were on
+- `verify` printed `4 artefact(s)` with a literal 4 while hashing ten;
+- `fixtures` returned a manifest listing five files while six were on
   disk — `customers_pt.sqlite` was built and never reported, so a
   consumer reading the manifest silently skipped a silo.
 
@@ -1939,22 +2041,22 @@ The gate that returned DO NOT SHIP confirmed all seven P0 findings fixed,
 by execution and with its own fixtures rather than by reading the tests
 that claimed to cover them. Five things were still wrong.
 
-* **The README overstated the exporter count.** "nine route exporters"
+- **The README overstated the exporter count.** "nine route exporters"
   did not say how you reach them: nine implementations across eight
   modules, of which `mesh_silos export --emit` accepts three (sql, dbt,
   cypher); the other six are registered for programmatic use.
-* **Two citations in `readiness.py` named nothing.** `mesh_silos/cli.py:484`
+- **Two citations in `readiness.py` named nothing.** `mesh_silos/cli.py:484`
   is a `reduced = sum(...)` accumulator and `:502` a closing
   parenthesis, both cited as proof that the CLI path is metadata-only.
-* **`run_tests.py` verified 650 of 945 tests.** unittest's discoverer
+- **`run_tests.py` verified 650 of 945 tests.** unittest's discoverer
   cannot see a module-level `def test_*` or `@pytest.mark.parametrize`,
   and the docstring claimed otherwise — false by 184 functions.
   `Dockerfile` builds with `.[all]`, which excludes pytest, so
   `docker build` gated on the quiet subset while looking thorough.
-* **The Art. 9 residual was real and undocumented.** `promoted_pairs()`
+- **The Art. 9 residual was real and undocumented.** `promoted_pairs()`
   reads `p.promotion` and nothing else, so a pair built outside
   `weave()` promotes and the filter keeps it.
-* Promoting a docstring in `cli.py` shifted every citation below it, and
+- Promoting a docstring in `cli.py` shifted every citation below it, and
   the symbol table caught all three at once.
 
 ### 0.8.15
@@ -2150,16 +2252,16 @@ behaviourally covered.
 
 Also in 0.8.8:
 
-* **README** told every prospect that the nine route exporters do not exist
+- **README** told every prospect that the nine route exporters do not exist
   and that there is no `FrameworkWorker`. Both shipped in 0.8.0 and 0.8.1.
   The test count read 510 against a real 858; the worker count read eight
   against nine. `docs/LOOSE_ENDS.md` carried the same three falsehoods.
-* **The UI did not ship.** `frontend/out/` was gitignored, so `pip install
+- **The UI did not ship.** `frontend/out/` was gitignored, so `pip install
   silos` produced an API-only product. `scripts/build_ui.py` now stages the
   export into `mesh_silos/frontend/out` as package data; `next build` reports all
   12 routes prerendered static, so no Node is needed at runtime. The degraded
   message names the exact fix for a source checkout versus a wheel install.
-* **Citations rotted.** Removing the duplicate guard moved eight `file:line`
+- **Citations rotted.** Removing the duplicate guard moved eight `file:line`
   anchors in `mesh_silos/cli.py` and reworking intake moved another. All 30 are
   re-verified against the file, and two tests now fail if one drifts again.
 
@@ -2218,7 +2320,7 @@ the tool.
 
 ### Fixed
 
-* **TMDL measures were declared in the wrong place.** `write_powerbi_tmdl`
+- **TMDL measures were declared in the wrong place.** `write_powerbi_tmdl`
   declared every measure at model scope, next to the table blocks, but TMDL
   nests measures inside their owning table. A model that Power BI would have
   parsed carried six orphaned measures. `measures_block()` is now parameterised
@@ -2240,13 +2342,13 @@ the tool.
 
 ### Fixed
 
-* **OpenMetadata emitted documents the schema would have rejected.**
+- **OpenMetadata emitted documents the schema would have rejected.**
   `joins[].joinTable` was emitted as a list where the Table entity schema
   declares a string, and the `IngestionPipeline` nested everything under a
   single `config` key with a singular sink. The real shape is top-level
   `sourceConfig` / `sinks[]` / `workflow`. Entity `name` is now the simple
   name with a fully-qualified FQN beside it.
-* **SodaCL: a newline in a column name minted an assertion of the attacker's
+- **SodaCL: a newline in a column name minted an assertion of the attacker's
   choosing.** `yaml.safe_dump` escaped a hostile column name correctly, but the
   *parsed* value still held a newline, which Soda reads as a second check line
   (`col\n  must be greater than 0`). No YAML quoting can fix that.
@@ -2265,21 +2367,21 @@ air-gap forbids fetching one.
 
 ### Added
 
-* **`POST /api/intake/document` accepts a local PDF/DOCX/image** and persists
+- **`POST /api/intake/document` accepts a local PDF/DOCX/image** and persists
   only the redacted text. `GET /api/intake/capabilities` tells the operator
   which formats this machine can actually decode, instead of the client
   guessing. Three properties the endpoint is built to hold:
-  * Raw bytes are deleted on every path, including the error paths; the only
+  - Raw bytes are deleted on every path, including the error paths; the only
     artefact that survives is redacted.
-  * The client filename cannot choose a path. Storage names are
+  - The client filename cannot choose a path. Storage names are
     `slugify(stem)-<sha256 prefix><suffix>`, so traversal stays unreachable even
     if the validator were removed.
-  * Degradation is reported: a missing backend answers 501 with the install
+  - Degradation is reported: a missing backend answers 501 with the install
     hint, a corrupt document 422 — never a fake empty success.
 
 ### Changed
 
-* The `auth.py` module docstring is regenerated from `ROLE_MATRIX`, and
+- The `auth.py` module docstring is regenerated from `ROLE_MATRIX`, and
   `_role_probes.authorizes` now treats 415 as "the gate opened" for the same
   reason it already treated 404 that way.
 
@@ -2291,22 +2393,22 @@ air-gap forbids fetching one.
 
 ### Added
 
-* **`mesh_silos/fabric/` — nine route exporters** (SQL, dbt, Cypher, Power BI,
+- **`mesh_silos/fabric/` — nine route exporters** (SQL, dbt, Cypher, Power BI,
   Tableau, Looker, OpenMetadata, Great Expectations, SodaCL) driven by a shared
   crosswalk, behind a lazy registry so one broken exporter cannot take the
   others down.
-* **`mesh_silos/extractors/` — PDF (pypdf), DOCX (stdlib zipfile + XML) and an honest
+- **`mesh_silos/extractors/` — PDF (pypdf), DOCX (stdlib zipfile + XML) and an honest
   OCR detector.** All extracted text passes through `redact()` at the boundary.
 
 ### Fixed
 
-* **The SQLAlchemy connector's read-only promise is now enforced**, via
+- **The SQLAlchemy connector's read-only promise is now enforced**, via
   `before_cursor_execute` rather than by convention. `sqlalchemy+<dialect>:`
   URIs resolve.
 
 ### Changed
 
-* `mesh_silos/connectors/_scheme.py` holds one shared alias table for
+- `mesh_silos/connectors/_scheme.py` holds one shared alias table for
   tsv/jsonl/ndjson/pq, so the four scheme aliases stop drifting.
   `mesh_silos/backend/app.py` derives `_ALLOWED_SCHEMES` from `registered_schemes()`.
 
@@ -2318,7 +2420,7 @@ air-gap forbids fetching one.
 
 ### Added
 
-* **`FrameworkWorker`.** `data/intake/framework.yml` was written by the intake
+- **`FrameworkWorker`.** `data/intake/framework.yml` was written by the intake
   and read by nothing, so the operator's captured business vocabulary changed
   no decision. `mesh_silos/matching/workers/framework_worker.py` now parses the
   framework and emits `FRAMEWORK_GUIDED` — strong evidence. v0.7.5 had removed
@@ -2337,20 +2439,20 @@ air-gap forbids fetching one.
 
 ### Fixed
 
-* **The installed package works, which the checkout never proved.**
+- **The installed package works, which the checkout never proved.**
   `tools/_verify_wheel_install.py` was added as a release gate: it builds the
   wheel, installs it into an isolated environment *outside* the repository, and
   asserts the console script actually runs. The source tree had been passing
   while the shipped artefact was not trustworthy.
-* Computed compliance readiness — the hardcoded self-awarded score is gone, and
+- Computed compliance readiness — the hardcoded self-awarded score is gone, and
   every control is derived from evidence in the artefacts
   (`mesh_silos/compliance/readiness.py`).
-* Audit chain integrity is now verifiable (`tools/_verify_audit_chain.py`).
-* SQL connector: untrusted identifiers are validated rather than interpolated.
+- Audit chain integrity is now verifiable (`tools/_verify_audit_chain.py`).
+- SQL connector: untrusted identifiers are validated rather than interpolated.
 
 ### Added
 
-* The release verifiers were promoted from ad-hoc scripts into `tools/` and made
+- The release verifiers were promoted from ad-hoc scripts into `tools/` and made
   robust enough to run in CI order (`tools/ci.py`).
 
 ---
@@ -2366,11 +2468,11 @@ chain, working SQL connector". Superseded by 0.7.2, which hardened all three.*
 
 ### Added
 
-* **The UI can finally show real data.** The frontend was built and wired to the
+- **The UI can finally show real data.** The frontend was built and wired to the
   backend; see 0.6.3 for why this was still broken three releases earlier.
-* Findings F3 and F7 closed: the air-gap was properly closed and the evidence
+- Findings F3 and F7 closed: the air-gap was properly closed and the evidence
   records were made honest about what they do and do not prove.
-* CSP allow-list regenerated for the 0.7.0 build (`csp_hashes.json`).
+- CSP allow-list regenerated for the 0.7.0 build (`csp_hashes.json`).
 
 ---
 
@@ -2378,7 +2480,7 @@ chain, working SQL connector". Superseded by 0.7.2, which hardened all three.*
 
 ### Fixed
 
-* **The shipped UI was a blank page; four product pages did not exist.**
+- **The shipped UI was a blank page; four product pages did not exist.**
   Found after 0.6.0 shipped a UI that passed every test — the tests covered the
   API and nothing covered "does the built page load data".
 
@@ -2390,7 +2492,7 @@ chain, working SQL connector". Superseded by 0.7.2, which hardened all three.*
 
 ### Added
 
-* Rate limiting and token revocation, **verified by mutation**: the middleware
+- Rate limiting and token revocation, **verified by mutation**: the middleware
   is written so that removing it turns a specific test red.
 
 *No tag.*
@@ -2401,10 +2503,10 @@ chain, working SQL connector". Superseded by 0.7.2, which hardened all three.*
 
 ### Fixed
 
-* **The UI was never talking to the backend.**
-* F7: `/version` no longer publishes the exact Python patch version or
+- **The UI was never talking to the backend.**
+- F7: `/version` no longer publishes the exact Python patch version or
   `platform` on a deliberately-public route (`mesh_silos/backend/app.py:1124-1143`).
-* `test_version_matches_cli_output` asserted a hardcoded `"0.1"` and therefore
+- `test_version_matches_cli_output` asserted a hardcoded `"0.1"` and therefore
   failed on every release from 0.1.1 onward — the team had learned to ignore a
   red test. It now asserts the version the package actually reports
   (`tests/integration/test_cli.py:39-44`).
@@ -2417,7 +2519,7 @@ chain, working SQL connector". Superseded by 0.7.2, which hardened all three.*
 
 ### Security
 
-* **SQL injection via untrusted table names**, which produced MATCH-level false
+- **SQL injection via untrusted table names**, which produced MATCH-level false
   positives. Identifiers are now validated against a strict pattern before use.
 
 *No tag.*
@@ -2428,7 +2530,7 @@ chain, working SQL connector". Superseded by 0.7.2, which hardened all three.*
 
 ### Fixed
 
-* **The backend was unusable; six production bugs fixed.**
+- **The backend was unusable; six production bugs fixed.**
 
 *No tag.*
 
@@ -2438,15 +2540,15 @@ chain, working SQL connector". Superseded by 0.7.2, which hardened all three.*
 
 ### Added
 
-* **Accuracy over counts: `ValueOverlapWorker` + golden scoring.** The first
+- **Accuracy over counts: `ValueOverlapWorker` + golden scoring.** The first
   version that looks at actual values rather than column shape, and the reason
   the promotion ladder has a veto (`mesh_silos/core.py:301-311`): two categorical
   columns can share a shape and no values, and shape alone must not promote them.
-* Two-layer UI, honest data provenance in the UI, mobile navigation.
+- Two-layer UI, honest data provenance in the UI, mobile navigation.
 
 ### Changed
 
-* **This is the release that made earlier accuracy numbers invalid.** More
+- **This is the release that made earlier accuracy numbers invalid.** More
   promoted pairs is not the goal; a promoted pair that is wrong is worse than a
   missing one.
 
@@ -2454,15 +2556,15 @@ chain, working SQL connector". Superseded by 0.7.2, which hardened all three.*
 
 ## [0.5.3] — 2026-09-17
 
-* CSV connector auto-sniffing, plus a 1M-row benchmark.
+- CSV connector auto-sniffing, plus a 1M-row benchmark.
 
 ## [0.5.2] — 2026-09-16
 
-* Public-data fixture and a connector smoke test.
+- Public-data fixture and a connector smoke test.
 
 ## [0.5.1] — 2026-09-16
 
-* Fixed the LLM tie-breaker; added bench diagnostics.
+- Fixed the LLM tie-breaker; added bench diagnostics.
 
 ---
 
@@ -2470,16 +2572,16 @@ chain, working SQL connector". Superseded by 0.7.2, which hardened all three.*
 
 ### Added
 
-* **Hardening (Mejora 1):** CSRF double-submit token on every state-changing
+- **Hardening (Mejora 1):** CSRF double-submit token on every state-changing
   endpoint; `RequestSizeLimitMiddleware`; YAML intake schema validation; tighter
   `pair_key` and silo URI validation on `ReviewRequest`.
-* **Connector resilience (Mejora 2):** hostile tables are skipped and logged
+- **Connector resilience (Mejora 2):** hostile tables are skipped and logged
   rather than aborting the whole profile.
-* **Semantic reasoner (Mejora 3):** LRU cache on repeated pair calls; an i18n
+- **Semantic reasoner (Mejora 3):** LRU cache on repeated pair calls; an i18n
   parser accepting Spanish, English and Portuguese; llama.cpp calls serialised
   for thread safety; fixed `SemanticWorker.candidates()` returning the wrong
   thing; `UNCERTAIN` verdicts dropped rather than promoted.
-* **Bench harness (Mejora 4), UX (Mejora 5), observability (Mejora 6),** OpenAPI
+- **Bench harness (Mejora 4), UX (Mejora 5), observability (Mejora 6),** OpenAPI
   tagging (Mejora 7), code-quality pass (Mejora 8).
 
 ---
@@ -2488,7 +2590,7 @@ chain, working SQL connector". Superseded by 0.7.2, which hardened all three.*
 
 ### Changed
 
-* **Fully self-contained; no external model server.** Inference moved in-process
+- **Fully self-contained; no external model server.** Inference moved in-process
   via `llama-cpp-python`, the European GGUF model is downloaded with the
   install, and HF→GGUF conversion plus re-quantisation is implemented in pure
   Python. `RELEASE_NOTES_0.3.0.md` shipped a reasoner that required a separate
@@ -2500,15 +2602,15 @@ chain, working SQL connector". Superseded by 0.7.2, which hardened all three.*
 
 ### Added
 
-* Full UI↔backend wiring.
-* 1-million-row benchmark.
-* `tools/audit.py`, and a set of bug fixes from a reiterative audit
+- Full UI↔backend wiring.
+- 1-million-row benchmark.
+- `tools/audit.py`, and a set of bug fixes from a reiterative audit
   (Sprint 0.10 → 0.3.0).
-* `EvidenceGraph.from_json_file` for rehydrating a saved graph.
+- `EvidenceGraph.from_json_file` for rehydrating a saved graph.
 
 ### Removed
 
-* Whatever 0.3.0 deliberately declined to push — see the "What we deliberately
+- Whatever 0.3.0 deliberately declined to push — see the "What we deliberately
   did NOT push" section of `RELEASE_NOTES_0.3.0.md`.
 
 ---
@@ -2517,19 +2619,19 @@ chain, working SQL connector". Superseded by 0.7.2, which hardened all three.*
 
 ### Added
 
-* **Security (Sprint 0.1.1):** real `/auth/token` auth; security-headers
+- **Security (Sprint 0.1.1):** real `/auth/token` auth; security-headers
   middleware (CSP, HSTS, `X-Content-Type-Options`); rate limiting on the token
   endpoint; a URI validator with a scheme allowlist and path-traversal block;
   CORS hardening; realistic (derived, not invented) compliance scores.
-* **UI/UX (Sprint 0.1.2):** Framer Motion sidebar, page transitions, skeleton
+- **UI/UX (Sprint 0.1.2):** Framer Motion sidebar, page transitions, skeleton
   primitives, KPI cards, staggered overview entrance, dark-mode transitions.
-* **Multi-vertical fixture (Sprint 0.2):** 6 silos across banking / insurance /
+- **Multi-vertical fixture (Sprint 0.2):** 6 silos across banking / insurance /
   health. Deliberately a *hard* crosswalk — no shared key column.
-* **Semantic reasoner (Sprint 0.3):** `mesh_silos/slm/reasoner.py` as a local HTTP
+- **Semantic reasoner (Sprint 0.3):** `mesh_silos/slm/reasoner.py` as a local HTTP
   client to llama.cpp; `SemanticWorker`; `DisabledReasoner` fallback; graceful
   degradation; air-gap safe via `urllib`. European base model
   (`OpenEuroLLM-1B-Instruct`) — no DeepSeek, no Qwen.
-* **QLoRA training pipeline (Sprint 0.4):** `mesh_silos train dataset|qlora|merge`,
+- **QLoRA training pipeline (Sprint 0.4):** `mesh_silos train dataset|qlora|merge`,
   plus `docs/FINE_TUNE.md`.
 
 ---
@@ -2538,47 +2640,47 @@ chain, working SQL connector". Superseded by 0.7.2, which hardened all three.*
 
 ### Added
 
-* Repo structure: `pyproject.toml`, `Makefile`, `README`, `LICENSE`
+- Repo structure: `pyproject.toml`, `Makefile`, `README`, `LICENSE`
   (EUPL-1.2), `CHANGELOG`, `SECURITY`, `docs/MASTER_PROMPT.md`.
-* `mesh_silos` package with full module layout for Sprint 1-6.
-* **Connectors** (read-only):
-  * `mesh_silos.connectors.sqlite_connector` — SQLite, `mode=ro`.
-  * `mesh_silos.connectors.csv_connector` — CSV (dialect-sniffing).
-  * `mesh_silos.connectors.json_connector` — JSON records (list[dict]
+- `mesh_silos` package with full module layout for Sprint 1-6.
+- **Connectors** (read-only):
+  - `mesh_silos.connectors.sqlite_connector` — SQLite, `mode=ro`.
+  - `mesh_silos.connectors.csv_connector` — CSV (dialect-sniffing).
+  - `mesh_silos.connectors.json_connector` — JSON records (list[dict]
     or `{"records": [...]}`), NDJSON fallback.
-  * `mesh_silos.connectors.parquet_connector` — Parquet via pyarrow.
-* **Profilers**:
-  * `mesh_silos.profilers.schema` — content-derived `CType`.
-  * `mesh_silos.profilers.stats` — `DistSignature`.
-  * `mesh_silos.profilers.pii` — PII / GDPR Art. 9 detection.
-* **Matching**:
-  * `mesh_silos.matching.workers.IdentifierWorker`.
-  * `mesh_silos.matching.orchestrator.weave` — naive parallel
+  - `mesh_silos.connectors.parquet_connector` — Parquet via pyarrow.
+- **Profilers**:
+  - `mesh_silos.profilers.schema` — content-derived `CType`.
+  - `mesh_silos.profilers.stats` — `DistSignature`.
+  - `mesh_silos.profilers.pii` — PII / GDPR Art. 9 detection.
+- **Matching**:
+  - `mesh_silos.matching.workers.IdentifierWorker`.
+  - `mesh_silos.matching.orchestrator.weave` — naive parallel
     orchestrator with thread pool.
-  * `mesh_silos.matching.evidence_graph.EvidenceGraph`.
-* **Outputs**: `mesh_silos.outputs.csv_export`, `parquet_export`, `json_export`.
-* **Viz**: `mesh_silos.viz.map_html.write_map_html` — self-contained
+  - `mesh_silos.matching.evidence_graph.EvidenceGraph`.
+- **Outputs**: `mesh_silos.outputs.csv_export`, `parquet_export`, `json_export`.
+- **Viz**: `mesh_silos.viz.map_html.write_map_html` — self-contained
   interactive SVG, no JS, no CDN.
-* **Compliance**: `mesh_silos.compliance.audit_log.AuditLog` —
+- **Compliance**: `mesh_silos.compliance.audit_log.AuditLog` —
   append-only signed (SHA-256 chain) audit log.
-* **Security**: `mesh_silos.security.air_gap.probe` and the
+- **Security**: `mesh_silos.security.air_gap.probe` and the
   module-level socket guard injected by `mesh_silos.cli`.
-* **CLI**: `mesh_silos {init, silo add, inspect, weave, export, map,
+- **CLI**: `mesh_silos {init, silo add, inspect, weave, export, map,
   demos, fixtures, check-air-gap, verify}`.
-* **Synthetic bank fixture**: 6 silos, deterministic, 60 fictional
+- **Synthetic bank fixture**: 6 silos, deterministic, 60 fictional
   customers across ES + PT, ≥ 6 content-derived MATCH pairs.
-* **Tests**: 90 stdlib + integration tests (no pytest required).
-* **Verify pipeline** (`mesh_silos verify`): fixtures + weave +
+- **Tests**: 90 stdlib + integration tests (no pytest required).
+- **Verify pipeline** (`mesh_silos verify`): fixtures + weave +
   export + map + SHA-256 chain-of-custody.
 
 ### Known limitations
 
-* Single worker (`IdentifierWorker`) — distribution / temporal /
+- Single worker (`IdentifierWorker`) — distribution / temporal /
   lateral / structural / framework workers are Sprint 2.
-* No SLM runtime (Sprint 3).
-* No web UI (Sprint 5).
-* Audit log uses SHA-256 chain; Ed25519 signature ships in 0.2.
-* Air-gap detection relies on Python's `socket` module; native
+- No SLM runtime (Sprint 3).
+- No web UI (Sprint 5).
+- Audit log uses SHA-256 chain; Ed25519 signature ships in 0.2.
+- Air-gap detection relies on Python's `socket` module; native
   sockets outside the interpreter are not blocked. **Still true today** —
   see `docs/ARCHITECTURE.md` §7.
 
