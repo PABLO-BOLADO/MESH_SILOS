@@ -17,10 +17,10 @@ interruption still shows where the work stopped. Provenance is marked:
 
 | Phase | State |
 |---|---|
-| B0a — CLI↔server link | in progress |
-| B0b — engine type in `/api/graph` | in progress |
-| A0 — coverage + `ci.py all` | pending |
-| A0b — D/E end-to-end | pending |
+| B0a — CLI↔server link | **DONE** (commit `04d9298`) |
+| B0b — engine type in `/api/graph` | **DONE** (commit `04d9298`) |
+| A0 — coverage + `ci.py all` | **DONE** (baseline recorded; red is a wall-clock step, see below) |
+| A0b — D/E end-to-end | **DONE** |
 | B1 — real-engines fixture | pending |
 | C6 — per-route health | pending |
 | H — i18n backend | pending |
@@ -113,13 +113,90 @@ falling into a hardcoded list that drifts.
 
 ## B0a — CLI↔server link: acceptance numbers
 
-_(filled after the test runs)_
+Measured `[M]` on a project the **CLI** built (two CSVs sharing `dni`/`email`,
+`silo add` × 2 + `weave`), with the server started on it in a **fresh process**
+and **no server-side weave**:
+
+| Quantity | Before (brief / `docs/APPLIANCE_AUDIT.md` §2.1) | After |
+|---|---|---|
+| `/api/silos` `total` | 0 | **2** |
+| `/api/overview` silos | 0 | **2** (7 columns, 40 rows) |
+| `/api/graph` `nodes` | 0 | **2** |
+| `/api/graph` `edges` | 0 | **3** (3 concepts) |
+| `/api/silos` payload | — | 0.34 KB |
+| `/api/graph` payload | — | 1.13 KB |
+
+`summary.engines` = `{"csv": 2}`. Pinned by
+`tests/integration/test_state_registry_link.py` (5 tests).
+
+The test runs the real CLI and a real server in **subprocesses**, so it cannot
+pass by importing the product's own helper and agreeing with itself.
 
 ---
 
 ## A0 — gates
 
-_(filled after the gate run)_
+### Baseline on the merged `main` (`b27df96`), measured `[M]`
+
+`pytest tests -q`:
+
+```
+1946 passed, 22 skipped, 2 xfailed, 481 subtests passed in 237.18s (0:03:57)
+```
+
+`python -m coverage report --fail-under=83` (with `COVERAGE_FILE` under
+`%TEMP%\silos-back\` so the other band's `.coverage` is not clobbered):
+
+```
+TOTAL                                                   9965   1635    84%
+
+6 empty files skipped.
+COV_EXIT=0
+```
+
+`python tools/_verify_csp.py` → **EXIT 0** (15 hashes, 0 blocked, 10 routes OK).
+`python scripts/build_ui.py --check` → **EXIT 0** (119 files, 2689.9 KB).
+
+`python tools/ci.py all` → **EXIT 1**, and the one red step is `budget`:
+
+```
+PASS  lint  (exit 0)
+PASS  unit  (exit 0)
+PASS  integration  (exit 0)
+FAIL  budget  (exit 1)
+```
+
+`budget` measures **wall time** and is the load-sensitive step. Re-run in
+isolation twice, with the tree quiet:
+
+| Where | ms / 1k rows | ceiling | verdict |
+|---|---|---|---|
+| inside `ci.py all` (suite + other band active) | 539.0 | 400 | FAIL |
+| isolated, run 1 | 194.6 | 400 | PASS |
+| isolated, run 2 | 195.8 | 400 | PASS |
+
+So the red is **contention, not a regression** (a ~2.8× factor that disappears
+when the tree is quiet). This is not a SKIP — it is a real FAIL of a wall-clock
+step. Recorded as-is rather than silenced; see BLOCKERS.
+
+_(The final run after all phases is recorded at the end.)_
+
+## A0b — D/E end-to-end, measured `[M]`
+
+Run against the **real server** in fresh subprocesses (system-identity mode, no
+token anywhere).
+
+| Check | Result |
+|---|---|
+| Starts and is usable with **nothing configured** (no login) | `GET /healthz` **200**, `GET /api/silos` **200**, `POST /api/review` **201** — no `Authorization` header |
+| Identity in the audit trail is the **OS** (user + host) | `POST /api/review` → `reviewer: PABLO_BOLADO\PABLO_BOLADO`; the signed `review.decision` entry in `/api/audit` carries the same `reviewer` |
+| Air-gap enforced | `GET /version` → `outbound_network_blocked: true`; `GET /air-gap` → `air_gap_enforced: true`, **5** entry points patched, probe vectors all `blocked: true` |
+| A **non-allowlisted destination is refused** | no allowlist: `93.184.216.34:80` → `AirGapViolation`. With `MESH_EGRESS_ALLOW=10.20.0.0/16:5432`: `10.20.1.5:5432` → reached the OS (`OSError:TimeoutError`, allowed by policy), `10.20.1.5:9999` → `AirGapViolation` (port not allowed), public IP → `AirGapViolation` |
+| `MESH_ALLOW_NETWORK=1` reported as an open hatch | `GET /version` → `outbound_network_blocked: false`; `GET /air-gap` → `escape_hatch: "MESH_ALLOW_NETWORK=1"`, `air_gap_enforced: false` |
+
+Pinned by the existing `tests/integration/test_egress_allowlist.py` (15 tests) and
+`tests/integration/test_production_regressions.py`; the no-login path by
+`tests/integration/test_role_matrix.py::test_system_identity_mode_answers_without_a_token`.
 
 ---
 
