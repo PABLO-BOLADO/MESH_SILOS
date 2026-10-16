@@ -7,7 +7,7 @@ different contents.
 """
 
 from .evidence_graph import EvidenceGraph
-from .orchestrator import weave
+from .orchestrator import OrchestratorConfig, weave
 from .workers.pipeline import DEFAULT_WORKERS
 
-__all__ = ["weave", "DEFAULT_WORKERS", "EvidenceGraph"]
+__all__ = ["weave", "OrchestratorConfig", "DEFAULT_WORKERS", "EvidenceGraph"]

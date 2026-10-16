@@ -66,7 +66,7 @@ VERIFIED_CONTROLS: dict[str, str] = {
         "Read-only is enforced in independent layers, and the layer named "
         "here was not sufficient alone. SQLite silos are opened "
         "`file:<path>?mode=ro` "
-        "(`mesh_silos/connectors/sqlite_connector.py:42`), but `mode=ro` covers "
+        "(`mesh_silos/connectors/sqlite_connector.py:66`), but `mode=ro` covers "
         "the *main* database only: on that same handle `ATTACH` opens a "
         "second database read-write, and CREATE/INSERT/COMMIT through it "
         "wrote a new file on disk (measured), with a relative path "
@@ -847,7 +847,7 @@ def write_eu_ai_act_annex_iv(
     inferences = _inference_log_facts(out_dir)
 
     cybersecurity = [
-        "Read-only SQLite (mode=ro) — mesh_silos/connectors/sqlite_connector.py:42",
+        "Read-only SQLite (mode=ro) — mesh_silos/connectors/sqlite_connector.py:66",
         f"Air-gap guard, probed live at generation time — mesh_silos/security/air_gap.py:486 "
         f"→ {air_gap['status']}: {air_gap['detail']}",
         f"Ed25519 audit-log signing — mesh_silos/compliance/signed_audit_log.py:128 "

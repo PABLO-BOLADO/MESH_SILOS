@@ -1,7 +1,8 @@
 # Improvement plan — measured, prioritised, honest
 
-**Status:** **in progress.** Phase 0, Phase 1 and Phase 4 item 11 are implemented;
-the rest is not. See §7 for what landed and what was deliberately not done.
+**Status:** **in progress.** Phase 0, Phase 1, Phase 2 and Phase 4 item 11 are
+implemented; the rest is not. See §7 for what landed, what was measured-and-
+declined, and what was deliberately not done.
 **Baseline:** `v0.8.66` (`917260c`).
 **Every number below was measured on this machine, on the fixture named. Where a
 claim is *not* measured, it says so explicitly.**
@@ -36,9 +37,9 @@ What is genuinely weak is different, and it is worth naming precisely:
 | Evidence discipline (citations, provenance, no invented claims) | **Strong** | ~30 hand-anchored `path:line` citations, asserted by test; a gate that fails on an unused placeholder |
 | Test suite | **Strong on volume; 82 % measured, distribution uneven** | 142 files / 27,624 LOC; 1739 collected. `make coverage` exists with `--fail-under=85` and **would fail today** (§2.10) |
 | Correctness at small scale | **Strong** | 1717 passed / 20 skipped / 2 xfailed |
-| **Behaviour at scale** | **Weak, and predictably so** | `weave()` on 3 000 tables = **8.16 s** and **108 004 SQL statements** (§2.1–2.3) |
+| **Behaviour at scale** | **Weak, and predictably so** | `weave()` on 3 000 tables = **8.16 s** and **108 004 SQL statements** (§2.1–2.3). *Phase 2 fixed the statement count: 4.25 → 1.13 per column, 8.16 s → ~7 s. §2.2 was measured and declined.* |
 | **API shape** | **Weak** | `/api/silos` and `/api/overview` return the *entire* catalogue — **1 045 KB** measured (§2.4) |
-| **Parallelism** | **Nominal, not real** | a 4-thread pool around a connector that holds a global lock — the threads serialise (§2.2) |
+| **Parallelism** | **Nominal, not real** | a 4-thread pool around a connector that holds a global lock — the threads serialise (§2.2). *Measured: the pool is net-negative; the cap is now 4 derived from the host. §2.2 declined.* |
 | **Structure** | **Weak** | `mesh_silos/backend/app.py` = **3 296 lines**; 30 routes in one file (§2.8) |
 | Product completeness (incremental runs, review workflow) | **Unassessed here** | see §5 |
 
@@ -107,7 +108,15 @@ count the work, don't time the machine.
 
 ---
 
-### 2.2 The 4-thread pool runs behind a global lock
+### §2.2 The 4-thread pool runs behind a global lock
+
+> **Closed as measured-and-declined (Phase 2).** The curve is in
+> `docs/PERFORMANCE.md`: the weave is fastest *single-threaded* on the warehouse
+> axis (0.665 s at 1 thread vs 0.935 s at 16), so the connector lock is not what
+> bounds it — the GIL is. Rewriting a concurrent read path through a module that
+> enforces read-only in four layers, for a gain the measurement says is not
+> there, was declined. The pool size itself was still wrong to hard-code; see
+> §2.3.
 
 **Measured.** `matching/orchestrator.py:122` —
 `ThreadPoolExecutor(max_workers=min(4, len(metas)))` — and `:190`, a **second**
@@ -777,3 +786,61 @@ and one gate:
 Both new tools are wired into `make verify` and `tools/ci.py`, so they are not
 optional for the next person; and both are written as *counts and bytes*, not
 durations, so they do not fail on a slower machine.
+
+### Phase 2 — the measured hot path: done, except one item that measurement retired
+
+**§2.1 (4.25 SQL statements per column). Fixed, and the biggest single win in the
+plan.** `SQLiteConnector` gained a per-`(silo, asset)` `_TableSchema` holding the
+columns and the computed natural-order clause, read once per connection. Safe
+because the connector is read-only in four layers (`mode=ro`, `PRAGMA
+query_only=1`, a default-deny authorizer, a class-level statement guard) —
+nothing it does can change a schema underneath the entry.
+
+| | before | after |
+| --- | --- | --- |
+| statements per column, weave only | 4.25 | **1.13** (−73 %) |
+| statements per column, total | 4.50 | **1.50** |
+| wall, 300 tables/silo | 0.902 s | **0.622 s** |
+
+Pinned two ways: the aggregate by `--statements` (ceiling tightened 6.0 → 1.8),
+and the *mechanism* by `tests/unit/test_sqlite_schema_cache.py`, which counts
+`PRAGMA table_info` and `sqlite_master` reads through the trace callback and
+asserts one of each per table — plus that `values()` and `iter_rows()` still
+agree on row order, which is the property `_natural_order` exists for.
+
+**§2.3 (hard-coded pools). Done, with one honest footnote.**
+`OrchestratorConfig` gained `threads` and `candidate_batch`; the `4` and the
+`_CANDIDATE_BATCH` constant are gone. `OrchestratorConfig` is now exported from
+`mesh_silos.matching`, since it is how a caller configures `weave`.
+
+*Footnote — a deviation from the plan's wording:* the plan said "one shared
+pool". It is **one sizing rule** (`min(4, cpus)`, `$MESH_THREADS`-overridable)
+used by two pools, not one executor shared across both phases. The phases are
+sequential (profiling, then scoring), so sharing an executor between an
+`as_completed` fan-out and a bounded-batch loop would keep threads alive through
+the non-parallel bloom and guard work for no throughput. Same parallelism, one
+fewer thing to reason about. Recorded rather than glossed.
+
+**§2.2 (read-concurrency) — NOT DONE, and that is the finding.** The plan
+hypothesised "up to 4×" from removing the connector lock. Measured instead:
+
+| threads | warehouse, 300 tables/silo | wide files, 4 × 50 k rows |
+| --- | --- | --- |
+| 1 | **0.665 s** | 5.827 s |
+| 2 | 0.714 s | **5.369 s** |
+| 4 | 0.704 s | 5.398 s |
+| 8 | 0.835 s | 5.748 s |
+| 16 | 0.935 s | — |
+
+The weave is fastest *single-threaded* on the warehouse axis and never better
+than +9 % on the wide-file axis. So the lock is not the constraint — the GIL is,
+and extra threads add handoff and contention. The cap is consequently 4 (where 8
+is worse on both axes), derived from the host rather than fixed at 4 for every
+host including a two-core laptop.
+
+Declining this is the valuable half: it is a refactor of a module that enforces
+read-only in four layers, and the measurement says the gain is not there. It is
+closed as measured-and-declined, with the reopening condition stated
+(`docs/PERFORMANCE.md`): a profile showing time inside `SQLiteConnector._lock`
+rather than inside `signature_from_values`. `tools/_measure_threads.py` is the
+tool that would show it.

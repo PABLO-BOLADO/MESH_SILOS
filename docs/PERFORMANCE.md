@@ -98,7 +98,7 @@ Both figures are checked by `--tables`, which gates on the ceilings below.
 | memory | **4,000 KB / 1,000 rows** | 14.3× (worst measured 279) |
 | registration | **1,500 ms / 1,000 tables** | 3.2× (worst measured 473) |
 | weave | **1,500 ms / 1,000 columns** | 4.3× (worst measured 348) |
-| **SQL statements** | **6.0 / column** | 1.3× (worst measured 4.50) |
+| **SQL statements** | **1.8 / column** | 1.2× (worst measured 1.50) |
 | **API response bytes** | per route, see below | 1.35× on the worst route |
 
 The last two were added on 2026-10-16, in Phase 0 of
@@ -135,14 +135,54 @@ callback fires for every statement SQLite actually runs, and
 | tables/silo | tables | columns | statements | per column | wall |
 | --- | --- | --- | --- | --- | --- |
 | 200 | 400 | 3,200 | 14,406 (804 registration + 13,602 weaving) | **4.50** | 0.90 s |
+| 300 | 600 | 4,800 | 7,206 (1,804 registration + 5,402 weaving) | **1.50** | 0.62 s |
 
-**4.25 statements per column are spent in the weave alone, where the data needs
-1.** `values()` issues a `PRAGMA table_info` per *column* for a per-*table*
-fact, and `_natural_order()` re-reads `sqlite_master` **and** `PRAGMA
-table_info` again on every call, because it must agree with `iter_rows()` on row
-order. The fix is a per-`(silo, asset)` schema cache, which is Phase 2 of the
-plan; the ceiling above is the pre-fix regression guard and comes down when that
-lands.
+**Before the fix: 4.25 statements per column in the weave alone, where the data
+needs 1.** After: **1.13**. The 73 % cut is one change — a per-`(silo, asset)`
+`_TableSchema` on `SQLiteConnector` — removing a `PRAGMA table_info` that
+`values()` ran per *column* for a per-*table* fact, and a `_natural_order()` that
+re-read `sqlite_master` **and** `PRAGMA table_info` on every call. Wall time on
+the same fixture: 0.90 s → 0.62 s.
+
+The remaining 1.13 is the floor for this design: one `SELECT` per column, plus a
+one-off `PRAGMA`/`sqlite_master` pair per table. The ceiling above is set just
+above it, so a per-column query returning fails the build.
+
+### Measured, thread scaling (2026-10-16) — and a non-decision
+
+`tools/_measure_threads.py`, two axes because they are bounded by different
+things: the warehouse axis is almost all `signature_from_values` (pure Python,
+holds the GIL) and the wide-file axis is more parsing (releases the GIL).
+
+| threads | warehouse, 300 tables/silo | wide files, 4 × 50 000 rows |
+| --- | --- | --- |
+| 1 | **0.665 s** | 5.827 s |
+| 2 | 0.714 s | **5.369 s** |
+| 4 | 0.704 s | 5.398 s |
+| 8 | 0.835 s | 5.748 s |
+| 16 | 0.935 s | — |
+
+**More threads is never better, and eight is worse than four on both axes.**
+
+The orchestrator's pools were the literal `4` on every host. That value
+survives — but derived from the CPUs actually available (`min(4, cpus)`, so a
+two-core laptop gets two), overridable with `$MESH_THREADS` or
+`OrchestratorConfig(threads=...)`, and now backed by the curve above instead of
+by habit.
+
+**This retires a hypothesis, and the retirement is the point.** Phase 2 item 7
+of `docs/IMPROVEMENT_PLAN.md` (§2.2) proposed making connector reads concurrent,
+on the reasoning that the profiling threads serialise behind
+`SQLiteConnector._lock` and that removing the lock would give "up to 4×". The
+curve says otherwise: the weave is *fastest single-threaded* on the warehouse
+axis, so the lock is not what bounds it — the GIL is, and more threads only add
+lock handoff and context switching. Rewriting a concurrent read path through a
+module that enforces read-only in four layers, to buy nothing measurable, is the
+trade this file exists to refuse. The item is closed as measured-and-declined,
+not quietly dropped.
+
+What *would* reopen it: a workload whose profile shows time inside
+`SQLiteConnector._lock` rather than inside `signature_from_values`.
 
 ### Measured, API response-size axis (2026-10-16)
 

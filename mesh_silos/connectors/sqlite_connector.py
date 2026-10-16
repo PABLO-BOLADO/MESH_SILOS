@@ -6,6 +6,7 @@ import logging
 import os
 import sqlite3
 import threading
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -15,6 +16,29 @@ from .registry import register
 from .resilience import validate_columns, with_retry, with_timeout
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class _TableSchema:
+    """The two per-*table* facts the read path needs, read once.
+
+    Both used to be re-read per *column*. Measured on a warehouse fixture
+    (2 SQLite silos, 3 000 tables, 24 000 columns): 102 002 SQL statements
+    spent in profiling alone, i.e. **4.25 per column where the data needs
+    one** — a `PRAGMA table_info` in :meth:`SQLiteConnector.values` for a
+    per-table fact, plus `_natural_order` re-reading `sqlite_master` *and*
+    `PRAGMA table_info` on every call.
+
+    Cached for the lifetime of the connection, which is safe because the
+    connector is read-only: `mode=ro`, `PRAGMA query_only=1` and a
+    default-deny authorizer between them mean nothing this object does can
+    change a schema underneath the entry.
+    """
+
+    #: Column names in ``PRAGMA table_info`` order.
+    columns: tuple[str, ...]
+    #: ``" ORDER BY rowid"`` or ``""``. See :meth:`SQLiteConnector._natural_order`.
+    natural_order: str
 
 
 class SQLiteConnector:
@@ -57,6 +81,10 @@ class SQLiteConnector:
         # which surfaced as a bogus "missing column" SchemaError.
         # We serialise every statement behind this lock.
         self._lock = threading.Lock()
+        #: Per-table schema facts, read once and reused for every column.
+        #: Keyed by asset name. Populated by :meth:`_schema`, which
+        #: :meth:`values` and :meth:`_probe_table` both go through.
+        self._schema_cache: dict[str, _TableSchema] = {}
         self._silo = silo_name
         self._uri = uri
         self._max_attempts = int(os.environ.get("MESH_CONNECTOR_RETRIES", "3"))
@@ -164,19 +192,45 @@ class SQLiteConnector:
         # anything but a number.
         limit_sql = f" LIMIT {int(limit)}" if limit is not None else ""
         with self._lock:
-            # Schema check — at most one cheap PRAGMA query up front.
-            cols = [r[1] for r in self._conn.execute(f"PRAGMA table_info({quoted_asset})")]
-            validate_columns(asset, cols, [column])
+            # Schema check against the cached columns — this used to be its own
+            # ``PRAGMA table_info`` on every call, which is a per-table fact.
+            schema = self._schema(asset)
+            validate_columns(asset, list(schema.columns), [column])
             cur = self._conn.execute(
                 f"SELECT {quoted_column} FROM {quoted_asset}"
-                + self._natural_order(asset)
+                + schema.natural_order
                 + limit_sql
             )
             values = cur.fetchall()
         for (val,) in values:
             yield val
 
-    def _natural_order(self, asset: str) -> str:
+    def _schema(self, asset: str) -> _TableSchema:
+        """Columns and natural-order clause for ``asset``, read at most once.
+
+        **Must be called with** ``self._lock`` **held** — it runs SQL on the
+        shared handle, which is not safe for concurrent use even with
+        ``check_same_thread=False`` (see :meth:`__init__`).
+
+        The point of this method is the *count* of statements, not their cost:
+        a warehouse weave issued 4.25 statements per column where the data
+        needs one, and two of the spare three were the same per-table facts
+        re-read per column. ``tools/_measure_weave_budget.py --statements``
+        gates on that number.
+        """
+        cached = self._schema_cache.get(asset)
+        if cached is not None:
+            return cached
+        quoted = quote_identifier(asset, kind="asset")
+        columns = tuple(r[1] for r in self._conn.execute(f"PRAGMA table_info({quoted})"))
+        schema = _TableSchema(
+            columns=columns,
+            natural_order=self._natural_order(asset, columns),
+        )
+        self._schema_cache[asset] = schema
+        return schema
+
+    def _natural_order(self, asset: str, columns: tuple[str, ...]) -> str:
         """``ORDER BY rowid`` when the table has one, else nothing.
 
         v0.8.23: ``iter_rows()`` does ``SELECT *``, which is a table scan
@@ -209,6 +263,13 @@ class SQLiteConnector:
         unusable, since all three resolve to the column. There is no way
         to name the rowid on such a table, so the clause is omitted and
         the divergence is logged rather than shipped silently.
+
+        ``columns`` is passed in rather than re-read: the caller has already
+        asked SQLite for them, and asking again was one of the three redundant
+        statements per column. The dependency is real and is why this is a
+        method on the connector rather than a free function — the clause
+        depends on the *table's* DDL and column names, not on the column being
+        read.
         """
         try:
             row = self._conn.execute(
@@ -219,14 +280,7 @@ class SQLiteConnector:
         ddl = (row[0] or "") if row else ""
         if "WITHOUT ROWID" in ddl.upper():
             return ""
-        try:
-            columns = {
-                r[1].lower()
-                for r in self._conn.execute(f"PRAGMA table_info({self._quoted('table', asset)})")
-            }
-        except sqlite3.DatabaseError:  # pragma: no cover - defensive
-            return ""
-        if columns & {"rowid", "oid", "_rowid_"}:
+        if {c.lower() for c in columns} & {"rowid", "oid", "_rowid_"}:
             logger.warning(
                 "sqlite silo %r, table %r: has a column named rowid/oid/_rowid_, "
                 "so the rowid cannot be addressed by name. values() and "
@@ -272,13 +326,14 @@ class SQLiteConnector:
 
     def _probe_table(self, table: str) -> tuple[list[str], int]:
         """Read columns + row count with retry + timeout."""
-        quoted = self._quoted("table", table)
 
         def _do() -> tuple[list[str], int]:
             with self._lock:
-                cols = [r[1] for r in self._conn.execute(f"PRAGMA table_info({quoted})")]
+                # Columns come from the same cache `values()` uses, so a table
+                # is described once per connection rather than once per reader.
+                columns = self._schema(table).columns
                 count = self._count(table)
-            return cols, count
+            return list(columns), count
 
         return with_retry(
             lambda: with_timeout(_do, seconds=self._timeout_s, label=f"sqlite:{table}"),

@@ -19,6 +19,7 @@ Sprint 2 upgrades:
 from __future__ import annotations
 
 import logging
+import os
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -50,6 +51,64 @@ class SiloManifestEntry:
     assets: tuple[SiloAsset, ...]
 
 
+#: Candidate pairs handed to the pool per submission.
+#:
+#: A module constant until it became a field, which is why the name is still
+#: here: the value is what bounds the memory an all-pairs worker can
+#: materialise before the coordinator sees anything. 20 000 pairs is ~1 MB of
+#: tuples, so a worker that emits C(n, 2) is bounded at a megabyte rather than
+#: at the whole pair space.
+_DEFAULT_CANDIDATE_BATCH = 20_000
+
+#: Ceiling on the pools' size when the host has more cores than this.
+#:
+#: Measured, not guessed — `tools/_measure_threads.py` sweeps the pool size on
+#: both workload axes (reference machine, 16 CPUs available, LLM disabled):
+#:
+#:   threads   warehouse 300 tables   wide files 4 x 50k rows
+#:   1         0.665 s                5.827 s
+#:   2         0.714 s                5.369 s
+#:   4         0.704 s                5.398 s
+#:   8         0.835 s                5.748 s
+#:   16        0.935 s                —
+#:
+#: Eight is worse than four on both axes, so the cap is 4. Below that the axes
+#: disagree by ±8 %, which is inside run-to-run noise; 4 is the largest size
+#: neither axis pays for. The old value was a flat literal 4 on every host —
+#: including a two-core laptop, where it is not obviously right; this derives it
+#: from the CPUs actually available instead, and `$MESH_THREADS` or
+#: `OrchestratorConfig(threads=...)` overrides both.
+_MAX_THREADS = 4
+
+
+def _default_threads() -> int:
+    """Threads for the profiling and scoring pools, when nobody chose.
+
+    ``os.process_cpu_count()`` where available — the CPUs this process may
+    actually *use*, honouring affinity and cgroup limits — falling back to
+    ``os.cpu_count()``, capped at :data:`_MAX_THREADS` and never below 1.
+
+    Both pools used to be the literal ``4`` regardless of the host, for no
+    stated reason. The value survives (see :data:`_MAX_THREADS` for why), but it
+    is now derived from the machine, overridable, and backed by a measurement
+    rather than by a habit.
+
+    Overridable with ``$MESH_THREADS`` or ``OrchestratorConfig(threads=...)``.
+    """
+    override = os.environ.get("MESH_THREADS")
+    if override:
+        try:
+            return max(1, int(override))
+        except ValueError:
+            logging.getLogger(__name__).warning(
+                "MESH_THREADS=%r is not an integer; falling back to the host count",
+                override,
+            )
+    probe = getattr(os, "process_cpu_count", None)
+    count = (probe() if callable(probe) else None) or os.cpu_count() or 1
+    return max(1, min(_MAX_THREADS, count))
+
+
 @dataclass(frozen=True)
 class OrchestratorConfig:
     #: ``default_workers()`` (not a raw tuple comprehension) so the
@@ -61,6 +120,12 @@ class OrchestratorConfig:
     use_cache: bool = True
     cache_path: Path | None = None
     max_rows_per_column: int = 10_000
+    #: Size of the profiling and scoring pools. ``None`` derives it from the
+    #: host via :func:`_default_threads`.
+    threads: int | None = None
+    #: Pairs handed to the pool per submission. See
+    #: :data:`_DEFAULT_CANDIDATE_BATCH`.
+    candidate_batch: int = _DEFAULT_CANDIDATE_BATCH
 
 
 # ---------------------------------------------------------------------------
@@ -119,7 +184,9 @@ def weave(
     if on_progress:
         on_progress(f"profiling {len(metas)} columns")
 
-    with ThreadPoolExecutor(max_workers=min(4, len(metas))) as pool:
+    threads = cfg.threads or _default_threads()
+
+    with ThreadPoolExecutor(max_workers=min(threads, max(1, len(metas)))) as pool:
         futures = {
             pool.submit(_profile_meta, c, m.asset, m.column, cache, cfg): i
             for i, (c, m) in enumerate(_connector_for_meta(connectors, metas))
@@ -187,7 +254,7 @@ def weave(
         if on_progress:
             on_progress(f"worker {w.worker_id} generating candidates")
         scored = 0
-        with ThreadPoolExecutor(max_workers=4) as pool:
+        with ThreadPoolExecutor(max_workers=threads) as pool:
             # Candidates are generated **lazily** and consumed in bounded
             # batches. ``list(w.candidates(metas))`` materialised every pair
             # before scoring any of them, which is O(columns²) in memory —
@@ -199,7 +266,7 @@ def weave(
             batch: list[tuple[int, int]] = []
             for ij in w.candidates(metas):
                 batch.append(ij)
-                if len(batch) >= _CANDIDATE_BATCH:
+                if len(batch) >= cfg.candidate_batch:
                     scored += _score_batch(pool, w, metas, batch, graph)
                     batch = []
             if batch:
@@ -523,12 +590,6 @@ def _score_all(worker: Worker, left: ColumnMeta, right: ColumnMeta):
     lr = _ref(left)
     rr = _ref(right)
     return lr, rr, list(worker.evidence(left, right))
-
-
-#: How many candidate pairs a worker may hold in flight at once. Bounds the
-#: memory of the candidate stream without changing which pairs are scored or
-#: the order they are scored in.
-_CANDIDATE_BATCH = 20_000
 
 
 def _score_batch(

@@ -61,8 +61,12 @@ MANUAL: dict[tuple[str, str, int], str] = {
     ("read_only_silos", "mesh_silos/connectors/base.py", 107): "Connector",
     # `mode=ro` is the whole mechanism the claim names -- the SQLite URI
     # flag that makes a write fail inside SQLite. The auto-picker would
-    # take "file" out of the f-string, which says nothing.
-    ("read_only_silos", "mesh_silos/connectors/sqlite_connector.py", 42): "mode=ro",
+    # take "file" out of the f-string, which says nothing. It is the one
+    # anchor here that *must* stay a line rather than a ``::symbol``: the
+    # claim names a flag inside a function body, not a definition, so the
+    # line is the only precise anchor. It has drifted twice (42 -> 66 in
+    # v0.8.67); expect to move it again and keep the token.
+    ("read_only_silos", "mesh_silos/connectors/sqlite_connector.py", 66): "mode=ro",
     # The EXCLUSION and SPECIAL short-circuits are two adjacent lines in
     # `CandidatePair.promotion`, and the release gate caught a citation
     # pointing at the wrong one of the pair. Auto-picking gives both the

@@ -261,14 +261,21 @@ def measure_warehouse(tables_per_silo: int, seed: int) -> int:
 # (2 SQLite silos, LLM disabled, seed 20261015,
 # ``mesh_silos.fixtures.warehouse`` opened with the plain ``sqlite:`` scheme):
 #
-#   tables/silo  tables  columns  statements  per column
-#   200          400     3,200    13,602      4.25
+#   tables/silo  tables  columns  statements  per column  wall
+#   200          400     3,200    14,406      4.50        0.90 s   (before)
+#   200          400     3,200     4,806      1.50        0.62 s   (after)
 #
-# 4.25 statements per column, where the data needs 1: ``values()`` issues a
-# ``PRAGMA table_info`` per *column* for a per-*table* fact, and
-# ``_natural_order()`` re-reads ``sqlite_master`` and ``PRAGMA table_info``
-# again on every call. This is the measurement the schema-cache fix in Phase 2
-# of docs/IMPROVEMENT_PLAN.md is judged on.
+# The *weave* alone went from 4.25 statements per column to **1.13**, a 73 %
+# cut, and the wall time from 0.90 s to 0.62 s. What that removed: a
+# ``PRAGMA table_info`` per *column* in ``values()`` for a per-*table* fact,
+# and ``_natural_order()`` re-reading ``sqlite_master`` *and*
+# ``PRAGMA table_info`` on every call. Both now live in one
+# ``_TableSchema`` per ``(silo, asset)``, read once for the connection —
+# which is safe because the connector is read-only.
+#
+# The 1.13 is the floor for this design: one ``SELECT`` per column, plus the
+# one-off ``PRAGMA``/``sqlite_master`` pair per table. The ceiling below is
+# set just above it, so a per-column query returning fails the build.
 #
 # Counted with ``sqlite3.Connection.set_trace_callback``, attached by wrapping
 # ``sqlite3.connect``, rather than by patching ``conn.execute``. Three reasons:
@@ -282,11 +289,7 @@ def measure_warehouse(tables_per_silo: int, seed: int) -> int:
 # SQLAlchemy's dialect holds its own reference to the DBAPI ``connect`` and so
 # bypasses the wrapper. That is why this axis opens the fixture with ``sqlite:``
 # — which is also the connector §2.1 is about.
-#
-# The ceiling below is a **regression guard** set above the measured figure. It
-# comes down when Phase 2 lands; the number to watch is per column, because a
-# statement count scales with the catalogue and a time does not.
-BUDGET_STATEMENTS_PER_COLUMN = 6.0
+BUDGET_STATEMENTS_PER_COLUMN = 1.8
 
 
 class _StatementCounter:
