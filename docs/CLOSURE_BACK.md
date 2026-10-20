@@ -27,7 +27,7 @@ interruption still shows where the work stopped. Provenance is marked:
 | K4 — browser E2E journeys | **DONE** (commit `2d5ccfe`) |
 | K5 — incremental candidate generation | **DONE — DECLINED on its own measurement** (candidate generation = 0.2 % of a warm weave, `[M]`) |
 | K6 — decisions and residues | **DONE** — `SignatureCache` ON in the two callers with an out dir, OFF in `verify` with the measurement that says why |
-| K7 — the live connectors | not started |
+| K7 — the live connectors | **BLOCKED on the servers** — the sweep runs end to end and reports 4 `[MISSING]` with exact reasons; the three servers need a container runtime or `$MESH_TEST_*` targets, and DuckDB reflection is a library-level defect (both named, neither estimated) |
 | K8 — the self-contained deliverable | not started (new phase, this session) |
 
 ### Goal 1 — the B/C/H/I phases (closed, verified)
@@ -819,15 +819,15 @@ runtime.
 
 ## K5 — incremental candidate generation: measured, then DECLINED
 
-The phase was conditional on its own measurement — *"only implement it if the
-measurement justifies it"*. **It does not, and the number is 0.2 %.** This
+The phase was conditional on its own measurement — _"only implement it if the
+measurement justifies it"_. **It does not, and the number is 0.2 %.** This
 section is the measurement, because a declined phase that leaves no number
 behind is indistinguishable from a phase nobody did.
 
 ### What was measured, and how
 
 `tools/_measure_incremental.py` already asked the right question about the
-*profile cache*; K5 asks a different one — whether the **candidate list** should
+_profile cache_; K5 asks a different one — whether the **candidate list** should
 become incremental (score only the pairs whose columns changed). The two are
 related: an incremental candidate list would sit on top of the signature cache,
 so first the cache had to be shown to pay.
@@ -843,12 +843,12 @@ Four regimes, same machine, same session `[M]`:
 
 Two facts fall out, and the first one is a correction of my own first reading:
 
-* **The cache always loses exactly once and always wins afterwards.** Cold pays
+- **The cache always loses exactly once and always wins afterwards.** Cold pays
   for the writes (3.398 s vs 2.185 s baseline, a ~55 % tax on the enumeration
   fixture); warm wins in every regime, from 1.4× to 67.2×. The speedup tracks
   how expensive profiling is, which is exactly what the tool's `--rows` help
   says it should.
-* **My first run of the `--rows 0` case printed the opposite** — baseline 2.030 s
+- **My first run of the `--rows 0` case printed the opposite** — baseline 2.030 s
   vs warm 2.754 s, i.e. "the cached weave was slower", which is the exact
   objection that kept this feature switched off for its whole life. Re-running
   it three times gave 1.577 s / 1.651 s / 1.574 s warm against ~2.0 s baseline.
@@ -872,18 +872,18 @@ To size K5 rather than guess at it, a warm weave was timed by phase `[M]`
 
 Candidate generation over 4,800 columns costs **3 milliseconds**. Incremental
 candidate generation would therefore have to eliminate a fraction of 0.2 % of a
-warm weave, while adding a second source of truth for *"is this pair still a
-candidate"* — cached between runs, and keyed on something that has to be
+warm weave, while adding a second source of truth for _"is this pair still a
+candidate"_ — cached between runs, and keyed on something that has to be
 versioned with the scoring rules or it goes silently stale. That trade is the
-one `workers/base.py` spends 60 lines refusing: *"'the score cannot reach the
+one `workers/base.py` spends 60 lines refusing: _"'the score cannot reach the
 threshold' is an arithmetic claim about the scoring rule, and implementing it in
-a second place makes two sources of truth for the rule."*
+a second place makes two sources of truth for the rule."_
 
 **Two corrections to my own first reading of these phases**, kept because both
 were plausible and both were wrong:
 
 1. I first attributed **1.0 s to "sketching 4 identifier columns"** and nearly
-   wrote a phase about it. The progress callback fires *before* the loop it
+   wrote a phase about it. The progress callback fires _before_ the loop it
    names, so that gap was the profiling pool, not the sketches. Measured
    directly, the four sketches cost **0.001 s** (they carry 8 sampled values
    each, not 10,000).
@@ -897,7 +897,7 @@ were plausible and both were wrong:
 cache round-trip (4,800 lookups plus decryption) and one third is listing the
 catalogue. If a future phase wants to make a re-weave faster, the target is the
 `assets()` enumeration — which runs twice, once for `manifests` and once for
-`metas` — and not the candidate list. That is stated here as a *lead*, not as
+`metas` — and not the candidate list. That is stated here as a _lead_, not as
 work done: it is not in this goal's phases, and it needs its own measurement
 before anyone touches it.
 
@@ -928,7 +928,7 @@ whether the thing it keys on survives the run.
 
 Both are the same act — weave twice against an unchanged catalogue — so both get
 1.4× to 67.2× on the second run (K5's matrix `[M]`). The file is
-`cache.sqlite`, not `signatures.sqlite`: it caches the *profile* (which is what a
+`cache.sqlite`, not `signatures.sqlite`: it caches the _profile_ (which is what a
 signature is derived from), and a name that says less than the contents is how
 the next reader concludes it holds something else. Measured sizes `[M]`:
 249,856 bytes on the 35-column fixture, 4,083,712 bytes on 4,800 columns — under
@@ -965,6 +965,161 @@ entries) and outside `.git/index.lock`, so it matched the orphan rule in all
 three of its clauses; removed with `rmdir`. Nothing else was found: `git status`
 shows no untracked path under `tools/` or `tests/` beyond the two files this
 goal added and committed, and a `_scratch*` sweep of `tools/` returns 0.
+
+---
+
+## K7 — the live connectors: what ran, and what cannot be proven here
+
+### What was installed, and why each one
+
+| extra | installed | what it buys |
+| --- | --- | --- |
+| `[duckdb]` | `duckdb 1.5.6`, `duckdb-engine 0.17.0` | a **fourth file engine**, and the first non-SQLite database the SQLAlchemy connector can reflect in this session |
+| `[mongo]` | `pymongo 4.19.0`, `dnspython 2.9.0` | the `mongodb://` connector can *open*, so the sweep's copy of the Mongo seed reaches a real driver call instead of `ImportError` |
+
+`psycopg`, `PyMySQL` and `SQLAlchemy` were already present, so PostgreSQL and
+MySQL fail on **reachability** rather than on a missing driver — which is the
+honest distinction the sweep reports.
+
+### K7.1a — the `[duckdb]` extra produced a fourth engine with **zero code change** `[M]`
+
+```
+[real_engines] built 4 engine(s)
+  csv     : clientes.csv -> clientes
+  parquet : polizas.parquet -> polizas
+  sqlite  : erp.sqlite -> proveedores, puente
+  duckdb  : analitica.duckdb -> contratos
+```
+
+`mesh_silos/fixtures/real_engines/build.py` already had the engine written and
+guarded by `_duckdb_available()`; installing the driver was the whole of the
+work. That is the designed behaviour — an optional engine that appears when its
+driver does — and it is now *observed* rather than asserted from reading.
+
+### K7.1b — the SQLAlchemy connector, exercised with no server at all
+
+The sweep registers the fixture's `erp.sqlite` a **second** time as
+`sqlalchemy+sqlite:///…`, so DSN parsing, `create_engine`, Inspector
+reflection, the read-only `before_cursor_execute` guard and the schema
+enumeration all run against a real database. Result `[M]`: **38 candidate pairs**
+involving that silo, out of 62 total.
+
+**Scope, declared because the label cannot show it.** This proves the
+*connector* — structure, schema enumeration, and a real read through SQLAlchemy.
+It does **not** prove that the SQL this product emits is valid for PostgreSQL or
+MySQL: the statements on the wire are the SQLite dialect's. That claim needs
+`postgres_live` / `mysql_live`, which are `[MISSING]` below.
+
+Its engine label is `sqlite`, identical to the native `sqlite:` silo, and that is
+correct rather than a collision: `_silo_engine()` (`backend/app.py:213`) names
+the **database**, and both really are SQLite. So the sweep reports this path by
+**silo name** — the only thing that distinguishes the two — and says so in the
+summary.
+
+### The defect that only existed while the driver was absent
+
+Installing `duckdb` turned the sweep **red** on the first run, and the cause is
+worth recording because it is the class of bug this goal exists to expose:
+
+```
+[FAIL] register duckdb_file
+   {"code":"MESH_E001","message":"Scheme 'duckdb' not allowed. Known: [... 'sqlalchemy' ...]"}
+```
+
+The sweep built `<engine>:<filename>` for every engine in the manifest, which
+holds for `csv`, `parquet` and `sqlite` because a connector is registered under
+exactly those names. **It does not hold for `duckdb`**: there is no native
+`duckdb:` connector, and the documented way to read a DuckDB file is
+`sqlalchemy+duckdb:///…` (`connectors/sqlalchemy_connector.py:14`), which
+`open_silo` routes by prefix (`registry.py:63-72`).
+
+That line had never executed. For the whole life of the fixture the driver was
+absent, so the manifest held three engines and the bug was unreachable —
+**a defect with a hidden precondition, invisible until someone installed an
+optional extra.** Fixed in the tool with the reason written at the branch, not by
+adding a `duckdb:` scheme the product does not have.
+
+### BLOCKERS — what is missing to prove the live connectors
+
+Every row is `[MISSING]`, none is estimated, and none is counted as exercised.
+
+| engine | state | exact reason `[M]` |
+| --- | --- | --- |
+| PostgreSQL | `[MISSING]` | `psycopg.errors.ConnectionTimeout: connection timeout expired` — no server on `127.0.0.1:55432`. Driver present, so this is reachability, not `ImportError`. |
+| MySQL | `[MISSING]` | `pymysql.err.OperationalError (2003): Can't connect to MySQL server on '127.0.0.1' ([WinError 10061])` — no server on `127.0.0.1:53306`. Driver present. |
+| MongoDB | `[MISSING]` | `ServerSelectionTimeoutError: No servers found yet` on `127.0.0.1:57017`. `pymongo` present. |
+| DuckDB | `[MISSING]` | **Reflection returns 0 tables with no error.** See below — this is a library-level defect, not reachability. |
+
+**To prove the three servers** one needs Docker (or three native installs) on
+`127.0.0.1` at the ports above, or `$MESH_TEST_PG_URI` / `$MESH_TEST_MY_URI` /
+`$MESH_TEST_MONGO_URI` pointing at reachable instances. This machine has **no
+container runtime at all** (Docker Desktop was removed, WSL uninstalled), and the
+project's own rule is that the product and the suite must not require one — so
+this is a documented gap with a one-line remediation, not a defect.
+
+**DuckDB is different, and it is a finding worth fixing in a later goal.** It is
+reachable, our side opens it, and it yields nothing:
+
+1. `duckdb-engine 0.17` reports schema names **qualified** —
+   `['analitica.main', 'system.information_schema', 'system.main', 'temp.main']`.
+   `SQLAlchemyConnector._SYSTEM_SCHEMAS` (`sqlalchemy_connector.py:787-798`) holds
+   **bare** names (`main`, `temp`, `pg_catalog`, …), so nothing is filtered:
+   `system.information_schema` and `temp.main` survive as if they were the
+   operator's schemas, and `main` never gets recognised as the default.
+2. Reflecting **columns** on any of them then raises inside the driver, and
+   `assets()` swallows it per-table (`except Exception: continue`,
+   `sqlalchemy_connector.py:~865`), so the result is an empty list and **no
+   warning**. The first exception, measured directly, is
+   `_duckdb.BinderException: Referenced table "pg_catalog.pg_collation" not
+   found!` — `duckdb-engine`'s Postgres-compatibility query against a DuckDB that
+   no longer exposes that table.
+
+So the product's documented `sqlalchemy+duckdb:///file.duckdb` path registers a
+silo that holds **zero tables and says nothing**. Named here rather than patched
+because (a) fixing the schema filter alone would not make DuckDB work while the
+`get_columns` query still fails, and (b) the second half is a third-party
+incompatibility that needs a pinned-compatible `duckdb-engine` or a native
+connector — a real decision, not a one-liner, and it belongs to a goal that can
+measure it rather than to the sweep's phase.
+
+**What the sweep now guarantees instead of hiding it:** any registered silo that
+reaches the graph with no tables is reported `[MISSING]` with that reason, and
+dropped from the engine count. Measured `[M]` — the same sweep, before and after:
+
+| | before | after |
+| --- | --- | --- |
+| `engines registered` | `csv, duckdb, parquet, sqlite` (claimed 4, used 3) | `csv, parquet, sqlite` **+ DuckDB listed as MISSING** |
+| `live engines` | `0 exercised, 3 missing` | `0 exercised, **4** missing` |
+
+The first version of this check opened each silo *before* registering it, and
+that was wrong in a way worth keeping: a native `csv:clientes.csv` is resolved
+against the **server's** data root, so probing it from the sweep's own process
+raised `FileNotFoundError: clientes.csv` for a fixture the server reads perfectly
+well `[M]`. Asking the **graph** instead uses the one resolution that already
+happened.
+
+### What the sweep does prove here `[M]`
+
+Exit **3 (SKIP)** — correct and stated as such, never a pass:
+
+```
+[OK ] weave succeeded
+[OK ] SQLAlchemy connector enumerated and profiled (sqlalchemy_sqlite_file)
+[OK ] review accepted
+[OK ] direction override reached the handler
+[OK ] audit chain verifies
+[OK ] export succeeded
+[OK ] export produced the full declared artefact set (12 entries)
+[OK ] egress refused a non-allowlisted destination
+[OK ] uninstall succeeded
+[OK ] uninstall left 0 residue
+--- 4 silos, 62 pairs, 6 nodes / 14 edges, 5 cross-engine edges, 4 bridges
+[SKIP] no live server was reachable (4 missing). A SKIP is not a pass.
+```
+
+Four file silos, 62 pairs, five edges that cross engines, four bridges, twelve
+artefacts, zero residue — the whole product end to end over file engines and the
+SQLAlchemy connector, with the three servers and DuckDB named as missing.
 
 ---
 

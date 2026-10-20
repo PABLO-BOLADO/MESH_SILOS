@@ -14,6 +14,14 @@ Engines:
 
   * **file engines — always** (SQLite, CSV, Parquet, plus DuckDB when its driver
     is present). Built by :mod:`mesh_silos.fixtures.real_engines`, no Internet.
+  * **the SQLAlchemy connector — always, and without a server.** The fixture's
+    ``erp.sqlite`` is registered a second time as
+    ``sqlalchemy+sqlite:///…``, so DSN parsing, ``create_engine``, Inspector
+    reflection, the read-only guard and the schema enumeration all run against a
+    real database. Its scope is stated where it is registered and again in the
+    summary: it proves the **connector**, not the **SQL** — the statements that
+    reach the wire are the SQLite dialect's, so PostgreSQL/MySQL syntax is
+    still unproven without those servers.
   * **live servers — when reachable** (PostgreSQL, MySQL, MongoDB). Seeded with
     a table that shares the file fixture's identifiers, so the weave produces
     pairs that cross *live* and *file* engines. Credentials and ports come from
@@ -177,8 +185,55 @@ def build_fixture(root: Path) -> dict:
     manifest = build(data)
     silos: list[dict[str, str]] = []
     for engine, filename in manifest["files"].items():
-        uri = f"{engine}:{filename}"
+        if engine == "duckdb":
+            # **The engine label is not always a URI scheme.** csv, parquet and
+            # sqlite are registered schemes under exactly those names, so
+            # ``f"{engine}:{filename}"`` opens them; there is no native
+            # ``duckdb:`` connector, and the documented way to read a DuckDB
+            # file is ``sqlalchemy+duckdb:///…`` (see
+            # ``mesh_silos/connectors/sqlalchemy_connector.py``). ``open_silo``
+            # routes any ``sqlalchemy+<dialect>`` to the generic factory, and
+            # DuckDB wants an absolute path with three slashes — a relative
+            # ``duckdb:name.duckdb`` is not a DSN it accepts.
+            #
+            # Measured, and this is why the branch exists: before the ``duckdb``
+            # extra was installed the builder emitted three engines and this
+            # line could not run. The moment ``import duckdb`` started
+            # succeeding, the sweep went red with ``Scheme 'duckdb' not
+            # allowed`` — a defect that had been invisible for exactly as long
+            # as the driver was absent `[M]`.
+            uri = "sqlalchemy+duckdb:///" + (data / filename).as_posix()
+        else:
+            uri = f"{engine}:{filename}"
         silos.append({"name": f"{engine}_file", "uri": uri, "engine": engine})
+
+    # ---- the SQLAlchemy connector, exercised without a server --------------
+    #
+    # `erp.sqlite` is registered a **second** time through
+    # `sqlalchemy+sqlite:///`, so the same tables are reached by SQLAlchemy's
+    # reflection instead of by sqlite3. No daemon, no credentials, no Internet —
+    # and it is the same connector class that talks to PostgreSQL, MySQL, MSSQL,
+    # Oracle, Trino and DuckDB. So every part of that path that is not
+    # dialect-specific does run here: the `sqlalchemy+` prefix strip, the DSN
+    # parse, `create_engine`, Inspector reflection, the read-only
+    # `before_cursor_execute` guard, and the schema enumeration that keeps
+    # SQLite's `main`/`temp` out of the asset list.
+    #
+    # **Scope, declared because the label cannot show it.** This proves
+    # *structure and schema enumeration* plus a real read through SQLAlchemy.
+    # It does **not** prove that the SQL this product emits is valid for
+    # PostgreSQL or MySQL — the statements are the SQLite dialect's. That claim
+    # needs `postgres_live` / `mysql_live`, and with no server they stay
+    # `[MISSING]` by the honesty rule at the top of this module.
+    #
+    # Its engine label is `sqlite` — the same label the native `sqlite:` silo
+    # gets — and that is correct rather than a collision: `_silo_engine()` names
+    # the *database*, and both really are SQLite. So the summary reports this
+    # path by **silo name**, which is the only thing that can distinguish them.
+    sqlalchemy_uri = "sqlalchemy+sqlite:///" + (data / manifest["files"]["sqlite"]).as_posix()
+    silos.append(
+        {"name": "sqlalchemy_sqlite_file", "uri": sqlalchemy_uri, "engine": "sqlite"}
+    )
 
     live: list[dict[str, str]] = []
     missing: dict[str, str] = {}
@@ -190,7 +245,28 @@ def build_fixture(root: Path) -> dict:
             continue
         live.append({"name": f"{name}_live", "uri": cfg["mesh_silos_uri"], "engine": cfg["engine"]})
 
-    return {"manifest": manifest, "file_silos": silos, "live_silos": live, "live_missing": missing}
+    # ---- a file engine that enumerates nothing is a MISSING engine ---------
+    #
+    # The honesty rule at the top of this module was only ever applied to live
+    # *servers*. A file engine could be "registered" and contribute nothing, and
+    # the summary would still count it. That is not hypothetical: with the
+    # `duckdb` extra installed, `sqlalchemy+duckdb:///…` opens, returns
+    # **0 assets**, and raises nothing `[M]` — so the summary read
+    # "engines registered: csv, duckdb, parquet, sqlite" while the DuckDB silo
+    # held no tables at all.
+    #
+    # Asserted **after the weave, on the graph**, and not by opening each silo
+    # here: a native `csv:clientes.csv` is resolved against the server's data
+    # root, so probing it from this process raises `FileNotFoundError` for a
+    # fixture that the server reads perfectly well `[M]`. The graph is the one
+    # place that already used the real resolution.
+    return {
+        "manifest": manifest,
+        "file_silos": silos,
+        "live_silos": live,
+        "live_missing": missing,
+        "sqlalchemy_silo": "sqlalchemy_sqlite_file",
+    }
 
 
 def _run_cli(args: list[str], env: dict[str, str], cwd: Path) -> tuple[int, str, str]:
@@ -260,6 +336,32 @@ def sweep(root: Path) -> tuple[int, _Report]:
     engines_in_graph = {n["engine"] for n in graph["nodes"]}
     cross = _cross_engine_edges(graph)
 
+    # --- a registered silo that reached the graph with no tables is MISSING --
+    #
+    # The honesty rule at the top of this module was only ever applied to live
+    # *servers*. A file engine could register, contribute nothing, and still be
+    # counted in "engines registered". That is not hypothetical: with the
+    # `duckdb` extra installed, `sqlalchemy+duckdb:///…` returns **0 assets** and
+    # raises nothing `[M]`, so the summary read "csv, duckdb, parquet, sqlite"
+    # while the DuckDB silo held no tables.
+    #
+    # Asserted here, on the graph, and not by opening each silo in this process:
+    # a native `csv:clientes.csv` is resolved against the *server's* data root,
+    # so probing it from here raises `FileNotFoundError` for a fixture the server
+    # reads perfectly well `[M]`. The graph is the one place that already used
+    # the real resolution, so it is the only honest place to ask.
+    in_graph = {n["silo"] for n in graph["nodes"]}
+    empty = [s for s in registered if s["name"] not in in_graph]
+    for silo in empty:
+        report.absent(
+            silo["name"],
+            f"registered from `{silo['uri'][:60]}` but the graph has no table for "
+            "it: the connector opened and enumerated nothing, and reported no error",
+        )
+    if empty:
+        registered = [s for s in registered if s["name"] in in_graph]
+        engines_registered = sorted({s["engine"] for s in registered})
+
     # --- decide ---
     items = pairs["items"]
     if items:
@@ -277,6 +379,25 @@ def sweep(root: Path) -> tuple[int, _Report]:
     # --- audit chain verifies ---
     verified = _api_chain_verifies(Path(env["MESH_API_AUDIT_LOG"]))
     report.check("audit chain verifies", verified)
+
+    # --- the SQLAlchemy connector actually read the database ---------------
+    #
+    # Asserted on the **pairs**, not on the registration: a silo can register and
+    # then fail to enumerate, which is the failure this file exists to catch. A
+    # pair carrying the SQLAlchemy silo in either side means the connector
+    # opened, reflected, enumerated and got profiled.
+    sqlalchemy_silo = fixture["sqlalchemy_silo"]
+    sqlalchemy_pairs = sum(
+        1
+        for item in items
+        if sqlalchemy_silo in (item.get("left", {}).get("silo"), item.get("right", {}).get("silo"))
+    )
+    report.check(
+        f"SQLAlchemy connector enumerated and profiled ({sqlalchemy_silo})",
+        sqlalchemy_pairs > 0,
+        "no candidate pair named that silo, so it registered but never produced a "
+        "column: reflection or enumeration failed silently",
+    )
 
     # --- export (CLI over the on-disk weave the served job wrote) ---
     rc, out, err = _run_cli(
@@ -310,6 +431,9 @@ def sweep(root: Path) -> tuple[int, _Report]:
     print(f"  engines registered : {engines_registered}")
     print(f"  engines in graph   : {sorted(engines_in_graph)}")
     print(f"  live engines       : {live_exercised} exercised, {len(report.missing)} missing")
+    print(f"  SQLAlchemy path    : {sqlalchemy_pairs} pair(s) via {sqlalchemy_silo} (label 'sqlite',")
+    print("                       same as the native silo: the label names the database, not the connector)")
+    print("                       scope: connector + schema enumeration + a real read; NOT postgres/mysql SQL")
     print(f"  silos              : {len(registered)}")
     print(f"  candidate pairs    : {pairs['total']}")
     print(f"  graph nodes/edges  : {len(graph['nodes'])} / {len(graph['edges'])}")
