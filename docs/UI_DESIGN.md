@@ -188,8 +188,10 @@ two meanings share a channel, one of them loses.**
 | node **shape** | the **engine**, redundantly | anything else — it is the channel that survives greyscale |
 | node **ring style** | **scale cycle** (solid/dashed/dotted/double) when engines outnumber slots | anything else |
 | node **ring colour** (amber, `--attention`) | **this table is a bridge** | warning, error, selection |
-| **line style** | the **class of interconnection** (solid = direct, dashed = via a bridge) | promotion, score |
+| **node shape** (the diamond reserved for a bridge table) | **this table is the translation between two databases** | engine, verdict |
+| **line style** | the **class of interconnection**: solid = direct, dashed = via a bridge, thin = owns | promotion, score |
 | **line width** | how many **table links** are folded into that database-to-database line | score, confidence |
+| **line label** | the **identifier concept** that carries that hop | verdict, score, identity |
 | **chip colour** (`--match`/`--candidate`/`--reduced`/`--excluded`/`--neutral`) | the **verdict** on a pair | engine, provenance |
 | **layer hue** (teal / violet) | which **audience** a surface serves | data of any kind |
 | **font** | language (Inter) vs **transcribable value** (mono) | emphasis |
@@ -225,12 +227,87 @@ Three, because this distinction is the product's most valuable finding and it
 has to survive the worst conditions: a projector, a colour-blind reader, a
 print-out, 4-px zoom. Words alone cannot be the channel — they are not drawn on
 the canvas — and hue alone cannot be the channel for the reasons above.
-**[SHIPPED]** `silo-map.tsx:449-466`, `silo-map-key.tsx:44-52`.
+**[SHIPPED]** `silo-map.tsx`, `silo-map-key.tsx`.
 
 Width is **explicitly not** the class channel. It is the number of table links
 folded into one database-to-database line, and the legend says so in words,
 because "thicker = more important" is the reading a human brings and it would be
 a lie. **[SHIPPED]**
+
+### 4.8 The transition table, drawn — the decision of this pass
+
+**The problem.** At the database level the map showed four clusters and five
+lines. The bridge table existed only as a comma in the payload
+(`deriveDbLinks` kept `bridge: bridgeNode.asset`), so the one claim the screen
+exists to make — *these two databases do not talk to each other, they are
+joined by this table* — was not on the screen at all.
+
+**The channel chosen: a node, not a label on the line.**
+
+Three channels were available, and this is why the node won:
+
+1. **A label on the line.** A path has **two** concepts, one on each hop, and
+   an edge label has room for one string. `A —dni→ table —dni→ B` cannot be
+   written on the line from A to B without inventing a separator, and the
+   reader would have to guess which concept belongs to which hop. It also
+   cannot be clicked: the brief requires the bridge table to be a way **into**
+   that table's own database, and a label is not a target.
+2. **A dot on the line.** The same two-hop problem, and worse: a dot is
+   invisible at fit-to-view zoom, which is the zoom the map opens at.
+3. **A node.** A node can carry the table's name, can be clicked, and splits
+   the single line into two hops that each carry their own concept. It scales
+   with the *number of distinct tables*, not with the number of pairs, because
+   one table reaching three databases is one node and not three.
+
+**The drawing.** At the database level, a via-bridge route is now:
+
+```
+src_csv ──dni── ◆ clientes.csv ──dni── src_parquet
+```
+
+- The **bridge table** is a node of its own kind: a **diamond**, ringed in
+  `--attention`, which is the same mark the table level already uses for a
+  bridge. The engine shapes are reserved for databases, so a diamond can never
+  be misread as a database.
+- The **ownership line** (database → its own table) is thin, grey and
+  arrowless. It says "this table is in this database" — which is the half of
+  the claim that would otherwise leave the diamond floating with nothing saying
+  whose table it is. An arrow there would claim the table *goes* to the
+  database it already belongs to.
+- The **concept** (`dni`, `nif`) is drawn on every hop, on a surface chip. A
+  line with no name on it is the claim without its evidence.
+- **One node per table, never one per route.** `clientes.csv` reaching two
+  databases is one table on the map, and the two routes share the node.
+
+**The cap, and what happens past it.** Past **12** distinct bridge tables the
+canvas stops drawing them one by one: the force layout stops separating the
+diamonds from the clusters, and a drawing nobody can read is worse than a
+summary. Above the cap the map draws the pair edge labelled with the table
+names **and says on screen that it did** — a collapsed path that admits it is
+collapsed, never one that pretends the pair connects directly.
+
+**What it costs.** The database level now has more nodes than it has
+databases (7 nodes for 4 databases in the measured fixture), the force layout
+has more to place, and the legend needs a fourth entry. Measured: the map
+route grew from 456.6 KB to 458.2 KB gzipped, against a 500 KB ceiling.
+**[SHIPPED]** `silo-map.tsx` (`BRIDGE_NODE_CAP`, `deriveBridgeTables`,
+`BridgePath`), `silo-map-key.tsx`, `app/map/page.tsx` (`RoutePanel`).
+
+### 4.9 The drawing belongs to the box it was made for
+
+A force layout is a function of the canvas, not of the graph alone. This map
+sits in a flex column whose height comes from the viewport, and the first
+paint of the canvas can be a few pixels tall, so a layout that runs before the
+browser has laid the page out puts every node in the same place — the console
+says so out loud ("the source node and the target node overlap") and the
+result is a drawing the size of a stamp in the corner of a canvas that could
+have shown the whole mesh.
+
+So the drawing waits for a canvas with a usable size (**220 × 160**), and it is
+laid out again whenever the box it was computed for is not the box it is in.
+Once the reader has panned or zoomed, the viewport is theirs and a resize is
+not a reason to take it back. **[SHIPPED]** `silo-map.tsx` (`MIN_CANVAS_W`,
+`MIN_CANVAS_H`, `laidOutFor`).
 
 ### 4.6 Iconography
 
@@ -341,25 +418,32 @@ steward cannot reason about a bridge without seeing both ends of it. **[SHIPPED]
 
 ### I3 — two classes of interconnection, separable at a glance
 
-**Decision:** see §4.5. Solid green = direct, dashed amber = via a bridge, with
-the translating table named on the edge and in the table alternative. Both
+**Decision:** see §4.5. Solid green = direct, dashed amber = via a bridge. Both
 classes are **derived from the payload**, never inferred from colour: an edge
 crossing two silos is `direct` when neither endpoint is `is_bridge`, and
 `via-bridge` when one is. The counting function (`deriveDbLinks`) is exported and
 is the same function that feeds the status badge and the table, so the number on
 screen and the number in the report cannot disagree. **[SHIPPED]**
-`silo-map.tsx:107-153`
 
 ### I4 — the bridge table is a visible node, not a footnote
 
-**Decision:** a bridge is a table-level node drawn **inside its own database**,
-ringed in amber (`--attention`, 4 px), bold, and prefixed `◆` in its label — and
-the database-level edge names it. The path A → bridge → B is therefore readable
-as text in the table alternative (`through clientes.csv`) and as a shape on the
-canvas, which is the single most valuable thing this product knows and the old
-map never showed. The sidebar carries the one-line definition
-("a table reaching two or more databases other than its own") so nobody has to
-guess what the ring means. **[SHIPPED]**
+**Decision:** a bridge is a node of its own kind at **both** levels, and it is
+**between** the databases it joins rather than inside one of them, because the
+claim it carries is about the *route*, not about the table's owner.
+
+- At the **table level** it is drawn inside its own database, ringed in amber
+  (`--attention`, 4 px), bold, and prefixed `◆` in its label.
+- At the **database level** it is a **diamond** between the two clusters it
+  joins, ringed in the same amber, with the identifier concept drawn on each
+  of the two hops and a thin grey ownership line back to the database that
+  holds it. See §4.8 for why the node and not the line label, and what the
+  cap is.
+
+The path `A → bridge → B` is therefore readable **as a shape on the canvas**,
+as a sentence in the route panel, and as a row in the table alternative
+(`through clientes.csv`). The legend names all three marks, and the sidebar
+carries the one-line definition ("a table reaching two or more databases other
+than its own") so nobody has to guess what the ring means. **[SHIPPED]**
 
 ---
 

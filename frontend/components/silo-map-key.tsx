@@ -28,6 +28,7 @@ const TOKENS = [
   "--candidate",
   "--border",
   "--attention",
+  "--muted-foreground",
   ...Array.from({ length: 6 }, (_, i) => `--engine-${i + 1}`),
 ] as const;
 
@@ -66,7 +67,7 @@ export function SiloMapKey({ level, engines, colors, links, defaultOpen }: SiloM
       </summary>
       <div className="space-y-3 border-t border-hairline px-3 py-2.5">
         <div>
-          <p className="t-label mb-1 text-muted-foreground">An arrow between two databases</p>
+          <p className="t-label mb-1 text-muted-foreground">A line between two databases</p>
           <ul className="space-y-1">
             <li className="flex flex-wrap items-baseline gap-x-2 text-xs">
               <Stroke color={colors["--match"] ?? "var(--match)"} dashed={false} />
@@ -81,17 +82,47 @@ export function SiloMapKey({ level, engines, colors, links, defaultOpen }: SiloM
               <span className="t-mono text-[10px]">VIA A BRIDGE</span>
               <span className="t-meta text-muted-foreground">
                 They share nothing directly. One table reaches into both, and
-                that table is the translation. Its name is on the edge.
+                that table is the translation.
+              </span>
+            </li>
+            <li className="flex flex-wrap items-baseline gap-x-2 text-xs">
+              <Stroke color={colors["--muted-foreground"] ?? "var(--muted-foreground)"} dashed={false} />
+              <span className="t-mono text-[10px]">OWNS</span>
+              <span className="t-meta text-muted-foreground">
+                The table is in this database. This is the line that leaves it.
               </span>
             </li>
           </ul>
           <p className="t-meta mt-1 text-muted-foreground">
-            A thicker arrow means more table links behind it, not a higher score.
+            The word on a line is the identifier that carries it. A thicker line
+            means more table links behind it, not a higher score.
           </p>
         </div>
 
         <div>
-          <p className="t-label mb-1 text-muted-foreground">A database</p>
+          <p className="t-label mb-1 text-muted-foreground">A shape</p>
+          <ul className="space-y-1">
+            <li className="flex flex-wrap items-baseline gap-x-2 text-xs">
+              <svg aria-hidden width="14" height="14" viewBox="0 0 14 14" className="shrink-0">
+                <rect
+                  x="1.5"
+                  y="1.5"
+                  width="11"
+                  height="11"
+                  rx="2"
+                  fill="var(--surface-1)"
+                  stroke="var(--attention)"
+                  strokeWidth="2.5"
+                />
+              </svg>
+              <span className="t-mono text-[10px]">DIAMOND</span>
+              <span className="t-meta text-muted-foreground">
+                A bridge table: the translation between two databases. Click it
+                to open the database that holds it.
+              </span>
+            </li>
+          </ul>
+          <p className="t-label mt-2 mb-1 text-muted-foreground">A database</p>
           <ul className="flex flex-wrap gap-x-3 gap-y-1">
             {[...new Map([...engines.values()].map((e) => [e.id, e])).values()]
               .sort((a, b) => a.slot - b.slot || a.id.localeCompare(b.id))
@@ -148,16 +179,45 @@ export function SiloMapAlt({ level, links, nodes, engines, siloCount }: SiloMapA
   const colors = useResolvedTokens(TOKENS);
 
   if (level === "db") {
+    /**
+     * One row per **route**, not per pair. A pair can be joined by more than
+     * one table, and the table is the whole point of the row, so a row that
+     * said "through clientes.csv, puente" would be a list pretending to be a
+     * path.
+     */
+    const routes = links.flatMap(
+      (l): { a: string; b: string; direct: boolean; table: string | null; concept: string; links: number }[] =>
+        l.edgeClass === "direct"
+          ? [
+              {
+                a: l.a,
+                b: l.b,
+                direct: true,
+                table: null,
+                concept: l.concepts.join(", "),
+                links: l.links,
+              },
+            ]
+          : l.paths.map((p) => ({
+              a: l.a,
+              b: l.b,
+              direct: false,
+              table: p.table,
+              concept: p.conceptIn,
+              links: l.links,
+            })),
+    );
+
     return (
       <details className="rounded-lg border border-hairline bg-surface-1">
         <summary className="cursor-pointer px-3 py-2 text-sm font-semibold">
-          Text alternative ({siloCount} databases, {links.length} links)
+          Text alternative ({siloCount} databases, {routes.length} routes)
         </summary>
         <div className="max-h-72 overflow-auto border-t border-hairline">
           <table className="w-full text-left">
             <caption className="sr-only">
-              Every link between two databases, whether it is direct or goes
-              through a bridge table.
+              Every route between two databases, whether it is direct or goes
+              through a bridge table, and the identifier that carries it.
             </caption>
             <thead className="sticky top-0">
               <tr>
@@ -169,49 +229,49 @@ export function SiloMapAlt({ level, links, nodes, engines, siloCount }: SiloMapA
               </tr>
             </thead>
             <tbody>
-              {links.length === 0 ? (
+              {routes.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="t-meta px-2 py-2 text-muted-foreground">
                     No database connects to another yet.
                   </td>
                 </tr>
               ) : (
-                links.map((l) => (
-                  <tr key={l.key}>
+                routes.map((r) => (
+                  <tr key={`${r.a}-${r.b}-${r.table ?? "direct"}`}>
                     <td className="t-mono px-2 py-1">
-                      {l.a}
+                      {r.a}
                       <span className="block text-[10px] text-muted-foreground">
-                        {engineFor(engines, l.a).label}
+                        {engineFor(engines, r.a).label}
                       </span>
                     </td>
                     <td className="t-mono px-2 py-1">
-                      {l.b}
+                      {r.b}
                       <span className="block text-[10px] text-muted-foreground">
-                        {engineFor(engines, l.b).label}
+                        {engineFor(engines, r.b).label}
                       </span>
                     </td>
                     <td className="px-2 py-1">
                       <span className="flex items-center gap-1.5">
                         <Stroke
                           color={
-                            l.edgeClass === "direct"
+                            r.direct
                               ? colors["--match"] ?? "var(--match)"
                               : colors["--candidate"] ?? "var(--candidate)"
                           }
-                          dashed={l.edgeClass !== "direct"}
+                          dashed={!r.direct}
                         />
                         <span className="t-mono text-[10px]">
-                          {l.edgeClass === "direct" ? "DIRECT" : "VIA A BRIDGE"}
+                          {r.direct ? "DIRECT" : "VIA A BRIDGE"}
                         </span>
                       </span>
-                      {l.bridge && (
+                      {r.table && (
                         <span className="t-mono block text-[10px] text-muted-foreground">
-                          through {l.bridge}
+                          through {r.table}
                         </span>
                       )}
                     </td>
-                    <td className="t-mono px-2 py-1 text-xs">{l.concepts.join(", ")}</td>
-                    <td className="t-mono px-2 py-1">{l.links}</td>
+                    <td className="t-mono px-2 py-1 text-xs">{r.concept}</td>
+                    <td className="t-mono px-2 py-1">{r.links}</td>
                   </tr>
                 ))
               )}

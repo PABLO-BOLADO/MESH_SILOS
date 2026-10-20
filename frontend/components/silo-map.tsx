@@ -32,7 +32,7 @@
  */
 
 import * as React from "react";
-import cytoscape, { Core, LayoutOptions, NodeSingular } from "cytoscape";
+import cytoscape, { Core, EdgeSingular, LayoutOptions, NodeSingular } from "cytoscape";
 import coseBilkent from "cytoscape-cose-bilkent";
 
 import type { EngineRef } from "@/lib/engines";
@@ -57,6 +57,55 @@ export type MapLevel = "db" | "table" | "column";
 
 export type EdgeClass = "direct" | "via-bridge";
 
+/**
+ * How many distinct bridge tables the canvas will draw as nodes at the database
+ * level before it falls back to naming them on the line.
+ *
+ * Drawn, the map says `A —dni→ ◆clientes.csv —dni→ B`, which is the sentence a
+ * steward needs. Past a couple of dozen the force layout stops separating the
+ * diamonds from the clusters and the sentence is unreadable, so above this the
+ * map draws the pair edge labelled with the bridge names **and says on screen
+ * that it did** — a collapsed path that admits it is collapsed, never one that
+ * pretends the pair connects directly.
+ */
+export const BRIDGE_NODE_CAP = 12;
+
+/**
+ * The smallest canvas the map will be laid out in.
+ *
+ * Below this the drawing is not a map: a node is 82 pixels wide with its
+ * label under it, so a canvas shorter than this stacks the nodes on top of
+ * each other whatever the layout does. The map waits for a canvas this size
+ * rather than drawing something it cannot show.
+ */
+const MIN_CANVAS_W = 220;
+const MIN_CANVAS_H = 160;
+
+/**
+ * One table's route from one database into another.
+ *
+ * `from` is the database the table reaches *out of*, `into` the one it reaches.
+ * `tableSilo` is the database the table physically lives in, which is what makes
+ * the claim checkable: a bridge that reached two others and lived in a third
+ * would draw a line to a table that is not on screen.
+ */
+export interface BridgePath {
+  /** Graph node id of the bridge table, e.g. `src_csv.clientes.csv`. */
+  tableId: string;
+  /** Display name of the bridge table, e.g. `clientes.csv`. */
+  table: string;
+  /** The silo that owns the table. */
+  tableSilo: string;
+  /** The database the table reaches out of. */
+  from: string;
+  /** The database the table reaches into. */
+  into: string;
+  /** The identifier concept that joins the table to `from`. */
+  conceptOut: string;
+  /** The identifier concept that joins `into` to the table. */
+  conceptIn: string;
+}
+
 /** One line between two databases. */
 export interface DbLink {
   key: string;
@@ -69,6 +118,16 @@ export interface DbLink {
   concepts: string[];
   /** Table-level links folded into this line. */
   links: number;
+  /**
+   * Every route through a bridge table that folded into this line.
+   *
+   * Empty for `direct`. Before this existed the bridge existed only as a comma
+   * in `bridge`, which is a list, not a route: it cannot say which concept
+   * takes a table into one database and which one takes it out into the other,
+   * and it cannot be clicked. This is what the canvas draws and what the panel
+   * reads.
+   */
+  paths: BridgePath[];
 }
 
 export interface LevelStat {
@@ -80,6 +139,12 @@ export interface SiloSelection {
   level: MapLevel;
   silo?: string;
   table?: string;
+  /**
+   * The `DbLink` the reader picked, or `null` to clear the pick. Present only at
+   * the database level, where a link is a claim about two databases; at the
+   * table and column levels the tap opens a table instead.
+   */
+  edgeKey?: string | null;
 }
 
 const TOKENS = [
@@ -91,6 +156,7 @@ const TOKENS = [
   "--border",
   "--attention",
   "--foreground",
+  "--muted-foreground",
   "--surface-1",
   "--primary",
   "--primary-foreground",
@@ -126,10 +192,17 @@ export function deriveDbLinks(graph: RelationshipGraph): DbLink[] {
     if (found) {
       found.links += 1;
       if (!found.concepts.includes(e.concept)) found.concepts.push(e.concept);
-      if (bridgeNode && found.bridge !== bridgeNode.asset) {
-        found.bridge = found.bridge
-          ? `${found.bridge}, ${bridgeNode.asset}`
-          : bridgeNode.asset;
+      if (bridgeNode) {
+        if (found.bridge && !found.bridge.split(", ").includes(bridgeNode.asset)) {
+          found.bridge = `${found.bridge}, ${bridgeNode.asset}`;
+        }
+        // One route per (table, concept). Two edges carrying the same concept
+        // through the same table are one route with a count on it, not two
+        // routes, and drawing it twice would put two diamonds on the canvas for
+        // one table.
+        if (!found.paths.some((p) => p.tableId === bridgeNode.id && p.conceptIn === e.concept)) {
+          found.paths.push(bridgePath(bridgeNode, bridgeNode === l ? r : l, e.concept));
+        }
       }
       continue;
     }
@@ -141,6 +214,7 @@ export function deriveDbLinks(graph: RelationshipGraph): DbLink[] {
       bridge: bridgeNode ? bridgeNode.asset : null,
       concepts: [e.concept],
       links: 1,
+      paths: bridgeNode ? [bridgePath(bridgeNode, bridgeNode === l ? r : l, e.concept)] : [],
     });
   }
   return [...acc.values()].sort(
@@ -152,12 +226,56 @@ export function deriveDbLinks(graph: RelationshipGraph): DbLink[] {
   );
 }
 
+/**
+ * The route one table-level edge describes, read as a path between two
+ * databases. One concept, because one edge is one concept; a route with two
+ * different concepts on its two hops is assembled by the caller from the edges
+ * that share the table.
+ */
+function bridgePath(table: GraphNode, other: GraphNode, concept: string): BridgePath {
+  return {
+    tableId: table.id,
+    table: table.asset,
+    tableSilo: table.silo,
+    from: table.silo,
+    into: other.silo,
+    conceptOut: concept,
+    conceptIn: concept,
+  };
+}
+
+/**
+ * The distinct bridge tables a set of links routes through, with the databases
+ * each one leaves. One entry per table, never one per route: `clientes.csv`
+ * reaching two databases is one table on the map, not two.
+ */
+export function deriveBridgeTables(
+  links: DbLink[],
+): Map<string, { id: string; asset: string; silo: string; reaches: string[] }> {
+  const out = new Map<string, { id: string; asset: string; silo: string; reaches: string[] }>();
+  for (const l of links) {
+    for (const p of l.paths) {
+      const found = out.get(p.tableId);
+      if (!found) {
+        out.set(p.tableId, { id: p.tableId, asset: p.table, silo: p.tableSilo, reaches: [p.into] });
+      } else if (!found.reaches.includes(p.into)) {
+        found.reaches.push(p.into);
+      }
+    }
+  }
+  for (const t of out.values()) t.reaches.sort();
+  return out;
+}
+
 /** The reading of one node, for the live region and the text alternative. */
 function describeNode(
   d: cytoscape.NodeSingular["data"] & Record<string, unknown>,
 ): string {
   if (d.kind === "db") {
     return `${d.silo}, ${d.engineLabel}, ${d.tableCount} table${d.tableCount === 1 ? "" : "s"}.`;
+  }
+  if (d.kind === "bridge") {
+    return `${d.asset}, a bridge table in ${d.silo} reaching ${d.reaches}.`;
   }
   if (d.kind === "table") {
     return `${d.id}${d.isBridge === "yes" ? ", a bridge table reaching " + d.reaches : ""}.`;
@@ -176,6 +294,14 @@ export interface SiloMapProps {
   /** Honours the OS setting; the page reads it and passes it down. */
   reducedMotion: boolean;
   onStats?: (s: LevelStat) => void;
+  /**
+   * The route the reader has picked, as the `DbLink` key. `null` clears it.
+   *
+   * Selection is lifted to the page because the panel that spells the route out
+   * lives there: the canvas can mark a line, but only the page can say what the
+   * line means in words and offer the click into the bridge table.
+   */
+  selectedLink?: string | null;
   height: number | string;
 }
 
@@ -193,6 +319,7 @@ export const SiloMap = React.forwardRef<SiloMapHandle, SiloMapProps>(function Si
     onSelect,
     reducedMotion,
     onStats,
+    selectedLink = null,
     height = 600,
   },
   ref,
@@ -230,6 +357,21 @@ export const SiloMap = React.forwardRef<SiloMapHandle, SiloMapProps>(function Si
    */
   const elements = React.useMemo<cytoscape.ElementDefinition[]>(() => {
     const out: cytoscape.ElementDefinition[] = [];
+    /**
+     * Every node starts on a ring rather than on the origin.
+     *
+     * A node added to Cytoscape lands at (0, 0) unless it is given a position,
+     * so an animated layout starts with the whole graph in one point and drags
+     * it apart. That is not only ugly: the browser logs "the source node and
+     * the target node overlap" while it happens, which is a warning about the
+     * map that is not about the data. A ring is a starting position, not a
+     * result — the layout still decides where everything ends up.
+     */
+    let placed = 0;
+    const startOn = () => {
+      const angle = (placed++ * 2 * Math.PI) / 7;
+      return { x: Math.round(Math.cos(angle) * 90), y: Math.round(Math.sin(angle) * 90) };
+    };
     const pushDb = (silo: string, tableCount: number) => {
         const engine = engineFor(engines, silo);
         out.push({
@@ -249,6 +391,7 @@ export const SiloMap = React.forwardRef<SiloMapHandle, SiloMapProps>(function Si
             fill: token(engine.token),
             cycle: String(engine.cycle),
           },
+          position: startOn(),
           classes: level === "table" ? "compound" : "",
         });
       };
@@ -257,19 +400,107 @@ export const SiloMap = React.forwardRef<SiloMapHandle, SiloMapProps>(function Si
       const counts = new Map<string, number>();
       for (const n of graph.nodes) counts.set(n.silo, (counts.get(n.silo) ?? 0) + 1);
       for (const [silo, count] of counts) pushDb(silo, count);
-      for (const l of links) {
+
+      /**
+       * THE TRANSITION, DRAWN.
+       *
+       * A via-bridge line used to be one arrow between two clusters, with the
+       * table's name buried in the panel. That is the one claim on this screen
+       * a steward cannot check by looking: "they do not talk to each other,
+       * they are joined by this table". So the table is drawn where the claim
+       * happens — between them — as a node of its own kind, and the single
+       * line becomes two hops, each labelled with the concept that carries it.
+       * What the reader gets is the sentence, in the drawing:
+       *
+       *     src_csv ─dni→ ◆ clientes.csv ─dni→ src_parquet
+       *
+       * The short line from the owning database to its own table is drawn
+       * `owns`, solid and quiet, because that is what it is: the table starts
+       * inside one database and leaves it. Leaving out ownership would leave a
+       * diamond floating with nothing saying whose table it is.
+       */
+      const tables = deriveBridgeTables(links);
+      const drawn = tables.size <= BRIDGE_NODE_CAP;
+      for (const t of tables.values()) {
+        if (!drawn) break;
         out.push({
-          group: "edges",
+          group: "nodes",
           data: {
-            id: l.key,
-            source: `db:${l.a}`,
-            target: `db:${l.b}`,
-            cls: l.edgeClass,
-            bridge: l.bridge ?? "",
-            concepts: l.concepts.join(", "),
-            links: l.links,
+            id: `bt:${t.id}`,
+            label: t.asset,
+            kind: "bridge",
+            silo: t.silo,
+            asset: t.asset,
+            reaches: t.reaches.join(", "),
+            shape: "diamond",
+            fill: token("--surface-1"),
+            cycle: "0",
           },
+          position: startOn(),
+          classes: "bridge",
         });
+      }
+
+      // Half-edges are keyed by endpoint pair + concept so that one table
+      // reaching two databases produces one ownership line and two reach lines,
+      // never two diamonds or a doubled arrow.
+      const seen = new Set<string>();
+      for (const l of links) {
+        if (l.edgeClass === "direct" || !drawn) {
+          out.push({
+            group: "edges",
+            data: {
+              id: l.key,
+              source: `db:${l.a}`,
+              target: `db:${l.b}`,
+              cls: l.edgeClass,
+              bridge: l.bridge ?? "",
+              concepts: l.concepts.join(", "),
+              links: l.links,
+              label: l.bridge ?? "",
+              link: l.key,
+            },
+          });
+          continue;
+        }
+        for (const p of l.paths) {
+          const mine = `bt:${p.tableId}`;
+          const far = `db:${p.into}`;
+          const owns = [`${mine}::${p.conceptOut}`, `db:${p.tableSilo}::${p.conceptOut}`];
+          const reach = [`${mine}::${p.conceptIn}`, `${far}::${p.conceptIn}`];
+          if (!seen.has(owns.join("|"))) {
+            seen.add(owns.join("|"));
+            out.push({
+              group: "edges",
+              data: {
+                id: `owns:${mine}:${p.tableSilo}:${p.conceptOut}`,
+                source: `db:${p.tableSilo}`,
+                target: mine,
+                cls: "owns",
+                concept: p.conceptOut,
+                label: p.conceptOut,
+                links: 1,
+                link: l.key,
+              },
+            });
+          }
+          if (!seen.has(reach.join("|"))) {
+            seen.add(reach.join("|"));
+            out.push({
+              group: "edges",
+              data: {
+                id: `reach:${mine}:${p.into}:${p.conceptIn}`,
+                source: mine,
+                target: far,
+                cls: "via-bridge",
+                concept: p.conceptIn,
+                label: p.conceptIn,
+                links: 1,
+                link: l.key,
+              },
+            });
+          }
+        }
       }
       return out;
     }
@@ -295,6 +526,7 @@ export const SiloMap = React.forwardRef<SiloMapHandle, SiloMapProps>(function Si
             fill: token("--surface-1"),
             cycle: "0",
           },
+          position: startOn(),
           classes: t.is_bridge ? "bridge" : "",
         });
       }
@@ -320,6 +552,12 @@ export const SiloMap = React.forwardRef<SiloMapHandle, SiloMapProps>(function Si
             bridge: l.bridge ?? "",
             concepts: l.concepts.join(", "),
             links: l.links,
+            /* The concept travels on the line here too. The style maps
+               `label` on every edge, and an edge without the field makes
+               Cytoscape log a mapping warning that is about the drawing and
+               not about the data. */
+            label: l.concepts.join(", "),
+            link: l.key,
           },
         });
       }
@@ -349,6 +587,7 @@ export const SiloMap = React.forwardRef<SiloMapHandle, SiloMapProps>(function Si
         fill: token(engine.token),
         cycle: String(engine.cycle),
       },
+      position: { x: 0, y: 0 },
       classes: "compound",
     });
     for (const c of focusColumns) {
@@ -365,12 +604,35 @@ export const SiloMap = React.forwardRef<SiloMapHandle, SiloMapProps>(function Si
           fill: token("--surface-1"),
           cycle: "0",
         },
+        position: {
+          x: Math.round(Math.cos((out.length * 2 * Math.PI) / 8) * 80),
+          y: Math.round(Math.sin((out.length * 2 * Math.PI) / 8) * 80),
+        },
       });
     }
     return out;
   }, [level, focusSilo, focusColumns, engines, graph, token]);
 
   const drawable = level === "column" ? columnElements : elements;
+
+  /** The elements waiting for a canvas with a size. */
+  const drawableRef = React.useRef<cytoscape.ElementDefinition[]>([]);
+  React.useEffect(() => {
+    drawableRef.current = drawable;
+  }, [drawable]);
+
+  /**
+   * Whether the reader has taken the viewport into their own hands. Once they
+   * have panned or zoomed, a resize is not a reason to fit the graph for them.
+   */
+  const movedRef = React.useRef(false);
+
+  /**
+   * The canvas the current drawing was made for, as `width x height`. A
+   * drawing belongs to the box it was computed in: when the canvas is no
+   * longer that box, the graph is laid out again for the one it is in.
+   */
+  const laidOutFor = React.useRef("");
 
   // Mount once per palette, then repaint on every level change.
   React.useEffect(() => {
@@ -441,6 +703,40 @@ export const SiloMap = React.forwardRef<SiloMapHandle, SiloMapProps>(function Si
           },
         },
         {
+          /* The bridge table on the database level: a diamond, not an engine
+             shape, so it can never be mistaken for a database. The amber ring
+             is the one the table level already uses for a bridge, which is what
+             makes the two levels say the same word with the same mark. */
+          selector: "node[kind = 'bridge']",
+          style: {
+            "font-size": 10,
+            "font-weight": 600,
+            "text-wrap": "wrap",
+            "text-max-width": "76px",
+            width: "40px",
+            height: "40px",
+          },
+        },
+        {
+          /* Selected: a route the reader picked, thick and amber, with the
+             rest of the canvas dimmed rather than restyled. */
+          selector: "edge.sel",
+          style: {
+            width: 4,
+            "line-color": token("--attention"),
+            "target-arrow-color": token("--attention"),
+            opacity: 1,
+            "z-index": 30,
+          },
+        },
+        {
+          selector: "node.sel",
+          style: {
+            "border-color": token("--attention"),
+            "border-width": 4,
+          },
+        },
+        {
           selector: "node.kb-focus",
           style: {
             "border-color": token("--foreground"),
@@ -459,6 +755,29 @@ export const SiloMap = React.forwardRef<SiloMapHandle, SiloMapProps>(function Si
             "target-arrow-shape": "triangle",
             "target-arrow-color": token("--primary"),
             opacity: 0.85,
+            /* The concept travels with the line. On a half-edge this is the
+               whole claim — which key takes the table out of one database and
+               into the other — so it is drawn, on a surface chip, because a
+               line with no name on it is the claim without its evidence. */
+            label: "data(label)",
+            "font-size": 10,
+            color: token("--foreground"),
+            "text-background-color": token("--surface-1"),
+            "text-background-opacity": 1,
+            "text-background-padding": "2px",
+          },
+        },
+        {
+          /* Ownership: the table is in this database. Solid, quiet, and
+             arrowless — an arrow here would claim the table *goes* to the
+             database it already belongs to. */
+          selector: "edge[cls = 'owns']",
+          style: {
+            width: 1.5,
+            "line-color": token("--muted-foreground"),
+            "target-arrow-shape": "none",
+            "line-style": "solid",
+            opacity: 0.65,
           },
         },
         {
@@ -482,50 +801,158 @@ export const SiloMap = React.forwardRef<SiloMapHandle, SiloMapProps>(function Si
       ],
     });
     cyRef.current = cy;
+    cy.on("pan", () => {
+      movedRef.current = true;
+    });
+    cy.on("zoom", () => {
+      movedRef.current = true;
+    });
     return () => {
       cy.destroy();
       cyRef.current = null;
     };
   }, [tokens, token, ready]);
 
+  /**
+   * Lay the graph out, **once the canvas has a size to lay it out in**.
+   *
+   * Cytoscape does not know how big its container is until the browser has
+   * laid the page out, and on this page that happens after the data arrives:
+   * the map sits in a flex column whose height comes from the viewport, and
+   * the first paint of the canvas can be a few pixels tall. A force layout
+   * that runs into a 780x20 canvas lays every node out in a band twenty
+   * pixels high — the console says so out loud, "the source node and the
+   * target node overlap" — and the result is a drawing the size of a stamp in
+   * the corner of a canvas that could have shown the whole mesh.
+   *
+   * So the drawing waits for a canvas with a usable size, and it is redrawn
+   * whenever the box it was laid out for is not the box it is in. A force
+   * layout is a function of the canvas, not of the graph alone: the same
+   * graph laid out for a short box is a different drawing.
+   */
+  const renderGraph = React.useCallback(
+    (elements: cytoscape.ElementDefinition[]) => {
+      const cy = cyRef.current;
+      const el = containerRef.current;
+      if (!cy || !el || elements.length === 0) return false;
+      if (el.clientWidth < MIN_CANVAS_W || el.clientHeight < MIN_CANVAS_H) return false;
+
+      cy.resize();
+      cy.elements().remove();
+
+      // An edge whose endpoints are not both in the set is dropped rather than
+      // handed to Cytoscape, which throws and takes the whole page with it. A
+      // projection can legitimately drift from the node list; a blank screen
+      // cannot be the way that shows up.
+      const ids = new Set(
+        elements
+          .filter((e) => e.group === "nodes")
+          .map((e) => String((e.data as Record<string, unknown>).id)),
+      );
+      const safe = elements.filter(
+        (e) =>
+          e.group !== "edges" ||
+          (ids.has(String((e.data as Record<string, unknown>).source)) &&
+            ids.has(String((e.data as Record<string, unknown>).target))),
+      );
+      cy.add(safe);
+      cy.layout({
+        name: "cose-bilkent",
+        animate: !reducedMotion,
+        animationDuration: 600,
+        nodeRepulsion: 9000,
+        idealEdgeLength: 140,
+        edgeElasticity: 0.45,
+        gravity: 0.2,
+        numIter: 1500,
+        fit: true,
+        padding: 40,
+      } as LayoutOptions).run();
+      setStats({ nodes: cy.nodes().length, edges: cy.edges().length });
+      onStats?.({ nodes: cy.nodes().length, edges: cy.edges().length });
+      laidOutFor.current = `${el.clientWidth}x${el.clientHeight}`;
+      return true;
+    },
+    [reducedMotion, onStats],
+  );
+
   React.useEffect(() => {
     const cy = cyRef.current;
     if (!cy || !ready) return;
-    cy.elements().remove();
     if (drawable.length === 0) {
+      cy.elements().remove();
       setStats({ nodes: 0, edges: 0 });
       return;
     }
-    // An edge whose endpoints are not both in the set is dropped rather than
-    // handed to Cytoscape, which throws and takes the whole page with it. A
-    // projection can legitimately drift from the node list; a blank screen
-    // cannot be the way that shows up.
-    const ids = new Set(
-      drawable.filter((e) => e.group === "nodes").map((e) => String((e.data as Record<string, unknown>).id)),
-    );
-    const drawableSafe = drawable.filter(
-      (e) =>
-        e.group !== "edges" ||
-        (ids.has(String((e.data as Record<string, unknown>).source)) &&
-          ids.has(String((e.data as Record<string, unknown>).target))),
-    );
-    cy.add(drawableSafe);
-    cy.layout({
-      name: "cose-bilkent",
-      animate: !reducedMotion,
-      animationDuration: 600,
-      nodeRepulsion: 9000,
-      idealEdgeLength: 140,
-      edgeElasticity: 0.45,
-      gravity: 0.2,
-      numIter: 1500,
-      fit: true,
-      padding: 40,
-    } as LayoutOptions).run();
-    setStats({ nodes: cy.nodes().length, edges: cy.edges().length });
-    onStats?.({ nodes: cy.nodes().length, edges: cy.edges().length });
-    setCursor(0);
-  }, [drawable, ready, reducedMotion, onStats]);
+    const drawn = renderGraph(drawable);
+    if (drawn) setCursor(0);
+  }, [drawable, ready, renderGraph]);
+
+  /**
+   * The canvas that was too small when the data arrived gets drawn as soon as
+   * it has a size. This is the difference between a map and a stamp.
+   *
+   * The rule is one sentence: **the drawing belongs to the box it was made
+   * for.** `laidOutFor` records that box, and whenever the canvas is not in
+   * it any more the graph is laid out again for the box it is in now.
+   *
+   * Three situations reach that rule, and each one has bitten before:
+   *
+   *   - the graph is **not drawn at all** and the canvas now has a size: a
+   *     resize handler that only compares against the size it remembers sees
+   *     "no change" and does nothing, and the graph stays undrawn for ever.
+   *   - the canvas was **too small** to lay out in: a force layout in a
+   *     780x20 box lays every node out in a band twenty pixels high, and a
+   *     re-fit only magnifies that band.
+   *   - the canvas was **resized**: the positions were computed for the old
+   *     box, so they are computed again for the new one. A node that fell
+   *     outside the canvas is a drawing that lies about what it contains.
+   *
+   * None of it happens once the reader has panned or zoomed: after that, the
+   * viewport is theirs and a resize is not a reason to take it back.
+   */
+  React.useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const observer = new ResizeObserver(() => {
+      const cy = cyRef.current;
+      if (!cy) return;
+      cy.resize();
+      if (movedRef.current) return;
+      const box = `${el.clientWidth}x${el.clientHeight}`;
+      if (box === laidOutFor.current) return;
+      if (drawableRef.current.length === 0) return;
+      renderGraph(drawableRef.current);
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [renderGraph, ready]);
+
+  /**
+   * The belt to the braces: if the canvas is still unmeasured when the data
+   * arrives, the drawing waits for the next frame instead of giving up. A
+   * browser that never resizes the element would leave the map blank, so the
+   * wait is bounded.
+   */
+  React.useEffect(() => {
+    let frames = 0;
+    let handle = 0;
+    const tick = () => {
+      const el = containerRef.current;
+      const cy = cyRef.current;
+      if (!el || !cy) return;
+      if (el.clientWidth >= MIN_CANVAS_W && el.clientHeight >= MIN_CANVAS_H) {
+        if (cy.nodes().length === 0 && drawableRef.current.length > 0) {
+          renderGraph(drawableRef.current);
+        }
+        return;
+      }
+      if (frames++ > 180) return;
+      handle = requestAnimationFrame(tick);
+    };
+    handle = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(handle);
+  }, [renderGraph, drawable, ready]);
 
   /** Only real nodes are walkable; a compound parent is drilled into, not read. */
   const walkable = React.useMemo(
@@ -570,6 +997,8 @@ export const SiloMap = React.forwardRef<SiloMapHandle, SiloMapProps>(function Si
     (node: NodeSingular) => {
       const d = node.data() as Record<string, unknown>;
       if (d.kind === "db") onSelect({ level: "table", silo: String(d.silo) });
+      else if (d.kind === "bridge")
+        onSelect({ level: "table", silo: String(d.silo), table: String(d.asset) });
       else if (d.kind === "table") onSelect({ level: "column", silo: String(d.silo), table: String(d.id) });
     },
     [onSelect],
@@ -580,7 +1009,41 @@ export const SiloMap = React.forwardRef<SiloMapHandle, SiloMapProps>(function Si
     if (!cy) return;
     cy.off("tap");
     cy.on("tap", "node", (evt) => enter(evt.target as NodeSingular));
-  }, [enter, stats]);
+    /**
+     * A line is a claim, so it is selectable. Tapping the canvas background
+     * clears the pick: a reader who taps away from the line has said they are
+     * no longer interested in it, and leaving it highlighted would claim they
+     * are.
+     */
+    cy.on("tap", (evt) => {
+      if (evt.target === cy) onSelect({ level, edgeKey: null });
+    });
+    cy.on("tap", "edge", (evt) => {
+      const link = String((evt.target as EdgeSingular).data("link") ?? "");
+      if (link) onSelect({ level, edgeKey: link });
+    });
+  }, [enter, stats, level, onSelect]);
+
+  /**
+   * The picked route, marked on the canvas.
+   *
+   * Every half-edge of the route is marked, not just one: the route is two
+   * lines and a table, and lighting one of them would make the map disagree
+   * with the panel, which spells out the whole path.
+   */
+  React.useEffect(() => {
+    const cy = cyRef.current;
+    if (!cy) return;
+    cy.elements().removeClass("sel");
+    if (!selectedLink) return;
+    cy.edges(`[link = '${CSS.escape(selectedLink)}']`).addClass("sel");
+    cy.nodes().forEach((n) => {
+      const linked = n
+        .connectedEdges(`[link = '${CSS.escape(selectedLink)}']`)
+        .length;
+      if (linked > 0) n.addClass("sel");
+    });
+  }, [selectedLink, stats]);
 
   const onKeyDown = React.useCallback(
     (e: React.KeyboardEvent<HTMLDivElement>) => {

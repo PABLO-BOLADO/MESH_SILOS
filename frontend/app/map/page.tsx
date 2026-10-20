@@ -27,8 +27,8 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { DataSourceCallout } from "@/components/data-source-notice";
-import { SiloMap, deriveDbLinks } from "@/components/silo-map";
-import type { MapLevel, SiloSelection } from "@/components/silo-map";
+import { BRIDGE_NODE_CAP, SiloMap, deriveBridgeTables, deriveDbLinks } from "@/components/silo-map";
+import type { BridgePath, DbLink, MapLevel, SiloSelection } from "@/components/silo-map";
 import { SiloMapAlt, SiloMapKey } from "@/components/silo-map-key";
 import { useResource } from "@/components/use-resource";
 import {
@@ -84,6 +84,7 @@ export default function MapPage() {
   const [level, setLevel] = React.useState<MapLevel>("db");
   const [focusSilo, setFocusSilo] = React.useState<string | null>(null);
   const [focusTable, setFocusTable] = React.useState<string | null>(null);
+  const [pickedLink, setPickedLink] = React.useState<string | null>(null);
 
   const matchesEngine = React.useCallback(
     (name: string) => engineFilter === "__all__" || engineFor(engines, name).id === engineFilter,
@@ -146,6 +147,14 @@ export default function MapPage() {
   }, [focusSilo, focusTable, assetsRes.data]);
 
   const onSelect = React.useCallback((sel: SiloSelection) => {
+    // Picking a line is not drilling in: it changes the panel, and the panel is
+    // where the route is spelled out. Handled first so a tap on a line never
+    // silently changes the level the reader is standing on.
+    if (sel.edgeKey !== undefined) {
+      setPickedLink(sel.edgeKey);
+      return;
+    }
+    setPickedLink(null);
     if (sel.level === "db") {
       setLevel("db");
       setFocusSilo(null);
@@ -155,7 +164,7 @@ export default function MapPage() {
     if (sel.level === "table") {
       setLevel("table");
       setFocusSilo(sel.silo ?? null);
-      setFocusTable(null);
+      setFocusTable(sel.table ?? null);
       return;
     }
     setLevel("column");
@@ -196,6 +205,16 @@ export default function MapPage() {
 
   const directCount = links.filter((l) => l.edgeClass === "direct").length;
   const viaCount = links.filter((l) => l.edgeClass === "via-bridge").length;
+
+  /**
+   * The route the reader picked on the canvas, and the bridge tables the canvas
+   * drew. Both come from `deriveDbLinks`, the same function that produced the
+   * pixels: a count on screen that a different function produced is a count that
+   * can disagree with the picture next to it.
+   */
+  const bridgeTables = React.useMemo(() => deriveBridgeTables(links), [links]);
+  const pathsCollapsed = bridgeTables.size > BRIDGE_NODE_CAP;
+  const picked = pickedLink ? (links.find((l) => l.key === pickedLink) ?? null) : null;
 
   /**
    * `getRelationshipGraph` resolves to `null` on every failure and never
@@ -308,6 +327,7 @@ export default function MapPage() {
                   focusSilo={focusSilo}
                   focusColumns={focusColumns}
                   onSelect={onSelect}
+                  selectedLink={pickedLink}
                   reducedMotion={reducedMotion}
                   height="100%"
                 />
@@ -327,6 +347,15 @@ export default function MapPage() {
           </div>
 
           <aside aria-label="Map detail" className="space-y-3 xl:overflow-y-auto">
+            <RoutePanel
+              links={links}
+              picked={picked}
+              bridgeTables={bridgeTables.size}
+              collapsed={pathsCollapsed}
+              onPick={setPickedLink}
+              onOpenBridge={(silo, asset) => onSelect({ level: "table", silo, table: asset })}
+            />
+
             <SiloMapKey
               level={level}
               engines={engines}
@@ -411,6 +440,117 @@ export default function MapPage() {
         </div>
       </div>
     </PageShell>
+  );
+}
+
+/**
+ * The routes between databases, in words.
+ *
+ * The canvas draws the path; this is the same path written out, because a
+ * drawing is a claim and a sentence is a claim you can check. Every row is a
+ * button, so the whole map is reachable with Tab and Enter without a pointer,
+ * and the bridge table inside a route is a link into the database that owns it.
+ *
+ * It is deliberately a list and not a table of every field: this panel answers
+ * "how do these two talk to each other", which is the question the screen is
+ * for. The full projection — every link with its counts, sortable and
+ * filterable — sits in the table beside the canvas.
+ */
+function RoutePanel({
+  links,
+  picked,
+  bridgeTables,
+  collapsed,
+  onPick,
+  onOpenBridge,
+}: {
+  links: DbLink[];
+  picked: DbLink | null;
+  bridgeTables: number;
+  collapsed: boolean;
+  onPick: (key: string | null) => void;
+  onOpenBridge: (silo: string, asset: string) => void;
+}) {
+  const routes = links.flatMap((l): { link: DbLink; path: BridgePath | null }[] =>
+    l.edgeClass === "direct"
+      ? [{ link: l, path: null }]
+      : l.paths.map((path) => ({ link: l, path })),
+  );
+
+  return (
+    <Card>
+      <CardHeader className="pb-2">
+        <CardTitle>How these databases connect</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-2">
+        {routes.length === 0 ? (
+          <p className="t-meta text-muted-foreground">
+            No database reaches another. Register two silos that share an
+            identifier, or run a weave.
+          </p>
+        ) : (
+          <>
+            {collapsed && (
+              <p className="t-meta text-attention-ink">
+                {bridgeTables} bridge tables reach across this map. That is more
+                than the canvas draws one by one, so the names are on the lines
+                instead. The list below is complete.
+              </p>
+            )}
+            <ul className="space-y-1">
+              {routes.map(({ link, path }) => {
+                const on = picked?.key === link.key;
+                const head = `${link.a} and ${link.b}`;
+                return (
+                  <li key={`${link.key}:${path?.tableId ?? "direct"}`}>
+                    <button
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() => onPick(on ? null : link.key)}
+                      className={`w-full rounded-md border px-2 py-1.5 text-left text-xs ${
+                        on
+                          ? "border-[var(--attention)] bg-surface-1"
+                          : "border-transparent hover:bg-surface-1"
+                      }`}
+                    >
+                      <span className="flex items-baseline gap-1.5">
+                        <Badge size="sm" variant={link.edgeClass === "direct" ? "match" : "candidate"}>
+                          {link.edgeClass === "direct" ? "DIRECT" : "VIA A BRIDGE"}
+                        </Badge>
+                        <span className="t-mono min-w-0 truncate">{head}</span>
+                      </span>
+                      <span className="t-meta mt-0.5 block text-muted-foreground">
+                        {path
+                          ? `${path.from} carries ${path.conceptOut} into ${path.table}, and ${path.table} carries ${path.conceptIn} into ${path.into}.`
+                          : `${link.a} and ${link.b} share ${link.concepts.join(", ")} with no table in between.`}
+                      </span>
+                    </button>
+
+                    {on &&
+                      path &&
+                      bridgeTables > 0 && (
+                        <p className="mt-1 pl-2 text-xs">
+                          <span className="t-label text-muted-foreground">
+                            {path.table} lives in{" "}
+                          </span>
+                          <Button
+                            variant="link"
+                            size="sm"
+                            className="h-auto p-0 align-baseline"
+                            onClick={() => onOpenBridge(path.tableSilo, path.table)}
+                          >
+                            {path.tableSilo}
+                          </Button>
+                        </p>
+                      )}
+                  </li>
+                );
+              })}
+            </ul>
+          </>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 
