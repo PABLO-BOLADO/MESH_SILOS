@@ -1,36 +1,23 @@
 "use client";
 
 /**
- * How to read the silo map: the key, and the same data as a table.
+ * How to read the silo map: the key.
  *
- * Both live **outside the canvas**. The key is a `<details>`, closed by default,
+ * It lives **outside the canvas**, and it is a `<details>`, closed by default,
  * because at the database level it is two edge classes and an engine. Opening
  * it must not cost the map any pixels, which is why it is not an overlay: an
- * overlay is a rectangle drawn on top of the thing it describes, and the reader
- * has to guess which nodes it is hiding.
+ * overlay is a rectangle drawn on top of the thing it describes, and the
+ * reader has to guess which nodes it is hiding.
  *
- * The table is not a fallback. It is the same projection the canvas draws, and
- * it is what a screen reader, a print-out and a reader who wants to compare two
- * numbers actually use.
+ * The **table** that used to live in this file is not here any more: it is
+ * now the grid under the canvas, always open and sortable, built by the map
+ * page from the same payload the canvas is built from. One table, one truth.
  */
 
 import * as React from "react";
 
-import { Badge } from "@/components/ui/badge";
 import type { DbLink, MapLevel } from "@/components/silo-map";
 import type { EngineRef } from "@/lib/engines";
-import { engineFor } from "@/lib/engines";
-import { useResolvedTokens } from "@/lib/token-colors";
-import type { GraphNode } from "@/lib/types";
-
-const TOKENS = [
-  "--match",
-  "--candidate",
-  "--border",
-  "--attention",
-  "--muted-foreground",
-  ...Array.from({ length: 6 }, (_, i) => `--engine-${i + 1}`),
-] as const;
 
 export interface SiloMapKeyProps {
   level: MapLevel;
@@ -166,165 +153,20 @@ function useDerived(map: Map<string, EngineRef>): boolean {
   return used.length > 0 && used.every((e) => e.source !== "declared");
 }
 
-export interface SiloMapAltProps {
-  level: MapLevel;
-  links: DbLink[];
-  nodes: GraphNode[];
-  engines: Map<string, EngineRef>;
-  siloCount: number;
-}
 
-/** The canvas, as a table. Same numbers, reachable without a pointer. */
-export function SiloMapAlt({ level, links, nodes, engines, siloCount }: SiloMapAltProps) {
-  const colors = useResolvedTokens(TOKENS);
-
-  if (level === "db") {
-    /**
-     * One row per **route**, not per pair. A pair can be joined by more than
-     * one table, and the table is the whole point of the row, so a row that
-     * said "through clientes.csv, puente" would be a list pretending to be a
-     * path.
-     */
-    const routes = links.flatMap(
-      (l): { a: string; b: string; direct: boolean; table: string | null; concept: string; links: number }[] =>
-        l.edgeClass === "direct"
-          ? [
-              {
-                a: l.a,
-                b: l.b,
-                direct: true,
-                table: null,
-                concept: l.concepts.join(", "),
-                links: l.links,
-              },
-            ]
-          : l.paths.map((p) => ({
-              a: l.a,
-              b: l.b,
-              direct: false,
-              table: p.table,
-              concept: p.conceptIn,
-              links: l.links,
-            })),
-    );
-
-    return (
-      <details className="rounded-lg border border-hairline bg-surface-1">
-        <summary className="cursor-pointer px-3 py-2 text-sm font-semibold">
-          Text alternative ({siloCount} databases, {routes.length} routes)
-        </summary>
-        <div className="max-h-72 overflow-auto border-t border-hairline">
-          <table className="w-full text-left">
-            <caption className="sr-only">
-              Every route between two databases, whether it is direct or goes
-              through a bridge table, and the identifier that carries it.
-            </caption>
-            <thead className="sticky top-0">
-              <tr>
-                <th scope="col" className="th-dense">From</th>
-                <th scope="col" className="th-dense">To</th>
-                <th scope="col" className="th-dense">How</th>
-                <th scope="col" className="th-dense">Shared key</th>
-                <th scope="col" className="th-dense">Links</th>
-              </tr>
-            </thead>
-            <tbody>
-              {routes.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="t-meta px-2 py-2 text-muted-foreground">
-                    No database connects to another yet.
-                  </td>
-                </tr>
-              ) : (
-                routes.map((r) => (
-                  <tr key={`${r.a}-${r.b}-${r.table ?? "direct"}`}>
-                    <td className="t-mono px-2 py-1">
-                      {r.a}
-                      <span className="block text-[10px] text-muted-foreground">
-                        {engineFor(engines, r.a).label}
-                      </span>
-                    </td>
-                    <td className="t-mono px-2 py-1">
-                      {r.b}
-                      <span className="block text-[10px] text-muted-foreground">
-                        {engineFor(engines, r.b).label}
-                      </span>
-                    </td>
-                    <td className="px-2 py-1">
-                      <span className="flex items-center gap-1.5">
-                        <Stroke
-                          color={
-                            r.direct
-                              ? colors["--match"] ?? "var(--match)"
-                              : colors["--candidate"] ?? "var(--candidate)"
-                          }
-                          dashed={!r.direct}
-                        />
-                        <span className="t-mono text-[10px]">
-                          {r.direct ? "DIRECT" : "VIA A BRIDGE"}
-                        </span>
-                      </span>
-                      {r.table && (
-                        <span className="t-mono block text-[10px] text-muted-foreground">
-                          through {r.table}
-                        </span>
-                      )}
-                    </td>
-                    <td className="t-mono px-2 py-1 text-xs">{r.concept}</td>
-                    <td className="t-mono px-2 py-1">{r.links}</td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </details>
-    );
-  }
-
-  const bridges = nodes.filter((n) => n.is_bridge);
-  return (
-    <details className="rounded-lg border border-hairline bg-surface-1">
-      <summary className="cursor-pointer px-3 py-2 text-sm font-semibold">
-        Text alternative ({nodes.length} tables, {bridges.length} bridges)
-      </summary>
-      <div className="max-h-72 overflow-auto border-t border-hairline">
-        <table className="w-full text-left">
-          <caption className="sr-only">
-            Every table in this database, whether it bridges to another, and
-            which databases it reaches.
-          </caption>
-          <thead className="sticky top-0">
-            <tr>
-              <th scope="col" className="th-dense">Table</th>
-              <th scope="col" className="th-dense">Keys</th>
-              <th scope="col" className="th-dense">Reaches</th>
-              <th scope="col" className="th-dense">Rows</th>
-            </tr>
-          </thead>
-          <tbody>
-            {nodes.map((n) => (
-              <tr key={n.id}>
-                <td className="t-mono px-2 py-1">
-                  {n.asset}
-                  {n.is_bridge && (
-                    <Badge size="sm" variant="attention" className="ml-1.5">
-                      bridge
-                    </Badge>
-                  )}
-                </td>
-                <td className="t-mono px-2 py-1 text-xs">{n.concepts.join(", ")}</td>
-                <td className="t-mono px-2 py-1 text-xs">
-                  {n.silos_reached.filter((s) => s !== n.silo).join(", ") || "none"}
-                </td>
-                <td className="t-mono px-2 py-1">
-                  {n.row_count < 0 ? "not reported" : n.row_count.toLocaleString()}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </details>
-  );
-}
+/**
+ * The canvas, as a table. Same numbers, reachable without a pointer.
+ *
+ * **This used to be a collapsed `<details>` under the map, and it is not
+ * anymore.** A text alternative is a *fallback* for a reader who cannot use
+ * the canvas — a screen reader, a print-out. This one is not a fallback: it is
+ * the grid a steward works in, sortable and searchable, and it is the thing
+ * that has to sit beside the canvas. A second copy of the same rows,
+ * collapsed under the first, would be two sources of truth about the same
+ * data, and this product does not keep two of anything.
+ *
+ * The table now lives in `map-table.tsx`, and the map page builds its rows
+ * from the same payload the canvas is built from.
+ */
+export const TEXT_ALTERNATIVE_NOTE =
+  "The same data is in the table below, which can be sorted and searched.";

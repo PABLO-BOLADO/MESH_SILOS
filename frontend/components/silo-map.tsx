@@ -305,6 +305,15 @@ export interface SiloMapProps {
    * line means in words and offer the click into the bridge table.
    */
   selectedLink?: string | null;
+  /**
+   * The class of route on screen. `all`, `direct` or `via-bridge`.
+   *
+   * The filter lives here because the canvas and the table are two
+   * projections of one thing: if the table narrows to the direct routes and
+   * the canvas still shows the bridges, the two disagree about what is on
+   * screen, and the reader has no way to tell which one is lying.
+   */
+  classFilter?: "all" | "direct" | "via-bridge";
   height: number | string;
 }
 
@@ -323,6 +332,7 @@ export const SiloMap = React.forwardRef<SiloMapHandle, SiloMapProps>(function Si
     reducedMotion,
     onStats,
     selectedLink = null,
+    classFilter = "all",
     height = 600,
   },
   ref,
@@ -340,7 +350,11 @@ export const SiloMap = React.forwardRef<SiloMapHandle, SiloMapProps>(function Si
   );
   const ready = Boolean(tokens["--match"]);
 
-  const links = React.useMemo(() => deriveDbLinks(graph), [graph]);
+  const links = React.useMemo(() => {
+    const all = deriveDbLinks(graph);
+    if (classFilter === "all") return all;
+    return all.filter((l) => l.edgeClass === classFilter);
+  }, [graph, classFilter]);
 
   React.useImperativeHandle(ref, () => ({
     fit() {
@@ -822,11 +836,20 @@ export const SiloMap = React.forwardRef<SiloMapHandle, SiloMapProps>(function Si
       ],
     });
     cyRef.current = cy;
-    cy.on("pan", () => {
-      movedRef.current = true;
+    /**
+     * Whether the **reader** has taken the viewport into their own hands.
+     *
+     * `originalEvent` is the discriminator: Cytoscape fires `pan` and `zoom`
+     * for the layout's own `fit` as well, so without it the very first
+     * fitting would mark the viewport as the reader's and every later resize
+     * would be refused — which is how a map ends up drawn at the size of a
+     * stamp in the middle of a canvas that could show the whole mesh.
+     */
+    cy.on("pan", (evt) => {
+      if (evt.originalEvent) movedRef.current = true;
     });
-    cy.on("zoom", () => {
-      movedRef.current = true;
+    cy.on("zoom", (evt) => {
+      if (evt.originalEvent) movedRef.current = true;
     });
     return () => {
       cy.destroy();

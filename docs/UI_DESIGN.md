@@ -309,6 +309,73 @@ Once the reader has panned or zoomed, the viewport is theirs and a resize is
 not a reason to take it back. **[SHIPPED]** `silo-map.tsx` (`MIN_CANVAS_W`,
 `MIN_CANVAS_H`, `laidOutFor`).
 
+### 4.10 The table beside the canvas — the body of the screen
+
+**The diagnosis.** The map answers one question and then stops. There is
+nothing to inspect. Power BI works because the canvas has a **grid** next to
+it: sortable, searchable, with the fields a reader wants to look at. A
+steward who sees five routes and wants the five in a file has to go and find
+them somewhere else, and a steward who wants to compare two numbers has
+nothing to compare.
+
+**The decision.** The table is **always visible, beside the canvas**, and it
+is the same table at every level:
+
+| level | the rows are |
+|---|---|
+| databases | the **routes**: from, to, class, bridge table, shared key |
+| tables | the **tables**: name, engine, columns, rows, bridge, reaches |
+| columns | the **columns**: name, pairs, verdict, score, matched with |
+
+One shape, three projections, so the reader learns it once. It is **not** a
+`<details>`: the old text alternative was a fallback for a reader who cannot
+use the canvas, and this is not a fallback — it is the grid the reader works
+in. A second copy of the same rows, collapsed under the first, would be two
+sources of truth about the same data.
+
+**Beside, not under.** The canvas and the table are **side by side**, and
+that is a measured decision rather than a taste. A canvas of 280 pixels
+cannot show seven labelled nodes at a zoom where the labels can be read, and a
+map whose node names are illegible is not a dense map, it is a small one. The
+canvas keeps the height its labels do (measured: **604 × 606** at 1440 × 900)
+and the grid takes the column it needs (**32 rem**), scrolling inside itself.
+
+**The table never overruns its column.** The columns are clipped with an
+ellipsis and the **whole** value stays in the cell's `title`, so a name cut to
+fit is still a name. Measured at 1440 × 900: the table is **446 px** in a
+**446 px** column, zero overflow. Where two identifiers are shared on one
+route the cell reads `nif +1` and the `title` carries both.
+
+### 4.11 Filters that compose, and a state you can see
+
+Three filters — **engine**, **database**, **class of connection** — and they
+are **ANDed** together. A filter that a reader cannot see is a filter they
+cannot undo, and two filters that overwrite each other are one filter with a
+confusing name.
+
+- The **engine** and the **database** filters apply to the **nodes**: a node
+  whose silo is filtered out takes its edges with it, because an edge to a
+  database that is not on the screen is a line to nowhere.
+- The **class** filter applies to the **routes**, and it applies to the
+  **canvas as well as the table**. That is not an extra: the canvas and the
+  table are two projections of one thing, and if the table narrowed to the
+  direct routes while the canvas still showed the bridges, the two would
+  disagree about what is on screen with no way to tell which is lying.
+- The **search** narrows the **table only**, and says so in its placeholder
+  ("Search the rows below"). It is the one filter that is honestly about the
+  rows and not about the mesh.
+- The state is a **sentence**, not a set of chips with an X on each:
+  "Filtering: engine=sqlite · database=src_sqlite · class=direct · 2
+  databases · 3 routes". One fact, read in one go.
+- **"Clear filters"** removes all of it in one gesture. A filter that takes
+  three gestures to undo is a filter people stop using.
+
+**Measured:** with the class filter on "direct", the canvas draws **4 nodes
+and 1 edge** and the table shows **1 row** — the two agree. Typing
+`clientes` in the search narrows the table to **2 rows** and leaves the
+canvas at 7 nodes, because the search is about the rows. **[SHIPPED]**
+`components/map-table.tsx`, `components/map-filters.tsx`, `app/map/page.tsx`.
+
 ### 4.6 Iconography
 
 `lucide-react` only, always `aria-hidden` when a text label sits next to it and
@@ -532,6 +599,22 @@ each with the reason it costs something.
 8. **No "new dashboard" features.** No global search, no notifications centre, no
    onboarding tour, no activity feed. Each would need its own honesty story and
    its own density decision; the cut in §2 is what keeps twelve routes coherent.
+9. **No second copy of the same rows.** The table beside the canvas replaced the
+   collapsed text alternative; there is one grid, not two. A second projection
+   of the same data is a second thing that can disagree with the first.
+10. **No filter that filters only the picture.** A filter that narrows the table
+    but not the canvas (or the other way round) is a filter the reader has to
+    learn twice and cannot trust once. The **search** is the one exception, and
+    it says so in its own placeholder.
+11. **No "edit the map" controls.** The canvas is a reading surface, not a
+    diagram editor: no draggable nodes, no editable labels, no saved views.
+    Every one of those needs its own persistence, its own honesty story about
+    who changed what, and a way to undo. The map answers questions about the
+    data; it does not become a second copy of the data.
+12. **No colour picker, no theme per route, no user layout.** The rhythm is
+    derived from the route's audience (`ops` airy, `gov` dense) and the reader
+    does not get to argue with it. A tool a steward uses all day is a tool
+    that must be the same every morning.
 
 ---
 

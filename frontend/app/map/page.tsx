@@ -24,12 +24,15 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { DataSourceCallout } from "@/components/data-source-notice";
 import { BRIDGE_NODE_CAP, SiloMap, deriveBridgeTables, deriveDbLinks } from "@/components/silo-map";
-import type { BridgePath, DbLink, MapLevel, SiloSelection } from "@/components/silo-map";
-import { SiloMapAlt, SiloMapKey } from "@/components/silo-map-key";
+import type { DbLink, MapLevel, SiloSelection } from "@/components/silo-map";
+import { SiloMapKey } from "@/components/silo-map-key";
+import { ALL, EMPTY_FILTERS, MapFilterBar } from "@/components/map-filters";
+import type { MapFilters } from "@/components/map-filters";
+import { SortableTable } from "@/components/map-table";
+import type { TableColumn } from "@/components/map-table";
 import { useResource } from "@/components/use-resource";
 import {
   getPairs,
@@ -45,6 +48,43 @@ import { useResolvedTokens } from "@/lib/token-colors";
 
 /** The largest page `/api/pairs` will serve; it caps `limit` at 1000. */
 const MAP_LIMIT = 1000;
+
+/**
+ * One row of the table, whatever the level.
+ *
+ * A discriminated union rather than three shapes, so that the table component
+ * is written once and the level only chooses the columns and the rows.
+ */
+type MapRow =
+  | {
+      kind: "route";
+      key: string;
+      from: string;
+      to: string;
+      cls: "direct" | "via-bridge";
+      concept: string;
+      bridge: string;
+      links: number;
+    }
+  | {
+      kind: "table";
+      key: string;
+      name: string;
+      engine: string;
+      columns: number;
+      rows: number;
+      bridge: boolean;
+      reaches: string;
+    }
+  | {
+      kind: "column";
+      key: string;
+      column: string;
+      pairs: number;
+      promotion: string;
+      score: number | null;
+      other: string;
+    };
 
 /** Its node and bridge lists are complete whatever this is. */
 const GRAPH_MAX_EDGES = 5000;
@@ -81,22 +121,32 @@ export default function MapPage() {
     [siloRes.data, graph],
   );
 
-  const [engineFilter, setEngineFilter] = React.useState("__all__");
+  const [filters, setFilters] = React.useState<MapFilters>(EMPTY_FILTERS);
   const [level, setLevel] = React.useState<MapLevel>("db");
   const [focusSilo, setFocusSilo] = React.useState<string | null>(null);
   const [focusTable, setFocusTable] = React.useState<string | null>(null);
   const [pickedLink, setPickedLink] = React.useState<string | null>(null);
 
   const matchesEngine = React.useCallback(
-    (name: string) => engineFilter === "__all__" || engineFor(engines, name).id === engineFilter,
-    [engineFilter, engines],
+    (name: string) => filters.engine === ALL || engineFor(engines, name).id === filters.engine,
+    [filters.engine, engines],
   );
 
-  /** The silo filter is expressed through the level: picking one drills in. */
+  /**
+   * The graph under the filters.
+   *
+   * The engine and the database filters AND together, and they are applied to
+   * the **nodes**: a node whose silo is filtered out takes its edges with it,
+   * because an edge to a database that is not on the screen is a line to
+   * nowhere. The class filter does not live here: a class is a property of a
+   * *route*, and a route is not a node.
+   */
   const visibleGraph = React.useMemo(() => {
     if (!graph) return null;
-    if (engineFilter === "__all__") return graph;
-    const nodes = graph.nodes.filter((n) => matchesEngine(n.silo));
+    if (filters.engine === ALL && !filters.silo) return graph;
+    const nodes = graph.nodes.filter(
+      (n) => matchesEngine(n.silo) && (!filters.silo || n.silo === filters.silo),
+    );
     const ids = new Set(nodes.map((n) => n.id));
     return {
       ...graph,
@@ -104,12 +154,22 @@ export default function MapPage() {
       bridges: graph.bridges.filter((b) => ids.has(b.id)),
       edges: graph.edges.filter((e) => ids.has(e.left) && ids.has(e.right)),
     };
-  }, [graph, engineFilter, matchesEngine]);
+  }, [graph, filters.engine, filters.silo, matchesEngine]);
 
-  const links = React.useMemo(
-    () => (visibleGraph ? deriveDbLinks(visibleGraph) : []),
-    [visibleGraph],
-  );
+  /**
+   * The routes on screen.
+   *
+   * The class filter is applied **here as well as in the canvas**. The canvas
+   * derives its own links from the graph, and if the table did not apply the
+   * same filter the two would disagree about what is on screen — the table
+   * listing four routes the canvas is not drawing, with no way for the reader
+   * to tell which of the two is lying.
+   */
+  const links = React.useMemo(() => {
+    const all = visibleGraph ? deriveDbLinks(visibleGraph) : [];
+    if (filters.class === "all") return all;
+    return all.filter((l) => l.edgeClass === filters.class);
+  }, [visibleGraph, filters.class]);
 
   const dbNames = React.useMemo(() => {
     const set = new Set<string>();
@@ -256,8 +316,230 @@ export default function MapPage() {
     [relatedPairs],
   );
 
-  const directCount = links.filter((l) => l.edgeClass === "direct").length;
-  const viaCount = links.filter((l) => l.edgeClass === "via-bridge").length;
+  /**
+   * The rows of the table, per level.
+   *
+   * Three projections of the same data the canvas draws, so that the table is
+   * never a second source of truth: the routes at the database level, the
+   * tables at the table level, the columns and their evidence at the column
+   * level. Every row is built from the payload the canvas is built from.
+   */
+  const rows = React.useMemo<MapRow[]>(() => {
+    if (level === "db") {
+      return links.flatMap((l): MapRow[] =>
+        l.edgeClass === "direct"
+          ? [
+              {
+                kind: "route",
+                key: l.key,
+                from: l.a,
+                to: l.b,
+                cls: "direct",
+                concept: l.concepts.join(", "),
+                bridge: "",
+                links: l.links,
+              },
+            ]
+          : l.paths.map((p) => ({
+              kind: "route",
+              key: `${l.key}:${p.tableId}:${p.conceptIn}`,
+              from: l.a,
+              to: l.b,
+              cls: "via-bridge",
+              concept: p.conceptIn,
+              bridge: p.table,
+              links: l.links,
+            })),
+      );
+    }
+    if (level === "table" && focusSilo) {
+      return (visibleGraph?.nodes ?? [])
+        .filter((n) => n.silo === focusSilo)
+        .map((n) => {
+          const asset = (assetsRes.data?.items ?? []).find((a) => {
+            const id = `${a.silo}${a.schema ? `.${a.schema}` : ""}.${a.name}`;
+            return id === n.id || a.name === n.asset;
+          });
+          return {
+            kind: "table" as const,
+            key: n.id,
+            name: n.asset,
+            engine: engineFor(engines, focusSilo).label,
+            columns: asset?.columns.length ?? n.columns,
+            rows: n.row_count,
+            bridge: n.is_bridge,
+            reaches: n.silos_reached.filter((s) => s !== n.silo).join(", ") || "none",
+          };
+        });
+    }
+    if (level === "column") {
+      return focusColumns.map((c) => {
+        const touching = relatedPairs.filter((p) => p.left.column === c || p.right.column === c);
+        const best = touching[0];
+        const other = best
+          ? best.left.column === c
+            ? `${best.right.silo}.${best.right.asset}.${best.right.column}`
+            : `${best.left.silo}.${best.left.asset}.${best.left.column}`
+          : "";
+        return {
+          kind: "column" as const,
+          key: c,
+          column: c,
+          pairs: touching.length,
+          promotion: best?.promotion ?? "NO EVIDENCE",
+          score: best?.best_score ?? null,
+          other,
+        };
+      });
+    }
+    return [];
+  }, [level, links, focusSilo, visibleGraph, assetsRes.data, engines, focusColumns, relatedPairs]);
+
+  /** The columns of the table, per level. The shape is the same every time. */
+  const columns = React.useMemo<TableColumn<MapRow>[]>(() => {
+    /**
+     * The level decides the kind of row, so the narrowing is safe — and it
+     * has to be a narrowing, because one table component is written once for
+     * three shapes.
+     */
+    const asRoute = (r: MapRow) => r as Extract<MapRow, { kind: "route" }>;
+    const asTable = (r: MapRow) => r as Extract<MapRow, { kind: "table" }>;
+    const asColumn = (r: MapRow) => r as Extract<MapRow, { kind: "column" }>;
+
+    if (level === "db") {
+      return [
+        { key: "from", header: "From", value: (r) => asRoute(r).from, mono: true, clip: "max-w-[5.5rem]" },
+        { key: "to", header: "To", value: (r) => asRoute(r).to, mono: true, clip: "max-w-[5.5rem]" },
+        {
+          key: "cls",
+          header: "How",
+          value: (r) => asRoute(r).cls,
+          render: (r) => (
+            /* The short word: the panel and the legend carry the full phrase,
+               and a column of "VIA A BRIDGE" is a column of two lines. */
+            <Badge size="sm" variant={asRoute(r).cls === "direct" ? "match" : "candidate"}>
+              {asRoute(r).cls === "direct" ? "DIRECT" : "BRIDGE"}
+            </Badge>
+          ),
+        },
+        {
+          key: "bridge",
+          header: "Bridge",
+          value: (r) => asRoute(r).bridge,
+          mono: true,
+          clip: "max-w-[5.5rem]",
+          render: (r) =>
+            asRoute(r).bridge ? (
+              <span className="block truncate max-w-[5.5rem]" title={asRoute(r).bridge}>
+                {asRoute(r).bridge}
+              </span>
+            ) : (
+              <span className="text-muted-foreground">—</span>
+            ),
+        },
+        {
+          key: "concept",
+          header: "Key",
+          value: (r) => asRoute(r).concept,
+          mono: true,
+          clip: "max-w-[4.5rem]",
+          render: (r) => {
+            const parts = asRoute(r).concept.split(", ");
+            return (
+              <span
+                className="block truncate max-w-[4.5rem]"
+                title={asRoute(r).concept}
+              >
+                {parts[0]}
+                {parts.length > 1 ? ` +${parts.length - 1}` : ""}
+              </span>
+            );
+          },
+        },
+      ];
+    }
+    if (level === "table") {
+      return [
+        { key: "name", header: "Table", value: (r) => asTable(r).name, mono: true, clip: "max-w-[5.5rem]" },
+        { key: "engine", header: "Engine", value: (r) => asTable(r).engine, mono: true },
+        { key: "columns", header: "Columns", value: (r) => asTable(r).columns, numeric: true },
+        { key: "rows", header: "Rows", value: (r) => asTable(r).rows, numeric: true },
+        {
+          key: "bridge",
+          header: "Bridge",
+          value: (r) => (asTable(r).bridge ? "yes" : "no"),
+          render: (r) =>
+            asTable(r).bridge ? (
+              <Badge size="sm" variant="attention">
+                bridge
+              </Badge>
+            ) : (
+              <span className="text-muted-foreground">—</span>
+            ),
+        },
+        {
+          key: "reaches",
+          header: "Reaches",
+          value: (r) => asTable(r).reaches,
+          mono: true,
+          clip: "max-w-[5rem]",
+        },
+      ];
+    }
+    return [
+      { key: "column", header: "Column", value: (r) => asColumn(r).column, mono: true, clip: "max-w-[5.5rem]" },
+      { key: "pairs", header: "Pairs", value: (r) => asColumn(r).pairs, numeric: true },
+      {
+        key: "promotion",
+        header: "Verdict",
+        value: (r) => asColumn(r).promotion,
+        render: (r) => (
+          <Badge
+            size="sm"
+            variant={
+              asColumn(r).promotion === "MATCH"
+                ? "match"
+                : asColumn(r).promotion === "NO EVIDENCE"
+                  ? "neutral"
+                  : "candidate"
+            }
+          >
+            {asColumn(r).promotion}
+          </Badge>
+        ),
+      },
+      { key: "score", header: "Score", value: (r) => asColumn(r).score ?? 0, numeric: true },
+      {
+        key: "other",
+        header: "Matched with",
+        value: (r) => asColumn(r).other,
+        mono: true,
+        clip: "max-w-[6rem]",
+      },
+    ];
+  }, [level]);
+
+  /** The search narrows the **table**, and only the table. */
+  const visibleRows = React.useMemo(() => {
+    const q = filters.search.trim().toLowerCase();
+    if (!q) return rows;
+    return rows.filter((r) =>
+      Object.values(r as Record<string, unknown>).some((v) =>
+        String(v).toLowerCase().includes(q),
+      ),
+    );
+  }, [rows, filters.search]);
+
+  const rowsNoun = level === "db" ? "routes" : level === "table" ? "tables" : "columns";
+
+  const tableCaption =
+    level === "db"
+      ? "Every route between two databases"
+      : level === "table"
+        ? `Every table in ${focusSilo ?? "this database"}`
+        : `Every column of ${focusAsset ?? "this table"}`;
+
+  const directCount = links.filter((l) => l.edgeClass === "direct").length;  const viaCount = links.filter((l) => l.edgeClass === "via-bridge").length;
 
   /**
    * The route the reader picked on the canvas, and the bridge tables the canvas
@@ -299,7 +581,13 @@ export default function MapPage() {
       eyebrow="Evidence"
       padded={false}
     >
-      <div className="flex flex-col gap-3 p-4 sm:p-6">
+      {/*
+        The column fills the window, so the canvas and the rows are both on
+        screen. A page that scrolls to reach the rows it is showing is a page
+        where the rows and the picture are never visible at the same time, and
+        a reader who cannot see both cannot check one against the other.
+      */}
+      <div className="flex flex-col gap-3 p-4 sm:p-6 xl:h-[calc(100dvh-15rem)] xl:min-h-0">
         <DataSourceCallout />
 
         <LevelBar
@@ -311,32 +599,35 @@ export default function MapPage() {
         <LevelAnnouncement level={level} silo={focusSilo} table={focusAsset} />
 
         <div className="flex flex-wrap items-center gap-2">
-          <Select value={engineFilter} onValueChange={setEngineFilter}>
-            <SelectTrigger className="w-[13rem]" aria-label="Filter the map by engine">
-              <SelectValue placeholder="All engines" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="__all__">All engines</SelectItem>
-              {engineOptions.map((e) => (
-                <SelectItem key={e.id} value={e.id} className="t-mono">
-                  {e.label}
-                  {e.source !== "declared" ? " (derived)" : ""}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-
+          <MapFilterBar
+            filters={filters}
+            onChange={setFilters}
+            engines={engineOptions}
+            silos={dbNames}
+            databases={dbNames.length}
+            rows={visibleRows.length}
+            rowsNoun={rowsNoun}
+          />
           <Button variant="outline" size="sm" onClick={graphRes.reload} disabled={graphRes.loading}>
             <RefreshCw aria-hidden className="h-3.5 w-3.5" />
             <span className="sr-only sm:not-sr-only">Refresh</span>
           </Button>
         </div>
 
-        <div className="grid min-h-0 grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1fr)_21rem]">
-          <div className="flex min-h-[24rem] flex-col gap-3 xl:h-[calc(100dvh-17rem)] xl:min-h-[28rem]">
+        <div className="grid min-h-0 grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1fr)_32rem] xl:shrink-0">
+          {/*
+            The canvas on the left, the rows on the right.
+
+            Side by side, not stacked: a canvas of 280 pixels cannot show
+            seven labelled nodes at a zoom where the labels can be read, and a
+            map whose node names are illegible is not a dense map, it is a
+            small one. The rows take the column they need and scroll inside
+            it; the canvas keeps the height its labels do.
+          */}
+          <div className="flex min-h-[22rem] flex-col gap-3 xl:h-[calc(100dvh-17rem)] xl:min-h-0">
             <div className="min-h-0 flex-1">
               {graphRes.loading ? (
-                <Skeleton variant="block" className="h-full min-h-[24rem]" />
+                <Skeleton variant="block" className="h-full min-h-[22rem]" />
               ) : graphReadFailed ? (
                 <EmptyState
                   icon={Database}
@@ -364,32 +655,55 @@ export default function MapPage() {
                   focusColumns={focusColumns}
                   onSelect={onSelect}
                   selectedLink={pickedLink}
+                  classFilter={filters.class}
                   reducedMotion={reducedMotion}
                   height="100%"
                 />
               )}
             </div>
-            <SiloMapAlt
-              level={level}
-              links={links}
-              nodes={
-                level === "db"
-                  ? []
-                  : (visibleGraph?.nodes ?? []).filter((n) => n.silo === focusSilo)
-              }
-              engines={engines}
-              siloCount={dbNames.length}
-            />
           </div>
 
-          <aside aria-label="Map detail" className="space-y-3 xl:overflow-y-auto">
+          <aside
+            aria-label="Map detail"
+            className="flex min-h-0 flex-col gap-3 xl:overflow-y-auto"
+          >
             <RoutePanel
               links={links}
               picked={picked}
               bridgeTables={bridgeTables.size}
               collapsed={pathsCollapsed}
-              onPick={setPickedLink}
               onOpenBridge={(silo, asset) => onSelect({ level: "table", silo, table: asset })}
+            />
+
+            {/*
+              The table, always.
+
+              It is not a `<details>` and it is not a fallback: it is the grid a
+              steward works in, sortable and searchable, and it is the thing
+              that has to sit beside the canvas. A picture that answers one
+              question and leaves the reader with nothing to inspect is the
+              defect this band exists to fix.
+            */}
+            <SortableTable
+              columns={columns}
+              rows={visibleRows}
+              rowKey={(r) => r.key}
+              caption={tableCaption}
+              pickedKey={pickedLink}
+              onPick={
+                level === "db"
+                  ? (r) => {
+                      if (r.kind !== "route") return;
+                      const link = links.find((l) => r.key.startsWith(l.key));
+                      setPickedLink(link?.key ?? null);
+                    }
+                  : undefined
+              }
+              empty={
+                level === "db"
+                  ? "No route matches the filter. Clear it to see the whole mesh."
+                  : "Nothing to show at this level."
+              }
             />
 
             <SiloMapKey
@@ -480,110 +794,86 @@ export default function MapPage() {
 }
 
 /**
- * The routes between databases, in words.
+ * The route the reader picked, in words.
  *
- * The canvas draws the path; this is the same path written out, because a
- * drawing is a claim and a sentence is a claim you can check. Every row is a
- * button, so the whole map is reachable with Tab and Enter without a pointer,
- * and the bridge table inside a route is a link into the database that owns it.
+ * The canvas draws the path and the table lists the routes; this card is the
+ * one that **spells the path out**, because a drawing is a claim and a
+ * sentence is a claim you can check. It is one route, not a list: the list is
+ * the table's job, and a list here would be the same rows twice.
  *
- * It is deliberately a list and not a table of every field: this panel answers
- * "how do these two talk to each other", which is the question the screen is
- * for. The full projection — every link with its counts, sortable and
- * filterable — sits in the table beside the canvas.
+ * The bridge table inside the route is a link into the database that owns it,
+ * which is the "a steward can reach the bridge table in one click" of the
+ * brief.
  */
 function RoutePanel({
   links,
   picked,
   bridgeTables,
   collapsed,
-  onPick,
   onOpenBridge,
 }: {
   links: DbLink[];
   picked: DbLink | null;
   bridgeTables: number;
   collapsed: boolean;
-  onPick: (key: string | null) => void;
   onOpenBridge: (silo: string, asset: string) => void;
 }) {
-  const routes = links.flatMap((l): { link: DbLink; path: BridgePath | null }[] =>
-    l.edgeClass === "direct"
-      ? [{ link: l, path: null }]
-      : l.paths.map((path) => ({ link: l, path })),
-  );
+  const direct = links.filter((l) => l.edgeClass === "direct").length;
+  const via = links.length - direct;
 
   return (
     <Card>
       <CardHeader className="pb-2">
-        <CardTitle>How these databases connect</CardTitle>
+        <CardTitle>The route</CardTitle>
+        <p className="t-meta mt-0.5 text-muted-foreground">
+          {direct} direct · {via} through a bridge
+        </p>
       </CardHeader>
       <CardContent className="space-y-2">
-        {routes.length === 0 ? (
+        {collapsed && (
+          <p className="t-meta text-attention-ink">
+            {bridgeTables} bridge tables reach across this map. That is more than
+            the canvas draws one by one, so the names are on the lines instead.
+            The table below is complete.
+          </p>
+        )}
+        {!picked ? (
           <p className="t-meta text-muted-foreground">
-            No database reaches another. Register two silos that share an
-            identifier, or run a weave.
+            {links.length === 0
+              ? "No database reaches another. Register two silos that share an identifier, or run a weave."
+              : "Pick a line on the canvas, or a row in the table, to read the route through it."}
+          </p>
+        ) : picked.edgeClass === "direct" ? (
+          <p className="text-xs">
+            <span className="t-mono">{picked.a}</span> and{" "}
+            <span className="t-mono">{picked.b}</span> share{" "}
+            <span className="t-mono">{picked.concepts.join(", ")}</span> with no
+            table in between.
           </p>
         ) : (
-          <>
-            {collapsed && (
-              <p className="t-meta text-attention-ink">
-                {bridgeTables} bridge tables reach across this map. That is more
-                than the canvas draws one by one, so the names are on the lines
-                instead. The list below is complete.
-              </p>
-            )}
-            <ul className="space-y-1">
-              {routes.map(({ link, path }) => {
-                const on = picked?.key === link.key;
-                const head = `${link.a} and ${link.b}`;
-                return (
-                  <li key={`${link.key}:${path?.tableId ?? "direct"}`}>
-                    <button
-                      type="button"
-                      aria-pressed={on}
-                      onClick={() => onPick(on ? null : link.key)}
-                      className={`w-full rounded-md border px-2 py-1.5 text-left text-xs ${
-                        on
-                          ? "border-[var(--attention)] bg-surface-1"
-                          : "border-transparent hover:bg-surface-1"
-                      }`}
-                    >
-                      <span className="flex items-baseline gap-1.5">
-                        <Badge size="sm" variant={link.edgeClass === "direct" ? "match" : "candidate"}>
-                          {link.edgeClass === "direct" ? "DIRECT" : "VIA A BRIDGE"}
-                        </Badge>
-                        <span className="t-mono min-w-0 truncate">{head}</span>
-                      </span>
-                      <span className="t-meta mt-0.5 block text-muted-foreground">
-                        {path
-                          ? `${path.from} carries ${path.conceptOut} into ${path.table}, and ${path.table} carries ${path.conceptIn} into ${path.into}.`
-                          : `${link.a} and ${link.b} share ${link.concepts.join(", ")} with no table in between.`}
-                      </span>
-                    </button>
-
-                    {on &&
-                      path &&
-                      bridgeTables > 0 && (
-                        <p className="mt-1 pl-2 text-xs">
-                          <span className="t-label text-muted-foreground">
-                            {path.table} lives in{" "}
-                          </span>
-                          <Button
-                            variant="link"
-                            size="sm"
-                            className="h-auto p-0 align-baseline"
-                            onClick={() => onOpenBridge(path.tableSilo, path.table)}
-                          >
-                            {path.tableSilo}
-                          </Button>
-                        </p>
-                      )}
-                  </li>
-                );
-              })}
-            </ul>
-          </>
+          <ul className="space-y-1.5">
+            {picked.paths.map((path) => (
+              <li key={`${path.tableId}:${path.conceptIn}`} className="text-xs">
+                <span className="t-mono">{path.from}</span> carries{" "}
+                <span className="t-mono">{path.conceptOut}</span> into{" "}
+                <span className="t-mono font-semibold">{path.table}</span>, and{" "}
+                <span className="t-mono">{path.table}</span> carries{" "}
+                <span className="t-mono">{path.conceptIn}</span> into{" "}
+                <span className="t-mono">{path.into}</span>.
+                <span className="mt-0.5 block text-muted-foreground">
+                  {path.table} lives in{" "}
+                  <Button
+                    variant="link"
+                    size="sm"
+                    className="h-auto p-0 align-baseline"
+                    onClick={() => onOpenBridge(path.tableSilo, path.table)}
+                  >
+                    {path.tableSilo}
+                  </Button>
+                </span>
+              </li>
+            ))}
+          </ul>
         )}
       </CardContent>
     </Card>
