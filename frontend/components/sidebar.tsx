@@ -26,6 +26,7 @@ import { ArrowUpRight, Menu, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Separator } from "@/components/ui/separator";
 import { DataSourcePill } from "@/components/data-source-notice";
+import { LocaleSwitcher } from "@/components/locale-switcher";
 import { getAirGapState } from "@/lib/api";
 import { SignOutButton } from "@/components/sign-out-button";
 import {
@@ -458,6 +459,10 @@ function RailBody({
             < md drawer, so one button covers every breakpoint where the rail is
             reachable at all. */}
         <SignOutButton />
+        {/* The language, in the rail, because the rail is the one piece of the
+            chrome that is on every route: a reader who wants the interface in
+            another language should not have to find a control for it. */}
+        <LocaleSwitcher className="w-full" />
         <dl className="grid grid-cols-2 gap-x-2 gap-y-1 text-[11px]">
           <dt className="text-muted-foreground">Air-gap</dt>
           {/* Measured, never asserted. This used to render the literal

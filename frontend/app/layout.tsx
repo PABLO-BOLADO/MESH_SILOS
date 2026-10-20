@@ -5,6 +5,7 @@ import { ThemeProvider } from "@/components/theme-provider";
 import { Toaster } from "@/components/ui/sonner";
 import { DataSourceProvider } from "@/components/data-source-provider";
 import { SessionGuard } from "@/components/session-guard";
+import { I18nProvider } from "@/lib/i18n";
 import { MotionConfig } from "framer-motion";
 
 /**
@@ -42,17 +43,22 @@ export default function RootLayout({
     <html lang="en" suppressHydrationWarning>
       <body className={`${inter.variable} ${mono.variable} font-sans antialiased`}>
         <ThemeProvider attribute="class" defaultTheme="light" enableSystem>
-          <DataSourceProvider>
-            {/* Reduced-motion users opt out of every animation site-wide. */}
-            <MotionConfig reducedMotion="user">
-              {/* Renders the rail + main for signed-in routes only, and lets
-                  /login through bare. See components/session-guard.tsx for why
-                  the check has to be client-side. */}
-              <SessionGuard>{children}</SessionGuard>
+          {/* The language is a client decision: the static HTML is built in
+              English and cannot know the reader's choice. The provider sets
+              the real language after mount. */}
+          <I18nProvider>
+            <DataSourceProvider>
+              {/* Reduced-motion users opt out of every animation site-wide. */}
+              <MotionConfig reducedMotion="user">
+                {/* Renders the rail + main for signed-in routes only, and lets
+                    /login through bare. See components/session-guard.tsx for why
+                    the check has to be client-side. */}
+                <SessionGuard>{children}</SessionGuard>
 
-              <Toaster richColors position="bottom-right" />
-            </MotionConfig>
-          </DataSourceProvider>
+                <Toaster richColors position="bottom-right" />
+              </MotionConfig>
+            </DataSourceProvider>
+          </I18nProvider>
         </ThemeProvider>
       </body>
     </html>

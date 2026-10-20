@@ -405,7 +405,58 @@ invent a file. §4.13.
 **263 bytes**, with the one cell that contains a comma quoted. **[SHIPPED]**
 `components/map-table.tsx` (`toCsv`), `app/map/page.tsx` (`downloadView`).
 
-### 4.13 The translation tables are named, not hidden
+### 4.14 Two languages, bundled, with no network and no router
+
+**The constraint that decides everything.** MESH_SILOS is built with
+`output: "export"` and the result is a directory of static files that
+Starlette mounts. There is no server process. So:
+
+- `next-intl` in server mode **cannot** work — there is no server to render a
+  locale in;
+- a locale in the **path** (`/es/map`) **cannot** work — the export would have
+  to build every locale, and the server would have to know which one to serve
+  before it can serve a file;
+- a **network** fetch for the catalogue **cannot** work — the product is
+  local-first and makes no outbound request, ever.
+
+**The decision.** The catalogues are **imported at build time** (two JSON
+files, `lib/i18n/catalogue.{en,es}.json`), the language is a **client**
+decision kept in `localStorage`, and `<html lang>` follows it. The bundle grows
+by the size of the two JSON files and nothing else.
+
+**Why the server renders English.** The static HTML is built once, for
+everybody, and cannot know what is in the reader's `localStorage`. So the
+server renders English and the client switches right after mount. That is one
+frame of English for a Spanish reader, and it is the price of not guessing: a
+render that guessed would be a **hydration mismatch**, and on this product's
+shell a hydration mismatch leaves the reader looking at "Checking your
+session…" for ever. The language is read with `useSyncExternalStore` — an
+external store with a **server snapshot** (the default language, so the page
+hydrates) and a **client snapshot** (the stored language, applied after).
+
+**What is never translated.** Identifiers, scores, hashes and timestamps are
+**values**, not prose. They stay in JetBrains Mono, untranslated, in every
+language — a name that changes with the interface is a name that can no longer
+be searched for. Numbers and dates go through `Intl`, so they are *formatted*
+for the language without being *translated*.
+
+**Where the switch lives.** In the **rail**, not the top bar: the rail is the
+one piece of the chrome that is on every route, so a reader who wants the
+interface in another language does not have to go looking for a control. It is
+a real `<select>` — a language is a setting, and a setting that works with
+the keyboard and a screen reader is a setting that works — and the change is
+announced, in the language it switched to.
+
+**Measured**, against the running program: choosing "Español" sets
+`document.documentElement.lang` to `es`, stores `mesh.locale=es`, and the
+screen reads "Mapa de silos", "ESTÁS EN · Todas las bases de datos", table
+headers "Desde · Hasta · Cómo · Puente · Clave" and the placeholder "Buscar
+en las filas de abajo". No key is missing (a missing key renders as `⚠ key`,
+which is how a gap is made visible instead of silent). **[SHIPPED]**
+`lib/i18n.tsx`, `lib/i18n/catalogue.*.json`, `components/locale-switcher.tsx`,
+`app/layout.tsx`, `components/sidebar.tsx`.
+
+
 
 A run that classifies a column as an enum or a code writes a **translation
 table** per concept: the mapping that turns one system's codes into another's.

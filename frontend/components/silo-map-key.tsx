@@ -18,6 +18,7 @@ import * as React from "react";
 
 import type { DbLink, MapLevel } from "@/components/silo-map";
 import type { EngineRef } from "@/lib/engines";
+import { useI18n } from "@/lib/i18n";
 
 export interface SiloMapKeyProps {
   level: MapLevel;
@@ -43,13 +44,14 @@ export function SiloMapKey({ level, engines, colors, links, defaultOpen }: SiloM
   const direct = links.filter((l) => l.edgeClass === "direct");
   const via = links.filter((l) => l.edgeClass === "via-bridge");
   const anyDerived = useDerived(engines);
+  const { t } = useI18n();
 
   return (
     <details open={defaultOpen} className="rounded-lg border border-hairline bg-surface-1">
       <summary className="cursor-pointer px-3 py-2 text-sm font-semibold">
-        How to read this map
+        {t("app.legend.howToRead")}
         <span className="ml-2 font-normal text-muted-foreground">
-          {direct.length} direct · {via.length} through a bridge
+          {t("app.route.counts", { direct: direct.length, via: via.length })}
         </span>
       </summary>
       <div className="space-y-3 border-t border-hairline px-3 py-2.5">
@@ -58,7 +60,7 @@ export function SiloMapKey({ level, engines, colors, links, defaultOpen }: SiloM
           <ul className="space-y-1">
             <li className="flex flex-wrap items-baseline gap-x-2 text-xs">
               <Stroke color={colors["--match"] ?? "var(--match)"} dashed={false} />
-              <span className="t-mono text-[10px]">DIRECT</span>
+              <span className="t-mono text-[10px]">{t("app.legend.direct")}</span>
               <span className="t-meta text-muted-foreground">
                 The two databases share an identifier on their own. No table
                 stands in between.
@@ -66,7 +68,7 @@ export function SiloMapKey({ level, engines, colors, links, defaultOpen }: SiloM
             </li>
             <li className="flex flex-wrap items-baseline gap-x-2 text-xs">
               <Stroke color={colors["--candidate"] ?? "var(--candidate)"} dashed />
-              <span className="t-mono text-[10px]">VIA A BRIDGE</span>
+              <span className="t-mono text-[10px]">{t("app.legend.bridge")}</span>
               <span className="t-meta text-muted-foreground">
                 They share nothing directly. One table reaches into both, and
                 that table is the translation.
@@ -74,7 +76,7 @@ export function SiloMapKey({ level, engines, colors, links, defaultOpen }: SiloM
             </li>
             <li className="flex flex-wrap items-baseline gap-x-2 text-xs">
               <Stroke color={colors["--muted-foreground"] ?? "var(--muted-foreground)"} dashed={false} />
-              <span className="t-mono text-[10px]">OWNS</span>
+              <span className="t-mono text-[10px]">{t("app.legend.owns")}</span>
               <span className="t-meta text-muted-foreground">
                 The table is in this database. This is the line that leaves it.
               </span>
@@ -102,7 +104,7 @@ export function SiloMapKey({ level, engines, colors, links, defaultOpen }: SiloM
                   strokeWidth="2.5"
                 />
               </svg>
-              <span className="t-mono text-[10px]">DIAMOND</span>
+              <span className="t-mono text-[10px]">{t("app.legend.diamond")}</span>
               <span className="t-meta text-muted-foreground">
                 A bridge table: the translation between two databases. Click it
                 to open the database that holds it.

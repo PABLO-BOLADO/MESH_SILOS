@@ -31,6 +31,7 @@ import {
 } from "@/components/ui/select";
 
 import type { EngineRef } from "@/lib/engines";
+import { useI18n } from "@/lib/i18n";
 
 export const ALL = "__all__";
 
@@ -91,24 +92,38 @@ export function MapFilterBar({
 }: MapFilterBarProps) {
   const active = filtersActive(filters);
   const set = (patch: Partial<MapFilters>) => onChange({ ...filters, ...patch });
+  const { t } = useI18n();
+  /**
+   * The counts are a **measurement**, not a label: they are the number of
+   * databases and rows the reader is actually looking at, and they are
+   * formatted for the language without being translated — a number does not
+   * change meaning when the interface does.
+   */
+  const counts = t("app.filter.counts", {
+    databases,
+    databasesOne:
+      databases === 1 ? t("app.filter.databaseWordOne") : t("app.filter.databaseWord"),
+    rows,
+    rowsOne: rowsNoun,
+  });
 
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">
         <span className="t-label flex items-center gap-1.5 text-muted-foreground">
           <Filter aria-hidden className="h-3.5 w-3.5" />
-          Filter
+          {t("app.filter.label")}
         </span>
 
         <Select
           value={filters.engine}
           onValueChange={(v) => set({ engine: v })}
         >
-          <SelectTrigger className="w-[10.5rem]" aria-label="Filter by engine">
-            <SelectValue placeholder="All engines" />
+          <SelectTrigger className="w-[10.5rem]" aria-label={t("app.filter.allEngines")}>
+            <SelectValue placeholder={t("app.filter.allEngines")} />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value={ALL}>All engines</SelectItem>
+            <SelectItem value={ALL}>{t("app.filter.allEngines")}</SelectItem>
             {engines.map((e) => (
               <SelectItem key={e.id} value={e.id} className="t-mono">
                 {e.label}
@@ -122,11 +137,11 @@ export function MapFilterBar({
           value={filters.silo ?? ALL}
           onValueChange={(v) => set({ silo: v === ALL ? null : v })}
         >
-          <SelectTrigger className="w-[10.5rem]" aria-label="Filter by database">
-            <SelectValue placeholder="All databases" />
+          <SelectTrigger className="w-[10.5rem]" aria-label={t("app.filter.allDatabases")}>
+            <SelectValue placeholder={t("app.filter.allDatabases")} />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value={ALL}>All databases</SelectItem>
+            <SelectItem value={ALL}>{t("app.filter.allDatabases")}</SelectItem>
             {silos.map((s) => (
               <SelectItem key={s} value={s} className="t-mono">
                 {s}
@@ -139,21 +154,21 @@ export function MapFilterBar({
           value={filters.class}
           onValueChange={(v) => set({ class: v as MapFilters["class"] })}
         >
-          <SelectTrigger className="w-[11.5rem]" aria-label="Filter by class of connection">
-            <SelectValue placeholder="Any connection" />
+          <SelectTrigger className="w-[11.5rem]" aria-label={t("app.filter.anyConnection")}>
+            <SelectValue placeholder={t("app.filter.anyConnection")} />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">Any connection</SelectItem>
-            <SelectItem value="direct">Direct only</SelectItem>
-            <SelectItem value="via-bridge">Through a bridge only</SelectItem>
+            <SelectItem value="all">{t("app.filter.anyConnection")}</SelectItem>
+            <SelectItem value="direct">{t("app.filter.directOnly")}</SelectItem>
+            <SelectItem value="via-bridge">{t("app.filter.bridgeOnly")}</SelectItem>
           </SelectContent>
         </Select>
 
         <Input
           value={filters.search}
           onChange={(e) => set({ search: e.target.value })}
-          placeholder="Search the rows below"
-          aria-label="Search the rows in the table"
+          placeholder={t("app.filter.search")}
+          aria-label={t("app.filter.searchLabel")}
           type="search"
           className="w-[14rem]"
         />
@@ -161,7 +176,7 @@ export function MapFilterBar({
         {active && (
           <Button variant="ghost" size="sm" onClick={() => onChange(EMPTY_FILTERS)}>
             <X aria-hidden className="h-3.5 w-3.5" />
-            Clear filters
+            {t("app.filter.clear")}
           </Button>
         )}
       </div>
@@ -169,36 +184,35 @@ export function MapFilterBar({
       <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
         {active ? (
           <>
-            <span className="text-muted-foreground">Filtering:</span>
+            <span className="text-muted-foreground">{t("app.filter.filtering")}</span>
             {filters.engine !== ALL && (
               <Badge size="sm" variant="neutral">
-                engine={engines.find((e) => e.id === filters.engine)?.label ?? filters.engine}
+                {t("app.filter.engine", {
+                  value: engines.find((e) => e.id === filters.engine)?.label ?? filters.engine,
+                })}
               </Badge>
             )}
             {filters.silo && (
               <Badge size="sm" variant="neutral">
-                database={filters.silo}
+                {t("app.filter.database", { value: filters.silo })}
               </Badge>
             )}
             {filters.class !== "all" && (
               <Badge size="sm" variant="neutral">
-                class={filters.class === "direct" ? "direct" : "via a bridge"}
+                {t("app.filter.class", {
+                  value: filters.class === "direct" ? "direct" : "via a bridge",
+                })}
               </Badge>
             )}
             {filters.search.trim() !== "" && (
               <Badge size="sm" variant="neutral">
-                text={filters.search.trim()}
+                {t("app.filter.text", { value: filters.search.trim() })}
               </Badge>
             )}
-            <span className="t-mono text-muted-foreground">
-              {databases} {databases === 1 ? "database" : "databases"} · {rows}{" "}
-              {rowsNoun}
-            </span>
+            <span className="t-mono text-muted-foreground">{counts}</span>
           </>
         ) : (
-          <span className="t-mono text-muted-foreground">
-            {databases} {databases === 1 ? "database" : "databases"} · {rows} {rowsNoun}
-          </span>
+          <span className="t-mono text-muted-foreground">{counts}</span>
         )}
       </p>
     </div>

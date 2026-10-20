@@ -25,6 +25,8 @@ import * as React from "react";
 
 import { ArrowDown, ArrowUp, ChevronsUpDown } from "lucide-react";
 
+import { useI18n } from "@/lib/i18n";
+
 export interface TableColumn<T> {
   /** The key of the row this column reads. */
   key: string;
@@ -102,6 +104,7 @@ export function SortableTable<T>({
   const [sort, setSort] = React.useState<{ key: string; dir: "asc" | "desc" } | null>(
     initialSort ?? null,
   );
+  const { t } = useI18n();
 
   const sorted = React.useMemo(() => {
     if (!sort) return rows;
@@ -128,12 +131,14 @@ export function SortableTable<T>({
     <div className="flex min-h-0 flex-1 flex-col rounded-lg border border-hairline bg-surface-1 xl:min-h-0">
       <div className="flex items-center justify-between gap-2 border-b border-hairline px-3 py-2">
         <p className="t-label text-muted-foreground">
-          {caption} · {rows.length} {rows.length === 1 ? "row" : "rows"}
+          {caption} · {t("app.table.rowCount", { rows: rows.length })}
         </p>
         {sort && (
           <p className="t-meta text-muted-foreground">
-            sorted by {columns.find((c) => c.key === sort.key)?.header.toLowerCase()}{" "}
-            {sort.dir === "asc" ? "↑" : "↓"}
+            {t(
+              sort.dir === "asc" ? "app.table.sortedBy" : "app.table.sortedByDesc",
+              { column: columns.find((c) => c.key === sort.key)?.header.toLowerCase() ?? "" },
+            )}
           </p>
         )}
       </div>

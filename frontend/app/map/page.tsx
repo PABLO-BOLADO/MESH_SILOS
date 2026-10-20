@@ -45,6 +45,7 @@ import {
 import { buildEngineMap, engineFor, withDeclaredEngines } from "@/lib/engines";
 import type { EngineRef } from "@/lib/engines";
 import { clusterName } from "@/lib/naming";
+import { useI18n } from "@/lib/i18n";
 import { useResolvedTokens } from "@/lib/token-colors";
 
 /** The largest page `/api/pairs` will serve; it caps `limit` at 1000. */
@@ -397,6 +398,7 @@ export default function MapPage() {
   }, [level, links, focusSilo, visibleGraph, assetsRes.data, engines, focusColumns, relatedPairs]);
 
   /** The columns of the table, per level. The shape is the same every time. */
+  const { t } = useI18n();
   const columns = React.useMemo<TableColumn<MapRow>[]>(() => {
     /**
      * The level decides the kind of row, so the narrowing is safe — and it
@@ -409,11 +411,11 @@ export default function MapPage() {
 
     if (level === "db") {
       return [
-        { key: "from", header: "From", value: (r) => asRoute(r).from, mono: true, clip: "max-w-[5.5rem]" },
-        { key: "to", header: "To", value: (r) => asRoute(r).to, mono: true, clip: "max-w-[5.5rem]" },
+        { key: "from", header: t("app.table.column.from"), value: (r) => asRoute(r).from, mono: true, clip: "max-w-[5.5rem]" },
+        { key: "to", header: t("app.table.column.to"), value: (r) => asRoute(r).to, mono: true, clip: "max-w-[5.5rem]" },
         {
           key: "cls",
-          header: "How",
+          header: t("app.table.column.how"),
           value: (r) => asRoute(r).cls,
           render: (r) => (
             /* The short word: the panel and the legend carry the full phrase,
@@ -425,7 +427,7 @@ export default function MapPage() {
         },
         {
           key: "bridge",
-          header: "Bridge",
+          header: t("app.table.column.bridge"),
           value: (r) => asRoute(r).bridge,
           mono: true,
           clip: "max-w-[5.5rem]",
@@ -440,7 +442,7 @@ export default function MapPage() {
         },
         {
           key: "concept",
-          header: "Key",
+          header: t("app.table.column.key"),
           value: (r) => asRoute(r).concept,
           mono: true,
           clip: "max-w-[4.5rem]",
@@ -461,13 +463,13 @@ export default function MapPage() {
     }
     if (level === "table") {
       return [
-        { key: "name", header: "Table", value: (r) => asTable(r).name, mono: true, clip: "max-w-[5.5rem]" },
-        { key: "engine", header: "Engine", value: (r) => asTable(r).engine, mono: true },
-        { key: "columns", header: "Columns", value: (r) => asTable(r).columns, numeric: true },
-        { key: "rows", header: "Rows", value: (r) => asTable(r).rows, numeric: true },
+        { key: "name", header: t("app.table.column.name"), value: (r) => asTable(r).name, mono: true, clip: "max-w-[5.5rem]" },
+        { key: "engine", header: t("app.table.column.engine"), value: (r) => asTable(r).engine, mono: true },
+        { key: "columns", header: t("app.table.column.columns"), value: (r) => asTable(r).columns, numeric: true },
+        { key: "rows", header: t("app.table.column.rows"), value: (r) => asTable(r).rows, numeric: true },
         {
           key: "bridge",
-          header: "Bridge",
+          header: t("app.table.column.bridge"),
           value: (r) => (asTable(r).bridge ? "yes" : "no"),
           render: (r) =>
             asTable(r).bridge ? (
@@ -480,7 +482,7 @@ export default function MapPage() {
         },
         {
           key: "reaches",
-          header: "Reaches",
+          header: t("app.table.column.reaches"),
           value: (r) => asTable(r).reaches,
           mono: true,
           clip: "max-w-[5rem]",
@@ -488,11 +490,11 @@ export default function MapPage() {
       ];
     }
     return [
-      { key: "column", header: "Column", value: (r) => asColumn(r).column, mono: true, clip: "max-w-[5.5rem]" },
-      { key: "pairs", header: "Pairs", value: (r) => asColumn(r).pairs, numeric: true },
+      { key: "column", header: t("app.table.column.column"), value: (r) => asColumn(r).column, mono: true, clip: "max-w-[5.5rem]" },
+      { key: "pairs", header: t("app.table.column.pairs"), value: (r) => asColumn(r).pairs, numeric: true },
       {
         key: "promotion",
-        header: "Verdict",
+        header: t("app.table.column.verdict"),
         value: (r) => asColumn(r).promotion,
         render: (r) => (
           <Badge
@@ -509,16 +511,16 @@ export default function MapPage() {
           </Badge>
         ),
       },
-      { key: "score", header: "Score", value: (r) => asColumn(r).score ?? 0, numeric: true },
+      { key: "score", header: t("app.table.column.score"), value: (r) => asColumn(r).score ?? 0, numeric: true },
       {
         key: "other",
-        header: "Matched with",
+        header: t("app.table.column.matchedWith"),
         value: (r) => asColumn(r).other,
         mono: true,
         clip: "max-w-[6rem]",
       },
     ];
-  }, [level]);
+  }, [level, t]);
 
   /** The search narrows the **table**, and only the table. */
   const visibleRows = React.useMemo(() => {
@@ -531,14 +533,20 @@ export default function MapPage() {
     );
   }, [rows, filters.search]);
 
-  const rowsNoun = level === "db" ? "routes" : level === "table" ? "tables" : "columns";
+  const rowsNoun =
+    level === "db"
+      ? t("app.filter.routes")
+      : level === "table"
+        ? t("app.filter.tables")
+        : t("app.filter.columns");
+
 
   const tableCaption =
     level === "db"
-      ? "Every route between two databases"
+      ? t("app.table.routes")
       : level === "table"
-        ? `Every table in ${focusSilo ?? "this database"}`
-        : `Every column of ${focusAsset ?? "this table"}`;
+        ? t("app.table.tables", { silo: focusSilo ?? "" })
+        : t("app.table.columns", { table: focusAsset ?? "" });
 
   /**
    * Take the rows you are looking at away with you.
@@ -596,17 +604,17 @@ export default function MapPage() {
   return (
     <PageShell
       reads={["/api/graph", "/api/pairs"]}
-      title="Silo map"
+      title={t("app.title")}
       subtitle={
         truncated
           ? `The first ${pairs.length.toLocaleString()} of ${totalPairs.toLocaleString()} classified pairs. The graph is capped at ${MAP_LIMIT.toLocaleString()}.`
-          : "Which databases connect to which, and how."
+          : t("app.subtitle")
       }
       status={
         res.loading || graphRes.loading
           ? { label: "loading", tone: "neutral" }
           : {
-              label: `${dbNames.length} databases · ${directCount} direct · ${viaCount} via a bridge`,
+              label: `${dbNames.length} ${dbNames.length === 1 ? t("app.filter.databaseWordOne") : t("app.filter.databaseWord")} · ${directCount} ${t("app.legend.direct").toLowerCase()} · ${viaCount} ${t("app.legend.bridge").toLowerCase()}`,
               tone: links.length ? "match" : "neutral",
             }
       }
@@ -649,11 +657,11 @@ export default function MapPage() {
               title={`Download the ${visibleRows.length} ${rowsNoun} you are looking at, as CSV. This is the view, not the whole crosswalk.`}
             >
               <Download aria-hidden className="h-3.5 w-3.5" />
-              <span className="sr-only sm:not-sr-only">Download this view</span>
+              <span className="sr-only sm:not-sr-only">{t("app.download")}</span>
             </Button>
             <Button variant="outline" size="sm" onClick={graphRes.reload} disabled={graphRes.loading}>
               <RefreshCw aria-hidden className="h-3.5 w-3.5" />
-              <span className="sr-only sm:not-sr-only">Refresh</span>
+              <span className="sr-only sm:not-sr-only">{t("common.refresh")}</span>
             </Button>
           </div>
         </div>
@@ -843,7 +851,7 @@ export default function MapPage() {
             */}
             <Card>
               <CardHeader className="pb-2">
-                <CardTitle>Translation tables</CardTitle>
+                <CardTitle>{t("app.translations.title")}</CardTitle>
               </CardHeader>
               <CardContent className="space-y-2">
                 <p className="t-meta text-muted-foreground">
@@ -893,13 +901,14 @@ function RoutePanel({
 }) {
   const direct = links.filter((l) => l.edgeClass === "direct").length;
   const via = links.length - direct;
+  const { t } = useI18n();
 
   return (
     <Card>
       <CardHeader className="pb-2">
-        <CardTitle>The route</CardTitle>
+        <CardTitle>{t("app.route.title")}</CardTitle>
         <p className="t-meta mt-0.5 text-muted-foreground">
-          {direct} direct · {via} through a bridge
+          {t("app.route.counts", { direct, via })}
         </p>
       </CardHeader>
       <CardContent className="space-y-2">
@@ -912,29 +921,29 @@ function RoutePanel({
         )}
         {!picked ? (
           <p className="t-meta text-muted-foreground">
-            {links.length === 0
-              ? "No database reaches another. Register two silos that share an identifier, or run a weave."
-              : "Pick a line on the canvas, or a row in the table, to read the route through it."}
+            {links.length === 0 ? t("app.route.none") : t("app.route.pick")}
           </p>
         ) : picked.edgeClass === "direct" ? (
           <p className="text-xs">
-            <span className="t-mono">{picked.a}</span> and{" "}
-            <span className="t-mono">{picked.b}</span> share{" "}
-            <span className="t-mono">{picked.concepts.join(", ")}</span> with no
-            table in between.
+            {t("app.route.direct", {
+              a: picked.a,
+              b: picked.b,
+              key: picked.concepts.join(", "),
+            })}
           </p>
         ) : (
           <ul className="space-y-1.5">
             {picked.paths.map((path) => (
               <li key={`${path.tableId}:${path.conceptIn}`} className="text-xs">
-                <span className="t-mono">{path.from}</span> carries{" "}
-                <span className="t-mono">{path.conceptOut}</span> into{" "}
-                <span className="t-mono font-semibold">{path.table}</span>, and{" "}
-                <span className="t-mono">{path.table}</span> carries{" "}
-                <span className="t-mono">{path.conceptIn}</span> into{" "}
-                <span className="t-mono">{path.into}</span>.
+                {t("app.route.via", {
+                  from: path.from,
+                  conceptOut: path.conceptOut,
+                  table: path.table,
+                  conceptIn: path.conceptIn,
+                  into: path.into,
+                })}
                 <span className="mt-0.5 block text-muted-foreground">
-                  {path.table} lives in{" "}
+                  {t("app.route.livesIn", { table: path.table, silo: path.tableSilo })}{" "}
                   <Button
                     variant="link"
                     size="sm"
@@ -977,19 +986,20 @@ function LevelBar({
   onGo: (sel: SiloSelection) => void;
 }) {
   const tableName = table ?? null;
+  const { t } = useI18n();
   const where =
     level === "db"
-      ? "All databases"
+      ? t("app.level.databases")
       : level === "table"
-        ? `Tables in ${silo}`
-        : `Columns of ${tableName} in ${silo}`;
+        ? t("app.level.tables", { silo: silo ?? "" })
+        : t("app.level.columns", { table: tableName ?? "", silo: silo ?? "" });
 
   return (
     <nav
       aria-label="Map level"
       className="flex flex-wrap items-center gap-x-2 gap-y-2 rounded-lg border border-hairline bg-surface-1 px-3 py-2"
     >
-      <span className="t-label shrink-0 text-muted-foreground">You are at</span>
+      <span className="t-label shrink-0 text-muted-foreground">{t("app.level.label")}</span>
       <span className="text-sm font-semibold">{where}</span>
 
       {level !== "db" && (
@@ -1081,12 +1091,13 @@ function LevelAnnouncement({
   table: string | null;
 }) {
   const tableName = table ?? null;
+  const { t } = useI18n();
   const text =
     level === "db"
-      ? "All databases. The whole mesh."
+      ? t("app.level.databases")
       : level === "table"
-        ? `Tables in ${silo}.`
-        : `Columns of ${tableName} in ${silo}.`;
+        ? t("app.level.tables", { silo: silo ?? "" })
+        : t("app.level.columns", { table: tableName ?? "", silo: silo ?? "" });
   return (
     <p aria-live="polite" className="sr-only">
       {text}
