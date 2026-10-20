@@ -1283,9 +1283,10 @@ OCR. Everything else degrades with a message that names the extra to install.
 
 ### Six failures the full suite found in my own work, and what each one was
 
-Recorded because every one of them was **caused by this goal**, and four were
-caused by *successfully measuring something* — installing an optional extra to
-prove a path changes the environment the suite runs in.
+Recorded because every one of them was **caused by this goal** (or by sharing
+one working tree with the other band), and three were caused by _successfully
+measuring something_ — installing an optional extra to prove a path changes the
+environment the suite runs in.
 
 1. **`ModuleNotFoundError: No module named 'mesh_silos'`** in
    `test_entry_point_runs_as_a_script.py` — 3 failures, and the worst of them:
@@ -1294,7 +1295,7 @@ prove a path changes the environment the suite runs in.
    denegado` (OneDrive holding the directory), which left the venv with a stale
    `dist-info` and **no** editable `.pth`. `import mesh_silos` then worked only
    from the repo root, because the cwd was on `sys.path` — so every test passed
-   *except* the ones that run the entry point from a temp directory `[M]`.
+   _except_ the ones that run the entry point from a temp directory `[M]`.
    Repaired by deleting the orphan `dist-info` and reinstalling:
    `mesh_silos 0.8.67` editable, `import` verified from `%TEMP%`. Recorded
    because "the venv is subtly half-installed" is invisible until the one test
@@ -1305,11 +1306,11 @@ prove a path changes the environment the suite runs in.
    the `signed:` field from its `describe()` map, with the reason written in the
    file: `GET /api/artifacts` publishes a name and a size and nothing else, so a
    green "signed" badge was a verdict on a file nobody had verified. My test
-   (back-owned) was finding *filenames* by looking for that field, so it found
+   (back-owned) was finding _filenames_ by looking for that field, so it found
    zero and failed on its own `len(entries) > 3` guard — **the guard working**.
    Fixed on my side only: name and badge are now extracted independently, and
    the badge test has two honest branches — if a badge exists it must be on the
-   append-only `.jsonl` the product writes; if none exists, the *description* of
+   append-only `.jsonl` the product writes; if none exists, the _description_ of
    `artefacts.sha256` must not smuggle "signed"/"custody" back in as prose. The
    page was not touched.
 3. **`test_mongo_connector.py::test_a_missing_pymongo_is_a_clear_systemexit`** —
@@ -1320,6 +1321,21 @@ prove a path changes the environment the suite runs in.
    block really makes `import pymongo` raise — otherwise the fix would be the
    thing that silently stops testing. The alternative, skipping when installed,
    would delete the check on exactly the hosts that use the connector most.
+4. **`test_ui_packaging.py::test_staged_copy_is_current`** — 1 failure, and it
+   was **not a defect on either band**. Both `frontend/out` and the staged copy
+   are gitignored build artefacts (`frontend/.gitignore:18`,
+   `mesh_silos/frontend/.gitignore:3`), so the test compares two directories on
+   disk. Measured `[M]`: `frontend/out` rebuilt at **19:03:23** while the staged
+   copy was still **18:59:19**, and two `node` processes had started at
+   **19:07:37** — the front band was mid-build, and its new content-hashed chunk
+   names are exactly the files the diff listed. The check went green on its own
+   at **~19:09** once the staging ran, with no change from this band
+   (`build_ui.py --check`: _staged UI is present, current and covered by the CSP,
+   120 files_). Recorded because the honest reading of a red gate is not always
+   "something is broken": here it was **two bands sharing one working tree**, and
+   the repair was to wait for the owner of the artefact rather than to run their
+   build. The alternative — silently staging the front band's output from the
+   back band — would have hidden a genuine divergence the next time it mattered.
 
 ---
 
