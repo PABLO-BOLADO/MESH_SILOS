@@ -28,7 +28,7 @@ interruption still shows where the work stopped. Provenance is marked:
 | K5 — incremental candidate generation | **DONE — DECLINED on its own measurement** (candidate generation = 0.2 % of a warm weave, `[M]`) |
 | K6 — decisions and residues | **DONE** — `SignatureCache` ON in the two callers with an out dir, OFF in `verify` with the measurement that says why |
 | K7 — the live connectors | **BLOCKED on the servers** — the sweep runs end to end and reports 4 `[MISSING]` with exact reasons; the three servers need a container runtime or `$MESH_TEST_*` targets, and DuckDB reflection is a library-level defect (both named, neither estimated) |
-| K8 — the self-contained deliverable | not started (new phase, this session) |
+| K8 — the self-contained deliverable | **DONE** — the `Dockerfile` claim corrected, `all` resolved with a dry run, 183.4 MB bundle built and self-tested, wheel verified to carry the UI |
 
 ### Goal 1 — the B/C/H/I phases (closed, verified)
 
@@ -975,7 +975,7 @@ goal added and committed, and a `_scratch*` sweep of `tools/` returns 0.
 | extra | installed | what it buys |
 | --- | --- | --- |
 | `[duckdb]` | `duckdb 1.5.6`, `duckdb-engine 0.17.0` | a **fourth file engine**, and the first non-SQLite database the SQLAlchemy connector can reflect in this session |
-| `[mongo]` | `pymongo 4.19.0`, `dnspython 2.9.0` | the `mongodb://` connector can *open*, so the sweep's copy of the Mongo seed reaches a real driver call instead of `ImportError` |
+| `[mongo]` | `pymongo 4.19.0`, `dnspython 2.9.0` | the `mongodb://` connector can _open_, so the sweep's copy of the Mongo seed reaches a real driver call instead of `ImportError` |
 
 `psycopg`, `PyMySQL` and `SQLAlchemy` were already present, so PostgreSQL and
 MySQL fail on **reachability** rather than on a missing driver — which is the
@@ -994,7 +994,7 @@ honest distinction the sweep reports.
 `mesh_silos/fixtures/real_engines/build.py` already had the engine written and
 guarded by `_duckdb_available()`; installing the driver was the whole of the
 work. That is the designed behaviour — an optional engine that appears when its
-driver does — and it is now *observed* rather than asserted from reading.
+driver does — and it is now _observed_ rather than asserted from reading.
 
 ### K7.1b — the SQLAlchemy connector, exercised with no server at all
 
@@ -1005,7 +1005,7 @@ enumeration all run against a real database. Result `[M]`: **38 candidate pairs*
 involving that silo, out of 62 total.
 
 **Scope, declared because the label cannot show it.** This proves the
-*connector* — structure, schema enumeration, and a real read through SQLAlchemy.
+_connector_ — structure, schema enumeration, and a real read through SQLAlchemy.
 It does **not** prove that the SQL this product emits is valid for PostgreSQL or
 MySQL: the statements on the wire are the SQLite dialect's. That claim needs
 `postgres_live` / `mysql_live`, which are `[MISSING]` below.
@@ -1091,7 +1091,7 @@ dropped from the engine count. Measured `[M]` — the same sweep, before and aft
 | `engines registered` | `csv, duckdb, parquet, sqlite` (claimed 4, used 3) | `csv, parquet, sqlite` **+ DuckDB listed as MISSING** |
 | `live engines` | `0 exercised, 3 missing` | `0 exercised, **4** missing` |
 
-The first version of this check opened each silo *before* registering it, and
+The first version of this check opened each silo _before_ registering it, and
 that was wrong in a way worth keeping: a native `csv:clientes.csv` is resolved
 against the **server's** data root, so probing it from the sweep's own process
 raised `FileNotFoundError: clientes.csv` for a fixture the server reads perfectly
@@ -1120,6 +1120,166 @@ Exit **3 (SKIP)** — correct and stated as such, never a pass:
 Four file silos, 62 pairs, five edges that cross engines, four bridges, twelve
 artefacts, zero residue — the whole product end to end over file engines and the
 SQLAlchemy connector, with the three servers and DuckDB named as missing.
+
+---
+
+## K8 — the self-contained deliverable, and the claim that denied it
+
+### K8.1 — the `Dockerfile` comment said nothing read it, and two things did
+
+The header of `Dockerfile` claimed `[A]`:
+
+> Docker was decoupled from the project in v0.8.51 — nothing in `pyproject.toml`,
+> `Makefile` or `tools/ci.py` references it
+
+Two thirds false. `pyproject.toml` indeed mentions it nowhere (verified: a
+case-insensitive grep for `docker` returns no match). But:
+
+| what | where `[A]` |
+| --- | --- |
+| a `dockerfile` make target | `Makefile:150-152` |
+| a `dockerfile` **CI step** | `tools/ci.py:333` (`step_dockerfile`), in `ALL_STEPS` (`tools/ci.py:458`) |
+| a gate that parses the file | `tools/_verify_dockerfile.py`, run by both |
+
+So the file was read on every `make verify` and every `tools/ci.py all`, by a
+comment that said nothing read it. Rewritten to describe what actually happens:
+the checks parse the file as **text** (every COPY source exists, the install
+precedes the checks, the CMD resolves), they never contact a daemon, and they
+therefore prove the file is **consistent with the tree** — not that an image
+builds, which nothing here can claim without a container runtime.
+
+### K8.2 — `MANIFEST.in`: keep the container recipe in the sdist, and the reason is the gate
+
+Three options were on the table: (a) drop the two lines and keep the files in
+tree, (b) drop them _and_ make `_verify_dockerfile.py` a loud SKIP, (c) keep both
+and document why.
+
+**Chosen: (c).** `tools/_verify_dockerfile.py` is itself in the sdist
+(`recursive-include tools *.py`), and it parses `Dockerfile` against the tree.
+Dropping the file while shipping the check that inspects it would leave every
+downloaded sdist with a gate that cannot run — buying ~2 KB with a permanent
+SKIP. (b) is that outcome made official, which is worse: it converts a passing
+check into a documented hole. The sdist is the artefact someone downloads to
+reproduce what this project claims, so it keeps both halves and says so in
+`MANIFEST.in` next to the `include` lines.
+
+### K8.4 — the `all` extra was inconsistent, and the comment hid it
+
+`all` carried `psycopg`, `PyMySQL` and `duckdb` while omitting `trino`,
+`sqlalchemy-trino` and `oracledb` — three DBAPI extras of the same kind — with
+nothing said about them. The rule the comment _should_ have stated is one rule:
+**an extra belongs in `all` only when `pip install` alone is enough for the
+capability to work.**
+
+Applied with a dry run rather than an opinion `[M]`:
+
+| package | dry run | verdict |
+| --- | --- | --- |
+| `trino 0.340.0` + `sqlalchemy-trino 0.5.0` + `oracledb 26.0.1` | **8 wheels, no build step**, SQLAlchemy version unchanged | **moved into `all`** |
+| `pyodbc 5.3.0` (mssql) | 1 wheel — so "needs a compiler" would have been the _wrong_ reason | **stays out**, for the real reason below |
+
+`pyodbc` gets a wheel, and that is why the old exclusion had no honest
+justification. The real one is that `pyodbc` reaches SQL Server only through a
+**system ODBC driver**, which pip cannot install. Measured on this machine:
+**22 ODBC drivers exist**, including the legacy "SQL Server" 32- and 64-bit
+ones — which is exactly why putting it in `all` would be _sometimes_ true, and an
+extra that works on some machines is worse than one that names its requirement.
+Same class as `ocr`, which needs the Tesseract binary.
+
+The comment now states three exclusions (`train`, `ocr`, `mssql`) with one
+reason each, and records the dry run that moved the other three in.
+
+### The same wrong reason, in the build script, about `llama-cpp-python`
+
+`tools/build_standalone.py` said the `llm` extra is not bundled because
+llama-cpp-python _"publishes no wheels, so it cannot be bundled from a build
+machine without a C/C++ toolchain"_. **False, and this machine proves it** `[M]`:
+`llama-cpp-python 0.3.36` is installed in this project's venv, on a host with **no
+MSVC and no C/C++ toolchain at all** — the very fact `pyproject.toml` records
+next to the `llm` extra, which is why `all` includes it since v0.8.67.
+
+The exclusion is still right; the reason was not. Rewritten with the measured
+one: it is a native library (**11.7 MB**, 49 files) plus a GGUF model that is not
+in the wheel, and a folder bundle carrying a model is a different product with a
+different update story. `mssql` was added to the same list with the ODBC reason.
+
+### K8.3 — what the wheel actually carries
+
+Built, not assumed `[M]`:
+
+```
+mesh_silos-0.8.67-py3-none-any.whl   1,607,343 bytes   249 entries
+  mesh_silos/frontend/out/**         120 entries, 2,742,484 bytes uncompressed
+  mesh_silos/frontend/out/index.html present
+  Dockerfile                         absent (correct: a wheel ships the package)
+```
+
+The interface is **inside the wheel**, so `pip install mesh-silos` serves the UI
+with no Node.js on the host: every route is prerendered static HTML. The
+declaration that makes that true is one line —
+`[tool.setuptools.package-data] "mesh_silos" = ["frontend/out/**"]`
+(`pyproject.toml:415`) — and it needs `setuptools>=68` for the recursive glob,
+which `[build-system]` already requires.
+
+### K8.5 — the container-runtime gate, run literally
+
+```
+$ python -m pytest tests/unit/test_no_container_runtime_required.py -q
+......                                                                   [100%]
+6 passed in 1.39s
+```
+
+Nothing the product or the suite **executes** invokes a container runtime; the
+recipes stay instructions a human runs.
+
+### Self-contained deliverable: what ships, what does not, and why
+
+`python tools/build_standalone.py` → `dist/silos-standalone`, built and
+self-tested on this machine `[M]`:
+
+```
+[standalone] MESH_SILOS 0.8.67 -> dist\silos-standalone
+[standalone] runtime python 3.12, extras: pypdf>=5.0
+[standalone] stripped the installer: -10.0 MB
+[standalone] size: 183.4 MB; heaviest: pyarrow 84MB, sqlalchemy 13MB,
+             cryptography 10MB, pydantic_core 6MB, mesh_silos 4MB
+[standalone] self-test OK: version, air-gap, verify, UI over HTTP
+```
+
+**What the folder is.** `runtime/` (a relocatable CPython 3.12 whose
+`sys.prefix` is its own directory), the product installed into it, and four
+operator files: `Start.bat`, `start.sh`, `VERIFY.bat`, `README.txt`, plus
+`MANIFEST.txt` and `VERSION`. No installer, no Python on the host, no pip, no
+network, no container runtime.
+
+**What ships, literally** (from `MANIFEST.txt`):
+
+| included | why |
+| --- | --- |
+| the wheel's own dependencies — `pyarrow` 83.6 MB, `sqlalchemy` 12.6, `cryptography` 10.0, `pydantic_core` 5.7, `mesh_silos` 4.0, `pydantic` 2.8, `openpyxl` 1.8, `fastapi` 1.4, `click` 0.8, `yaml` 0.7, `anyio` 0.6 | the core job: read silos, weave, write artefacts, serve the UI |
+| `pypdf` 3.6 MB | PDF intake, pure Python, small enough that the cost is justified |
+| the staged UI export | **inside `mesh_silos`**, so the folder serves the interface with no Node.js |
+
+**What does not ship, with the reason for each exclusion** — the manifest lists
+them as `excluded on purpose: torch, snowflake, google, databricks, llama_cpp,
+bitsandbytes, transformers`, and the reasons are not interchangeable:
+
+| excluded | reason (each one measured or cited, not a guess) |
+| --- | --- |
+| `torch`, `bitsandbytes` (`train`) | GPU-only authoring path, multi-GB; `slm/train/qlora.py` itself tells the user to install `.[train]` on a GPU host |
+| `snowflake`, `google`, `databricks` (`cloud`) | multi-hundred-MB SDK trees for warehouses a local operator does not have; the connector degrades to a message naming the extra |
+| `llama_cpp`, `transformers` (`llm`) | a native library (11.7 MB) **plus a GGUF model that is not in the wheel**; `mesh_silos reasoner` names the extra when absent. **Not** because it "needs a compiler" — 0.3.36 installs from a wheel, see above |
+| `pytesseract` (`ocr`) | the Python packages install, but OCR needs the **Tesseract binary** on the machine, which a folder cannot carry |
+| `pyodbc` (`mssql`) | same class as `ocr`: reaching SQL Server needs a **system ODBC driver** |
+| `trino`, `sqlalchemy-trino`, `oracledb` | **not excluded for a capability reason** — they are pure-Python/self-contained wheels and are now in `all`. They simply are not prerequisites of the local job a bundle exists to serve, so bundling them would add weight for a connector a local operator rarely has |
+
+The self-test is the part that makes this a claim rather than a folder:
+`mesh_silos.exe --version` → `mesh_silos 0.8.67` **using the bundle's own
+interpreter** (`runtime/Scripts/mesh_silos.exe`, exit 0), and the self-test
+additionally runs `verify` and fetches the UI over HTTP.
+
+**The one thing a bundle cannot promise, stated so it is not read as covered:**
+OCR. Everything else degrades with a message that names the extra to install.
 
 ---
 

@@ -12,6 +12,14 @@ include CONTRIBUTING.md
 include CITATION.cff
 include pyproject.toml
 include Makefile
+# The container recipe travels, and the decision is worth recording because
+# dropping it looks tidier than it is. `tools/_verify_dockerfile.py` is in the
+# sdist too (`recursive-include tools *.py` below), and it parses `Dockerfile`
+# against the tree to prove every COPY source exists and the CMD resolves.
+# Excluding the file while shipping the gate that inspects it would leave the
+# sdist with a check that cannot run — turning a passing gate into a permanent
+# SKIP to save ~2 KB. The sdist is the unit someone downloads to reproduce what
+# this project claims, so it keeps both halves.
 include Dockerfile
 include docker-compose.yml
 

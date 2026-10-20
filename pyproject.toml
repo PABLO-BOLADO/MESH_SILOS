@@ -226,14 +226,31 @@ security = [
 # tooling. The hard `dependencies` above are always included, so `all` does
 # not repeat them.
 #
-# `all` deliberately EXCLUDES two things, because including either makes
-# `pip install mesh-silos[all]` fail on a clean machine:
+# `all` deliberately EXCLUDES three things, and the rule is one rule: an extra
+# belongs here only when `pip install` alone is enough for the capability to
+# actually work. Everything excluded fails that test, for a stated reason:
 #   * `train` - GPU-only authoring path; torch + bitsandbytes are multi-GB.
 #     mesh_silos/slm/train/qlora.py itself tells the user to install
 #     `.[train]` on a GPU host.
 #   * `ocr` - the two Python packages install fine, but OCR needs the
 #     Tesseract binary on the machine too. Including it in `all` would
 #     claim an OCR capability `pip install mesh-silos[all]` cannot deliver.
+#   * `mssql` - same class as `ocr`, and it was the inconsistency here: the
+#     `pyodbc` wheel installs with no compiler (verified: `pyodbc 5.3.0` has a
+#     wheel), so "it needs a compiler" would have been the wrong reason. The
+#     real one is that `pyodbc` reaches SQL Server only through a **system ODBC
+#     driver**, which pip cannot install. Measured on this machine: 22 ODBC
+#     drivers exist, including the legacy "SQL Server" 32- and 64-bit ones -
+#     which is exactly why claiming it in `all` would be *sometimes* true, and
+#     an extra that works on some machines is worse than one that names its
+#     requirement.
+#
+# `all` DOES now include the other three DBAPI extras, because they pass the
+# test rather than merely looking similar: `trino` + `sqlalchemy-trino` and
+# `oracledb` are pure Python or self-contained wheels. Verified with a dry run
+# before moving them: 8 wheels, no build step, and no change to the installed
+# SQLAlchemy. Leaving them out while `psycopg`/`PyMySQL`/`duckdb` were in was
+# the inconsistency this comment used to hide.
 #
 # `all` DOES include `llama-cpp-python` now: the 0.3.x ctypes wheels install
 # without a compiler, which was the only reason it used to be excluded. So
@@ -251,6 +268,9 @@ all = [
     "PyMySQL>=1.1",            # SQLAlchemy: mysql (pure Python, so it is safe here)
     "duckdb>=1.0",             # SQLAlchemy: duckdb (single-file, no server)
     "duckdb-engine>=0.13",
+    "trino>=0.330",            # SQLAlchemy: trino (pure Python)
+    "sqlalchemy-trino>=0.5",
+    "oracledb>=2.0",           # SQLAlchemy: oracle (thin mode, self-contained wheel)
     "llama-cpp-python>=0.3",   # the engine: wheel-based, no compiler (0.3.x)
     "huggingface-hub>=0.20",   # `mesh_silos model download`
     "gguf>=0.6",               # GGUF merge/convert

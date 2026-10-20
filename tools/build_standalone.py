@@ -19,13 +19,25 @@ Deliberately NOT bundled, because KISS is also about what you leave out:
   * ``cloud`` (snowflake/bigquery/databricks) - multi-hundred-MB SDK trees
     for warehouses a local operator does not have. The connector degrades to
     a clear message naming the extra if one is ever needed.
-  * ``llm`` (llama-cpp-python) - publishes no wheels, so it cannot be
-    bundled from a build machine without a C/C++ toolchain, and it drags a
-    GGUF model with it. ``mesh_silos reasoner`` names the extra.
+  * ``llm`` (llama-cpp-python) - **and the reason used to be wrong here.** This
+    docstring said it "publishes no wheels, so it cannot be bundled from a build
+    machine without a C/C++ toolchain". It does publish wheels: ``0.3.36`` is
+    installed in this project's own venv on a machine with **no MSVC and no
+    C/C++ toolchain at all** `[M]`, which is the same fact ``pyproject.toml``
+    records next to the ``llm`` extra. The real reason to leave it out is the
+    one that survives measurement: it is a native library (**11.7 MB**, 49
+    files) plus a GGUF model that is not in the wheel, and a folder bundle that
+    carried a model would be a different product with a different update story.
+    ``mesh_silos reasoner`` names the extra when it is absent.
   * ``train`` (torch/bitsandbytes) - GPU-only authoring path, multi-GB.
   * ``ocr`` (pytesseract) - needs the Tesseract *binary* on the machine,
     which a folder cannot carry. OCR is the one capability a folder bundle
     cannot promise, so it is not claimed.
+  * ``mssql`` (pyodbc) - same class as ``ocr``: the wheel installs, but reaching
+    SQL Server needs a **system ODBC driver** that neither pip nor a zip file can
+    put on the host. ``oracle`` and ``trino`` are *not* excluded for this reason
+    and are pure-Python/self-contained; they are simply not prerequisites of the
+    local job a bundle exists to serve.
 
 This script asserts that exclusion (see ``FORBIDDEN``) rather than trusting
 it, and prints the size and the heaviest packages, because "minimal
