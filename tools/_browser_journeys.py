@@ -674,7 +674,14 @@ def start_server(root: Path, project: dict[str, Path]) -> tuple[subprocess.Popen
     what a journey must drive.
     """
     port = _free_port()
-    user, password = "journey_admin", "journey-passphrase-01"
+    # A throwaway operator created for this run only, in a temp root that is
+    # deleted afterwards. It is a literal on purpose — the journeys have to sign
+    # in for real — and it is not a credential in the sense the scanner means, so
+    # the allowlist marker says why rather than the scanner being weakened.
+    user, password = (  # allowlist-secret: throwaway local operator, deleted temp root
+        "journey_admin",
+        "journey-passphrase-01",
+    )
     intake = root / "intake"
     env = {
         **os.environ,
