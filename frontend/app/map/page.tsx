@@ -16,7 +16,7 @@
  */
 
 import * as React from "react";
-import { ChevronRight, Database, GitMerge, RefreshCw } from "lucide-react";
+import { ArrowLeft, ChevronRight, Database, GitMerge, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 
 import { PageShell } from "@/components/page-shell";
@@ -40,6 +40,7 @@ import {
 } from "@/lib/api";
 import { buildEngineMap, engineFor, withDeclaredEngines } from "@/lib/engines";
 import type { EngineRef } from "@/lib/engines";
+import { clusterName } from "@/lib/naming";
 import { useResolvedTokens } from "@/lib/token-colors";
 
 /** The largest page `/api/pairs` will serve; it caps `limit` at 1000. */
@@ -146,6 +147,25 @@ export default function MapPage() {
     return asset?.columns ?? [];
   }, [focusSilo, focusTable, assetsRes.data]);
 
+  /**
+   * The name of the open table.
+   *
+   * The graph identifies a table as `silo[.schema].asset`, and an asset name
+   * may itself carry a dot — `clientes.csv` — so splitting the id on a dot
+   * yields "csv" and the screen calls a table "csv". The name comes from the
+   * graph node instead, which knows what the asset is called.
+   */
+  const focusAsset = React.useMemo(() => {
+    if (!focusTable) return null;
+    const node = (visibleGraph?.nodes ?? []).find((n) => n.id === focusTable);
+    if (node) return node.asset;
+    const asset = (assetsRes.data?.items ?? []).find((a) => {
+      const id = `${a.silo}${a.schema ? `.${a.schema}` : ""}.${a.name}`;
+      return id === focusTable || a.name === focusTable;
+    });
+    return asset?.name ?? null;
+  }, [focusTable, visibleGraph, assetsRes.data]);
+
   const onSelect = React.useCallback((sel: SiloSelection) => {
     // Picking a line is not drilling in: it changes the panel, and the panel is
     // where the route is spelled out. Handled first so a tap on a line never
@@ -172,15 +192,48 @@ export default function MapPage() {
     setFocusTable(sel.table ?? null);
   }, []);
 
+  /**
+   * Escape goes back a level, **from wherever the focus is**.
+   *
+   * The canvas used to own the Escape key, which meant the way out only
+   * existed while the reader happened to be inside the graph. A reader who
+   * had tabbed to the filter, or to the panel, had no way back at all. The
+   * key is the page's now.
+   *
+   * A popup that is open keeps its own Escape: closing a dropdown is not
+   * "leave the database", and a reader who opens the engine filter and
+   * presses Escape must not be teleported to the top of the map.
+   */
+  React.useEffect(() => {
+    if (level === "db") return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target?.closest?.(
+          '[role="listbox"], [role="dialog"], [role="menu"], [role="alertdialog"], [data-radix-popper-content-wrapper]',
+        )
+      ) {
+        return;
+      }
+      e.preventDefault();
+      setLevel("db");
+      setFocusSilo(null);
+      setFocusTable(null);
+      setPickedLink(null);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [level]);
+
   const pairs = React.useMemo(() => res.data?.items ?? [], [res.data]);
   const totalPairs = res.data?.total ?? 0;
   const truncated = totalPairs > pairs.length;
 
   const relatedPairs = React.useMemo(() => {
-    if (!focusTable) return [];
-    const asset = focusTable.split(".").pop();
-    return pairs.filter((p) => p.left.asset === asset || p.right.asset === asset);
-  }, [pairs, focusTable]);
+    if (!focusAsset) return [];
+    return pairs.filter((p) => p.left.asset === focusAsset || p.right.asset === focusAsset);
+  }, [pairs, focusAsset]);
 
   const onDecide = React.useCallback(
     async (decision: "accept" | "reject" | "unsure") => {
@@ -249,30 +302,13 @@ export default function MapPage() {
       <div className="flex flex-col gap-3 p-4 sm:p-6">
         <DataSourceCallout />
 
-        <nav aria-label="Map level" className="flex items-center gap-1 text-xs">
-          <Breadcrumb
-            label="Databases"
-            active={level === "db"}
-            onClick={() => onSelect({ level: "db" })}
-          />
-          {focusSilo && (
-            <>
-              <ChevronRight aria-hidden className="h-3 w-3 text-muted-foreground" />
-              <Breadcrumb
-                label={focusSilo}
-                mono
-                active={level === "table"}
-                onClick={() => onSelect({ level: "table", silo: focusSilo })}
-              />
-            </>
-          )}
-          {level === "column" && focusTable && (
-            <>
-              <ChevronRight aria-hidden className="h-3 w-3 text-muted-foreground" />
-              <Breadcrumb label={focusTable.split(".").pop() ?? focusTable} mono active />
-            </>
-          )}
-        </nav>
+        <LevelBar
+          level={level}
+          silo={focusSilo}
+          table={focusAsset}
+          onGo={onSelect}
+        />
+        <LevelAnnouncement level={level} silo={focusSilo} table={focusAsset} />
 
         <div className="flex flex-wrap items-center gap-2">
           <Select value={engineFilter} onValueChange={setEngineFilter}>
@@ -373,21 +409,21 @@ export default function MapPage() {
             {level !== "db" && focusSilo && (
               <Card>
                 <CardHeader className="pb-2">
-                  <CardTitle>{focusSilo}</CardTitle>
+                  {/* The name as the operator wrote it, never rewritten, and
+                      the second level under it: the engine and the count, or
+                      only the count when the name already says the engine. */}
+                  <CardTitle className="truncate" title={focusSilo}>
+                    {focusSilo}
+                  </CardTitle>
+                  <p className="t-meta mt-0.5 text-muted-foreground">
+                    {clusterName(
+                      focusSilo,
+                      engineFor(engines, focusSilo).label,
+                      (visibleGraph?.nodes ?? []).filter((n) => n.silo === focusSilo).length,
+                    ).subtitle}
+                  </p>
                 </CardHeader>
                 <CardContent className="space-y-2">
-                  <dl className="space-y-1 text-xs">
-                    <div className="flex justify-between gap-2">
-                      <dt className="t-label text-muted-foreground">Engine</dt>
-                      <dd className="t-mono">{engineFor(engines, focusSilo).label}</dd>
-                    </div>
-                    <div className="flex justify-between gap-2">
-                      <dt className="t-label text-muted-foreground">Tables</dt>
-                      <dd className="t-mono">
-                        {(visibleGraph?.nodes ?? []).filter((n) => n.silo === focusSilo).length}
-                      </dd>
-                    </div>
-                  </dl>
                   <p className="t-meta text-muted-foreground">
                     Open a table to see its columns and the evidence behind them.
                   </p>
@@ -554,33 +590,143 @@ function RoutePanel({
   );
 }
 
-function Breadcrumb({
+/**
+ * Where you are, and the one gesture that gets you out.
+ *
+ * The old breadcrumb was a row of `text-xs` between the filters, and it was
+ * lost: a reader two levels down could not tell which level they were on, and
+ * the only way back was the Escape key **inside the canvas**, which does
+ * nothing if the focus is anywhere else.
+ *
+ * So this is a bar, not a crumb: the level is written in words, the way out is
+ * a button with a name, and the change is announced. The key is handled at the
+ * page level too, so Escape works from any focus.
+ */
+function LevelBar({
+  level,
+  silo,
+  table,
+  onGo,
+}: {
+  level: MapLevel;
+  silo: string | null;
+  table: string | null;
+  onGo: (sel: SiloSelection) => void;
+}) {
+  const tableName = table ?? null;
+  const where =
+    level === "db"
+      ? "All databases"
+      : level === "table"
+        ? `Tables in ${silo}`
+        : `Columns of ${tableName} in ${silo}`;
+
+  return (
+    <nav
+      aria-label="Map level"
+      className="flex flex-wrap items-center gap-x-2 gap-y-2 rounded-lg border border-hairline bg-surface-1 px-3 py-2"
+    >
+      <span className="t-label shrink-0 text-muted-foreground">You are at</span>
+      <span className="text-sm font-semibold">{where}</span>
+
+      {level !== "db" && (
+        <>
+          <span aria-hidden className="hidden text-muted-foreground sm:inline">
+            ·
+          </span>
+          <div className="flex flex-wrap items-center gap-1 text-sm">
+            <LevelChip
+              label="Databases"
+              onClick={() => onGo({ level: "db" })}
+            />
+            {silo && (
+              <>
+                <ChevronRight aria-hidden className="h-3.5 w-3.5 text-muted-foreground" />
+                <LevelChip
+                  label={silo}
+                  mono
+                  active={level === "table"}
+                  onClick={() => onGo({ level: "table", silo })}
+                />
+              </>
+            )}
+            {level === "column" && tableName && (
+              <>
+                <ChevronRight aria-hidden className="h-3.5 w-3.5 text-muted-foreground" />
+                <span className="t-mono rounded-sm bg-surface-2 px-1.5 py-0.5">{tableName}</span>
+              </>
+            )}
+          </div>
+        </>
+      )}
+
+      {level !== "db" && (
+        <Button
+          variant="outline"
+          size="sm"
+          className="ml-auto"
+          onClick={() => onGo({ level: "db" })}
+        >
+          <ArrowLeft aria-hidden className="h-3.5 w-3.5" />
+          All databases
+        </Button>
+      )}
+    </nav>
+  );
+}
+
+function LevelChip({
   label,
   mono,
-  active,
+  active = false,
   onClick,
 }: {
   label: string;
   mono?: boolean;
-  active: boolean;
-  onClick?: () => void;
+  active?: boolean;
+  onClick: () => void;
 }) {
-  const cls = mono ? "t-mono" : "";
-  if (!onClick) {
-    return (
-      <span aria-current={active ? "page" : undefined} className={`${cls} px-1.5 py-0.5 font-semibold`}>
-        {label}
-      </span>
-    );
-  }
   return (
     <button
       type="button"
       onClick={onClick}
       aria-current={active ? "page" : undefined}
-      className={`${cls} rounded-sm px-1.5 py-0.5 ${active ? "font-semibold" : "text-muted-foreground hover:text-foreground"}`}
+      className={`${mono ? "t-mono" : ""} rounded-sm px-1.5 py-0.5 ${
+        active
+          ? "bg-surface-2 font-semibold"
+          : "text-muted-foreground hover:text-foreground hover:bg-surface-2"
+      }`}
     >
       {label}
     </button>
+  );
+}
+
+/**
+ * The level, announced.
+ *
+ * A screen reader that is told "the map changed" has learned nothing. This
+ * says where the reader now is, in the same words the bar shows.
+ */
+function LevelAnnouncement({
+  level,
+  silo,
+  table,
+}: {
+  level: MapLevel;
+  silo: string | null;
+  table: string | null;
+}) {
+  const tableName = table ?? null;
+  const text =
+    level === "db"
+      ? "All databases. The whole mesh."
+      : level === "table"
+        ? `Tables in ${silo}.`
+        : `Columns of ${tableName} in ${silo}.`;
+  return (
+    <p aria-live="polite" className="sr-only">
+      {text}
+    </p>
   );
 }

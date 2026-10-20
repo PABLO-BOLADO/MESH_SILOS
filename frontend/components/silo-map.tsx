@@ -37,6 +37,7 @@ import coseBilkent from "cytoscape-cose-bilkent";
 
 import type { EngineRef } from "@/lib/engines";
 import { engineFor } from "@/lib/engines";
+import { clusterName } from "@/lib/naming";
 import { useResolvedTokens } from "@/lib/token-colors";
 import type { GraphNode, RelationshipGraph } from "@/lib/types";
 
@@ -272,7 +273,9 @@ function describeNode(
   d: cytoscape.NodeSingular["data"] & Record<string, unknown>,
 ): string {
   if (d.kind === "db") {
-    return `${d.silo}, ${d.engineLabel}, ${d.tableCount} table${d.tableCount === 1 ? "" : "s"}.`;
+    /* The whole name, engine and count, the way it is written in the panel.
+       A truncated canvas label is never what a screen reader gets. */
+    return String(d.fullName ?? `${d.silo}, ${d.engineLabel}, ${d.tableCount} table(s)`);
   }
   if (d.kind === "bridge") {
     return `${d.asset}, a bridge table in ${d.silo} reaching ${d.reaches}.`;
@@ -374,19 +377,23 @@ export const SiloMap = React.forwardRef<SiloMapHandle, SiloMapProps>(function Si
     };
     const pushDb = (silo: string, tableCount: number) => {
         const engine = engineFor(engines, silo);
+        const name = clusterName(silo, engine.label, tableCount);
         out.push({
           group: "nodes",
           data: {
             id: `db:${silo}`,
-            /* One line, no "\\n". Cytoscape rendered the newline as a literal
-               glyph (a tofu box) and ran the two halves together, so the node
-               read "extra csv␊1 table" at a zoom where it was already only a
-               few pixels tall. Wrapping on width does the same job properly. */
-            label: `${silo} · ${engine.label} · ${tableCount} table${tableCount === 1 ? "" : "s"}`,
+            /* The name the operator gave it, and the one fact the shape cannot
+               carry. The engine is on this node already, as hue and as shape,
+               so saying it here in words would be a third copy of a fact the
+               legend already names. See `lib/naming.ts` for the rule. */
+            label: name.label,
             kind: "db",
             silo,
             engineLabel: engine.label,
             tableCount,
+            /* The whole name, for a hover and for a screen reader. A name cut
+               to fit is still a name. */
+            fullName: name.full,
             shape: level === "table" ? "round-rectangle" : engine.shape,
             fill: token(engine.token),
             cycle: String(engine.cycle),
@@ -431,6 +438,9 @@ export const SiloMap = React.forwardRef<SiloMapHandle, SiloMapProps>(function Si
             kind: "bridge",
             silo: t.silo,
             asset: t.asset,
+            /* The graph's own id for this table, so opening the bridge lands
+               on the same table a click on the table level would open. */
+            tableId: t.id,
             reaches: t.reaches.join(", "),
             shape: "diamond",
             fill: token("--surface-1"),
@@ -574,14 +584,23 @@ export const SiloMap = React.forwardRef<SiloMapHandle, SiloMapProps>(function Si
     if (level !== "column" || !focusSilo || focusColumns.length === 0) return [];
     const out: cytoscape.ElementDefinition[] = [];
     const engine = engineFor(engines, focusSilo);
+    const name = clusterName(
+      focusSilo,
+      engine.label,
+      graph.nodes.filter((n) => n.silo === focusSilo).length,
+    );
     out.push({
       group: "nodes",
       data: {
         id: `db:${focusSilo}`,
-        label: `${focusSilo}\n${engine.label}`,
+        /* One line, no newline glyph: Cytoscape drew "\\n" as a literal tofu
+           box and ran the two halves together. The name rule keeps it to one
+           line anyway. */
+        label: name.label,
         kind: "db",
         silo: focusSilo,
         engineLabel: engine.label,
+        fullName: name.full,
         tableCount: graph.nodes.filter((n) => n.silo === focusSilo).length,
         shape: "round-rectangle",
         fill: token(engine.token),
@@ -674,9 +693,11 @@ export const SiloMap = React.forwardRef<SiloMapHandle, SiloMapProps>(function Si
           style: {
             "font-size": 13,
             "font-weight": 700,
-            /* Wrap on width instead of on a newline glyph. */
+            /* Wrap on width instead of on a newline glyph. Wide enough for
+               "src_sqlite · 2 tables" on one line: a label that breaks after
+               the count reads as two facts, and this is one. */
             "text-wrap": "wrap",
-            "text-max-width": "104px",
+            "text-max-width": "150px",
             width: "82px",
             height: "82px",
           },
@@ -998,7 +1019,11 @@ export const SiloMap = React.forwardRef<SiloMapHandle, SiloMapProps>(function Si
       const d = node.data() as Record<string, unknown>;
       if (d.kind === "db") onSelect({ level: "table", silo: String(d.silo) });
       else if (d.kind === "bridge")
-        onSelect({ level: "table", silo: String(d.silo), table: String(d.asset) });
+        onSelect({
+          level: "table",
+          silo: String(d.silo),
+          table: String(d.tableId ?? d.asset),
+        });
       else if (d.kind === "table") onSelect({ level: "column", silo: String(d.silo), table: String(d.id) });
     },
     [onSelect],

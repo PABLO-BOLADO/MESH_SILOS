@@ -354,12 +354,68 @@ change the live region speaks (§5.4).
 | `Arrow keys` | move the graph cursor (`kb-focus` underlay, announced) |
 | `Home` / `End` | first / last node |
 | `Enter` / `Space` | drill into the focused node |
-| `Escape` | up one level, to `databases` |
+| `Escape` | up one level, to `databases` — **from wherever the focus is** |
 | `←` in text fields | a character, never navigation — graph keys are scoped to the canvas container, not the document |
 
 The last row is the one that gets broken by accident: a global arrow-key handler
 makes every text field on the page unusable. Graph keys are bound to the canvas
 element, not to `document`. **[SHIPPED]**
+
+**Escape is the exception, and deliberately so.** Escape is not a character
+anyone types into a field, so unlike the arrow keys it is bound to the
+**document** on `/map`: a reader who had tabbed to the engine filter, or to
+the panel, had no way out of a database at all, because the key was only
+listened for inside the canvas. A popup that is open keeps its own Escape —
+closing a dropdown is not "leave the database". **[SHIPPED]** `app/map/page.tsx`.
+
+### 5.5 Where you are, and the one gesture that gets you out
+
+The old breadcrumb was a row of `text-xs` between the filters, and it was
+lost: a reader two levels down could not tell which level they were on, and
+the only way out was a key that only worked inside the canvas.
+
+The decision is a **bar, not a crumb**:
+
+- It says **"You are at"** and then the level in words — "All databases",
+  "Tables in src_csv", "Columns of clientes.csv in src_csv" — so the reader
+  knows where they are without reading the canvas.
+- The path is a row of chips under it, and the current one is marked.
+- The way out is a **named button** ("All databases"), not a gesture.
+- The level change is **announced** through a polite live region with the
+  same words the bar shows, because a reader who is told "the map changed"
+  has learned nothing.
+
+**The acceptance test, and it is a real one:** from the column level, with the
+focus deliberately **off** the canvas (on the global search field), one
+`Escape` press returns to the database map, and the live region says "All
+databases. The whole mesh." **[SHIPPED]** `app/map/page.tsx` (`LevelBar`,
+`LevelAnnouncement`).
+
+### 5.6 How a database is named
+
+**The rule, in one sentence: the cluster shows the name the operator gave it,
+and the engine only where the name does not already say it.**
+
+- The name is **never rewritten**. `src_csv` stays `src_csv`: it is the name
+  the API answers to, the filter filters by, and the search looks for. A
+  prettier name would be a name that exists nowhere else.
+- The **canvas label** is the name and the table count — the two facts the
+  shape cannot carry. The engine is not in it: it is on the node already, as
+  **hue and shape**, and saying it in words there would be a third copy of a
+  fact the legend already names.
+- The **panel** carries the second level: the engine and the count, or only
+  the count when the name already says the engine (`src_csv` + "CSV" is the
+  same fact twice).
+- A name that does not fit is cut with an ellipsis, and the **whole** name
+  stays in the `title` attribute, in the `aria-label` and in the panel. A name
+  cut off with no way to see the rest is a name that does not exist.
+
+Contrast, measured by reading pixels back in sRGB (the tokens are `oklch()`,
+and `getComputedStyle` answers in Lab, which is not a space a ratio can be
+computed in): the canvas label **15.73:1** light / **16.03:1** dark; the
+panel subtitle **6.78:1** / **7.49:1**; the level bar **5.98:1** / **7.79:1**.
+Every new text is above AA. **[SHIPPED]** `frontend/lib/naming.ts`
+(`clusterName`), `components/silo-map.tsx`, `app/map/page.tsx`.
 
 ### 5.3 Four states, never merged
 
