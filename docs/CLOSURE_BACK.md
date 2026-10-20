@@ -26,7 +26,7 @@ interruption still shows where the work stopped. Provenance is marked:
 | FRONT-01 — `/api/artifacts` serves the produced directories | **DONE** (commit `0b3a813`) — requested by the front band |
 | K4 — browser E2E journeys | **DONE** (commit `2d5ccfe`) |
 | K5 — incremental candidate generation | **DONE — DECLINED on its own measurement** (candidate generation = 0.2 % of a warm weave, `[M]`) |
-| K6 — decisions and residues | not started |
+| K6 — decisions and residues | **DONE** — `SignatureCache` ON in the two callers with an out dir, OFF in `verify` with the measurement that says why |
 | K7 — the live connectors | not started |
 | K8 — the self-contained deliverable | not started (new phase, this session) |
 
@@ -905,6 +905,66 @@ before anyone touches it.
 (`cli.py:615`, `jobs.py:116`), `--no-cache` remains the way out, and the
 `[M]` matrix above is what says the default is right: an operator who weaves
 twice gets 1.4× at worst and 67× at best, and pays the cold tax once.
+
+---
+
+## K6 — the decisions and the residue
+
+### D-K6-01 — `SignatureCache`: ON where there is a durable output directory, OFF in `verify`, and both halves are measured
+
+`OrchestratorConfig.cache_path` defaults to `None` (`orchestrator.py:121`) and
+`weave()` only builds a cache when `use_cache and cache_path`
+(`orchestrator.py:170`). The phase asked for a decision: activate it at
+`out/signatures.sqlite`, or say why not. **Both, in different places**, because
+the answer depends on whether the caller has somewhere durable to put it and
+whether the thing it keys on survives the run.
+
+**ON — the two callers that have an out dir:**
+
+| caller | where | cache file |
+| --- | --- | --- |
+| `mesh_silos weave` | `cli.py:615` | `args.out.parent / "cache.sqlite"` |
+| `POST /api/weave` (server job) | `jobs.py:116` | `out_dir / "cache.sqlite"` |
+
+Both are the same act — weave twice against an unchanged catalogue — so both get
+1.4× to 67.2× on the second run (K5's matrix `[M]`). The file is
+`cache.sqlite`, not `signatures.sqlite`: it caches the *profile* (which is what a
+signature is derived from), and a name that says less than the contents is how
+the next reader concludes it holds something else. Measured sizes `[M]`:
+249,856 bytes on the 35-column fixture, 4,083,712 bytes on 4,800 columns — under
+1 KB per column, which is why it is safe to leave in `out/`.
+
+**OFF — `mesh_silos verify`, and this is not an omission:**
+
+`cmd_verify` (`cli.py:1317`) calls `weave(connectors, with_llm=...)` with no
+config, so no cache. That looks like the same oversight the CLI fixed in
+v0.8.67, and it is not. The key is
+`(silo, asset, column, file_mtime, file_sha256)` (`profilers/cache.py:83-89`),
+and `verify` **regenerates its own fixture set on every run**
+(`build(fx_dir)`, `cli.py:1300`). Measured `[M]`: build twice in a row and
+**all 6 of 6** fixture files get a new `st_mtime_ns`
+(`accounts.parquet`, `branches.csv`, `crm_export.csv`, `customers_es.sqlite`,
+`customers_pt.sqlite`, `kyc_records.json`).
+
+So a cache there would miss 100 % of the time by construction. It would pay the
+cold tax — the sqlite writes, which K5 measured at +55 % on the enumeration
+fixture — and read back nothing, **every single run, forever**. Activating it
+would make `verify`, the command the docs tell an operator to run first, slower
+than not having a cache at all, and the graph would be identical. A cache that
+cannot hit is not a cache; it is overhead with a schema.
+
+`tools/bench_reasoner.py` is off for the same class of reason (a benchmark wants
+cold profiling, or it is not measuring profiling). Tests are off because the
+suite must not depend on state left by a previous run.
+
+### The residue
+
+`.git/silos-lock-probe/` — left by the cooperative-lock probe after this goal's
+commits. Confirmed **empty** (`Get-ChildItem -Recurse | Measure-Object` → 0
+entries) and outside `.git/index.lock`, so it matched the orphan rule in all
+three of its clauses; removed with `rmdir`. Nothing else was found: `git status`
+shows no untracked path under `tools/` or `tests/` beyond the two files this
+goal added and committed, and a `_scratch*` sweep of `tools/` returns 0.
 
 ---
 
