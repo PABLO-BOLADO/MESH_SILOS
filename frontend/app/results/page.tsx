@@ -463,7 +463,18 @@ export default function ResultsPage() {
               <Table density="compact">
                 <TableHeader>
                   <TableRow>
-                    <TableHead className="w-8 pl-5" aria-label="Expand" />
+                    {/*
+                      The expand column has no visible heading — it is a
+                      control, not a column of data — but an empty header cell
+                      is still an empty header cell: axe flags it
+                      (`empty-table-header`), because a table whose header cell
+                      says nothing is a table whose screen-reader reader has
+                      nothing to anchor on. The text is there for the reader
+                      and invisible on the screen.
+                    */}
+                    <TableHead className="w-8 pl-5">
+                      <span className="sr-only">Expand</span>
+                    </TableHead>
                     <TableHead>Verdict</TableHead>
                     <TableHead>Left column</TableHead>
                     <TableHead>Right column</TableHead>
