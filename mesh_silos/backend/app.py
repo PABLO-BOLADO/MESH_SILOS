@@ -66,7 +66,7 @@ import sys
 import tempfile
 import time
 from collections import defaultdict, deque
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from threading import Lock
 from typing import Any, Callable
 from urllib.parse import parse_qs, parse_qsl, unquote, urlencode, urlsplit
@@ -2710,7 +2710,7 @@ def _route_health_report() -> dict[str, Any]:
     else:
         out_dir = Path(p.weave_json_path).parent
         if out_dir.is_dir():
-            n = sum(1 for f in out_dir.iterdir() if f.is_file())
+            n = len(_artifact_entries(out_dir))
             record("/api/artifacts", f"{n} file(s) in {out_dir.name}")
         else:
             record("/api/artifacts", f"{out_dir} is missing", healthy=False)
@@ -2841,26 +2841,110 @@ def artifacts(_: Principal = Depends(get_principal)) -> list[dict[str, Any]]:
     p = _state.project
     if not p.weave_json_path:
         return []
-    out_dir = p.weave_json_path.parent
+    return _artifact_entries(Path(p.weave_json_path).parent)
+
+
+def _artifact_entries(out_dir: Path) -> list[dict[str, Any]]:
+    """Every artefact under ``out_dir``: flat files **and** produced directories.
+
+    One walk, used by both ``GET /api/artifacts`` and the ``/api/health/routes``
+    probe. Those two had the same blind spot written out twice — ``iterdir``
+    keeping only ``f.is_file()`` — so both the endpoint and the report about the
+    endpoint skipped ``translation_tables/`` and ``compliance/``. A report that
+    counts something different from what it reports on is the same defect as an
+    endpoint that cannot serve what the product writes.
+
+    Not everything the product writes is a file at the top of ``out/``.
+    ``translation_tables/`` and ``compliance/`` are **directories**, and skipping
+    them is how this product came to write translation tables that its own API
+    could neither show nor serve. Each file inside is named by its path relative
+    to ``out/`` — the exact string the download endpoint accepts — and carries a
+    ``group``. The flat array keeps its shape, the entries that were already here
+    keep their values, and a client that reads ``name``/``size`` is unaffected.
+    """
     items: list[dict[str, Any]] = []
     for f in sorted(out_dir.iterdir()):
         if f.is_file():
             items.append({"name": f.name, "size": f.stat().st_size})
+    for group in _artifact_group_names():
+        group_dir = out_dir / group
+        if not group_dir.is_dir():
+            continue
+        # One level, files only — the same bound ``_safe_artifact_path``
+        # enforces. Walking deeper here would list names the download endpoint
+        # refuses, which is the defect this whole change is about.
+        for f in sorted(group_dir.iterdir()):
+            if f.is_file():
+                items.append({
+                    "name": f"{group}/{f.name}",
+                    "size": f.stat().st_size,
+                    "group": group,
+                })
+    # Sorted as a whole, which is what this endpoint already promised. The
+    # pre-existing entries keep their relative order; they are simply
+    # interleaved with the ones the directories contribute.
+    items.sort(key=lambda item: item["name"])
     return items
+
+
+def _artifact_group_names() -> tuple[str, ...]:
+    """The directory artefacts, read from the one definition of the set.
+
+    Imported inside the function on purpose: ``app.py`` is imported by the
+    launcher and by every test, and a module-level import here would load the
+    outputs package before anything is doing anything.
+
+    Read from :data:`mesh_silos.outputs.artefact_set.PRODUCED_BY_EVERY_PATH`
+    and not written out again. That module exists precisely so that "which
+    artefacts exist" has one answer — it was written after ``verify`` and
+    ``export`` drifted apart for three releases — and a second literal list
+    here would be that same defect in a new place. A directory artefact added
+    there appears in this listing without anyone remembering to add it.
+    """
+    from ..outputs.artefact_set import PRODUCED_BY_EVERY_PATH
+
+    return tuple(entry[:-1] for entry in PRODUCED_BY_EVERY_PATH if entry.endswith("/"))
+
+
+#: Directory levels a download name may carry under ``out/``. One level, so
+#: ``translation_tables/dni.csv`` is servable and ``a/b/c.csv`` is not. The
+#: produced set nests exactly one level (``translation_tables/*.csv``,
+#: ``compliance/*.md``), so the bound matches the layout and a reader can
+#: check one against the other. It is also what keeps the wider route pattern
+#: below — which has to be wider, see there — from being a wider hole.
+_ARTIFACT_MAX_DEPTH = 1
 
 
 def _safe_artifact_path(name: str) -> Path:
     """Resolve an artefact name to an on-disk path under the project's
-    ``out/`` directory. Blocks ``..`` and absolute paths. Used by the
+    ``out/`` directory. Blocks an empty name, a ``..`` component, an absolute
+    path, a Windows drive letter or URI scheme, and a backslash; allows at
+    most :data:`_ARTIFACT_MAX_DEPTH` directory levels. Used by the
     per-artefact download endpoint below.
+
+    ``PurePosixPath`` and not ``Path``: the name arrives from a URL path,
+    which is POSIX-separated on every platform, and on Windows ``Path('x')``
+    also accepts ``x\\y`` — two spellings of one hazard with only one of them
+    checked. The ``relative_to`` check at the end is what actually guarantees
+    the file is under ``out/``; every test above it exists so that the
+    *message* names the hazard instead of saying "invalid path".
     """
-    if not name or ".." in name or "/" in name or "\\" in name:
+    if not name or "\\" in name:
+        raise MeshSilosError("MESH_E001", tp("errors.invalid_artefact_name", name=name), http_status=400)
+    parts = PurePosixPath(name).parts
+    if (
+        not parts
+        or ".." in parts
+        or any(part in ("", "/") for part in parts)
+        or ":" in parts[0]
+        or len(parts) - 1 > _ARTIFACT_MAX_DEPTH
+    ):
         raise MeshSilosError("MESH_E001", tp("errors.invalid_artefact_name", name=name), http_status=400)
     base = _state.project.weave_json_path
     if not base:
         raise MeshSilosError("MESH_E001", t("errors.no_artefacts_yet"), http_status=404)
     out_dir = base.parent.resolve()
-    target = (out_dir / name).resolve()
+    target = (out_dir / PurePosixPath(name)).resolve()
     try:
         target.relative_to(out_dir)
     except ValueError:
@@ -2870,8 +2954,14 @@ def _safe_artifact_path(name: str) -> Path:
     return target
 
 
-@app.get("/api/artifacts/{name}")
+@app.get("/api/artifacts/{name:path}")
 def download_artifact(name: str, _: Principal = Depends(get_principal)) -> FileResponse:
+    # ``{name:path}`` and not ``{name}``. A single path segment cannot match
+    # ``translation_tables/dni.csv`` at all, so the request never reached this
+    # handler and the guard below was never what decided — it 404'd at the
+    # router, one layer earlier, where no error message of ours could explain
+    # why. The depth bound in ``_safe_artifact_path`` is what keeps the wider
+    # pattern from being a wider hole.
     target = _safe_artifact_path(name)
     media = (
         "text/markdown"
@@ -2882,7 +2972,10 @@ def download_artifact(name: str, _: Principal = Depends(get_principal)) -> FileR
             else ("application/json" if name.endswith(".json") else ("application/octet-stream"))
         )
     )
-    return FileResponse(target, filename=name, media_type=media)
+    # ``filename=target.name``, not ``name``: a nested name would otherwise be
+    # put into ``Content-Disposition`` with a slash in it, and a client that
+    # honours the header would save it as a path rather than as a file.
+    return FileResponse(target, filename=target.name, media_type=media)
 
 
 @app.get("/api/compliance/{doc_name}")

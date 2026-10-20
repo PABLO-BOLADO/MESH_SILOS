@@ -282,7 +282,14 @@ class TestNewEndpoints(unittest.TestCase):
 
     def test_artifact_download_traversal_blocked(self):
         token = self._token("carol", "carol-passphrase-1")
-        for evil in ("../etc/passwd", "..\\windows\\system32", "subdir/file.csv", "abs.csv"):
+        # Traversal and shapes that cannot name an artefact under ``out/``. A
+        # *relative path* is no longer in this list: ``translation_tables/x.csv``
+        # is a legitimate name now (the product writes those files inside a
+        # directory), and it is asserted where it belongs, in
+        # ``test_artifact_directories.py``. Leaving it here would have said the
+        # opposite — that a nested name is a traversal attempt — and would have
+        # hidden the next loosening instead of catching it.
+        for evil in ("../etc/passwd", "..\\windows\\system32", "a/b/c.csv", "abs.csv"):
             r = self.client.get(
                 f"/api/artifacts/{evil}",
                 headers={"Authorization": f"Bearer {token}"},

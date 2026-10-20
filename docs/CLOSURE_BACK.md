@@ -22,8 +22,9 @@ interruption still shows where the work stopped. Provenance is marked:
 | K0 — re-baseline the gates | **DONE** (commit `91bf7fd`) |
 | K1 — database-level projection in `/api/graph` | **DONE** (commit `35754c9`) |
 | K2 — documentation citation gate | **DONE** (commit `e6b9ea3`) |
-| K3 — backup / restore | **DONE** (commit pending) |
-| K4 — browser E2E journeys | not started |
+| K3 — backup / restore | **DONE** (commit `0789231`) |
+| FRONT-01 — `/api/artifacts` serves the produced directories | **DONE** (commit pending) — requested by the front band, done before K4 because it is blocking for them and touches `app.py` |
+| K4 — browser E2E journeys | not started (reconnaissance only) |
 | K5 — incremental candidate generation | not started |
 | K6 — decisions and residues | not started |
 | K7 — the live connectors | not started |
@@ -467,6 +468,186 @@ the project's own tool and re-read the register versus the code:
 
 Also re-anchored: the count pinned by `tests/unit/test_readme_truth.py`, which read
 **2064** while the tree collected **2112** once K3's tests landed.
+
+---
+
+## FRONT-01 — the artefact API now serves what the product writes
+
+**For the front band.** Requested by them, verified by me, fixed additively. Done
+before K4 because it is blocking for them and because it touches
+`mesh_silos/backend/app.py`, whose compliance citations are re-anchored in the
+same commit rather than in two.
+
+### The defect, reproduced before touching anything
+
+`mesh_silos/outputs/real_artefacts.py::write_translation_tables` writes
+`out/translation_tables/{concept}.csv`; `write_compliance_documents` writes
+`out/compliance/{DPIA,DPA}.md`. Both are **directories**.
+
+`GET /api/artifacts` walked `out_dir.iterdir()` keeping only `f.is_file()`, so
+neither directory could ever appear. `GET /api/artifacts/{name}` declared a
+single path segment, so a name containing `/` never reached the handler at all.
+
+Measured `[M]` on a project with `out/translation_tables/dni.csv` on disk, before
+the change:
+
+```
+GET /api/artifacts                             -> 200  names: ['id_crosswalk.csv', 'weave.json']
+GET /api/artifacts/translation_tables/dni.csv  -> 404
+GET /api/artifacts/compliance/DPIA.md          -> 404
+```
+
+**One detail the report did not name, and it matters:** the 404 was not the
+guard refusing. The route pattern `{name}` matches a single segment, so FastAPI's
+router rejected the request _before_ `_safe_artifact_path` ran. The guard was
+never the thing that decided — which is why no error message of ours could ever
+have explained it.
+
+### What changed
+
+1. **`GET /api/artifacts` lists the produced directories.** Group names come from
+   `mesh_silos/outputs/artefact_set.py::PRODUCED_BY_EVERY_PATH` — the module that
+   exists so "which artefacts exist" has **one** answer, written after `export`
+   and `verify` drifted apart for three releases — and not from a second literal
+   list here. A directory artefact added there appears in this listing without
+   anyone remembering to add it. Each file inside is an ordinary entry
+   `{"name": "translation_tables/dni.csv", "size": N}` plus `"group":
+   "translation_tables"`.
+2. **`GET /api/artifacts/{name:path}`** accepts a name with **one** directory
+   level under `out/` and still refuses everything else.
+3. **`Content-Disposition` now carries `target.name`**, not the raw name: a nested
+   name would otherwise be put in the header with a slash in it, and a client that
+   honours it would save a path rather than a file.
+4. **`/api/health/routes`' `/api/artifacts` detail** counted with the same
+   `iterdir` + `is_file()` blind spot written out a second time, so the report
+   about the endpoint disagreed with the endpoint. Both now call one walk,
+   `_artifact_entries`; the probe reports 8 where it used to report 5.
+
+### The choice I made instead of `groups`, and why
+
+The request offered two shapes: include the directory contents, **or** add a
+`groups` block. A `groups` block needs the response to become an object, which
+is exactly what "sin quitar ni cambiar el array plano actual" forbids. So the
+flat array is kept **and** the files are in it, which satisfies both constraints
+at once. The grouping information is the `group` key on the nested entries, so
+nothing has to parse a path to regroup. Entries that were already there keep
+their `name` and `size` exactly as they were; only new entries carry `group`.
+
+The array is sorted as a whole, which is what the endpoint already promised
+(`sorted(out_dir.iterdir())`). Pre-existing entries keep their **relative** order;
+they are only interleaved with the new ones.
+
+### Both directions, because widening a path parameter is how a guard loosens
+
+`{name}` → `{name:path}` widens what can reach the handler, so every refusal is
+asserted next to every permission. Measured `[M]` (raw curl-style names, plus the
+`%2F` form the client actually sends):
+
+| name | result |
+| --- | --- |
+| `translation_tables/dni.csv` | **200** |
+| `translation_tables%2Fdni.csv` | **200** — `lib/api.ts` sends `encodeURIComponent(name)`, so this is the form that matters |
+| `compliance/DPIA.md` | **200** |
+| `id_crosswalk.csv` | **200** — unchanged |
+| `deeper/two/levels/deep.csv` | **400** — two levels, refused by shape |
+| `C:/Windows/System32/x` | **400** — drive letter |
+| `out\weave.json` | **400** — backslash |
+| `/etc/passwd` | **400** — absolute |
+| `..%2Fweave.json` | **400** |
+| `translation_tables` | **404** — a directory, not a file |
+| `nope/missing.csv` | **404** — permitted shape, absent file |
+
+Note on `../weave.json`: it returns **404, not 400**, because both httpx and
+Starlette normalise `..` out of a URL path before routing, so the handler never
+sees it. Absent and forbidden are different answers and the tests keep them
+distinct; the literal string is tested against the guard directly for exactly
+this reason.
+
+The bound is a named constant, `_ARTIFACT_MAX_DEPTH = 1`, because the produced
+set nests exactly one level (`translation_tables/*.csv`, `compliance/*.md`) — a
+bound that matches the layout is one a reader can check against the layout.
+
+### The two guards now move together
+
+`tests/integration/test_artifact_directories.py`, **33 tests** (own interpreter,
+same pattern as `test_route_health.py`). Both directions: every permitted name is
+served, every forbidden name is refused, and two tests pin the thing that would
+otherwise have caught nothing — **every name the listing returns must be
+downloadable**, asserted non-vacuously. That is the check that finds the original
+defect, and the one that finds the next one: a listing that offers a name the
+server will not serve is the same bug in new clothes.
+
+Also asserted: the published OpenAPI template is still `/api/artifacts/{name}`
+(the path converter is an implementation detail and a generated client must not
+see it), the path parameter is still one parameter named `name`, and the sizes in
+the listing equal the sizes on disk.
+
+### One existing test had a now-wrong intention
+
+`tests/integration/test_backend.py::test_artifact_download_traversal_blocked`
+listed `subdir/file.csv` among traversal attempts. A nested name is no longer a
+traversal _shape_ — it is a legitimate one — so leaving it there would have told
+a reader the opposite of what is true, and would have hidden the next loosening
+instead of catching it. Replaced with `a/b/c.csv` (two levels, refused by shape),
+with the reason in a comment. The `..` and absolute cases stay.
+
+### One behaviour change, stated
+
+`GET /api/artifacts/` (trailing slash, empty name) used to redirect to
+`/api/artifacts` and now answers **400 "Invalid artefact name: ''"**. This follows
+from `{name:path}` matching an empty segment; the front calls `/artifacts`
+without a trailing slash (`frontend/lib/api.ts:544`), so nothing they do is
+affected, and a download endpoint answering 400 to a nameless request is
+defensible. Flagged because it is a change and the request said not to break the
+contract.
+
+### Citations, as requested
+
+`app.py` was touched, so the citations were checked rather than assumed. The
+compliance register cites **no** `app.py` line (all its `app.py` references are
+the line-independent `app.py::save_intake` form), and every line-anchored `app.py`
+citation in the living docs is ≤ `2122` (`docs/ARCHITECTURE.md` ≤ `1589`,
+`docs/RUNBOOK.md` ≤ `2122`), while this change begins at `2839`. So **no anchor
+moved**, and `tools/_verify_doc_citations.py` and
+`tests/unit/test_compliance_claims.py` were both re-run to confirm it rather than
+reason it out: green. The new import is a name added to an existing `from
+pathlib import Path` line, which shifts no line numbers at all; the new
+`_artifact_group_names` import is function-local for the same reason.
+
+### What the gates caught on the way, and why that is the point
+
+Two of the suite's own tests failed on the first full run, and **both were
+right**:
+
+1. **`test_every_route_is_declared_in_the_matrix`** — the route is now
+   `/api/artifacts/{name:path}` while `ROLE_MATRIX` declares
+   `/api/artifacts/{name}`, so the completeness check could no longer match them.
+   The matrix is the product's separation-of-duties evidence; a route that slips
+   out of it is exactly the F6 defect that test exists to prevent. The fix is not
+   to add a second row (which would put `{name:path}` into the **user-facing**
+   role-matrix table, rendered into `auth.py`'s docstring byte for byte) but to
+   compare **endpoint identities**: `_endpoint_identity()` strips FastAPI's
+   `:converter` suffix from both sides, because a converter narrows routing and is
+   not part of an endpoint's identity — FastAPI itself publishes the normalised
+   template in the OpenAPI schema. The check is not weakened: every served route
+   still needs a declared row, and
+   `test_the_identity_normaliser_only_strips_converters` pins that the normaliser
+   strips `:converter` and **nothing else** — not the parameter, not a segment, and
+   a different parameter name is still a different identity.
+
+2. **`test_no_retired_name`** — I named a constant `SILOS_REASONS`, and the
+   rename gate reads a `SILOS_`-prefixed identifier as the shape of an env var or
+   an error code. The gate cannot tell a constant from an env var, and it should
+   not have to. Renamed `SECRETS_DIR_REASONS`, which is a better name anyway: it
+   describes what the directory holds rather than repeating the directory.
+
+A third failure — `test_backup_restore.py::test_the_round_trip_onto_a_clean_host`
+— did **not** reproduce: not in isolation, not in `tests/unit` order, and not with
+the whole `tests/integration` suite ahead of it in the same process. The full run
+that produced it reported a wall-clock duration of **309 092 s (3 d 13 h)**: the
+machine was suspended mid-suite, which is what the subprocess-spawning tests are
+sensitive to. Recorded rather than papered over, and the clean re-run afterwards
+is the evidence.
 
 ---
 

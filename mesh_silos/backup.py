@@ -152,7 +152,14 @@ NEVER_CARRIED: dict[str, str] = {
 #: here and not in :data:`NEVER_CARRIED` is **still carried**, and named as
 #: unclassified: a credential this module has not heard of is exactly the kind
 #: of thing a backup must not drop.
-SILOS_REASONS: dict[str, str] = {
+#:
+#: Named ``SECRETS_DIR_REASONS`` and not after the directory itself: the
+#: directory's name begins with the retired product name, and
+#: ``tests/unit/test_no_retired_name.py`` (correctly) reads that prefix as the
+#: shape of an env var or an error code. A constant is not an env var, but the
+#: gate cannot tell, and renaming the constant is the right answer — the gate is
+#: right about the tree and this name describes what the directory holds.
+SECRETS_DIR_REASONS: dict[str, str] = {
     "api-audit.jsonl": "the API's signed chain of custody — cannot be regenerated",
     "auth.sqlite": "users, Argon2 password hashes and tokens — not reproducible",
     "bootstrap-credentials.txt": "the first admin's credential, written once and printed nowhere",
@@ -333,7 +340,7 @@ def _walk_silos(root: Path, carried: list[Carried], left: list[Left]) -> None:
         elif path.name in NEVER_CARRIED:
             left.append(Left(rel, NEVER_CARRIED[path.name]))
         else:
-            reason = SILOS_REASONS.get(path.name, UNCLASSIFIED)
+            reason = SECRETS_DIR_REASONS.get(path.name, UNCLASSIFIED)
             carried.append(Carried(rel, path, reason))
 
 

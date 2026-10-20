@@ -27,6 +27,7 @@ Editing the matrix without the code (or vice versa) fails the suite.
 from __future__ import annotations
 
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -415,10 +416,34 @@ def _require_role_keys() -> list:
     return keys
 
 
+_CONVERTER = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*):[A-Za-z_]+\}")
+
+
+def _endpoint_identity(path: str) -> str:
+    """The path with FastAPI's ``:converter`` suffixes removed.
+
+    A route converter narrows what the *router* accepts; it is not part of the
+    endpoint's identity, and FastAPI publishes the normalised template in the
+    OpenAPI schema (``/api/artifacts/{name:path}`` is published as
+    ``/api/artifacts/{name}``). Comparing the raw route path against a declared
+    one therefore failed the moment ``GET /api/artifacts/{name}`` gained a
+    ``:path`` converter — needed to serve the files inside
+    ``translation_tables/`` — while the identity being asked about had not
+    changed at all.
+
+    The check it serves is unchanged and is not weakened: every served route
+    still needs a declared matrix row, and a converter cannot make a route
+    escape the matrix. Only ``:converter`` is stripped (see
+    ``test_the_identity_normaliser_only_strips_converters``), so a route with a
+    different parameter name is still a different identity.
+    """
+    return _CONVERTER.sub(r"{\1}", path)
+
+
 class TestMatrixCannotBeBypassed:
     def test_every_route_is_declared_in_the_matrix(self):
         """A new endpoint without a matrix row fails the suite."""
-        declared = {(p.method, p.path) for p in auth_mod.ROLE_MATRIX.values()}
+        declared = {(p.method, _endpoint_identity(p.path)) for p in auth_mod.ROLE_MATRIX.values()}
         for route in app_mod.app.routes:
             path = getattr(route, "path", "")
             methods = getattr(route, "methods", None) or set()
@@ -427,10 +452,28 @@ class TestMatrixCannotBeBypassed:
             for method in methods:
                 if method in {"HEAD", "OPTIONS"}:
                     continue
-                assert (method, path) in declared, (
+                assert (method, _endpoint_identity(path)) in declared, (
                     f"{method} {path} is served but has no ROLE_MATRIX row. Add it to "
                     "mesh_silos/backend/auth.py so it is authorized by the matrix."
                 )
+
+    def test_the_identity_normaliser_only_strips_converters(self):
+        """The check above compares identities; this pins what an identity is.
+
+        A normaliser that quietly stripped more than the converter would make
+        the check above pass for routes that are not declared. It removes
+        ``:converter`` and nothing else: not the parameter, not a segment.
+        """
+        assert _endpoint_identity("/api/artifacts/{name:path}") == "/api/artifacts/{name}"
+        assert _endpoint_identity("/api/artifacts/{name}") == "/api/artifacts/{name}"
+        assert _endpoint_identity("/api/x/{a:int}/{b}") == "/api/x/{a}/{b}"
+        assert _endpoint_identity("/unrelated") == "/unrelated"
+        assert _endpoint_identity("/api/silos/{name}") != "/api/artifacts/{name}"
+        # A different parameter name is a different identity.
+        assert _endpoint_identity("/api/artifacts/{other:path}") == "/api/artifacts/{other}"
+        assert _endpoint_identity("/api/artifacts/{other:path}") != _endpoint_identity(
+            "/api/artifacts/{name:path}"
+        )
 
     def test_no_handler_inlines_its_own_allow_list(self):
         """``require_role`` takes a matrix key, never role names."""
