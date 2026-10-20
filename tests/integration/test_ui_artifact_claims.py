@@ -76,12 +76,27 @@ class TestArtifactPageNamesRealFiles(unittest.TestCase):
             self.skipTest(f"`mesh_silos verify` failed here: {self.cp.stderr[-400:]}")
 
     def _entries(self) -> list[tuple[str, bool]]:
+        """``(filename, badged_signed)`` for every explicit name the page knows.
+
+        The name and the badge are extracted **separately**, and that is a
+        correction with a cause. This used to find entries by looking for a
+        ``signed:`` field inside each ``return { … }`` and take the filename from
+        the surrounding match — so the moment the page stopped carrying a badge
+        at all, it found zero names and the "every name is a real file" check
+        silently asserted nothing (it failed on its own `len(entries) > 3` guard,
+        which is the guard doing its job `[M]`).
+
+        The page no longer badges anything: `frontend/app/artifacts/page.tsx`
+        states why in a comment — ``GET /api/artifacts`` publishes a name and a
+        size and nothing else, so a green "signed" badge was a verdict on a file
+        nobody had verified. Names are therefore the durable contract; the badge
+        is an optional field that may come back if the endpoint ever reports it.
+        """
         src = ARTIFACTS_PAGE.read_text(encoding="utf-8")
         out: list[tuple[str, bool]] = []
         for name, body in ENTRY_RE.findall(src):
             m = re.search(r"signed:\s*(true|false)", body)
-            if m:
-                out.append((name, m.group(1) == "true"))
+            out.append((name, bool(m and m.group(1) == "true")))
         return out
 
     def test_every_name_the_ui_knows_is_a_file_the_product_writes(self) -> None:
@@ -106,12 +121,34 @@ class TestArtifactPageNamesRealFiles(unittest.TestCase):
         presenting it as signed claims a control the file does not
         provide. The Ed25519 chain lives in the append-only log, and only
         becomes custody when a trust anchor is pinned.
+
+        **Two branches, because there are two honest states and neither is
+        "assert nothing".** The page may carry a badge (then it has to be on the
+        append-only log the product actually writes) or carry none at all (then
+        the descriptions must not smuggle the claim back in prose, which is what
+        `artefacts.sha256` did before this test existed).
         """
-        signed = sorted(name for name, flag in self._entries() if flag)
+        entries = self._entries()
+        self.assertGreater(len(entries), 3, "the describe() map no longer parsed")
+        signed = sorted(name for name, flag in entries if flag)
         self.assertNotIn(
             "artefacts.sha256", signed,
             "artefacts.sha256 is a checksum manifest, not a signature",
         )
+        if not signed:
+            # No badge anywhere: the page must not say "custody"/"signed" in the
+            # description of the checksum manifest either. Prose is a claim too.
+            src = ARTIFACTS_PAGE.read_text(encoding="utf-8")
+            checksum_line = next(
+                (line for line in src.splitlines() if 'name === "artefacts.sha256"' in line),
+                "",
+            )
+            self.assertTrue(checksum_line, "the page no longer describes artefacts.sha256")
+            for claim in ("signed", "chain of custody", "custody"):
+                self.assertNotIn(
+                    claim, checksum_line.lower(),
+                    f"no badge is rendered, but the description still claims {claim!r}",
+                )
         for name in signed:
             self.assertIn(
                 name, self.produced,

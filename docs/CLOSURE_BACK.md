@@ -1281,6 +1281,46 @@ additionally runs `verify` and fetches the UI over HTTP.
 **The one thing a bundle cannot promise, stated so it is not read as covered:**
 OCR. Everything else degrades with a message that names the extra to install.
 
+### Six failures the full suite found in my own work, and what each one was
+
+Recorded because every one of them was **caused by this goal**, and four were
+caused by *successfully measuring something* — installing an optional extra to
+prove a path changes the environment the suite runs in.
+
+1. **`ModuleNotFoundError: No module named 'mesh_silos'`** in
+   `test_entry_point_runs_as_a_script.py` — 3 failures, and the worst of them:
+   `uv pip install -e ".[duckdb]"` **failed halfway** with
+   `failed to remove directory … mesh_silos-0.8.62.dist-info\licenses: Acceso
+   denegado` (OneDrive holding the directory), which left the venv with a stale
+   `dist-info` and **no** editable `.pth`. `import mesh_silos` then worked only
+   from the repo root, because the cwd was on `sys.path` — so every test passed
+   *except* the ones that run the entry point from a temp directory `[M]`.
+   Repaired by deleting the orphan `dist-info` and reinstalling:
+   `mesh_silos 0.8.67` editable, `import` verified from `%TEMP%`. Recorded
+   because "the venv is subtly half-installed" is invisible until the one test
+   that changes directory, and because a failed `uv pip install` is not a no-op.
+2. **`test_ui_artifact_claims.py`** — 2 failures, and this one is a **frontier**
+   interaction, not a defect on either side. The page (front-owned,
+   `frontend/app/artifacts/page.tsx`, commit `ea6f02c`) deliberately **removed**
+   the `signed:` field from its `describe()` map, with the reason written in the
+   file: `GET /api/artifacts` publishes a name and a size and nothing else, so a
+   green "signed" badge was a verdict on a file nobody had verified. My test
+   (back-owned) was finding *filenames* by looking for that field, so it found
+   zero and failed on its own `len(entries) > 3` guard — **the guard working**.
+   Fixed on my side only: name and badge are now extracted independently, and
+   the badge test has two honest branches — if a badge exists it must be on the
+   append-only `.jsonl` the product writes; if none exists, the *description* of
+   `artefacts.sha256` must not smuggle "signed"/"custody" back in as prose. The
+   page was not touched.
+3. **`test_mongo_connector.py::test_a_missing_pymongo_is_a_clear_systemexit`** —
+   1 failure, pure consequence of K7.1c. The test simulated absence with
+   `sys.modules.pop("pymongo")`, which stops simulating anything once `pymongo`
+   is really installed. Fixed with `sys.modules["pymongo"] = None` (the
+   interpreter's own "not importable" marker), plus a **premise test** that the
+   block really makes `import pymongo` raise — otherwise the fix would be the
+   thing that silently stops testing. The alternative, skipping when installed,
+   would delete the check on exactly the hosts that use the connector most.
+
 ---
 
 ### D-01 (B0a) — the link contract: startup hydrates the registry AND `/api/graph` reads the on-disk weave

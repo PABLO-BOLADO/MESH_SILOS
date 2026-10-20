@@ -186,12 +186,36 @@ class TestTheConnector(unittest.TestCase):
         self.assertTrue(_Client.instances[-1].closed)
 
 
+def _block_fake() -> None:
+    """Make ``import pymongo`` fail **whatever is installed**.
+
+    ``sys.modules[name] = None`` is the interpreter's own way of saying "this
+    module is not importable": a subsequent ``import`` raises ``ImportError``
+    instead of going to the finders. It is the only way to test the missing
+    dependency on a machine that *has* the dependency — ``_remove_fake()`` alone
+    stopped working the moment ``pymongo`` was installed for the live-engines
+    sweep `[M]`, and the alternative (skip when installed) would delete the check
+    on exactly the hosts that exercise the connector most.
+    """
+    sys.modules["pymongo"] = None  # type: ignore[assignment]
+
+
 class TestMissingDependency(unittest.TestCase):
     def test_a_missing_pymongo_is_a_clear_systemexit(self):
-        _remove_fake()
+        _block_fake()
+        self.addCleanup(_remove_fake)
         with self.assertRaises(SystemExit) as ctx:
             MongoConnector("mongodb://host:27017/shop", "s")
         self.assertIn("pymongo", str(ctx.exception))
+
+    def test_the_block_really_makes_the_import_fail(self):
+        """Premise of the test above: on a host with pymongo, the block bites."""
+        import importlib
+
+        _block_fake()
+        self.addCleanup(_remove_fake)
+        with self.assertRaises(ImportError):
+            importlib.import_module("pymongo")
 
 
 if __name__ == "__main__":
