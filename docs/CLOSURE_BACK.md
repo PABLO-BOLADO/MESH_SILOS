@@ -24,8 +24,8 @@ interruption still shows where the work stopped. Provenance is marked:
 | K2 — documentation citation gate | **DONE** (commit `e6b9ea3`) |
 | K3 — backup / restore | **DONE** (commit `0789231`) |
 | FRONT-01 — `/api/artifacts` serves the produced directories | **DONE** (commit `0b3a813`) — requested by the front band |
-| K4 — browser E2E journeys | **DONE** (commit pending) |
-| K5 — incremental candidate generation | not started |
+| K4 — browser E2E journeys | **DONE** (commit `2d5ccfe`) |
+| K5 — incremental candidate generation | **DONE — DECLINED on its own measurement** (candidate generation = 0.2 % of a warm weave, `[M]`) |
 | K6 — decisions and residues | not started |
 | K7 — the live connectors | not started |
 | K8 — the self-contained deliverable | not started (new phase, this session) |
@@ -814,6 +814,97 @@ source text would pass a tool that printed `[SKIP]` and returned 0), the
 YAML fixture read back through `--print-yaml`, the three console sources, "the
 allowlist reports what it allows", and no executed call naming a container
 runtime.
+
+---
+
+## K5 — incremental candidate generation: measured, then DECLINED
+
+The phase was conditional on its own measurement — *"only implement it if the
+measurement justifies it"*. **It does not, and the number is 0.2 %.** This
+section is the measurement, because a declined phase that leaves no number
+behind is indistinguishable from a phase nobody did.
+
+### What was measured, and how
+
+`tools/_measure_incremental.py` already asked the right question about the
+*profile cache*; K5 asks a different one — whether the **candidate list** should
+become incremental (score only the pairs whose columns changed). The two are
+related: an incremental candidate list would sit on top of the signature cache,
+so first the cache had to be shown to pay.
+
+Four regimes, same machine, same session `[M]`:
+
+| fixture | baseline (no cache) | cold | warm | warm vs baseline |
+| --- | --- | --- | --- | --- |
+| 2×300 tables, 4,800 columns, `--rows 0` | 2.185 s | 3.398 s | **1.577 s** | **1.4× faster** |
+| `--rows 200`, 35 columns | 0.464 s | 0.577 s | **0.158 s** | **2.9×** |
+| `--rows 1000` | 1.465 s | 1.646 s | **0.177 s** | **8.3×** |
+| `--rows 20000` | 18.005 s | 13.825 s | **0.268 s** | **67.2×** |
+
+Two facts fall out, and the first one is a correction of my own first reading:
+
+* **The cache always loses exactly once and always wins afterwards.** Cold pays
+  for the writes (3.398 s vs 2.185 s baseline, a ~55 % tax on the enumeration
+  fixture); warm wins in every regime, from 1.4× to 67.2×. The speedup tracks
+  how expensive profiling is, which is exactly what the tool's `--rows` help
+  says it should.
+* **My first run of the `--rows 0` case printed the opposite** — baseline 2.030 s
+  vs warm 2.754 s, i.e. "the cached weave was slower", which is the exact
+  objection that kept this feature switched off for its whole life. Re-running
+  it three times gave 1.577 s / 1.651 s / 1.574 s warm against ~2.0 s baseline.
+  The first run was measuring a cold page cache on a file written seconds
+  earlier, **not the cache under test**. Recorded because a single-run timing is
+  the easiest false number in this repository to believe.
+
+### The number that declines it
+
+To size K5 rather than guess at it, a warm weave was timed by phase `[M]`
+(2 × 300 tables, 4,800 columns, cache warm):
+
+| phase | time | share |
+| --- | --- | --- |
+| `c.assets()` enumeration + meta construction | 0.551 s | 33 % |
+| profiling 4,800 columns **from the cache** (lookup + decrypt) | 1.045 s | 63 % |
+| Bloom sketches (4 identifier columns, 8 samples each) | 0.001 s | 0.06 % |
+| **all workers: candidate generation + scoring** (394 pairs) | **0.058 s** | **3.5 %** |
+| of which **candidate generation alone** | **0.003 s** | **0.2 %** |
+| graph guard + direction annotation + artefacts | 0.031 s | 1.9 % |
+
+Candidate generation over 4,800 columns costs **3 milliseconds**. Incremental
+candidate generation would therefore have to eliminate a fraction of 0.2 % of a
+warm weave, while adding a second source of truth for *"is this pair still a
+candidate"* — cached between runs, and keyed on something that has to be
+versioned with the scoring rules or it goes silently stale. That trade is the
+one `workers/base.py` spends 60 lines refusing: *"'the score cannot reach the
+threshold' is an arithmetic claim about the scoring rule, and implementing it in
+a second place makes two sources of truth for the rule."*
+
+**Two corrections to my own first reading of these phases**, kept because both
+were plausible and both were wrong:
+
+1. I first attributed **1.0 s to "sketching 4 identifier columns"** and nearly
+   wrote a phase about it. The progress callback fires *before* the loop it
+   names, so that gap was the profiling pool, not the sketches. Measured
+   directly, the four sketches cost **0.001 s** (they carry 8 sampled values
+   each, not 10,000).
+2. The worker filter is what makes generation cheap: on this fixture the
+   eligible sets are tiny (2, 2, 2, 6 and 378 pairs from 4,800 columns), because
+   `candidates()` already hoists per-column predicates out of the `n²` walk —
+   the v0.8.66 fix, documented in `distribution_worker.py`. So the O(columns²)
+   that would have justified an index is not reached in the first place.
+
+**What a warm weave actually is**, and it is not matching: two thirds is the
+cache round-trip (4,800 lookups plus decryption) and one third is listing the
+catalogue. If a future phase wants to make a re-weave faster, the target is the
+`assets()` enumeration — which runs twice, once for `manifests` and once for
+`metas` — and not the candidate list. That is stated here as a *lead*, not as
+work done: it is not in this goal's phases, and it needs its own measurement
+before anyone touches it.
+
+**Decision: no code change.** The profile-cache default from v0.8.67 stands
+(`cli.py:615`, `jobs.py:116`), `--no-cache` remains the way out, and the
+`[M]` matrix above is what says the default is right: an operator who weaves
+twice gets 1.4× at worst and 67× at best, and pays the cold tax once.
 
 ---
 
