@@ -573,6 +573,43 @@ readings and the outline are the same thing: the readings are announced
 through a live region, and the focus ring is drawn on the element that holds
 the focus. **[SHIPPED]**
 
+### 5.7 The focus after a decision, on the review queue
+
+A decision replaces three buttons with a badge, so **the element that held the
+focus is removed from the DOM** and the browser drops the focus to `<body>`.
+A reviewer who then wants the next pair has to tab from the top of the
+document again: on a queue of 361 pairs, that makes the screen unusable
+without a mouse.
+
+**The contract.**
+
+| after a decision on | the focus goes to |
+|---|---|
+| a row with another row still to decide | the **next** row that still needs a decision |
+| the last row of the page | the **previous** row that still needs a decision |
+| the last row of the page, with nothing left to decide | the **list**, which has an accessible name |
+| a decision that **failed** | the button that was pressed, because the row is still there |
+| a row that disappeared from the view | the **list**, never an element that no longer exists |
+
+**Never `<body>`.** The list is a `<caption>` with `tabIndex={-1}` and a name
+("Pairs awaiting review, 25 on this page, 9 still pending"), so it is a real
+focus target a screen reader can read out.
+
+**Said out loud.** A polite live region announces the move: *"Row 5 of 25 has
+the focus. 33 pairs still pending."* A screen reader user who accepts a pair
+otherwise hears a toast that disappears and nothing about where they now are.
+
+**Measured**, with `document.activeElement` read literally before and after:
+
+| case | before | after |
+|---|---|---|
+| next | `BODY` (isBody: true) | `BUTTON#review-accept-src_sqlite.puente.nif<->src_extra.nits_extra.csv.nif` |
+| last of the page | `BODY` | `BUTTON#review-accept-src_parquet.polizas.parquet.dni<->src_extra.nits_extra.csv.nif` |
+| nothing left | `BODY` | `CAPTION#review-queue` — "Pairs awaiting review, 25 on this page, 9 still pending." |
+
+**`Escape` is untouched**: it still means what it meant, and it is not reused
+for the focus. **[SHIPPED]** `app/review/page.tsx`.
+
 ### 5.6 Where you are, and the one gesture that gets you out
 
 The old breadcrumb was a row of `text-xs` between the filters, and it was

@@ -89,6 +89,35 @@ function pairKey(p: CandidatePair): string {
   return `${side(p.left)}<->${side(p.right)}`;
 }
 
+/**
+ * Where the focus goes after a decision.
+ *
+ * The decision replaces three buttons with a badge, so the element that held
+ * the focus is **removed from the DOM** and the browser drops the focus to
+ * `<body>`. A reviewer who then wants the next pair has to tab from the top
+ * of the document again — on a queue of 361 pairs that makes the screen
+ * unusable without a mouse.
+ *
+ * So the decision says where the focus should land, and an effect moves it
+ * once the row has re-rendered. The rules, in order:
+ *
+ *   1. the **next** row that still needs a decision;
+ *   2. failing that, the **previous** one (the decision was the last on the
+ *      page);
+ *   3. failing that, the **list itself**, which has an accessible name — not
+ *      an element that no longer exists, and never `<body>`.
+ */
+type FocusTarget =
+  | { kind: "row"; key: string }
+  | { kind: "after"; key: string }
+  | { kind: "list" }
+  | null;
+
+/** The id of the button that takes the focus for a given row. */
+function acceptButtonId(key: string): string {
+  return `review-accept-${key}`;
+}
+
 export default function ReviewPage() {
   const res = useResource<Awaited<ReturnType<typeof getPairs>>>(
     () => getPairs({ promotion: REVIEWABLE, limit: QUEUE_LIMIT }),
@@ -97,6 +126,13 @@ export default function ReviewPage() {
   const [reviewed, setReviewed] = React.useState<Record<string, Decision>>({});
   const [submitting, setSubmitting] = React.useState<string | null>(null);
   const [page, setPage] = React.useState(0);
+  /**
+   * Where the focus should land after the next decision, and what to say
+   * about it. A ref, not state: it is consumed by an effect after the
+   * re-render, and it must not itself cause one.
+   */
+  const pendingFocus = React.useRef<FocusTarget>(null);
+  const [announcement, setAnnouncement] = React.useState("");
 
   const queue = React.useMemo(() => {
     const items = res.data?.items ?? [];
@@ -128,6 +164,12 @@ export default function ReviewPage() {
   const safePage = Math.min(page, pageCount - 1);
   const rows = queue.slice(safePage * PAGE_SIZE, safePage * PAGE_SIZE + PAGE_SIZE);
 
+  /** The 1-based position of a row on the current page, for the announcement. */
+  const rowPosition = React.useCallback(
+    (key: string) => rows.findIndex((p) => pairKey(p) === key) + 1,
+    [rows],
+  );
+
   const decide = React.useCallback(
     async (target: CandidatePair, decision: Decision) => {
       const key = pairKey(target);
@@ -135,6 +177,16 @@ export default function ReviewPage() {
       // Optimistic: the operator's click must feel immediate. A failed submit
       // reverts the row rather than leaving a phantom decision behind.
       setReviewed((r) => ({ ...r, [key]: decision }));
+      /**
+       * Where the focus should land, decided **after** the row re-renders.
+       *
+       * The decision only records *which* row was decided; the effect works
+       * out the destination from the state as it is then, not as it was when
+       * the button was pressed. A closure over the old `reviewed` would be
+       * wrong twice over: it would not know about the rows decided a moment
+       * ago, and it would not know about the row this very click decided.
+       */
+      pendingFocus.current = { kind: "after", key };
       try {
         await submitReview(key, decision);
         toast.success(`Pair ${decision === "accept" ? "accepted" : decision === "reject" ? "rejected" : "flagged"}`, {
@@ -146,6 +198,9 @@ export default function ReviewPage() {
           delete next[key];
           return next;
         });
+        // A failed decision leaves the row as it was, so the focus belongs
+        // back on the button that was pressed.
+        pendingFocus.current = { kind: "row", key };
         toast.error("Review not submitted", {
           description: e instanceof Error ? e.message : String(e),
         });
@@ -153,8 +208,78 @@ export default function ReviewPage() {
         setSubmitting(null);
       }
     },
+    // The destination is worked out in the effect, from the state as it is
+    // then, so this callback does not need the state at all.
     [],
   );
+
+  /**
+   * Move the focus where the decision said, once the row has re-rendered.
+   *
+   * `focus()` on a button that is still `disabled` is a no-op, which is the
+   * trap the login page already documents: the button of the row being
+   * submitted is disabled while the request is in flight. So the move waits
+   * for the next frame and tries again.
+   */
+  React.useEffect(() => {
+    const target = pendingFocus.current;
+    if (!target) return;
+    /**
+     * The destination, worked out from the state as it is NOW.
+     *
+     * `after` means: the row that was decided, and the next row that still
+     * needs a decision — or the previous one, if the decision was the last on
+     * the page — or the list, if there is nothing left to decide here.
+     */
+    let destination: FocusTarget = target;
+    if (target.kind === "after") {
+      const index = rows.findIndex((p) => pairKey(p) === target.key);
+      const actionable = (i: number) =>
+        i >= 0 && i < rows.length && !reviewed[pairKey(rows[i])];
+      let next = -1;
+      for (let i = index + 1; i < rows.length; i++) {
+        if (actionable(i)) { next = i; break; }
+      }
+      if (next === -1) {
+        for (let i = index - 1; i >= 0; i--) {
+          if (actionable(i)) { next = i; break; }
+        }
+      }
+      destination =
+        next === -1 ? { kind: "list" } : { kind: "row", key: pairKey(rows[next]) };
+    }
+    let handle = 0;
+    const move = () => {
+      const el =
+        destination.kind === "row"
+          ? document.getElementById(acceptButtonId(destination.key))
+          : document.getElementById("review-queue");
+      if (!el) {
+        // The row it wanted is gone. The list is the honest fallback — an
+        // element that exists, with a name — and never `<body>`.
+        const list = document.getElementById("review-queue");
+        list?.focus();
+        pendingFocus.current = null;
+        setAnnouncement(
+          `The row you decided is no longer in the list. The list has the focus. ${pending} pairs still pending.`,
+        );
+        return;
+      }
+      if (el instanceof HTMLButtonElement && el.disabled) {
+        handle = requestAnimationFrame(move);
+        return;
+      }
+      el.focus();
+      pendingFocus.current = null;
+      setAnnouncement(
+        destination.kind === "row"
+          ? `Row ${rowPosition(destination.key)} of ${rows.length} has the focus. ${pending} pairs still pending.`
+          : `The list has the focus. ${pending} pairs still pending.`,
+      );
+    };
+    handle = requestAnimationFrame(move);
+    return () => cancelAnimationFrame(handle);
+  }, [reviewed, submitting, rows, pending, rowPosition]);
 
   return (
     <PageShell
@@ -178,6 +303,19 @@ export default function ReviewPage() {
       eyebrow="Review"
     >
       <DataSourceCallout />
+
+      {/*
+        The focus, said out loud.
+
+        A screen reader user who accepts a pair hears the toast, but the toast
+        is a status region that disappears; the **focus move** is the event
+        that matters, and it is silent unless something announces it. This
+        region says which row took the focus and how much work is left, so the
+        queue can be worked through without sight of the cursor.
+      */}
+      <p id="review-announcement" aria-live="polite" className="sr-only">
+        {announcement}
+      </p>
 
       {res.error ? (
         <ErrorState message={res.error} onRetry={res.reload} />
@@ -239,6 +377,17 @@ export default function ReviewPage() {
                 </div>
               ) : (
                 <Table density="compact">
+                  {/*
+                    The list itself is a focus target: when the row that
+                    wanted the focus is gone, the focus lands here — on an
+                    element that exists, with a name a screen reader can read
+                    out. `tabIndex={-1}` makes it focusable without putting it
+                    in the tab order.
+                  */}
+                  <caption id="review-queue" tabIndex={-1} className="sr-only">
+                    Pairs awaiting review, {rows.length} on this page, {pending} still
+                    pending.
+                  </caption>
                   <TableHeader>
                     <TableRow>
                       <TableHead className="pl-5">Verdict</TableHead>
@@ -338,6 +487,7 @@ export default function ReviewPage() {
                                   className="flex justify-end gap-1"
                                 >
                                   <Button
+                                    id={acceptButtonId(key)}
                                     size="sm"
                                     variant="outline"
                                     disabled={submitting === key}
