@@ -115,7 +115,17 @@ export default function ModelPage() {
 
     const graph = graphRes.data ?? null;
     const bridges = graph?.bridges ?? [];
-    const tables = graph?.nodes ?? [];
+    /**
+     * The tables, as a memo.
+     *
+     * `graph?.nodes ?? []` creates a **new array on every render** when the
+     * graph is absent, so a `useMemo` that depends on it re-runs every render
+     * and the sort runs again for nothing. The empty array is a constant
+     * instead: the same value, the same reference, and the memo can do its
+     * job.
+     */
+    const EMPTY_NODES: GraphNode[] = [];
+    const tables = graph?.nodes ?? EMPTY_NODES;
 
     // Every table, bridges first: the transitory tables are what a modeller is
     // looking for, and burying them in the alphabet would hide the answer.
