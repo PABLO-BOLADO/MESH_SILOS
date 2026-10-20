@@ -533,7 +533,47 @@ the panel, had no way out of a database at all, because the key was only
 listened for inside the canvas. A popup that is open keeps its own Escape —
 closing a dropdown is not "leave the database". **[SHIPPED]** `app/map/page.tsx`.
 
-### 5.5 Where you are, and the one gesture that gets you out
+### 5.4 The keyboard cursor and the selected node are different things
+
+The map has two "this one" marks, and they used to share a channel:
+
+- the **keyboard cursor**, which says *the keyboard is here*;
+- the **selected node or line**, which says *this is what I picked*.
+
+Both painted a **border**, so a node that was both showed whichever rule came
+last, and a reader could not tell "the keyboard is here" from "this is the
+route I chose". The brief's own finding — *"define the cursor de teclado del
+mapa para que NO se confunda con 'seleccionado'"* — was this.
+
+**The decision: a ring means selected, a halo means the cursor is here.**
+
+| mark | channel | why |
+|---|---|---|
+| selected | a 4 px **ring** in `--attention` (amber) | a ring is the language the rest of the product already uses for "this one" |
+| keyboard cursor | an **underlay halo** in `--foreground`, 35 %, 8 px | a halo sits *outside* the node, so it can be present at the same time as the ring without fighting it |
+
+Measured by reading the painted styles back: the cursor node has
+`border-width: 0px` and an underlay at 0.35 opacity; the selected node has a
+4 px amber border (`rgb(193,100,0)`) and no underlay. **Both are visible on
+the same node at once.** **[SHIPPED]** `silo-map.tsx` (`node.kb-focus`,
+`node.sel`, `edge.sel`).
+
+### 5.5 The focus walk, as it was measured
+
+Tabbing through `/map` visits, in this order: the skip link, the two
+audience switches, the seven rail links, the backend status, sign out, the
+global search, "Run weave", the audit drawer, the theme toggle, the three
+filters, the table's search, "Download this view", "Refresh", **the canvas**
+— whose accessible name is "Silo map. 7 databases, 8 links between them" —
+and then the table's sortable column headers, each a button.
+
+The canvas is **one** tab stop and the arrows move a cursor inside it, so a
+keyboard reader reaches the map without walking through its nodes. The
+readings and the outline are the same thing: the readings are announced
+through a live region, and the focus ring is drawn on the element that holds
+the focus. **[SHIPPED]**
+
+### 5.6 Where you are, and the one gesture that gets you out
 
 The old breadcrumb was a row of `text-xs` between the filters, and it was
 lost: a reader two levels down could not tell which level they were on, and

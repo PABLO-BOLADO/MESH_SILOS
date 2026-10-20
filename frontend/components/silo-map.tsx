@@ -772,13 +772,24 @@ export const SiloMap = React.forwardRef<SiloMapHandle, SiloMapProps>(function Si
           },
         },
         {
+          /**
+           * The keyboard cursor, and the selected node, on **different
+           * channels**.
+           *
+           * They used to share the border: the cursor painted a 3 px ring in
+           * the foreground colour and the selection painted a 4 px ring in
+           * amber, so a node that was both selected *and* under the cursor
+           * showed whichever rule came last, and the reader could not tell
+           * "the keyboard is here" from "this is what I picked". A ring means
+           * "selected"; a halo means "the keyboard is here". One channel, one
+           * meaning, and both are visible at once.
+           */
           selector: "node.kb-focus",
           style: {
-            "border-color": token("--foreground"),
-            "border-width": 3,
             "underlay-color": token("--foreground"),
             "underlay-padding": 8,
-            "underlay-opacity": 0.3,
+            "underlay-opacity": 0.35,
+            "underlay-shape": "round-rectangle",
           },
         },
         {
