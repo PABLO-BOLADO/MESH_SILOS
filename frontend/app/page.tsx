@@ -43,7 +43,8 @@ import {
 import { DataSourceCallout } from "@/components/data-source-notice";
 import { useResource } from "@/components/use-resource";
 import { CountUp } from "@/components/count-up";
-import { getJobs, getOverview } from "@/lib/api";
+import { getOverview } from "@/lib/api";
+import { getJobsVerified } from "@/lib/verified-api";
 import { PROMO_TONE, type VerdictTone } from "@/lib/evidence";
 import { formatDateTime, formatDuration } from "@/lib/time";
 import type { JobSummary, PromotionCounts } from "@/lib/types";
@@ -65,10 +66,18 @@ export default function OverviewPage() {
     () => getOverview(),
     [],
   );
-  const jobs = useResource<JobSummary[]>(() => getJobs(), []);
+  // The run history is read with a read that rejects, not with `getJobs`.
+  // `getJobs` answers with the demo fixture when the read fails and does not
+  // say so, and this page states a verdict about a run — the green "succeeded"
+  // badge in the table below and the status pill in the header. A verdict
+  // cannot come from a fixture, so the read has to be able to fail.
+  const jobs = useResource<JobSummary[]>(() => getJobsVerified(), []);
 
   const loading = overview.loading || jobs.loading;
-  const error = overview.error ?? jobs.error;
+  // The overview and the run history are two reads, and they fail
+  // independently: a failed run history says nothing about the overview, so
+  // it is reported in the card that draws it instead of replacing the page.
+  const error = overview.error;
 
   const o = overview.data;
   const jobList = jobs.data ?? [];
@@ -108,7 +117,9 @@ export default function OverviewPage() {
       status={
         loading
           ? { label: "loading", tone: "neutral" }
-          : { label: lastJob?.status ?? "idle", tone: statusTone }
+          : jobs.error
+            ? { label: "not read", tone: "neutral" }
+            : { label: lastJob?.status ?? "idle", tone: statusTone }
       }
     >
       <DataSourceCallout />
@@ -315,8 +326,9 @@ export default function OverviewPage() {
               <div>
                 <CardTitle>Recent runs</CardTitle>
                 <p className="t-meta text-muted-foreground">
-                  Last {Math.min(5, jobList.length)} orchestrator runs on this
-                  project.
+                  {jobs.error
+                    ? "The run history was not read, so no run is shown."
+                    : `Last ${Math.min(5, jobList.length)} orchestrator runs on this project.`}
                 </p>
               </div>
               <Button variant="outline" size="sm" asChild>
@@ -327,7 +339,20 @@ export default function OverviewPage() {
               </Button>
             </CardHeader>
             <CardContent className="px-0 pb-0 pt-0">
-              {jobList.length === 0 ? (
+              {jobs.error ? (
+                <div className="px-5 pb-5">
+                  <ErrorState
+                    title="The run history could not be read"
+                    message={
+                      <>
+                        {jobs.error} This is a failed read, not an empty run
+                        history: nothing here says whether a run succeeded.
+                      </>
+                    }
+                    onRetry={jobs.reload}
+                  />
+                </div>
+              ) : jobList.length === 0 ? (
                 <div className="px-5 pb-5">
                   <EmptyState
                     compact

@@ -65,8 +65,9 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { DataSourceCallout } from "@/components/data-source-notice";
+import { useDataSource } from "@/components/data-source-provider";
 import { useResource } from "@/components/use-resource";
-import { getPairs } from "@/lib/api";
+import { getPairsVerified } from "@/lib/verified-api";
 import {
   DIRECTION_GLOSS,
   EVIDENCE_PRESENTATION,
@@ -137,9 +138,15 @@ export default function ResultsPage() {
   }, []);
   /* eslint-enable react-hooks/set-state-in-effect */
 
-  const res = useResource<Awaited<ReturnType<typeof getPairs>>>(
+  // A read that rejects, not `getPairs`. `getPairs` answers with the demo
+  // fixture when the read fails and does not say so, so the crosswalk on this
+  // screen could be a built-in sample wearing the badge of a measurement —
+  // every count on the page, and the export, would come from it. The fixture
+  // is not wrong; it is not this project, and this screen states figures
+  // about this project. The rejection is what makes the difference visible.
+  const res = useResource<Awaited<ReturnType<typeof getPairsVerified>>>(
     () =>
-      getPairs({
+      getPairsVerified({
         promotion: promotion === "__all__" ? undefined : promotion,
         silo: silo === "__all__" ? undefined : silo,
         search: search || undefined,
@@ -147,6 +154,21 @@ export default function ResultsPage() {
         limit: PAGE_SIZE,
       }),
     [promotion, silo, search, page],
+  );
+
+  /**
+   * The provenance check this route did not have. A failed read is not an
+   * empty crosswalk, and a source the app cannot vouch for is not a
+   * measurement either, so the counts say which of the two they are instead
+   * of printing a number nobody can attribute.
+   */
+  const { unverified } = useDataSource();
+  const readFailed = Boolean(res.error);
+  const quotable = !readFailed && !unverified;
+  const unmeasured = (
+    <span className="text-sm font-mono text-muted-foreground">
+      {readFailed ? "not read" : "unverified"}
+    </span>
   );
 
   const list = React.useMemo<CandidatePair[]>(() => res.data?.items ?? [], [res.data]);
@@ -220,7 +242,11 @@ export default function ResultsPage() {
       status={
         res.loading
           ? { label: "loading", tone: "neutral" }
-          : { label: `${total.toLocaleString()} pairs`, tone: "match" }
+          : readFailed
+            ? { label: "not read", tone: "neutral" }
+            : unverified
+              ? { label: "unverified", tone: "neutral" }
+              : { label: `${total.toLocaleString()} pairs`, tone: "match" }
       }
     >
       <DataSourceCallout />
@@ -261,7 +287,7 @@ export default function ResultsPage() {
                   {k}
                 </Badge>
                 <span className="text-2xl font-semibold leading-none tabular-nums">
-                  {count.toLocaleString()}
+                  {quotable ? count.toLocaleString() : unmeasured}
                 </span>
                 <span className="text-xs leading-tight text-muted-foreground">
                   {selected ? "filtering on this" : "pairs with this verdict"}
@@ -338,11 +364,11 @@ export default function ResultsPage() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="__all__">
-                  All ({matched.toLocaleString()})
+                  {quotable ? `All (${matched.toLocaleString()})` : "All"}
                 </SelectItem>
                 {PROMOTIONS.map((p) => (
                   <SelectItem key={p} value={p} className="t-mono">
-                    {p} ({promotionFacet[p] ?? 0})
+                    {quotable ? `${p} (${promotionFacet[p] ?? 0})` : p}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -367,7 +393,7 @@ export default function ResultsPage() {
                 <SelectItem value="__all__">All</SelectItem>
                 {silos.map((s) => (
                   <SelectItem key={s} value={s} className="t-mono">
-                    {s} ({facets?.silo[s] ?? 0})
+                    {quotable ? `${s} (${facets?.silo[s] ?? 0})` : s}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -380,17 +406,32 @@ export default function ResultsPage() {
       {/* The table                                                         */}
       {/* ---------------------------------------------------------------- */}
       {res.error ? (
-        <ErrorState message={res.error} onRetry={res.reload} />
+        <ErrorState
+          title="The crosswalk could not be read"
+          message={
+            <>
+              {res.error} This is a failed read, not an empty crosswalk: no
+              count on this page says anything about the pairs in this project.
+            </>
+          }
+          onRetry={res.reload}
+        />
       ) : (
         <Card>
           <CardHeader className="flex-row flex-wrap items-baseline justify-between gap-2 pb-3">
             <div>
               <CardTitle className="text-base">
-                {total.toLocaleString()} pair{total === 1 ? "" : "s"}
-                {filtersActive && (
-                  <span className="ml-2 text-sm font-normal text-muted-foreground">
-                    of {matched.toLocaleString()} compared
-                  </span>
+                {quotable ? (
+                  <>
+                    {total.toLocaleString()} pair{total === 1 ? "" : "s"}
+                    {filtersActive && (
+                      <span className="ml-2 text-sm font-normal text-muted-foreground">
+                        of {matched.toLocaleString()} compared
+                      </span>
+                    )}
+                  </>
+                ) : (
+                  unmeasured
                 )}
               </CardTitle>
               <p className="t-meta mt-0.5 text-muted-foreground">

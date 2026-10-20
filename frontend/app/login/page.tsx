@@ -28,6 +28,52 @@ import { cn } from "@/lib/utils";
 /** `AuthRequest` in `mesh_silos/backend/app.py` enforces `username.min_length = 3`. */
 const MIN_USERNAME = 3;
 
+/**
+ * Where the lifetime the backend reported for a session token is kept.
+ *
+ * How long a session lasts is the server's number: `POST /auth/token`
+ * answers with `expires_in`, and this screen used to answer with a
+ * hard-coded "one hour" instead — a duration nobody measured, printed as
+ * though the backend had reported it. The value is kept here so the screen
+ * can state the number the server actually gave it, including on the
+ * visits that follow a sign-in, when that sign-in's own payload is gone.
+ */
+const LIFETIME_KEY = "mesh_silos_session_lifetime";
+
+/** The last reported lifetime, or `null` when no token has been issued yet. */
+function readStoredLifetime(): number | null {
+  try {
+    const raw = window.localStorage.getItem(LIFETIME_KEY);
+    if (!raw) return null;
+    const seconds = Number(raw);
+    return Number.isFinite(seconds) && seconds > 0 ? seconds : null;
+  } catch {
+    return null;
+  }
+}
+
+function storeLifetime(seconds: number | null): void {
+  try {
+    if (seconds === null) window.localStorage.removeItem(LIFETIME_KEY);
+    else window.localStorage.setItem(LIFETIME_KEY, String(seconds));
+  } catch {
+    /* storage refused the write; the screen states no lifetime */
+  }
+}
+
+/** A reported lifetime, in words. */
+function describeLifetime(seconds: number): string {
+  if (seconds >= 3600 && seconds % 3600 === 0) {
+    const hours = seconds / 3600;
+    return hours === 1 ? "one hour" : `${hours} hours`;
+  }
+  if (seconds >= 60 && seconds % 60 === 0) {
+    const minutes = seconds / 60;
+    return minutes === 1 ? "one minute" : `${minutes} minutes`;
+  }
+  return `${seconds} seconds`;
+}
+
 /** Why the operator landed here, keyed by the `reason` the guard or the sign-out
  *  button attached. An empty map entry means: nothing to say. */
 const NOTICES: Record<string, string> = {
@@ -56,6 +102,14 @@ export default function LoginPage() {
   // state: it is only needed at submit time, so it is read in the handler.
   const [notice, setNotice] = React.useState<string | null>(null);
 
+  /**
+   * How long the session tokens this backend issues last, in seconds.
+   *
+   * `null` means the backend has not said, and the screen then states no
+   * duration at all rather than a plausible one.
+   */
+  const [sessionLifetime, setSessionLifetime] = React.useState<number | null>(null);
+
   React.useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     // Reading the document's location once on mount is a genuine sync with an
@@ -63,6 +117,10 @@ export default function LoginPage() {
     // as derived state. Scoped to this one line.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setNotice(NOTICES[params.get("reason") ?? ""] ?? null);
+    // The lifetime of the last token this browser was given, if there was
+    // one. Read after mount rather than during render: the page is
+    // prerendered, and the server has no local storage to read.
+    setSessionLifetime(readStoredLifetime());
   }, []);
 
   const onSubmit = async (event: React.FormEvent) => {
@@ -93,6 +151,11 @@ export default function LoginPage() {
           0,
         );
       }
+      // The lifetime is the server's number, and it is kept so this screen can
+      // state it — here and on the next visit — instead of quoting one of its
+      // own.
+      setSessionLifetime(session.expires_in);
+      storeLifetime(session.expires_in);
       // Read at submit time rather than holding it in state: it cannot change
       // while the form is open, and `safeNextPath` refuses an off-origin or
       // `/login` value, so a crafted link cannot cause a redirect loop.
@@ -149,8 +212,9 @@ export default function LoginPage() {
 
           <h1 className="t-display mt-6">Sign in</h1>
           <p className="t-meta mt-1.5 text-muted-foreground">
-            MESH_SILOS reads a local backend. Every figure on this dashboard comes
-            from your project, so it needs an account.
+            MESH_SILOS reads a local backend. This screen reads no project
+            data — it only checks your credentials. The pages behind it need
+            an account to read your project.
           </p>
 
           {/* Persistent live region: the banner appears INTO this element, which
@@ -262,8 +326,22 @@ export default function LoginPage() {
           <p className="t-meta mt-4 flex items-start gap-1.5 text-muted-foreground">
             <ShieldCheck aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0" />
             <span>
-              The session token lives in this browser for one hour and can be
-              revoked at any time from the Sign out button.
+              {/* The duration is the backend's, and it is only stated when the
+                  backend stated it. The "one hour" this replaced was a
+                  constant in the client, quoted as though the server had
+                  reported it. */}
+              {sessionLifetime !== null ? (
+                <>
+                  The session token lives in this browser for{" "}
+                  {describeLifetime(sessionLifetime)} and can be revoked at any
+                  time from the Sign out button.
+                </>
+              ) : (
+                <>
+                  The session token lives in this browser, expires on its own,
+                  and can be revoked at any time from the Sign out button.
+                </>
+              )}
             </span>
           </p>
         </div>

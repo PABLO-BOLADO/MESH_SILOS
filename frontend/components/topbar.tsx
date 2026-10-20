@@ -19,9 +19,10 @@ import { Input } from "@/components/ui/input";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
-import { startWeave, getAuditLog } from "@/lib/api";
+import { startWeave, getAuditLogVerified } from "@/lib/api";
 import { formatTime } from "@/lib/time";
 import { cn } from "@/lib/utils";
+import { AlertBanner } from "@/components/ui/alert-banner";
 import { DataSourceBanner } from "@/components/data-source-notice";
 import {
   layerAccentClasses,
@@ -63,6 +64,8 @@ export function Topbar({
   const [loadingNotif, setLoadingNotif] = React.useState(false);
   /** Entries in the mirror, so the drawer can say whether it is showing all. */
   const [notifTotal, setNotifTotal] = React.useState<number | null>(null);
+  /** Why the read failed, if it did. Empty drawer and unreadable log differ. */
+  const [notifError, setNotifError] = React.useState<string | null>(null);
   const notifPanelRef = React.useRef<HTMLDivElement>(null);
   const notifButtonRef = React.useRef<HTMLButtonElement>(null);
 
@@ -91,6 +94,11 @@ export function Topbar({
   const onOpenNotif = React.useCallback(async () => {
     setNotifOpen(true);
     setLoadingNotif(true);
+    setNotifError(null);
+    // Cleared before the read, so a second opening cannot show the rows of
+    // the first one next to the error of the second.
+    setNotifEntries([]);
+    setNotifTotal(null);
     try {
       // Newest first, and ask for exactly what the panel shows.
       //
@@ -101,7 +109,13 @@ export function Topbar({
       // last 15 orchestrator decisions" while showing a contiguous block from
       // the middle of the retained window. It looked right for exactly as long
       // as the mirror held fewer than 100 entries.
-      const page = await getAuditLog({ order: "newest", limit: DRAWER_LIMIT });
+      //
+      // It also used to be the fixture variant, which substituted the demo
+      // log and could not fail — so the `catch` below was unreachable and
+      // the drawer showed the demo log's rows for a backend that was down.
+      // This one throws: the drawer asserts what the mirror holds, so a
+      // failed read has to be a failed read and not an empty log.
+      const page = await getAuditLogVerified({ order: "newest", limit: DRAWER_LIMIT });
       const entries = page.items ?? [];
       const recent = entries.map((e) => {
         const p = e.payload as Record<string, unknown> | undefined;
@@ -119,9 +133,9 @@ export function Topbar({
       setNotifEntries(recent);
       setNotifTotal(page.total);
     } catch (e) {
-      toast.error("Audit log fetch failed", {
-        description: e instanceof Error ? e.message : String(e),
-      });
+      // The read failed. The drawer says so and names the endpoint: nothing
+      // below it may claim what the mirror does or does not hold.
+      setNotifError(e instanceof Error ? e.message : String(e));
     } finally {
       setLoadingNotif(false);
     }
@@ -274,15 +288,30 @@ export function Topbar({
               </Button>
             </div>
             <p className="t-meta mb-3 text-muted-foreground">
-              {notifTotal !== null && notifTotal > notifEntries.length
-                ? `The ${notifEntries.length} most recent of ${notifTotal.toLocaleString()} entries. Full chain lives in the Audit page.`
-                : `The ${notifEntries.length} most recent entries — that is the whole log.`}
+              {notifError
+                ? "The audit log was not read."
+                : notifEntries.length === 0
+                  ? "The read mirror is empty."
+                  : notifTotal !== null && notifTotal > notifEntries.length
+                    ? `The ${notifEntries.length} most recent of ${notifTotal.toLocaleString()} entries. Full chain lives in the Audit page.`
+                    : `The ${notifEntries.length} most recent entries — that is the whole log.`}
             </p>
 
             {loadingNotif ? (
               <p className="py-8 text-center text-sm text-muted-foreground">
                 Loading…
               </p>
+            ) : notifError ? (
+              /* The defect this replaces: the drawer used to render the demo
+                 log's rows for a backend that was down, and its `catch` could
+                 not run because the read it used never rejected. An empty
+                 log and an unreadable log are different facts, and only one
+                 of them was true here. */
+              <AlertBanner tone="danger" role="alert" title="The audit log could not be read.">
+                <span className="t-mono">/api/audit</span> answered {notifError}.
+                This is a failed read, not an empty log: nothing here says what
+                is or is not in the signed chain.
+              </AlertBanner>
             ) : notifEntries.length === 0 ? (
               <p className="py-8 text-center text-sm text-muted-foreground">
                 No audit entries yet.

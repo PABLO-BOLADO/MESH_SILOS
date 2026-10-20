@@ -18,36 +18,49 @@ import { toast } from "sonner";
 interface Process { id: string; departments: string; silos: string }
 interface EntityRow { name: string; expected: string[] }
 
-const DEFAULT_PROCESSES: Process[] = [
-  { id: "alta_cliente", departments: "sales, compliance", silos: "crm, core_banking" },
-  { id: "apertura_cuenta", departments: "front, kyc", silos: "core_banking, screening" },
-  { id: "operacion_treasury", departments: "treasury, risk", silos: "treasury, market_data" },
-];
-
-const DEFAULT_ENTITIES: EntityRow[] = [
-  { name: "cliente", expected: ["dni", "cif", "iban", "email"] },
-  { name: "cuenta", expected: ["iban", "swift_bic"] },
-];
+/**
+ * The form starts empty, on purpose.
+ *
+ * It used to start with a fictional bank's processes and entities — `alta
+ * cliente`, `apertura cuenta`, `operacion treasury`, and a `cliente` entity
+ * with a DNI and an IBAN — so that an operator who opened the page saw
+ * another company's structure in the fields they were about to edit, and a
+ * saved draft carried it whether or not anyone wanted it.
+ *
+ * There is no endpoint to read `framework.yml` back: the API exposes
+ * `POST /api/intake/save`, `POST /api/intake/document` and
+ * `GET /api/intake/capabilities`, and nothing that returns the document. So
+ * the honest form is an empty one, and the screen says so out loud rather
+ * than inventing a starting point.
+ */
+const EMPTY_PROCESS: Process = { id: "", departments: "", silos: "" };
+const EMPTY_ENTITY: EntityRow = { name: "", expected: [] };
 
 export default function IntakePage() {
   const pathname = usePathname();
   const [tab, setTab] = React.useState("form");
   const [company, setCompany] = React.useState({ name: "", sectors: "", markets: "", headcount: "" });
   const [excluded, setExcluded] = React.useState("");
-  const [processes, setProcesses] = React.useState<Process[]>(DEFAULT_PROCESSES);
-  const [entities, setEntities] = React.useState<EntityRow[]>(DEFAULT_ENTITIES);
+  const [processes, setProcesses] = React.useState<Process[]>([{ ...EMPTY_PROCESS }]);
+  const [entities, setEntities] = React.useState<EntityRow[]>([{ ...EMPTY_ENTITY }]);
   const [saving, setSaving] = React.useState(false);
 
   const buildYaml = React.useCallback(() => {
-    const procs = processes.map((p) => ({
-      id: p.id,
-      departamentos: p.departments.split(",").map((s) => s.trim()).filter(Boolean),
-      silos: p.silos.split(",").map((s) => s.trim()).filter(Boolean),
-    }));
-    const ents = entities.map((e) => ({
-      name: e.name,
-      identificadores_esperados: e.expected,
-    }));
+    // A row nobody filled in is not written out: the document says what the
+    // operator entered, and an empty `id:` line is not an entry.
+    const procs = processes
+      .filter((p) => p.id.trim() !== "")
+      .map((p) => ({
+        id: p.id,
+        departamentos: p.departments.split(",").map((s) => s.trim()).filter(Boolean),
+        silos: p.silos.split(",").map((s) => s.trim()).filter(Boolean),
+      }));
+    const ents = entities
+      .filter((e) => e.name.trim() !== "")
+      .map((e) => ({
+        name: e.name,
+        identificadores_esperados: e.expected,
+      }));
     const excludeList = excluded.split(",").map((s) => s.trim()).filter(Boolean);
     return `empresa:
   nombre: "${company.name}"
@@ -56,13 +69,12 @@ export default function IntakePage() {
   empleados: ${parseInt(company.headcount || "0", 10) || 0}
 
 procesos_negocio:
-${procs.map((p) => `  - id: ${p.id}\n    departamentos: [${p.departamentos.map((d) => `"${d}"`).join(", ")}]\n    silos: [${p.silos.map((d) => `"${d}"`).join(", ")}]`).join("\n")}
+${procs.length > 0 ? procs.map((p) => `  - id: ${p.id}\n    departamentos: [${p.departamentos.map((d) => `"${d}"`).join(", ")}]\n    silos: [${p.silos.map((d) => `"${d}"`).join(", ")}]`).join("\n") : "  []"}
 
-jerarquias:
-  cliente: "cliente > cuenta > contrato > movimiento"
+jerarquias: {}
 
 entidades_criticas:
-${ents.map((e) => `  ${e.name}:\n    identificadores_esperados: [${e.identificadores_esperados.join(", ")}]`).join("\n")}
+${ents.length > 0 ? ents.map((e) => `  ${e.name}:\n    identificadores_esperados: [${e.identificadores_esperados.join(", ")}]`).join("\n") : "  {}"}
 
 categorias_especiales:
   - tipo: "RGPD-Art-9"
@@ -120,56 +132,61 @@ ${excludeList.length > 0 ? excludeList.map((x) => `  - "${x}"`).join("\n") : "  
   /** Keep the YAML and stop warning about the form. */
   const keepYaml = React.useCallback(() => setConflict(false), []);
 
-  const saveYaml = React.useCallback(async (text: string) => {
+  /**
+   * Writes the document, and says whether it was written.
+   *
+   * The boolean matters: the callers used to report a success even when the
+   * write had failed, because the failure was swallowed here.
+   */
+  const saveYaml = React.useCallback(async (text: string): Promise<boolean> => {
     setSaving(true);
     try {
       await saveIntake(text);
-      toast.success("Intake draft saved", {
-        description: "framework.yml written to disk.",
-      });
+      return true;
     } catch (e) {
       toast.error("Save failed", {
         description: e instanceof Error ? e.message : String(e),
       });
+      return false;
     } finally {
       setSaving(false);
     }
   }, []);
 
   const onSaveForm = React.useCallback(async () => {
-    await saveYaml(generated);
+    const saved = await saveYaml(generated);
+    if (!saved) return;
     setYamlText(generated);
     setYamlEdited(false);
     setConflict(false);
+    toast.success("Intake draft saved", {
+      description: "framework.yml written to disk.",
+    });
   }, [saveYaml, generated]);
 
   const onSaveYaml = React.useCallback(async () => {
-    await saveYaml(yamlText);
+    const saved = await saveYaml(yamlText);
+    if (!saved) return;
     // It is on disk now, so this is no longer unsaved work. A later form edit
     // may regenerate from here without losing anything.
     setYamlEdited(false);
     setConflict(false);
+    toast.success("Intake draft saved", {
+      description: "framework.yml written to disk.",
+    });
   }, [saveYaml, yamlText]);
 
-  const onRunWithSlm = React.useCallback(async () => {
-    await saveYaml(generated);
-    setYamlText(generated);
-    setYamlEdited(false);
-    setConflict(false);
-    toast.success("Framework saved", {
-      description: "SLM-1 arbiter queued (model not bundled in 0.3). Try again when reasoner is loaded.",
-    });
-  }, [saveYaml, generated]);
-
   const addProcess = () => {
-    setProcesses((p) => [...p, { id: `proceso_${p.length + 1}`, departments: "", silos: "" }]);
+    // A blank row, like the first one: a row the operator has not named is
+    // not written into the document.
+    setProcesses((p) => [...p, { ...EMPTY_PROCESS }]);
     toast.info("Process row added");
   };
   const removeProcess = (idx: number) => {
     setProcesses((p) => p.filter((_, i) => i !== idx));
   };
   const addEntity = () => {
-    setEntities((e) => [...e, { name: `entidad_${e.length + 1}`, expected: [] }]);
+    setEntities((e) => [...e, { ...EMPTY_ENTITY }]);
     toast.info("Entity row added");
   };
   const removeEntity = (idx: number) => {
@@ -212,7 +229,19 @@ ${excludeList.length > 0 ? excludeList.map((x) => `  - "${x}"`).join("\n") : "  
           </TabsList>
 
           <TabsContent value="form">
-            <Card>
+            {/*
+              There is no endpoint that returns `framework.yml`, so this form
+              cannot show the document that is already on disk. It starts
+              empty and says so, instead of opening with another company's
+              structure in the fields.
+            */}
+            <AlertBanner tone="info" title="This form starts empty">
+              The API exposes no read for{" "}
+              <span className="t-mono">framework.yml</span>, so a saved draft
+              cannot be loaded back into this form. Fill it in here, or paste
+              the file into the YAML tab — the YAML tab is the document.
+            </AlertBanner>
+            <Card className="mt-6">
               <CardHeader>
                 <CardTitle className="text-base">Company</CardTitle>
                 <CardDescription>High-level descriptors used by the FrameworkWorker.</CardDescription>
@@ -248,7 +277,7 @@ ${excludeList.length > 0 ? excludeList.map((x) => `  - "${x}"`).join("\n") : "  
                     <Field label="Silos involved" placeholder="crm, core_banking" value={proc.silos}
                            onChange={(v) => setProcesses((arr) => arr.map((p, j) => j === i ? { ...p, silos: v } : p))} />
                     <Button variant="ghost" size="sm"
-                            aria-label={`Remove business process ${proc.id}`}
+                            aria-label={`Remove business process ${proc.id || `row ${i + 1}`}`}
                             onClick={() => removeProcess(i)}
                             disabled={processes.length <= 1}>
                       <Trash2 className="h-3.5 w-3.5" />
@@ -279,7 +308,7 @@ ${excludeList.length > 0 ? excludeList.map((x) => `  - "${x}"`).join("\n") : "  
                                j === i ? { ...e, expected: v.split(",").map((s) => s.trim()).filter(Boolean) } : e))} />
                     </div>
                     <Button variant="ghost" size="sm"
-                            aria-label={`Remove critical entity ${ent.name}`}
+                            aria-label={`Remove critical entity ${ent.name || `row ${i + 1}`}`}
                             onClick={() => removeEntity(i)}
                             disabled={entities.length <= 1}>
                       <Trash2 className="h-3.5 w-3.5" />
@@ -314,10 +343,24 @@ ${excludeList.length > 0 ? excludeList.map((x) => `  - "${x}"`).join("\n") : "  
               <Button onClick={onSaveForm} disabled={saving}>
                 <Save className="h-4 w-4" /> {saving ? "Saving…" : "Save draft"}
               </Button>
-              <Button variant="outline" onClick={onRunWithSlm} disabled={saving}>
+              {/*
+                The SLM-1 arbiter is not bundled in this build, so there is
+                nothing to run and nothing to queue. The button said "Run
+                intake with SLM" and the toast behind it said "SLM-1 arbiter
+                queued" while the only thing behind either was a file write.
+                The review screen already states this the same way: "Not
+                bundled in this build."
+              */}
+              <Button variant="outline" disabled>
                 <Sparkles className="h-4 w-4" /> Run intake with SLM
               </Button>
             </div>
+            <p className="t-meta mt-2 text-muted-foreground">
+              The SLM-1 arbiter is not bundled in this build: the button is
+              disabled, nothing is queued, and no arbiter runs. Save draft
+              writes <span className="t-mono">framework.yml</span> to disk and
+              stops there.
+            </p>
           </TabsContent>
 
           <TabsContent value="yaml">

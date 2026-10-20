@@ -40,6 +40,35 @@ const BACKEND_BASE =
   (typeof process !== "undefined" && process.env.NEXT_PUBLIC_MESH_API_URL) || "/api";
 
 /**
+ * Largest page any list route will serve, mirrored from
+ * `mesh_silos/backend/paging.py::_MAX_PAGE`. The client clamps to it so the
+ * request it sends and the answer it falls back to describe the same window.
+ */
+const MAX_PAGE = 1000;
+
+/** The page size `/api/pairs` and `/api/audit` use when the caller asks for none. */
+const DEFAULT_LIST_PAGE = 100;
+
+/**
+ * Clamp one number into the range the endpoint serves.
+ *
+ * `fallback` is used when the value is not a number at all, so a `NaN` from a
+ * caller cannot become `NaN` on the wire: the endpoint would answer 422 and
+ * the offline fallback would answer a page of nothing, which is two different
+ * answers to one question.
+ */
+function clampInt(value: number | undefined, min: number, max: number, fallback: number): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
+  return Math.max(min, Math.min(Math.trunc(value), max));
+}
+
+/** Codepoint order, the way the endpoint's sort compares strings. */
+function compareText(a: string, b: string): number {
+  if (a === b) return 0;
+  return a < b ? -1 : 1;
+}
+
+/**
  * A 401 while holding a token means the backend has rejected that token:
  * expired, revoked by a logout elsewhere, or the account was disabled. Leaving
  * it in `localStorage` would strand the operator on a session that can never
@@ -91,7 +120,7 @@ function extractMessage(payload: unknown): string | null {
 export async function login(
   username: string,
   password: string,
-): Promise<{ access_token: string; expires_in: number }> {
+): Promise<{ access_token: string; expires_in: number | null }> {
   let r: Response;
   try {
     r = await fetch(`${BACKEND_BASE}/auth/token`, {
@@ -126,7 +155,14 @@ export async function login(
   }
   return {
     access_token: body.access_token,
-    expires_in: typeof body.expires_in === "number" ? body.expires_in : 3600,
+    // The lifetime is the server's number. It used to be substituted with a
+    // hard-coded 3600 when the payload did not carry one, and a screen that
+    // then said "one hour" was quoting a figure this client had invented.
+    // `null` means "not stated", and the caller says so instead of guessing.
+    expires_in:
+      typeof body.expires_in === "number" && Number.isFinite(body.expires_in)
+        ? body.expires_in
+        : null,
   };
 }
 
@@ -239,11 +275,17 @@ export async function getSiloAssets(
   name: string,
   { limit = 50, offset = 0, q = "" }: { limit?: number; offset?: number; q?: string } = {},
 ): Promise<Page<SiloAsset>> {
-  const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+  // Clamped before BOTH the request and the fallback are built, so the
+  // offline demo cannot page differently from the live catalogue: the
+  // endpoint caps `limit` at 1000 and floors `offset` at 0, and a fallback
+  // that ignored that would answer a different page than the one asked for.
+  const safeLimit = clampInt(limit, 1, MAX_PAGE, 50);
+  const safeOffset = clampInt(offset, 0, Number.MAX_SAFE_INTEGER, 0);
+  const params = new URLSearchParams({ limit: String(safeLimit), offset: String(safeOffset) });
   if (q.trim()) params.set("q", q.trim());
   return tryFetch<Page<SiloAsset>>(
     `/silos/${encodeURIComponent(name)}/assets?${params.toString()}`,
-    demoSiloAssets(name, { limit, offset, q }),
+    demoSiloAssets(name, { limit: safeLimit, offset: safeOffset, q }),
   );
 }
 
@@ -270,7 +312,11 @@ export type PagedPairs = {
   };
 };
 
-export async function getPairs(opts?: {
+/**
+ * The query `/api/pairs` accepts, in one place, so the request that goes out
+ * and the answer the offline fallback produces can never drift apart.
+ */
+export type PairQuery = {
   /**
    * One promotion, or several.
    *
@@ -285,7 +331,9 @@ export async function getPairs(opts?: {
   search?: string;
   offset?: number;
   limit?: number;
-}): Promise<PagedPairs> {
+};
+
+export async function getPairs(opts?: PairQuery): Promise<PagedPairs> {
   const params = new URLSearchParams();
   const promotions = (
     Array.isArray(opts?.promotion)
@@ -301,22 +349,104 @@ export async function getPairs(opts?: {
   if (opts?.limit) params.set("limit", String(opts.limit));
   const qs = params.toString();
   const url = `/pairs${qs ? `?${qs}` : ""}`;
-  // Back-compat: when /pairs is paged, fall back to the demo fixture
-  // so the empty-state UI keeps working without a running backend.
-  return tryFetch<PagedPairs>(url, {
-    items: DEMO_PAIRS,
-    total: DEMO_PAIRS.length,
-    matched: DEMO_PAIRS.length,
-    offset: 0,
-    limit: DEMO_PAIRS.length,
+  // The fallback applies the filters the endpoint applies. See `demoPairs`.
+  return tryFetch<PagedPairs>(url, demoPairs(opts));
+}
+
+/**
+ * The demo crosswalk, filtered the way `/api/pairs` filters the real one.
+ *
+ * **The defect this replaces.** The fallback used to answer with the whole
+ * demo set whatever was asked for: a request for `promotion=MATCH` came back
+ * holding `NO` pairs, a request for one silo came back holding every silo,
+ * and `offset`/`limit` were echoed back as `0` and the size of the demo set.
+ * The client then rendered a list that did not match the filter it had asked
+ * for — a screen showing promoted pairs while displaying refused ones, with
+ * no way for the reader to tell the difference.
+ *
+ * So the fallback now reproduces the endpoint's semantics: `search` narrows
+ * first, and on its own (the facets are computed over that set, deliberately
+ * not narrowed by `promotion` or `silo`), then `promotion` and `silo`, then
+ * the page window. `total`, `matched`, `offset`, `limit` and both facets are
+ * the ones the request asked for, computed over the demo set instead of the
+ * project's.
+ *
+ * What it does **not** do is pretend the demo set is the project. Those pairs
+ * are the demo's, and the app-wide banner is what says so; it says it
+ * because `/api/overview` did not answer.
+ */
+function demoPairs(opts?: PairQuery): PagedPairs {
+  const wanted = new Set(
+    (
+      Array.isArray(opts?.promotion)
+        ? opts.promotion
+        : opts?.promotion
+          ? [opts.promotion]
+          : []
+    ).filter((p) => p !== "__all__"),
+  );
+  const silo = opts?.silo && opts.silo !== "__all__" ? opts.silo : "";
+  const needle = (opts?.search ?? "").trim().toLowerCase();
+  // The endpoint's own defaults, so an omitted parameter means the same
+  // thing on the wire and in the fallback.
+  const limit = clampInt(
+    opts?.limit ? opts.limit : DEFAULT_LIST_PAGE,
+    1,
+    MAX_PAGE,
+    DEFAULT_LIST_PAGE,
+  );
+  const offset = clampInt(opts?.offset ?? 0, 0, Number.MAX_SAFE_INTEGER, 0);
+
+  // `search` first: a substring match over the serialised pair, the same
+  // shape the endpoint matches.
+  const searched = needle
+    ? DEMO_PAIRS.filter((p) => JSON.stringify(p).toLowerCase().includes(needle))
+    : DEMO_PAIRS;
+
+  // The endpoint's order: promotion, then score, then the two column
+  // references, so a page is stable between requests.
+  const ordered = [...searched].sort(comparePairs);
+
+  const kept = ordered.filter(
+    (p) =>
+      (wanted.size === 0 || wanted.has(p.promotion)) &&
+      (!silo || silo === p.left.silo || silo === p.right.silo),
+  );
+
+  const promotionFacet: Partial<Record<Promotion, number>> = {};
+  const siloFacet: Record<string, number> = {};
+  for (const p of searched) {
+    promotionFacet[p.promotion] = (promotionFacet[p.promotion] ?? 0) + 1;
+    for (const side of [p.left, p.right]) {
+      if (side.silo) siloFacet[side.silo] = (siloFacet[side.silo] ?? 0) + 1;
+    }
+  }
+
+  return {
+    items: kept.slice(offset, offset + limit),
+    total: kept.length,
+    matched: searched.length,
+    offset,
+    limit,
     facets: {
-      // Spread rather than passed through: `PromotionCounts` is a closed
-      // interface and the facet map is an open `Partial<Record<...>>`, so the
-      // two are structurally close and nominally different.
-      promotion: { ...aggregateByPromotion(DEMO_PAIRS) },
-      silo: Object.fromEntries(uniqueSilosFromPairs(DEMO_PAIRS).map((s) => [s, 0])),
+      promotion: promotionFacet,
+      silo: Object.fromEntries(
+        Object.entries(siloFacet).sort(([a], [b]) => compareText(a, b)),
+      ),
     },
-  });
+  };
+}
+
+/** The order `/api/pairs` returns rows in. */
+function comparePairs(a: CandidatePair, b: CandidatePair): number {
+  return (
+    compareText(a.promotion, b.promotion) ||
+    b.best_score - a.best_score ||
+    compareText(a.left.silo, b.left.silo) ||
+    compareText(a.left.column, b.left.column) ||
+    compareText(a.right.silo, b.right.silo) ||
+    compareText(a.right.column, b.right.column)
+  );
 }
 
 /**
@@ -364,6 +494,11 @@ export async function getRelationshipGraph(opts?: {
  * threw `TypeError: entries.filter is not a function` — which left the Audit
  * screen blank and the topbar's audit drawer silently empty, with the real
  * error only in the browser console.
+ *
+ * This is the variant that substitutes the demo log. Its fallback applies
+ * the filters the endpoint applies (see `demoAuditPage`), so an answer never
+ * contradicts the question — but it is still the demo log, so a screen whose
+ * copy asserts a custody fact wants `getAuditLogVerified` instead.
  */
 export type AuditPage = {
   items: AuditEntry[];
@@ -393,13 +528,49 @@ export async function getAuditLog(opts?: {
   order?: "oldest" | "newest";
 }): Promise<AuditPage> {
   const qs = auditQuery(opts);
-  return tryFetch<AuditPage>(`/audit${qs ? `?${qs}` : ""}`, {
-    items: DEMO_AUDIT,
-    total: DEMO_AUDIT.length,
-    offset: 0,
-    limit: DEMO_AUDIT.length,
-    order: "oldest",
-  });
+  return tryFetch<AuditPage>(`/audit${qs ? `?${qs}` : ""}`, demoAuditPage(opts));
+}
+
+/**
+ * The demo audit log, filtered the way `/api/audit` filters the real one.
+ *
+ * The fixture path used to answer with the whole demo log whatever was
+ * asked for: `kind` was ignored, `offset` was always 0, `limit` was the size
+ * of the demo log rather than the one requested, and `order` was always
+ * "oldest". A drawer asking for the newest fifteen entries was handed the
+ * first nine in insertion order and reported them as the most recent.
+ *
+ * The same rule as the pairs fallback applies: the answer has to match the
+ * question. `kind` is a substring match on the entry's kind, `order` flips
+ * the log, and the window is the one that was requested.
+ */
+function demoAuditPage(opts?: {
+  offset?: number;
+  limit?: number;
+  kind?: string;
+  order?: "oldest" | "newest";
+}): AuditPage {
+  const kind = opts?.kind ?? "";
+  const limit = clampInt(
+    opts?.limit ? opts.limit : DEFAULT_LIST_PAGE,
+    1,
+    MAX_PAGE,
+    DEFAULT_LIST_PAGE,
+  );
+  const offset = clampInt(opts?.offset ?? 0, 0, Number.MAX_SAFE_INTEGER, 0);
+  const order = opts?.order ?? "oldest";
+
+  let entries = DEMO_AUDIT;
+  if (kind) entries = entries.filter((e) => e.kind.includes(kind));
+  if (order === "newest") entries = [...entries].reverse();
+
+  return {
+    items: entries.slice(offset, offset + limit),
+    total: entries.length,
+    offset,
+    limit,
+    order,
+  };
 }
 
 function auditQuery(opts?: {

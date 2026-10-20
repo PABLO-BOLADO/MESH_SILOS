@@ -9,6 +9,22 @@
  * a deployment with a live backend still showed the demo numbers, with no
  * warning, forever. It now reads at runtime through ``useResource`` and marks
  * fixture data with ``<DataSourceCallout>`` like every other data screen.
+ *
+ * HONESTY, and this is the screen where it matters most
+ * -------------------------------------------------------
+ * A compliance screen that prints a green tick it did not measure is the
+ * worst defect this product can ship: the reader is an auditor, and the tick
+ * is the thing they will check. So:
+ *
+ *   - the readiness is read with ``getComplianceVerified``, which **rejects**
+ *     instead of returning the demo payload. A failed read is an error state
+ *     that names the endpoint — never the demo's seven green ticks;
+ *   - the air-gap row is **three-state** (enforced / not enforced /
+ *     unverified), because "enforced" and "we could not check" are different
+ *     answers and the sidebar's rail already says which one it has;
+ *   - the twelve controls are split into the ones the API **measures** and the
+ *     ones it does not, and the ones it does not are marked as such instead of
+ *     being given a verdict.
  */
 
 import * as React from "react";
@@ -20,10 +36,11 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { DataSourceCallout } from "@/components/data-source-notice";
+import { ErrorState } from "@/components/ui/error-state";
 import { useResource } from "@/components/use-resource";
-import { getCompliance } from "@/lib/api";
+import { getComplianceVerified } from "@/lib/api";
 import type { ComplianceReadiness } from "@/lib/types";
-import { CheckCircle2, ShieldAlert } from "lucide-react";
+import { CheckCircle2, HelpCircle, ShieldAlert } from "lucide-react";
 import { ComplianceDownloadButton } from "@/components/compliance-download-button";
 
 // Declared once: the loading branch and the loaded branch both render a header,
@@ -32,12 +49,25 @@ const TITLE = "Compliance dashboard";
 const SUBTITLE = "Designed for (not yet certified to) the four EU frameworks.";
 
 export default function CompliancePage() {
-  const res = useResource<ComplianceReadiness>(() => getCompliance(), []);
+  const res = useResource<ComplianceReadiness>(() => getComplianceVerified(), []);
   const compliance = res.data;
 
   // Until the read settles there is nothing true to show, so show a
   // placeholder rather than the fixture numbers this page used to bake in.
   if (!compliance) {
+    if (res.error) {
+      // A failed read is a failed read, not a page that is still loading. The
+      // endpoint is named because the reader has to go and look at it.
+      return (
+        <PageShell title={TITLE} subtitle={SUBTITLE} status={{ label: "not read", tone: "excluded" }}>
+          <ErrorState
+            title="The compliance state could not be read"
+            message={`${res.error} — this is a failed read of /api/compliance, not an empty report. Nothing on this page is measured until it succeeds.`}
+            onRetry={res.reload}
+          />
+        </PageShell>
+      );
+    }
     return (
       <PageShell title={TITLE} subtitle={SUBTITLE} status={{ label: "loading", tone: "neutral" }}>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
@@ -117,6 +147,10 @@ export default function CompliancePage() {
             <Card>
               <CardHeader>
                 <CardTitle className="text-base">Quick controls</CardTitle>
+                <CardDescription>
+                  Each row is the value the API returned, on the read above. A
+                  row that could not be read says so instead of showing a tick.
+                </CardDescription>
               </CardHeader>
               <CardContent className="space-y-2 text-xs">
                 <ControlRow label="Payroll refusal enforced" ok={compliance.payroll_refused} />
@@ -142,7 +176,11 @@ export default function CompliancePage() {
             <CardHeader className="flex flex-row items-center justify-between">
               <div>
                 <CardTitle className="text-base">DPIA / DPA generator</CardTitle>
-                <CardDescription>Article 35 RGPD · LOPDGDD §77. The download below is produced from the latest run; the table maps its sections.</CardDescription>
+                <CardDescription>
+                  Article 35 RGPD · LOPDGDD §77. The download below is produced
+                  from the latest run; the table is the template&apos;s own table
+                  of contents, not a measurement of this installation.
+                </CardDescription>
               </div>
               <div className="flex gap-2">
                 <ComplianceDownloadButton kind="dpia" label="DPIA.md" />
@@ -155,7 +193,7 @@ export default function CompliancePage() {
                   <TableRow>
                     <TableHead>Section</TableHead>
                     <TableHead>Description</TableHead>
-                    <TableHead className="w-32">Priority</TableHead>
+                    <TableHead className="w-32">In the template</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -165,7 +203,7 @@ export default function CompliancePage() {
                       <TableCell className="text-xs text-muted-foreground">{s.desc}</TableCell>
                       <TableCell>
                         <Badge variant={s.critical ? "excluded" : "neutral"} size="sm">
-                          {s.critical ? "critical" : "standard"}
+                          {s.critical ? "required" : "standard"}
                         </Badge>
                       </TableCell>
                     </TableRow>
@@ -180,7 +218,13 @@ export default function CompliancePage() {
           <Card>
             <CardHeader>
               <CardTitle className="text-base">EU AI Act · Annex IV technical file</CardTitle>
-              <CardDescription>Section map of the Annex IV file the run produces. The document itself is generated by the pipeline, not this table.</CardDescription>
+              <CardDescription>
+                The section map of the Annex IV file the run produces, and where
+                each section finds its evidence. This is the product&apos;s own
+                map of its own document — it is not a measurement of this
+                installation, and the file it maps is the one the download
+                button produces.
+              </CardDescription>
             </CardHeader>
             <CardContent>
               <Table>
@@ -188,7 +232,7 @@ export default function CompliancePage() {
                   <TableRow>
                     <TableHead>Annex IV §</TableHead>
                     <TableHead>Topic</TableHead>
-                    <TableHead>Evidence</TableHead>
+                    <TableHead>Where the evidence is</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -209,7 +253,12 @@ export default function CompliancePage() {
           <Card>
             <CardHeader>
               <CardTitle className="text-base">Master prompt §2 controls</CardTitle>
-              <CardDescription>Cross-reference of the 12 non-negotiables.</CardDescription>
+              <CardDescription>
+                The twelve non-negotiables of the product&apos;s design. Four of
+                them are reported by the API and carry the value it returned;
+                the other eight cannot be measured from this screen, and are
+                marked as unmeasured rather than given a verdict.
+              </CardDescription>
             </CardHeader>
             <CardContent>
               <Table>
@@ -217,23 +266,41 @@ export default function CompliancePage() {
                   <TableRow>
                     <TableHead className="w-10">#</TableHead>
                     <TableHead>Control</TableHead>
-                    <TableHead className="w-32">Status</TableHead>
+                    <TableHead className="w-40">Status</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {MASTER_PROMPT_CONTROLS.map((c) => (
-                    <TableRow key={c.id}>
-                      <TableCell className="font-mono text-xs">{c.id}</TableCell>
-                      <TableCell className="text-xs">{c.name}</TableCell>
-                      <TableCell>
-                        <Badge variant={c.status === "ok" ? "match" : c.status === "partial" ? "candidate" : "neutral"} size="sm">
-                          {c.status}
-                        </Badge>
-                      </TableCell>
-                    </TableRow>
-                  ))}
+                  {MASTER_PROMPT_CONTROLS.map((c) => {
+                    const measured = c.measuredBy
+                      ? (compliance[c.measuredBy] ?? null)
+                      : null;
+                    const isMeasured = c.measuredBy !== undefined;
+                    return (
+                      <TableRow key={c.id}>
+                        <TableCell className="font-mono text-xs">{c.id}</TableCell>
+                        <TableCell className="text-xs">{c.name}</TableCell>
+                        <TableCell>
+                          {isMeasured ? (
+                            <Badge variant={measured ? "match" : "excluded"} size="sm">
+                              {measured ? "enforced" : "not enforced"}
+                            </Badge>
+                          ) : (
+                            <Badge variant="neutral" size="sm">
+                              not measured
+                            </Badge>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
                 </TableBody>
               </Table>
+              <p className="t-meta mt-3 text-muted-foreground">
+                &quot;Not measured&quot; means the API does not report it — not
+                that the control is absent. The product&apos;s design is
+                described in the master prompt; what this installation did is
+                reported by the API, and only that is a verdict.
+              </p>
             </CardContent>
           </Card>
         </TabsContent>
@@ -266,11 +333,27 @@ function FrameworkCard({ name, score, region }: { name: string; score: number; r
   );
 }
 
-function ControlRow({ label, ok }: { label: string; ok: boolean }) {
+/**
+ * One control, and the three answers it can have.
+ *
+ * `null` is the third state and it is not a decoration: "the control holds"
+ * and "we could not check" are different facts, and the sidebar's air-gap rail
+ * already prints the second one. A tick that cannot be earned is not printed.
+ */
+function ControlRow({ label, ok }: { label: string; ok: boolean | null }) {
   return (
-    <div className="flex items-center justify-between">
+    <div className="flex items-center justify-between gap-2">
       <span className="text-muted-foreground">{label}</span>
-      {ok ? <CheckCircle2 className="h-3.5 w-3.5 text-[var(--match)]" /> : <ShieldAlert className="h-3.5 w-3.5 text-[var(--excluded)]" />}
+      {ok === null ? (
+        <span className="flex items-center gap-1 text-muted-foreground">
+          <HelpCircle aria-hidden className="h-3.5 w-3.5" />
+          <span className="text-[10px]">unverified</span>
+        </span>
+      ) : ok ? (
+        <CheckCircle2 aria-hidden className="h-3.5 w-3.5 text-[var(--match)]" />
+      ) : (
+        <ShieldAlert aria-hidden className="h-3.5 w-3.5 text-[var(--excluded)]" />
+      )}
     </div>
   );
 }
@@ -295,17 +378,30 @@ const ANNEX_IV = [
   { id: "8", topic: "Post-market monitoring", evidence: "out/artefacts.sha256, signed releases" },
 ];
 
-const MASTER_PROMPT_CONTROLS = [
-  { id: 1, name: "Local-first (no outbound network)", status: "ok" },
-  { id: 2, name: "Read-only on user data", status: "ok" },
-  { id: 3, name: "No migration by default", status: "ok" },
-  { id: 4, name: "Match by content, not by header", status: "partial" },
-  { id: 5, name: "Deterministic orchestrator + SLM arbiter", status: "partial" },
-  { id: 6, name: "Never payroll (hard-excluded)", status: "ok" },
-  { id: 7, name: "GDPR special categories explicit", status: "partial" },
-  { id: 8, name: "EU AI Act transparency (logging)", status: "partial" },
-  { id: 9, name: "No telemetry", status: "ok" },
-  { id: 10, name: "Verifiable chain of custody", status: "partial" },
-  { id: 11, name: "Auditor-first explanations", status: "ok" },
-  { id: 12, name: "User owns everything (wipe on command)", status: "ok" },
+/**
+ * The twelve non-negotiables, and **which of them the API can measure**.
+ *
+ * The statuses used to be compile-time constants — `"ok"` and `"partial"` —
+ * printed next to a green badge, which is a screen telling an auditor that
+ * something was verified when nothing had been read. Now a control names the
+ * payload field that measures it, and the ones the API does not report are
+ * marked **not measured**, which is a different claim and the honest one.
+ */
+const MASTER_PROMPT_CONTROLS: {
+  id: number;
+  name: string;
+  measuredBy?: keyof ComplianceReadiness;
+}[] = [
+  { id: 1, name: "Local-first (no outbound network)", measuredBy: "air_gap_enforced" },
+  { id: 2, name: "Read-only on user data" },
+  { id: 3, name: "No migration by default" },
+  { id: 4, name: "Match by content, not by header" },
+  { id: 5, name: "Deterministic orchestrator + SLM arbiter" },
+  { id: 6, name: "Never payroll (hard-excluded)", measuredBy: "payroll_refused" },
+  { id: 7, name: "GDPR special categories explicit", measuredBy: "gdpr_art9_reduced" },
+  { id: 8, name: "EU AI Act transparency (logging)" },
+  { id: 9, name: "No telemetry" },
+  { id: 10, name: "Verifiable chain of custody", measuredBy: "chain_of_custody_present" },
+  { id: 11, name: "Auditor-first explanations" },
+  { id: 12, name: "User owns everything (wipe on command)" },
 ];

@@ -252,7 +252,7 @@ export default function ReviewPage() {
                       <EmptyRow
                         colSpan={4}
                         title="Nothing waiting for you"
-                        description="Every pair the orchestrator was unsure about has already been decided."
+                        description="The read returned no pairs awaiting a decision. This screen does not read the decision history, so it cannot say what became of them: they may have been decided, and they may never have existed."
                       />
                     ) : (
                       rows.map((p) => {

@@ -38,7 +38,7 @@ import { DataSourceCallout } from "@/components/data-source-notice";
 import { useDataSource } from "@/components/data-source-provider";
 import { useResource } from "@/components/use-resource";
 import { CountUp } from "@/components/count-up";
-import { getJobs } from "@/lib/api";
+import { getJobsVerified } from "@/lib/verified-api";
 import { formatDateTime, formatDuration, secondsBetween } from "@/lib/time";
 import type { JobSummary } from "@/lib/types";
 
@@ -52,7 +52,13 @@ function statusVariant(status: JobSummary["status"]): StatusVariant {
 }
 
 export default function ObservabilityPage() {
-  const res = useResource<JobSummary[]>(() => getJobs(), []);
+  // A read that rejects, not `getJobs`. `getJobs` answers with the demo
+  // fixture when the read fails and does not say so, and every figure on this
+  // screen is a claim about runs that were measured: how many succeeded, how
+  // many failed, how long they took. The badge above the tiles was already
+  // gated on the source being unverified while the tiles printed numbers
+  // anyway; here the read itself can fail, and the screen says so.
+  const res = useResource<JobSummary[]>(() => getJobsVerified(), []);
   const { unverified } = useDataSource();
   const [autoRefresh, setAutoRefresh] = React.useState(false);
 
@@ -63,6 +69,19 @@ export default function ObservabilityPage() {
   }, [autoRefresh, res.reload]);
 
   const list = React.useMemo(() => res.data ?? [], [res.data]);
+
+  /**
+   * A failed read is not an empty run history, and an unverified source is
+   * not a measurement either. The tiles below are claims about runs, so they
+   * print a figure only when the read answered and the source is verified.
+   */
+  const readFailed = Boolean(res.error);
+  const unmeasured = (
+    <span className="text-sm font-mono text-muted-foreground">
+      {readFailed ? "not read" : "unverified"}
+    </span>
+  );
+  const quotable = !readFailed && !unverified;
 
   const stats = React.useMemo(() => {
     const succeeded = list.filter((j) => j.status === "succeeded").length;
@@ -92,12 +111,14 @@ export default function ObservabilityPage() {
       status={
         res.loading
           ? { label: "loading", tone: "neutral" }
-          : unverified
+          : readFailed
             ? { label: "not read", tone: "neutral" }
-            : {
-              label: `${list.length} runs`,
-              tone: stats.failed > 0 ? "excluded" : list.length ? "match" : "neutral",
-            }
+            : unverified
+              ? { label: "unverified", tone: "neutral" }
+              : {
+                label: `${list.length} runs`,
+                tone: stats.failed > 0 ? "excluded" : list.length ? "match" : "neutral",
+              }
       }
       showRunWeave={false}
       eyebrow="Runs"
@@ -108,36 +129,42 @@ export default function ObservabilityPage() {
         <Metric
           size="sm"
           label="Succeeded"
-          tone="match"
-          value={<CountUp value={stats.succeeded} />}
+          tone={quotable ? "match" : "neutral"}
+          value={quotable ? <CountUp value={stats.succeeded} /> : unmeasured}
           icon={CheckCircle2}
           rule={false}
         />
         <Metric
           size="sm"
           label="Failed"
-          tone={stats.failed ? "excluded" : "neutral"}
-          value={<CountUp value={stats.failed} />}
+          tone={quotable && stats.failed ? "excluded" : "neutral"}
+          value={quotable ? <CountUp value={stats.failed} /> : unmeasured}
           icon={AlertCircle}
         />
         <Metric
           size="sm"
           label="Running"
-          tone={stats.running ? "candidate" : "neutral"}
-          value={<CountUp value={stats.running} />}
+          tone={quotable && stats.running ? "candidate" : "neutral"}
+          value={quotable ? <CountUp value={stats.running} /> : unmeasured}
           icon={Activity}
         />
         <Metric
           size="sm"
           label="Avg duration"
-          value={<CountUp value={Math.round(stats.avg * 10) / 10} decimals={1} suffix=" s" />}
+          value={
+            quotable ? (
+              <CountUp value={Math.round(stats.avg * 10) / 10} decimals={1} suffix=" s" />
+            ) : (
+              unmeasured
+            )
+          }
           icon={Clock}
           rule={false}
         />
         <Metric
           size="sm"
           label="Pairs produced"
-          value={stats.totalPairs.toLocaleString()}
+          value={quotable ? stats.totalPairs.toLocaleString() : unmeasured}
           rule={false}
         />
       </MetricGrid>
@@ -147,7 +174,9 @@ export default function ObservabilityPage() {
           <div>
             <CardTitle>All runs</CardTitle>
             <p className="t-meta text-muted-foreground">
-              Newest first · last run {formatDateTime(stats.lastAt)}
+              {readFailed
+                ? "The run history was not read."
+                : `Newest first · last run ${formatDateTime(stats.lastAt)}`}
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -177,7 +206,16 @@ export default function ObservabilityPage() {
         <CardContent className="px-0 pb-0 pt-0">
           {res.error ? (
             <div className="px-5 pb-5">
-              <ErrorState message={res.error} onRetry={res.reload} />
+              <ErrorState
+                title="The run history could not be read"
+                message={
+                  <>
+                    {res.error} This is a failed read, not an empty run history:
+                    nothing here says how many runs succeeded.
+                  </>
+                }
+                onRetry={res.reload}
+              />
             </div>
           ) : res.loading ? (
             <div className="px-5 pb-5">

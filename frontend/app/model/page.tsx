@@ -187,14 +187,18 @@ export default function ModelPage() {
                             size="lg"
                             label="Relationships"
                             value={total}
-                            hint="promoted column pairs"
+                            hint={
+                                truncated
+                                    ? "promoted column pairs in the set"
+                                    : "promoted column pairs"
+                            }
                             icon={Network}
                         />
                         <Metric
                             size="lg"
                             label="Tables"
                             value={graph ? graph.summary.tables : "—"}
-                            hint={graph ? `${graph.summary.silos} silo(s)` : "backend offline"}
+                            hint={graph ? `${graph.summary.silos} silo(s)` : "not read"}
                             icon={Table2}
                         />
                         <Metric
@@ -210,7 +214,11 @@ export default function ModelPage() {
                             label="Overridden"
                             tone="attention"
                             value={manualCount}
-                            hint="cardinality set by hand"
+                            hint={
+                                truncated
+                                    ? `of the ${relationships.length.toLocaleString()} loaded`
+                                    : "cardinality set by hand"
+                            }
                             icon={PencilRuler}
                         />
                     </MetricGrid>
@@ -226,7 +234,9 @@ export default function ModelPage() {
                         <AlertBanner tone="info" title="More relationships than one page">
                             The promoted set is {total.toLocaleString()} and this screen holds{" "}
                             {relationships.length.toLocaleString()}. Filter the crosswalk to narrow
-                            it; the rest are not lost.
+                            it; the rest are not lost. The overridden cardinality above is counted
+                            over the {relationships.length.toLocaleString()} loaded here, not over
+                            the whole set.
                         </AlertBanner>
                     )}
 
@@ -337,9 +347,12 @@ export default function ModelPage() {
  * screen starts lying:
  *
  *   * `loading` — the request is in flight;
- *   * `graph === null` — the backend could not be reached, so there is **no**
- *     data. This view never substitutes a fixture: a bridge table that does not
- *     exist is a worse outcome than an empty panel;
+ *   * `graph === null` — the graph could not be read, so there is **no** data.
+ *     The read fails for more than one reason — the endpoint answered an
+ *     error, refused the session, or was unreachable — and this screen does
+ *     not know which, so it does not say. This view never substitutes a
+ *     fixture: a bridge table that does not exist is a worse outcome than an
+ *     empty panel;
  *   * an empty graph — the backend answered, and it really has no tables.
  */
 function TableGraphSection({
@@ -378,7 +391,8 @@ function TableGraphSection({
                 ) : graph === null ? (
                     <div className="px-5 pb-5">
                         <ErrorState
-                            message="The backend could not be reached, so there is no graph to read. This view is never filled with invented data — a bridge table that does not exist would be worse than an empty panel."
+                            title="The graph could not be read"
+                            message="GET /api/graph did not return a graph. This screen does not know why — the endpoint may have answered an error, refused the session, or been unreachable — and it does not guess. The gap is left empty on purpose: a bridge table that does not exist would be worse than an empty panel."
                             onRetry={onRetry}
                         />
                     </div>
