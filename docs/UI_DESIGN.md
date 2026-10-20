@@ -376,6 +376,53 @@ and 1 edge** and the table shows **1 row** — the two agree. Typing
 canvas at 7 nodes, because the search is about the rows. **[SHIPPED]**
 `components/map-table.tsx`, `components/map-filters.tsx`, `app/map/page.tsx`.
 
+### 4.12 Take the view with you
+
+**The problem.** A steward sees five routes and wants the five in a file. The
+map offered no way to do that, so the only route to the numbers was `/results`
+— a different screen, with a different filter, that would have to be
+reconfigured to answer the same question.
+
+**The decision: a CSV of the view, built in the browser.** The button says
+**"Download this view"**, and it exports the rows **on screen** — the same
+columns, the same values, the same order, because the CSV is built by the
+same `toCsv(columns, rows)` that reads the table. The toast says what it is:
+*"The rows you are looking at, in the order you see them. Not the whole
+crosswalk."*
+
+**Why the browser and not the backend.** The data is already in the browser;
+it came from the API. Building the file client-side invents nothing and
+fetches nothing, and it works with the filter applied, which a server-side
+export of "the crosswalk" would not.
+
+**What it is not.** It is not the translation tables, and it is not the
+crosswalk. The artefact files are written by the **export** and served by
+`/api/artifacts`; a screen that cannot reach them must say so rather than
+invent a file. §4.13.
+
+**Measured**, by reading the blob the page actually built:
+`From,To,How,Bridge,Key` plus the five rows, `text/csv;charset=utf-8`,
+**263 bytes**, with the one cell that contains a comma quoted. **[SHIPPED]**
+`components/map-table.tsx` (`toCsv`), `app/map/page.tsx` (`downloadView`).
+
+### 4.13 The translation tables are named, not hidden
+
+A run that classifies a column as an enum or a code writes a **translation
+table** per concept: the mapping that turns one system's codes into another's.
+Those files live in `out/translation_tables/` and are served by
+`/api/artifacts` — a screen that draws the mesh and never says so is hiding
+an artefact the product produces.
+
+So the map **names them** and links to the list that serves them: a card in
+the side panel that says what a translation table is, and a button to
+`/artifacts`. It does not claim to know whether this project has one: the
+artefacts API reports what a project **produced**, not what it did not, so the
+absence of a group is not visible as an absence. That limit is written down in
+`docs/CLOSURE_FRONT.md` §13 as a request to the other band: the listing
+should carry the groups the product produces that this project did not
+produce, taken from the one module that already knows them.
+**[SHIPPED]** `app/map/page.tsx` (the "Translation tables" card).
+
 ### 4.6 Iconography
 
 `lucide-react` only, always `aria-hidden` when a text label sits next to it and

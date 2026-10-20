@@ -66,6 +66,24 @@ export interface SortableTableProps<T> {
 }
 
 /**
+ * The rows of a table, as CSV text.
+ *
+ * The columns know how to read themselves (`value`), so the export is the
+ * table by construction and not a second projection of the data: a reader who
+ * downloads this gets what they were looking at, in the same order, with the
+ * same values. A cell that is a chip is exported as its text.
+ */
+export function toCsv<T>(columns: TableColumn<T>[], rows: T[]): string {
+  const escape = (v: string | number): string => {
+    const s = String(v);
+    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const head = columns.map((c) => escape(c.header)).join(",");
+  const body = rows.map((r) => columns.map((c) => escape(c.value(r))).join(","));
+  return [head, ...body].join("\n");
+}
+
+/**
  * A table that sorts by any of its columns and marks the sorted one.
  *
  * The sorted column is announced (`aria-sort`), and the header says whether it

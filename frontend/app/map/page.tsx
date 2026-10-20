@@ -16,7 +16,8 @@
  */
 
 import * as React from "react";
-import { ArrowLeft, ChevronRight, Database, GitMerge, RefreshCw } from "lucide-react";
+import { ArrowLeft, ChevronRight, Database, Download, GitMerge, Package, RefreshCw } from "lucide-react";
+import Link from "next/link";
 import { toast } from "sonner";
 
 import { PageShell } from "@/components/page-shell";
@@ -31,7 +32,7 @@ import type { DbLink, MapLevel, SiloSelection } from "@/components/silo-map";
 import { SiloMapKey } from "@/components/silo-map-key";
 import { ALL, EMPTY_FILTERS, MapFilterBar } from "@/components/map-filters";
 import type { MapFilters } from "@/components/map-filters";
-import { SortableTable } from "@/components/map-table";
+import { SortableTable, toCsv } from "@/components/map-table";
 import type { TableColumn } from "@/components/map-table";
 import { useResource } from "@/components/use-resource";
 import {
@@ -539,6 +540,37 @@ export default function MapPage() {
         ? `Every table in ${focusSilo ?? "this database"}`
         : `Every column of ${focusAsset ?? "this table"}`;
 
+  /**
+   * Take the rows you are looking at away with you.
+   *
+   * The steward sees five routes and wants the five in a file. Making them
+   * walk to `/artifacts` to find them is the defect this button removes. The
+   * CSV is built **from the rows on screen** — the same columns, the same
+   * values, the same order — so the file is the view, and the toast says so:
+   * it is not the whole crosswalk, and a reader who wants the whole crosswalk
+   * has to ask for it.
+   *
+   * It is built in the browser, from data the browser already has. Nothing is
+   * invented and nothing is fetched.
+   */
+  const downloadView = React.useCallback(() => {
+    if (visibleRows.length === 0) return;
+    const csv = toCsv(columns, visibleRows);
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `silos-${level}-view.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    toast.success(`${visibleRows.length} ${rowsNoun} exported`, {
+      description:
+        "The rows you are looking at, in the order you see them. Not the whole crosswalk.",
+    });
+  }, [visibleRows, columns, level, rowsNoun]);
+
   const directCount = links.filter((l) => l.edgeClass === "direct").length;  const viaCount = links.filter((l) => l.edgeClass === "via-bridge").length;
 
   /**
@@ -598,7 +630,7 @@ export default function MapPage() {
         />
         <LevelAnnouncement level={level} silo={focusSilo} table={focusAsset} />
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-start justify-between gap-2">
           <MapFilterBar
             filters={filters}
             onChange={setFilters}
@@ -608,10 +640,22 @@ export default function MapPage() {
             rows={visibleRows.length}
             rowsNoun={rowsNoun}
           />
-          <Button variant="outline" size="sm" onClick={graphRes.reload} disabled={graphRes.loading}>
-            <RefreshCw aria-hidden className="h-3.5 w-3.5" />
-            <span className="sr-only sm:not-sr-only">Refresh</span>
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={downloadView}
+              disabled={visibleRows.length === 0}
+              title={`Download the ${visibleRows.length} ${rowsNoun} you are looking at, as CSV. This is the view, not the whole crosswalk.`}
+            >
+              <Download aria-hidden className="h-3.5 w-3.5" />
+              <span className="sr-only sm:not-sr-only">Download this view</span>
+            </Button>
+            <Button variant="outline" size="sm" onClick={graphRes.reload} disabled={graphRes.loading}>
+              <RefreshCw aria-hidden className="h-3.5 w-3.5" />
+              <span className="sr-only sm:not-sr-only">Refresh</span>
+            </Button>
+          </div>
         </div>
 
         <div className="grid min-h-0 grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1fr)_32rem] xl:shrink-0">
@@ -786,6 +830,35 @@ export default function MapPage() {
                 own. It is the translation between them.
               </p>
             )}
+
+            {/*
+              The translation tables, named.
+
+              A run that classifies a column as an enum or a code writes a
+              translation table per concept: the mapping that turns one
+              system's codes into another's. Those tables live in the artefacts
+              list, not on this screen, so the screen that draws the mesh says
+              where they are — a steward looking at a bridge needs to know that
+              the mapping is written down somewhere and how to get it.
+            */}
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle>Translation tables</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-2">
+                <p className="t-meta text-muted-foreground">
+                  A run that finds an enum or a code column writes a table of
+                  the values that translate between two systems. They are
+                  written by the export and served from the artefacts list.
+                </p>
+                <Button variant="outline" size="sm" asChild>
+                  <Link href="/artifacts">
+                    <Package aria-hidden className="h-3.5 w-3.5" />
+                    Open the artefacts
+                  </Link>
+                </Button>
+              </CardContent>
+            </Card>
           </aside>
         </div>
       </div>
