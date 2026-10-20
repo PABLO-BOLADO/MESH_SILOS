@@ -42,6 +42,7 @@ import {
   getSilos,
   submitReview,
 } from "@/lib/api";
+import { getPairsVerified } from "@/lib/verified-api";
 import { buildEngineMap, engineFor, withDeclaredEngines } from "@/lib/engines";
 import type { EngineRef } from "@/lib/engines";
 import { clusterName } from "@/lib/naming";
@@ -108,7 +109,7 @@ export default function MapPage() {
   const reducedMotion = useReducedMotion();
 
   const res = useResource<Awaited<ReturnType<typeof getPairs>>>(
-    () => getPairs({ limit: MAP_LIMIT }),
+    () => getPairsVerified({ limit: MAP_LIMIT }),
     [],
   );
   const graphRes = useResource<Awaited<ReturnType<typeof getRelationshipGraph>>>(
@@ -291,6 +292,15 @@ export default function MapPage() {
   const pairs = React.useMemo(() => res.data?.items ?? [], [res.data]);
   const totalPairs = res.data?.total ?? 0;
   const truncated = totalPairs > pairs.length;
+  /**
+   * A failed pair read is not an empty crosswalk.
+   *
+   * `res.error` was declared here and never read, so a read that failed left
+   * the map showing "no routes" — which is a claim about the data, and a false
+   * one: the routes were not counted, they were never read. The banner says
+   * the data is unverified; this says the count is unknown.
+   */
+  const pairsReadFailed = Boolean(res.error);
 
   const relatedPairs = React.useMemo(() => {
     if (!focusAsset) return [];
@@ -606,9 +616,11 @@ export default function MapPage() {
       reads={["/api/graph", "/api/pairs"]}
       title={t("app.title")}
       subtitle={
-        truncated
-          ? `The first ${pairs.length.toLocaleString()} of ${totalPairs.toLocaleString()} classified pairs. The graph is capped at ${MAP_LIMIT.toLocaleString()}.`
-          : t("app.subtitle")
+        pairsReadFailed
+          ? "The classified pairs could not be read, so the counts on this screen are the graph's, not the crosswalk's."
+          : truncated
+            ? `The first ${pairs.length.toLocaleString()} of ${totalPairs.toLocaleString()} classified pairs. The graph is capped at ${MAP_LIMIT.toLocaleString()}.`
+            : t("app.subtitle")
       }
       status={
         res.loading || graphRes.loading
@@ -753,7 +765,9 @@ export default function MapPage() {
               }
               empty={
                 level === "db"
-                  ? "No route matches the filter. Clear it to see the whole mesh."
+                  ? pairsReadFailed
+                    ? "The classified pairs could not be read, so there are no routes to count. This is a failed read, not an empty mesh."
+                    : "No route matches the filter. Clear it to see the whole mesh."
                   : "Nothing to show at this level."
               }
             />
