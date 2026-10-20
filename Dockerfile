@@ -3,11 +3,23 @@
 # OPTIONAL. The product does not require Docker: `pip install
 # mesh-silos[all]` is the documented install and a container is one
 # packaging option among several. Docker was decoupled from the project in
-# v0.8.51 — nothing in `pyproject.toml`, `Makefile` or `tools/ci.py`
-# references it, and the "the shipped artefact serves the UI" check runs
-# against the installed wheel (`tools/_verify_wheel_install.py`), not a
-# container. Keep this file if you deploy to a registry; ignore it if you
-# run from a wheel.
+# v0.8.51 — `pyproject.toml` mentions it nowhere, and the "the shipped
+# artefact serves the UI" check runs against the installed wheel
+# (`tools/_verify_wheel_install.py`), not a container.
+#
+# What DOES read this file, and is worth stating because an earlier version of
+# this comment claimed nothing did `[M]`: `make dockerfile`, and the
+# `dockerfile` step of `tools/ci.py all` (`Makefile:150-152`,
+# `tools/ci.py::step_dockerfile`, in `ALL_STEPS`). Both run
+# `tools/_verify_dockerfile.py`, which parses this file as **text** — it checks
+# that every COPY source exists in the tree, that the install precedes the
+# checks, and that the CMD resolves. It never contacts a daemon and never builds
+# an image, so a machine with no container runtime still runs it and still gets
+# a verdict. What that step proves is that this file is *consistent with the
+# tree*; what it does not prove is that the image builds, and no gate here can
+# claim otherwise without a daemon.
+#
+# Keep this file if you deploy to a registry; ignore it if you run from a wheel.
 #
 # Multi-stage build:
 #   1. ``builder`` installs the Python dependencies and the FastAPI app.

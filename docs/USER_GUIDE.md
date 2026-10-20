@@ -186,13 +186,15 @@ Nothing below needs the network.
 | --- | --- |
 | `mesh_silos check-air-gap` | the process refuses an outbound call |
 | `mesh_silos verify` | fixtures → weave → export → map, end to end |
-| `pytest tests -q` | the Python suite (2146 tests collected) |
+| `pytest tests -q` | the Python suite (2172 tests collected) |
 | `python tools/_audit_stubs.py` | no dead-end function, phantom export or fill-me-in constant (also run by the suite) |
 | `ruff check .` | the lint policy |
 | `bandit -c .bandit -r mesh_silos -q -ll` | no medium+ static-analysis finding |
 | `python tools/_scan_secrets.py` | no credential-shaped text in the tree |
 | `pip-audit --strict` | no known CVE in the installed dependency set |
 | `python tools/_smoke_ui.py` | a real browser renders every route, it hydrates, no clock says 1970 |
+| `python tools/_browser_journeys.py` | four **signed-in** journeys in a real browser: sign in, `/map` by keyboard, `/intake` YAML written to disk and read back byte for byte, a decision on `/review`. Exits 3 = SKIP when there is no browser |
+| `pytest tests/unit/test_smoke_ui_render.py` | the smoke tool decodes the DOM as UTF-8 with a stated codec, so a Windows console's code page cannot turn a decode error into a phantom "no DOM" (it did `[M]`) |
 | `python tools/ci.py frontend` | lint + typecheck + build + the two frontend harnesses |
 
 `mesh_silos uninstall` removes what MESH_SILOS created — artefacts, secrets, the

@@ -199,6 +199,15 @@ dev = [
     "httpx>=0.27",
     "ruff>=0.4",
     "pypdf>=5.0",
+    # `tools/_browser_journeys.py` speaks the Chrome DevTools Protocol over a
+    # WebSocket. Measured before choosing it: `websockets` installs **797 KB**
+    # with no transitive dependency, and it drives the Chromium that is already
+    # on the machine; `playwright` installs **106.7 MB** and its 1.64 build asks
+    # for a browser revision this tree does not cache, so it would download
+    # ~130 MB. For an air-gapped appliance the second column decides it.
+    # It is a `dev` dependency and never a runtime one: the shipped package
+    # must not carry a browser driver.
+    "websockets>=13",
 ]
 # The three security gates — `python tools/_scan_secrets.py`, `bandit` and
 # `pip-audit` — installable so they can be run on a machine with no CI.

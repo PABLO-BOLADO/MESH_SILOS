@@ -70,6 +70,9 @@ help:
 	@echo "  air-gap  - verify the orchestrator refuses outbound sockets"
 	@echo "  budget   - run the written performance budgets (rows, tables, statements, API bytes)"
 	@echo "  coverage - run the suite under coverage, gated on COVERAGE_MIN"
+	@echo "  docs     - every file:line citation in a living document must resolve"
+	@echo "  e2e-live - the product against live database engines (needs servers; SKIPs without)"
+	@echo "  e2e-browser - the four browser journeys (needs a browser; SKIPs without)"
 	@echo "  venv     - create a local virtualenv"
 
 .PHONY: venv
@@ -182,6 +185,17 @@ air-gap:
 .PHONY: e2e-live
 e2e-live:
 	-@$(PY) tools/ci.py live
+
+#: The four browser journeys (opt-in, needs a browser binary).
+#: Runs tools/_browser_journeys.py: sign in, navigate /map by keyboard, type YAML
+#: into /intake and read it back off disk byte for byte, decide a pair on /review.
+#: Deliberately NOT in `make verify`: a machine without a browser must not turn
+#: red. Exits 3 (SKIP) when there is no browser or no `websockets`; the leading
+#: `-` keeps make from aborting on that code, and the tool prints SKIP, which is
+#: never a pass.
+.PHONY: e2e-browser
+e2e-browser:
+	-@$(PY) tools/ci.py browser
 
 .PHONY: sbom
 sbom:

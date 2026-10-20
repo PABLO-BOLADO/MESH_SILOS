@@ -42,7 +42,10 @@ Subcommands::
     budget       the written performance budgets: rows, tables, SQL
                  statements per column, and response bytes per API route
     coverage     the whole suite under coverage, gated on COVERAGE_MIN
-    all          lint + unit + integration + budget + coverage
+    live         the whole product against live database engines (opt-in)
+    browser      the four browser journeys (opt-in: needs a browser binary)
+    all          lint + unit + integration + budget + deps + dockerfile
+                 + docs + coverage
 
 Flags::
 
@@ -400,6 +403,24 @@ def step_live() -> int:
     return run([sys.executable, str(ROOT / "tools" / "_live_engines_e2e.py")])
 
 
+def step_browser() -> int:
+    """The four browser journeys, driven over the DevTools protocol (opt-in).
+
+    Runs ``tools/_browser_journeys.py``: sign in, navigate ``/map`` by keyboard,
+    type YAML into ``/intake`` and read it back off disk, and decide a pair on
+    ``/review``. It is the half ``tools/_smoke_ui.py`` says it cannot do — a
+    ``--dump-dom`` render cannot hold a session token, so it never saw a page
+    while signed in.
+
+    Deliberately **not** part of :data:`ALL_STEPS` and not part of ``make verify``,
+    for the same reason as ``live``: a machine without a browser must not report
+    red. The tool returns :data:`SKIPPED` when there is no browser (or no
+    ``websockets``), and this step propagates it, so the report prints ``SKIP`` and
+    never ``PASS``.
+    """
+    return run([sys.executable, str(ROOT / "tools" / "_browser_journeys.py")])
+
+
 STEPS = {
     "lint": step_lint,
     "unit": step_unit,
@@ -411,6 +432,7 @@ STEPS = {
     "docs": step_docs,
     "coverage": step_coverage,
     "live": step_live,
+    "browser": step_browser,
 }
 
 

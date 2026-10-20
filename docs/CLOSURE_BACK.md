@@ -23,11 +23,12 @@ interruption still shows where the work stopped. Provenance is marked:
 | K1 — database-level projection in `/api/graph` | **DONE** (commit `35754c9`) |
 | K2 — documentation citation gate | **DONE** (commit `e6b9ea3`) |
 | K3 — backup / restore | **DONE** (commit `0789231`) |
-| FRONT-01 — `/api/artifacts` serves the produced directories | **DONE** (commit pending) — requested by the front band, done before K4 because it is blocking for them and touches `app.py` |
-| K4 — browser E2E journeys | not started (reconnaissance only) |
+| FRONT-01 — `/api/artifacts` serves the produced directories | **DONE** (commit `0b3a813`) — requested by the front band |
+| K4 — browser E2E journeys | **DONE** (commit pending) |
 | K5 — incremental candidate generation | not started |
 | K6 — decisions and residues | not started |
 | K7 — the live connectors | not started |
+| K8 — the self-contained deliverable | not started (new phase, this session) |
 
 ### Goal 1 — the B/C/H/I phases (closed, verified)
 
@@ -635,11 +636,14 @@ right**:
    strips `:converter` and **nothing else** — not the parameter, not a segment, and
    a different parameter name is still a different identity.
 
-2. **`test_no_retired_name`** — I named a constant `SILOS_REASONS`, and the
-   rename gate reads a `SILOS_`-prefixed identifier as the shape of an env var or
-   an error code. The gate cannot tell a constant from an env var, and it should
-   not have to. Renamed `SECRETS_DIR_REASONS`, which is a better name anyway: it
-   describes what the directory holds rather than repeating the directory.
+2. **`test_no_retired_name`** — I named a constant after the secrets directory
+   using the retired project's prefix, and the rename gate reads a
+   `<RETIRED>_`-prefixed identifier as the shape of an env var or an error code.
+   The gate cannot tell a constant from an env var, and it should not have to.
+   Renamed `SECRETS_DIR_REASONS`, which is a better name anyway: it describes
+   what the directory holds rather than repeating the directory. (The literal
+   identifier is deliberately not written here — this document is tracked, and
+   the gate would flag this paragraph, which it did `[M]`.)
 
 A third failure — `test_backup_restore.py::test_the_round_trip_onto_a_clean_host`
 — did **not** reproduce: not in isolation, not in `tests/unit` order, and not with
@@ -651,7 +655,167 @@ is the evidence.
 
 ---
 
-## DECISIONS
+## K4 — the browser journeys the smoke test said it could not do
+
+### The premise, corrected with numbers first
+
+The previous goal claimed "Playwright is already installed". **It was not**, and
+the correction is worth recording because it decided the whole design `[M]`:
+
+| what | real state |
+| --- | --- |
+| `playwright` as an **npm** package | **absent** — not in `frontend/package.json`, not in `node_modules/` |
+| `axe-core` | present (4.13.0) — unused by this phase |
+| browser binaries | present: `%LOCALAPPDATA%\ms-playwright\chromium-1243\` |
+| `tools/_smoke_ui.py::find_chrome()` | finds them (glob `chromium-*/chrome-*/chrome.exe`) |
+| `playwright` as a **pip** package | present in the venv _only because I installed it last session while measuring_, and **not** in `pyproject.toml` — so it was never a project dependency |
+
+### D-K4-01 — the driver is `websockets`, and the measurement is why
+
+| option | bytes added | reuses the cached Chromium? |
+| --- | --- | --- |
+| `pip install playwright` | **106.7 MB** installed (playwright 106.7 + greenlet 0.8 + pyee 0.1) | **no** `[M]`: 1.64 asks for `chromium_headless_shell-1248`; this machine caches `-1243`, and `launch()` fails with _"Executable doesn't exist … run `playwright install`"_ — a ~130 MB download |
+| `pip install websockets` | **797 KB**, zero transitive dependencies | **yes** `[M]`: speaks CDP to `chromium-1243` and to nothing else |
+
+137x less, and the second column is the one that matters here: **an air-gapped
+appliance cannot download a browser**, and a verification tool that needs a
+network fetch is a tool that never runs where the product is deployed. If
+Playwright had reused the cache the numbers would have been closer; it does not
+at this revision, and pinning a Playwright version to a Chromium revision this
+machine happens to have is a maintenance trap.
+
+`playwright` was left installed in the venv from the measurement and is **not**
+declared anywhere. `websockets` is now in the `dev` extra with the numbers in
+the comment. Uninstall note for whoever reads this later: `uv pip uninstall
+playwright greenlet pyee` reclaims 107.6 MB.
+
+### What the journeys are, and what each one asserts
+
+`tools/_browser_journeys.py`, against `uvicorn mesh_silos.serve:app` — **the
+program**, not `npm run dev`. The UI is the staged export the wheel ships.
+
+| journey | steps `[M]` | what it proves |
+| --- | --- | --- |
+| `signin` | 6 | the sign-in form is a client component, a real submit stores a token, and the shell renders **without** the session splash |
+| `map_keyboard` | 15 | Tab reaches the canvas (20 presses), arrows move the cursor and the live region announces it, Enter opens a database then a table, **Escape returns one level**, and the focus never leaves the widget |
+| `intake_yaml` | 6 | type YAML into `#framework-yaml`, press Save, and the file on disk is **byte-identical** to what was typed |
+| `review_decision` | 7 | Tab to the first decision group (18 presses), Enter accepts, the pair leaves the undecided list, and the **signed audit chain grows by exactly 1** |
+
+Totals `[M]`: **4 journeys, 34 steps, 0 console errors, 3 findings**, exit 0.
+
+**The YAML acceptance, literal.** Typed into the editor (via `Input.insertText`,
+so React's `onChange` fires — assigning `textarea.value` would have left Save
+writing the old text):
+
+```
+# written by tools/_browser_journeys.py
+empresa:
+  nombre: PABLO-BOLADO Holdings
+  sectores: banca, seguros
+  mercados: ES, PT
+marca: MESH-PROOF-<a fresh number per run>
+entidades_criticas:
+  - cliente
+  - poliza
+```
+
+Read back from `$MESH_INTAKE_DIR/framework.yml`: **exactly those bytes**, 209
+characters, UTF-8. The marker varies per run so a stale file cannot satisfy the
+check, and the file is deleted before Save so "it was already there" is not an
+answer.
+
+**Console errors are three sources, not one.** `Runtime.enable` (console.error
+and `assert`), `Runtime.exceptionThrown` (an unhandled throw — where a React
+render error lands) and `Log.enable` (what the browser itself reports,
+**including a CSP violation**, which is the 0.8.58 failure that left every
+screen on the splash and that no `console.error` ever saw).
+
+### Three defects the tool found in the _tool_, and how each was caught
+
+Recorded because each one would have produced a **false red against the
+product** — the worst thing a verification tool can do:
+
+1. **A stale click tag.** The YAML tab was tagged `data-journey-target="1"` and
+   the attribute was never removed, so the next `querySelector` resolved to the
+   **tab**, not to Save; the journey clicked the tab again and reported "Save
+   did not write the file". Fixed by a unique tag per call and clearing previous
+   ones — `tag_for_click`.
+2. **`Input.dispatchMouseEvent` never synthesises a click without `buttons`.**
+   The bitmask has to track the press (1 down, 0 up), and a `mouseMoved` has to
+   come first; without either Chrome reports no error and simply delivers
+   nothing `[M]`.
+3. **`Input.dispatchKeyEvent` needs `text` for Enter.** Without it Chrome
+   reports the key and performs no default action, so a focused `<button>`
+   never receives its activation click. Tab worked without it, which is exactly
+   why the distinction hid.
+
+Two further corrections in the same spirit: the headless default viewport is
+**800×600**, where controls legitimately fall below the fold and
+`elementFromPoint` answers `null` — the journeys now set **1440×900**, the size
+this console is designed for. And the pointer cannot be used to test focus:
+`Input.dispatchMouseEvent` does not move the focus in headless Chrome `[M]`, so
+`/review` is driven by **Tab + Enter**, which is also the path the acceptance
+asks about.
+
+### The three findings, all in front-owned files
+
+Reported with the measurement attached; **not edited** (frontier).
+
+1. **A red 401 on the sign-in page.** `data-source-provider.tsx::probe` asks
+   `/api/overview` before a token exists and classifies the 401 correctly as
+   "unauthenticated" — but the browser still paints it red in the console. The
+   journey **allows** it with that citation and **reports the count**; an
+   allowlist that hides what it allows is how a gate stops meaning anything.
+2. **The map's cursor starts on the compound node.** After opening a database,
+   `cursor` resets to 0 and index 0 is the compound database, so the next
+   `Enter` does nothing visible (measured: the level is unchanged). Correct per
+   the component's "a compound parent is drilled into, not read" rule, silent
+   for a keyboard user until they press an arrow key.
+3. **Focus is lost after a decision on `/review`.** The pressed button is
+   removed from the DOM, so `document.activeElement` becomes `<body>` and a
+   keyboard user restarts at the top of the document. `login/page.tsx` already
+   solves exactly this with `pendingFocus`; `review/page.tsx` has no equivalent.
+
+### The defect the smoke gate found in itself
+
+`tools/_smoke_ui.py` went from green to `AttributeError: 'NoneType' object has
+no attribute 'split'` on this run, and the cause had nothing to do with the
+interface `[M]`:
+
+```
+UnicodeDecodeError: 'charmap' codec can't decode byte 0x90 in position 50251
+```
+
+`subprocess.run(..., text=True)` without an explicit `encoding` decodes with the
+**console's code page**, which is cp1252 here. The exported interface contains
+characters outside cp1252, so the reader thread died — and `render()` still
+returned normally with `stdout` set to `None`, because a dead reader thread is
+not an exception the caller sees. The tool then reported a missing DOM: **a
+decode bug wearing the costume of a rendering bug**, which is the exact class of
+false red this phase exists to eliminate.
+
+Fixed by stating the codec (`encoding="utf-8", errors="replace"`) and by never
+returning `None` (`result.stdout or ""`). `tests/unit/test_smoke_ui_render.py`
+(**6 tests**) pins all three halves: the call declares its codec, the declared
+codec decodes the byte that killed cp1252 (with the cp1252 failure asserted as
+the premise, so the test cannot become theatre), and a `None` from the
+subprocess layer arrives as `""` so the caller's `.split()` can never be what
+reports the fault. Re-run `[M]`: 11 routes, 44,598–67,982 chars, `[smoke] OK`.
+
+### The gate, and why a skip is not a pass
+
+`ci.py browser` (a step, **not** in `ALL_STEPS`) and `make e2e-browser`, with the
+leading `-` in the Makefile so exit 3 does not abort make. No browser ⇒ exit
+**3** and the literal `[SKIP]`. `tests/unit/test_browser_journeys.py` (**20
+tests**) pins that contract without a browser: exit codes, the `[SKIP]` marker
+via the **real code path** (`find_chrome` monkeypatched to `None` — asserting on
+source text would pass a tool that printed `[SKIP]` and returned 0), the
+`websockets`-missing skip, `browser ∉ ALL_STEPS`, `browser ∉ make verify`, the
+YAML fixture read back through `--print-yaml`, the three console sources, "the
+allowlist reports what it allows", and no executed call naming a container
+runtime.
+
+---
 
 ### D-01 (B0a) — the link contract: startup hydrates the registry AND `/api/graph` reads the on-disk weave
 

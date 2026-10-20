@@ -265,15 +265,26 @@ def seed_activity(base: str, creds: dict, data: Path) -> list[str]:
 
 
 def render(chrome: str, url: str, *, budget_ms: int = 6000) -> tuple[str, str]:
-    """The post-JavaScript DOM, and Chrome's own log output."""
+    """The post-JavaScript DOM, and Chrome's own log output.
+
+    ``encoding="utf-8"`` and ``errors="replace"`` are load-bearing, not tidiness.
+    ``text=True`` on its own decodes with the console's code page — cp1252 on a
+    Windows runner — and the exported interface contains characters outside it,
+    so the reader thread raised ``UnicodeDecodeError`` and ``returncode`` was
+    fine while ``stdout`` came back ``None``. The caller then reported an
+    ``AttributeError`` on ``None.split()``: a decode bug wearing the costume of
+    a missing-DOM bug. Chrome emits UTF-8 whatever the console thinks, so the
+    decode is stated here rather than inherited from the machine.
+    """
     result = subprocess.run(
         [chrome, "--headless", "--disable-gpu", "--no-sandbox",
          "--no-first-run", "--no-default-browser-check",
          f"--virtual-time-budget={budget_ms}",
          "--dump-dom", url],
-        capture_output=True, text=True, timeout=120,
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+        timeout=120,
     )
-    return result.stdout, result.stderr
+    return result.stdout or "", result.stderr or ""
 
 
 def main(argv: list[str] | None = None) -> int:
