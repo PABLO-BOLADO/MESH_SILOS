@@ -146,8 +146,20 @@ class TestTheReport:
         assert "sqlite" not in reasons, "sqlite needs nothing installed"
 
     def test_a_missing_driver_never_hides_a_dialect_that_is_actually_keyed(self):
+        """The report is the table, and DuckDB left the table on purpose.
+
+        ``duckdb`` was here through ``duckdb-engine``. It is now a native
+        connector with its own scheme, so keeping it in this report would mean
+        ``/healthz/deep`` telling an operator that DuckDB is unavailable while
+        ``duckdb:x.duckdb`` works. The set is pinned exactly so that adding or
+        removing a dialect is a decision someone has to write down.
+        """
         report = dialect_support()
-        assert set(report) == {"postgresql", "mysql", "mssql", "oracle", "sqlite", "trino", "duckdb"}
+        assert set(report) == {"postgresql", "mysql", "mssql", "oracle", "sqlite", "trino"}
+        assert "duckdb" not in report, (
+            "duckdb is a native connector now: reporting it as a SQLAlchemy "
+            "dialect would contradict the scheme that actually works"
+        )
 
 
 class TestDriverIsAvailableDoesNotImport:
@@ -215,9 +227,36 @@ class TestTheDialectHint:
         assert "mesh-silos[trino]" in hint
 
     def test_it_parses_the_dialect_out_of_sqlalchemys_own_message(self):
+        """The parser reads the dialect name out of ``NoSuchModuleError``.
+
+        This used ``duckdb`` and asserted the hint named ``duckdb-engine``. That
+        was true and is no longer: ``duckdb`` left this table in v0.8.68 when a
+        native connector took the scheme, and the hint now does the *more* useful
+        thing of sending the caller to it — see the test below. ``trino`` keeps
+        this test honest as a dialect that really is a plugin here.
+        """
+        hint = _missing_dialect_hint(self._exc("trino"))
+        assert hint is not None
+        assert "trino" in hint
+
+    def test_duckdb_gets_sent_to_the_native_connector_not_a_plugin(self):
+        """DuckDB's own regression, stated as advice rather than as a version pin.
+
+        ``duckdb-engine`` is what broke: it emulates PostgreSQL, referenced a
+        ``pg_catalog`` table DuckDB no longer has, and returned zero tables with
+        no error `[M]``. The hint must not send anyone back down that road — it
+        must name the URI form that reaches the native connector, and that form
+        must actually be registered.
+        """
+        assert "sqlalchemy+duckdb" in registered_schemes(), (
+            "the hint would point at a scheme that does not resolve"
+        )
         hint = _missing_dialect_hint(self._exc("duckdb"))
         assert hint is not None
-        assert "duckdb-engine" in hint
+        assert "duckdb://" in hint
+        assert "duckdb-engine" not in hint, (
+            "naming the broken emulation as the fix is the defect wearing a hint"
+        )
 
     def test_it_redirects_to_the_dedicated_connector_when_one_exists(self):
         """The most useful thing to say about ``sqlalchemy+snowflake://``.

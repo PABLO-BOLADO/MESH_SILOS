@@ -98,6 +98,11 @@ _SUFFIX_SCHEMES: dict[str, str] = {
     "sqlite": "sqlite",
     "sqlite3": "sqlite",
     "db": "sqlite",
+    # v0.8.68: a DuckDB file is an ordinary silo and the CLI accepts a bare
+    # path, so `silo add data/x.duckdb` must route where `duckdb:x.duckdb` does.
+    # The connector is registered for the scheme, and this table is the only
+    # thing that has to know the extension.
+    "duckdb": "duckdb",
 }
 
 

@@ -21,6 +21,8 @@ from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+import pytest
+
 from mesh_silos.connectors import inferred_schemes, open_silo, registered_schemes
 
 
@@ -103,6 +105,21 @@ class TestBarePathInference(unittest.TestCase):
             con.execute("INSERT INTO t VALUES ('1')")
             con.commit()
             con.close()
+        elif suffix == "duckdb":
+            # v0.8.68: a DuckDB file is an ordinary silo, and `silo add x.duckdb`
+            # must route where `duckdb:x.duckdb` does. Skipped rather than failed
+            # when the optional driver is absent, because the inference table is
+            # still correct on a machine that cannot open one — the same rule the
+            # rest of the suite uses for optional engines.
+            duckdb = pytest.importorskip(
+                "duckdb", reason='the [duckdb] extra is not installed here'
+            )
+            con = duckdb.connect(str(path))
+            try:
+                con.execute("CREATE TABLE t (a VARCHAR)")
+                con.execute("INSERT INTO t VALUES ('1')")
+            finally:
+                con.close()
         else:  # pragma: no cover - the table and this switch must agree
             self.fail(f"no fixture rule for .{suffix}")
         return path

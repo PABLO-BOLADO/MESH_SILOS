@@ -192,6 +192,25 @@ def _write_silos(directory: Path) -> None:
             wb.active.append([r["ssn"], r["name"]])
         wb.save(directory / "people.xlsx")
 
+    # v0.8.68: a DuckDB file is a path-bearing scheme like any other, so the
+    # boundary has to be asserted for it too. Built only when the optional
+    # driver is importable; the table entry below is skipped in that case, which
+    # is why the fixture and the table have to agree on the filename.
+    try:
+        import duckdb
+    except ImportError:
+        pass
+    else:
+        con = duckdb.connect(str(directory / "payroll.duckdb"))
+        try:
+            con.execute("CREATE TABLE payroll (ssn VARCHAR, name VARCHAR)")
+            con.executemany(
+                "INSERT INTO payroll VALUES (?, ?)",
+                [(r["ssn"], r["name"]) for r in _ROWS],
+            )
+        finally:
+            con.close()
+
 
 _write_silos(ROOT)
 _write_silos(OUTSIDE)
@@ -224,6 +243,13 @@ FILE_SCHEMES: dict[str, tuple[str, str]] = {
     "excel": ("people.xlsx", "excel:{p}"),
     "file+xlsx": ("people.xlsx", "file+xlsx:{p}"),
     "xlsx+file": ("people.xlsx", "xlsx+file:{p}"),
+    # v0.8.68: DuckDB is a **file** engine with its own connector, registered
+    # under both spellings. It belongs in this table rather than in
+    # ``REMOTE_SCHEMES`` because it opens a path and must be held to the data
+    # root — the exact mistake ``_scheme_family`` made when it collapsed every
+    # ``sqlalchemy+…`` scheme to the SQLAlchemy DSN factory `[M]`.
+    "duckdb": ("payroll.duckdb", "duckdb:{p}"),
+    "sqlalchemy+duckdb": ("payroll.duckdb", "sqlalchemy+duckdb:///{p}"),
 }
 
 #: Registered schemes that address a server rather than a file. They are

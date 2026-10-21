@@ -57,7 +57,17 @@ class TestSiloSummaryDoesNotCarryTheCatalogue(unittest.TestCase):
     def test_a_silo_with_no_assets_is_not_an_error(self):
         self.assertEqual(
             paging_mod.silo_summary({"name": "empty", "uri": "u"}),
-            {"name": "empty", "uri": "u", "assets": 0, "columns": 0, "rows": 0},
+            {
+                "name": "empty",
+                "uri": "u",
+                "assets": 0,
+                "columns": 0,
+                "rows": 0,
+                # B1: a silo that could not be read in full must not render like
+                # one that was. Zero here means "nothing failed", and the silent
+                # default is what makes an old record readable.
+                "unreadable_count": 0,
+            },
         )
 
     def test_a_deferred_row_count_is_not_negative(self):

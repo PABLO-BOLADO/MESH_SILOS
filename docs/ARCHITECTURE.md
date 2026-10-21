@@ -222,10 +222,10 @@ The split is not cosmetic — it is an auth boundary that monitoring depends on.
 
 | Route | Auth | Why |
 | --- | --- | --- |
-| `GET /healthz` | none | returns `"ok"` (`app.py:1100-1102`); liveness only |
-| `GET /healthz/deep` | `Principal` | file existence, model path, out-dir writability (`app.py:1105-1110`) |
-| `GET /metrics` | **none, deliberately** | "No auth (so a scraper can read it without managing tokens)" (`app.py:1113-1121`) |
-| `GET /version` | **none, deliberately** | the launcher polls it before the frontend is up; "monitoring needs a route that answers before login" (`app.py:1124-1139`) |
+| `GET /healthz` | none | returns `"ok"` (`app.py:2143-2145`); liveness only |
+| `GET /healthz/deep` | `Principal` | file existence, model path, out-dir writability (`app.py:2150-2153`) |
+| `GET /metrics` | **none, deliberately** | "No auth (so a scraper can read it without managing tokens)" (`app.py:2160-2163`) |
+| `GET /version` | **none, deliberately** | the launcher polls it before the frontend is up; "monitoring needs a route that answers before login" (`app.py:2168-2169`) |
 | `GET /air-gap` | — | reports what the guard *is*, not what an env var was set to |
 
 `/version` is public, so its payload is deliberately minimal — build number and
@@ -233,12 +233,12 @@ egress posture only. It used to publish `python` (an exact patch version, i.e.
 a CVE-targeting hint) and `platform`; that was finding F7 in v0.6.3.
 
 **Under `/api/*` — the business API**, which is auth-protected and path-tagged
-for the OpenAPI schema (`app.py:686-706`). `/docs` and `/redoc` are disabled;
-the schema is served from `/api/openapi.json` (`app.py:1589`).
+for the OpenAPI schema (`app.py:1084-1100`). `/openapi.json` is disabled;
+the schema is served from `/api/openapi.json` (`app.py:3605-3627`).
 
 So: infrastructure that must answer *before* login lives at the root; everything
 that touches business data lives under `/api` and behind `get_principal`. Only
-one path is exempt from the auth flow, `/api/auth/token` (`app.py:599`).
+one path is exempt from the auth flow, `/api/auth/token` (`app.py:2189`).
 
 ---
 
@@ -268,7 +268,7 @@ would have reported `True` in every one of those cases. The probe is a
 containment test, not a status read.
 
 `/version` reports `air_gap_enforced()` — what the guard *is*, not what
-`$MESH_ALLOW_NETWORK` was set to (`app.py:1137-1143`).
+`$MESH_ALLOW_NETWORK` was set to (`app.py:2180-2185`).
 
 **What this does not seal.** The guard operates at the CPython socket API. Code
 that does not go through it — a C extension, a subprocess, a vendored library

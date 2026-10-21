@@ -100,6 +100,7 @@ class _Report:
     def __init__(self) -> None:
         self.failures: list[str] = []
         self.missing: dict[str, str] = {}
+        self.unreadable: dict[str, str] = {}
         self.notes: list[str] = []
 
     def check(self, label: str, ok: bool, detail: str = "") -> bool:
@@ -113,6 +114,19 @@ class _Report:
     def absent(self, name: str, reason: str) -> None:
         print(f"  [MISSING] {name}: {reason}")
         self.missing[name] = reason
+
+    def partial(self, name: str, reason: str) -> None:
+        """A catalogue that was read only in part.
+
+        **Not** ``[MISSING]`` and **not** green. ``[MISSING]`` means "the tool
+        could not reach this engine, so a known limitation stands"; this means
+        "the engine answered, and what it answered with is incomplete". The
+        first is a skip you can live with; the second is a defect, so it counts
+        as a failure and the sweep exits 1 rather than 3.
+        """
+        print(f"  [PARTIAL] {name}: {reason}")
+        self.failures.append(f"{name}: partial catalogue")
+        self.unreadable[name] = reason
 
 
 def _seed_postgres(admin_url: str) -> str | None:
@@ -362,6 +376,33 @@ def sweep(root: Path) -> tuple[int, _Report]:
         registered = [s for s in registered if s["name"] in in_graph]
         engines_registered = sorted({s["engine"] for s in registered})
 
+    # --- a partial catalogue is a defect, not a skip -----------------------
+    #
+    # B1 made the connector report what it could not read. This is the other
+    # half of that change: nothing turns the report into a verdict on its own,
+    # so a silo that enumerated 12 of 15 tables would still have shipped green.
+    # Asked of `/api/silos`, which is the summary an operator reads.
+    catalogue = client.get("/api/silos?limit=1000").json()
+    for entry in catalogue.get("items") or []:
+        count = int(entry.get("unreadable_count") or 0)
+        if count <= 0:
+            continue
+        detail = client.get(f"/api/silos/{entry['name']}/assets").json()
+        reasons = "; ".join(
+            f"{u.get('kind')}[{u.get('asset') or u.get('schema') or '-'}]: {u.get('reason')}"
+            for u in (detail.get("unreadable") or [])[:3]
+        )
+        report.partial(
+            str(entry["name"]),
+            f"{count} catalogue read(s) failed, so this silo's table count is a "
+            f"lower bound: {reasons}",
+        )
+    report.check(
+        "every silo's catalogue was read whole",
+        not report.unreadable,
+        "a partial catalogue proves less than it appears to: see [PARTIAL] above",
+    )
+
     # --- decide ---
     items = pairs["items"]
     if items:
@@ -431,6 +472,7 @@ def sweep(root: Path) -> tuple[int, _Report]:
     print(f"  engines registered : {engines_registered}")
     print(f"  engines in graph   : {sorted(engines_in_graph)}")
     print(f"  live engines       : {live_exercised} exercised, {len(report.missing)} missing")
+    print(f"  partial catalogues : {len(report.unreadable)} silo(s) with unreadable tables")
     print(f"  SQLAlchemy path    : {sqlalchemy_pairs} pair(s) via {sqlalchemy_silo} (label 'sqlite',")
     print("                       same as the native silo: the label names the database, not the connector)")
     print("                       scope: connector + schema enumeration + a real read; NOT postgres/mysql SQL")

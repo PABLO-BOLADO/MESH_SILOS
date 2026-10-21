@@ -43,8 +43,32 @@ class ProjectState:
     weave_json_path: Path | None = None
     candidates_json_path: Path | None = None
 
-    def register_silo(self, uri: str, name: str, assets: list[dict[str, Any]]) -> None:
-        self.silos.append({"name": name, "uri": uri, "assets": assets})
+    def register_silo(
+        self,
+        uri: str,
+        name: str,
+        assets: list[dict[str, Any]],
+        diagnostics: dict[str, Any] | None = None,
+    ) -> None:
+        """Record a silo and what its catalogue could not read.
+
+        ``diagnostics`` is the connector's :meth:`diagnostics` output, kept at
+        the **silo** level because the distinction it carries — "this silo has
+        tables and could not read three of them" versus "this silo is empty" —
+        is a property of the source, not of any one table. It is optional so a
+        caller with no catalogue to report (a fixture, a test, a file silo)
+        needs no ceremony.
+        """
+        unreadable = list((diagnostics or {}).get("unreadable") or [])
+        self.silos.append(
+            {
+                "name": name,
+                "uri": uri,
+                "assets": assets,
+                "unreadable": unreadable,
+                "unreadable_count": len(unreadable),
+            }
+        )
 
     def total_columns(self) -> int:
         return sum(len(a.get("columns", [])) for s in self.silos for a in s.get("assets", []))

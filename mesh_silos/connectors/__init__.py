@@ -41,6 +41,7 @@ for _mod in (
     "csv_connector",
     "json_connector",
     "sqlite_connector",
+    "duckdb_connector",
     "parquet_connector",
     "xlsx_connector",
     "sqlalchemy_connector",

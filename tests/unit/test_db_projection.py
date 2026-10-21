@@ -182,7 +182,14 @@ class TestPayloadIsAdditive:
             assert key in payload, f"K1 dropped {key}"
         # New, additive.
         assert "databases" in payload and "db_edges" in payload
-        assert all(set(d) == {"silo", "engine", "tables"} for d in payload["databases"])
+        # ``unreadable_count`` joined the node in B1. The set is still pinned
+        # exactly, because the point of this test is that the shape is a
+        # contract and an unannounced sixth key would break a consumer that
+        # validates. Adding one means editing this line, which is the review.
+        assert all(
+            set(d) == {"silo", "engine", "tables", "unreadable_count"}
+            for d in payload["databases"]
+        )
         assert all(
             set(e) == {"left", "right", "kind", "concept", "via", "links", "score"}
             for e in payload["db_edges"]

@@ -37,6 +37,12 @@ def silo_summary(silo: dict[str, Any]) -> dict[str, Any]:
     fixture holds 300 tables and 2 400 columns, so the catalogue is the entire
     payload and the counts are what a dashboard actually shows. The four fields
     are the ones every consumer needed.
+
+    ``unreadable_count`` is the fifth, and it is not a count of tables: it is
+    how many things the catalogue was asked for and could not return. A silo
+    with 12 tables and ``unreadable_count: 3`` is a different object from a silo
+    with 12 tables and zero, and the whole point of this field is that the
+    dashboard can say so without the two rendering identically.
     """
     assets = silo.get("assets") or []
     return {
@@ -45,6 +51,7 @@ def silo_summary(silo: dict[str, Any]) -> dict[str, Any]:
         "assets": len(assets),
         "columns": sum(len(a.get("columns") or []) for a in assets),
         "rows": sum(max(0, a.get("row_count") or 0) for a in assets),
+        "unreadable_count": int(silo.get("unreadable_count") or 0),
     }
 
 

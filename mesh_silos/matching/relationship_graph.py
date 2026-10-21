@@ -152,9 +152,21 @@ class DatabaseNode:
     silo: str
     engine: str
     tables: int
+    #: How many catalogue reads failed for this silo (tables whose columns
+    #: could not be reflected, schemas that could not be listed, row counts that
+    #: could not be taken). Zero for a file silo and for a relational one whose
+    #: reflection went cleanly. It exists so that *"12 tables"* and *"12 tables
+    #: and 3 more I could not read"* are distinguishable without opening a second
+    #: endpoint — without it the two render identically, and the first is a lie.
+    unreadable_count: int = 0
 
     def to_dict(self) -> dict[str, Any]:
-        return {"silo": self.silo, "engine": self.engine, "tables": self.tables}
+        return {
+            "silo": self.silo,
+            "engine": self.engine,
+            "tables": self.tables,
+            "unreadable_count": self.unreadable_count,
+        }
 
 
 @dataclass(frozen=True)
@@ -207,6 +219,9 @@ class RelationshipGraph:
     nodes: tuple[GraphNode, ...] = ()
     edges: tuple[GraphEdge, ...] = ()
     model: RouteModel | None = field(default=None, repr=False)
+    #: ``{silo: unreadable count}``, used by the database projection. Empty when
+    #: the caller supplied nothing, which every file silo legitimately does.
+    silo_unreadable: dict[str, int] = field(default_factory=dict, repr=False)
 
     @property
     def bridges(self) -> tuple[GraphNode, ...]:
@@ -234,7 +249,12 @@ class RelationshipGraph:
             if n.silo not in engines or not engines[n.silo]:
                 engines[n.silo] = n.engine
         return tuple(
-            DatabaseNode(silo=silo, engine=engines.get(silo, ""), tables=tables[silo])
+            DatabaseNode(
+                silo=silo,
+                engine=engines.get(silo, ""),
+                tables=tables[silo],
+                unreadable_count=int(self.silo_unreadable.get(silo, 0)),
+            )
             for silo in sorted(tables)
         )
 
@@ -366,6 +386,7 @@ def build_relationship_graph(
     promoted: Sequence[str] = PROMOTED,
     row_counts: dict[str, int] | None = None,
     silo_engines: dict[str, str] | None = None,
+    silo_unreadable: dict[str, int] | None = None,
 ) -> RelationshipGraph:
     """Turn a crosswalk into a table-level graph.
 
@@ -378,6 +399,10 @@ def build_relationship_graph(
     interface needs: each node carries its engine so a legend can be drawn
     without a second request. An absent map leaves every node's engine empty,
     which is an honest "not supplied" rather than a guess.
+
+    ``silo_unreadable`` maps a silo name to how many catalogue reads failed.
+    Also decoration, and the same kind: it lets a database node separate "this
+    is the whole database" from "this is what I could read of it".
     """
     engines = silo_engines or {}
     model = build_route_model(pairs, promoted=promoted)
@@ -447,7 +472,12 @@ def build_relationship_graph(
         )
 
     edges.sort(key=lambda e: (e.left, e.right, e.concept))
-    return RelationshipGraph(nodes=tuple(nodes), edges=tuple(edges), model=model)
+    return RelationshipGraph(
+        nodes=tuple(nodes),
+        edges=tuple(edges),
+        model=model,
+        silo_unreadable=dict(silo_unreadable or {}),
+    )
 
 
 def _render(key: tuple[str, str, str]) -> str:

@@ -106,6 +106,7 @@ if os.environ.get("MESH_ALLOW_NETWORK") != "1":
 from mesh_silos import __version__
 from mesh_silos.compliance.signed_audit_log import SignedAuditLog
 from mesh_silos.connectors import open_silo
+from mesh_silos.connectors._scheme import _fix_windows_leading_slashes
 from mesh_silos.core import CandidatePair
 from mesh_silos.i18n import t, tp
 from mesh_silos.matching.relationship_graph import build_relationship_graph
@@ -203,6 +204,7 @@ _ENGINE_BY_SUFFIX = {
     ".parquet": "parquet", ".pq": "parquet",
     ".xlsx": "xlsx", ".xls": "xlsx",
     ".sqlite": "sqlite", ".sqlite3": "sqlite", ".db": "sqlite",
+    ".duckdb": "duckdb",
 }
 
 
@@ -246,6 +248,21 @@ def _silo_engines() -> dict[str, str]:
     return {
         str(s.get("name") or ""): _silo_engine(str(s.get("uri") or ""))
         for s in _state.project.silos
+    }
+
+
+def _silo_unreadable() -> dict[str, int]:
+    """``{silo name: how many catalogue reads failed}``, for the graph.
+
+    Carried into ``/api/graph`` so a database node can say "I have 12 tables
+    and I could not read 3 more" instead of looking like a 12-table database.
+    Absent (0) for every file silo and for a relational one whose reflection
+    went cleanly.
+    """
+    return {
+        str(s.get("name") or ""): int(s.get("unreadable_count") or 0)
+        for s in _state.project.silos
+        if int(s.get("unreadable_count") or 0) > 0
     }
 
 
@@ -1407,7 +1424,17 @@ def _scheme_family(scheme: str) -> str:
     ``dsn`` (its local files still checked) instead of falling through to
     the ``path`` default, which would have treated the whole DSN as a
     filename.
+
+    v0.8.68: **an exact registration wins**, which is the precedence
+    ``registry.open_silo`` already uses (exact key first, prefix fallback
+    second). Without this clause every ``sqlalchemy+…`` scheme collapsed to
+    the generic factory, so ``sqlalchemy+duckdb`` — now a native connector
+    that takes a **file path** — was classified ``dsn`` and skipped the
+    data-root check its factory actually needs. One precedence rule, in the
+    two places that resolve a scheme, is the whole point.
     """
+    if scheme in _connector_factories():
+        return scheme
     if scheme.startswith("sqlalchemy+") and "sqlalchemy" in _connector_factories():
         return "sqlalchemy"
     return scheme
@@ -1970,7 +1997,26 @@ def _validate_uri(uri: str, *, root: Path | None = None) -> tuple[str, str]:
         return scheme, rest
     # ``path``: the remainder is a filesystem path. Accept it absolute
     # as-is; otherwise treat it as relative to the first configured root.
+    #
+    # v0.8.68: the URI's authority slashes are **not** a path root. A URI carries
+    # ``scheme://`` as syntax, so ``duckdb:///data/x.duckdb`` leaves
+    # ``///data/x.duckdb`` here and ``x!duckdb:///x.duckdb`` leaves
+    # ``///x.duckdb``. ``Path`` reads either as the start of something else — a
+    # UNC share for the first, and for the second a rooted path that is not the
+    # relative one the caller typed — so the boundary refused files the connector
+    # opens happily `[M]`.
+    #
+    # Two normalisations, in this order, and both already exist elsewhere:
+    # collapse the authority slashes to at most one (which is what every file
+    # connector's ``strip_scheme`` does), then let ``_scheme.py`` drop a single
+    # leading slash in front of a Windows drive, because ``///C:/x`` is a path
+    # and not a share. Doing it here rather than in each connector is the only
+    # place that works: this check *rewrites* the URI, so the path it cleared is
+    # the path that gets opened.
     raw = rest.strip()
+    while raw.startswith("//"):
+        raw = raw[1:]
+    raw = _fix_windows_leading_slashes(raw)
     if not raw:
         raise MeshSilosError("MESH_E001", f"Empty path in URI: {uri!r}", http_status=400)
     return scheme, str(_require_within_root(uri, raw, roots))
@@ -2329,7 +2375,7 @@ def list_silo_assets(
     silo = next((s for s in _state.project.silos if s.get("name") == name), None)
     if silo is None:
         raise MeshSilosError("MESH_E007", tp("errors.silo_not_registered", name=name), http_status=404)
-    return paginate(
+    page = paginate(
         list(silo.get("assets") or []),
         q=q,
         offset=offset,
@@ -2339,6 +2385,13 @@ def list_silo_assets(
         ),
         sort_key=lambda a: (a.get("schema") or "", a.get("name") or ""),
     )
+    # The catalogue's own caveat travels with the catalogue, at the envelope
+    # level rather than on every item: the list of what could not be read is one
+    # silo-level fact, and repeating it on each asset would multiply it by the
+    # page size for no reader's benefit.
+    page["unreadable"] = list(silo.get("unreadable") or [])
+    page["unreadable_count"] = int(silo.get("unreadable_count") or 0)
+    return page
 
 
 @app.post("/api/silos", status_code=201)
@@ -2348,6 +2401,7 @@ def register_silo(req: SiloRegisterRequest, _: Principal = Depends(get_principal
     # _validate_uri rewrites local paths to absolute; rebuild the URI.
     final_uri = f"{scheme}:{remainder}"
     conn = None
+    diagnostics: dict[str, Any] = {}
     try:
         conn = open_silo(final_uri, name=req.name)
         # assets() was called outside this try and raised straight through
@@ -2357,6 +2411,14 @@ def register_silo(req: SiloRegisterRequest, _: Principal = Depends(get_principal
         # step here, and both failures are the caller's bad URI, so both
         # answer 400 with the same typed code.
         assets = [a.to_dict() for a in conn.assets()]
+        # Read **before** ``close()``, and through ``getattr`` because a file
+        # connector has no catalogue to report on and must not be made to grow
+        # a no-op method to satisfy this route. A relational connector that
+        # could not read part of its catalogue answers here with the entries
+        # that would otherwise have vanished.
+        reporter = getattr(conn, "diagnostics", None)
+        if callable(reporter):
+            diagnostics = dict(reporter() or {})
     except (Exception, SystemExit) as e:
         # SystemExit is caught deliberately: the optional-dependency
         # connectors (pyarrow, sqlalchemy, snowflake) raise it on import,
@@ -2369,9 +2431,15 @@ def register_silo(req: SiloRegisterRequest, _: Principal = Depends(get_principal
                 conn.close()
             except Exception:  # noqa: BLE001 - close must not mask the result
                 pass
-    _state.project.register_silo(final_uri, req.name, assets)
+    _state.project.register_silo(final_uri, req.name, assets, diagnostics)
     record_audit("silo.register", {"name": req.name, "uri": final_uri, "scheme": scheme})
-    return {"name": req.name, "uri": final_uri, "assets": assets}
+    return {
+        "name": req.name,
+        "uri": final_uri,
+        "assets": assets,
+        "unreadable": diagnostics.get("unreadable") or [],
+        "unreadable_count": int(diagnostics.get("unreadable_count") or 0),
+    }
 
 
 @app.delete("/api/silos/{name}", status_code=204)
@@ -2647,7 +2715,10 @@ def graph(
             row_counts[tid] = int(asset.get("row_count", -1))
 
     built = build_relationship_graph(
-        pairs, row_counts=row_counts, silo_engines=_silo_engines()
+        pairs,
+        row_counts=row_counts,
+        silo_engines=_silo_engines(),
+        silo_unreadable=_silo_unreadable(),
     )
     return built.to_dict(max_edges=max_edges)
 

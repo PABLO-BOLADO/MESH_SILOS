@@ -136,7 +136,8 @@ are not SQL:
 | **Elasticsearch / OpenSearch** | **No** |
 | **S3 / GCS / Azure Blob / Parquet-over-object-store / Iceberg / Delta / Athena** | **No** — the Parquet connector reads **local files only** |
 | **Salesforce / HubSpot / Google Sheets / SAP / REST / GraphQL / FHIR** | **No** |
-| Trino / Presto / Impala / DuckDB / ClickHouse / DB2 | **Partial** — via `sqlalchemy+<dialect>://…` **if** the driver is installed; not registered |
+| Trino / Presto / Impala / ClickHouse / DB2 | **Partial** — via `sqlalchemy+<dialect>://…` **if** the driver is installed; not registered |
+| **DuckDB** | **Yes, natively** (`mesh_silos/connectors/duckdb_connector.py`). Registered as `duckdb:` **and** `sqlalchemy+duckdb://`, reading DuckDB's own catalogue (`information_schema`, `duckdb_tables()`) instead of SQLAlchemy's PostgreSQL emulation. **`duckdb-engine` is no longer a declared dependency** — it was the defect, not the fix `[M]`. |
 
 The project's own gap list agrees (`docs/GOAL_PROMPT_FINAL.md`: "Faltan S3,
 Athena, Trino, Impala, Delta Lake, ClickHouse, REST/HTTP, SAP y Salesforce").
@@ -359,7 +360,16 @@ is the product's differentiator.
 | **U-05** | Graph | `GET /api/graph` from `route_model`; table nodes; bridge view | the product's core value for >2 silos | L | Medium |
 | **U-06** | Connectors | `sqlalchemy+<dialect>+<driver>` accepted by the API (fix `_allowed_schemes` + `_scheme_kind` + test) | documented form is rejected today | S | Medium — validation boundary |
 | **U-07** | Connectors | Enumerate views/schemas/PK/FK | `fk_candidates` ships while FKs are never read | M | Low |
-| **U-08** | Connectors | Real connectors: MongoDB, object stores (S3/GCS/Azure), Trino/Impala/DuckDB | the stated gap | L each | Medium |
+| **U-08** | Connectors | Real connectors: MongoDB, object stores (S3/GCS/Azure), Trino/Impala | the stated gap | L each | Medium |
+
+**U-08 progress note (BACK-B1).** DuckDB left this row by being built, not by
+being re-classified: `duckdb:`/`sqlalchemy+duckdb://` now run a native connector
+over DuckDB's own catalogue, and `duckdb-engine` was **removed** from the
+declared matrix because the emulation was what returned zero tables with no
+error. The extra is now `duckdb` alone. Trino and Oracle stay out of `all`'s
+blast radius for a different reason than before: they are installable with pip
+(they are in `all` now), but no server exists on this machine, so their live path
+is `[MISSING]` in `tools/_live_engines_e2e.py` rather than unclaimed.
 | **U-09** | Verify | A warehouse-scale fixture (thousands of tables) + a measured budget | the blow-up is a projection, not a measurement | M | Low |
 | **U-10** | Docs | `cloud.py` "stubs" → "implemented, unverified"; `values()` pagination claim removed; `golden_records` comment corrected | four doc statements disagree with the code | S | Low |
 

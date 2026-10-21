@@ -188,15 +188,18 @@ _DIALECTS: dict[str, dict[str, Any]] = {
         "also_reaches": ("presto",),
         "extra": "trino",
     },
-    "duckdb": {
-        "dialect_package": "duckdb-engine",
-        # DuckDB is a file engine, so unlike the rest it needs no server — but
-        # it still needs the packages, and ``duckdb:///analytics.duckdb`` is a
-        # perfectly ordinary single-file silo with many tables.
-        "drivers": ("duckdb",),
-        "also_reaches": ("motherduck",),
-        "extra": "duckdb",
-    },
+    # ``duckdb`` is deliberately **absent** from this table as of v0.8.68.
+    # It used to be here via ``duckdb-engine``, and that was the defect: the
+    # driver emulates PostgreSQL, its column query references
+    # ``pg_catalog.pg_collation``, DuckDB no longer exposes that table, and
+    # ``assets()`` swallowed the per-table raise — so ``sqlalchemy+duckdb://``
+    # registered a silo with zero tables and no error `[M]`. DuckDB now has a
+    # native connector (``mesh_silos/connectors/duckdb_connector.py``) that
+    # registers the same URI scheme explicitly, so the registry never routes it
+    # here and no SQLAlchemy plugin is involved. Keeping a row for it would make
+    # this table claim a distribution ``[duckdb]`` no longer installs, which is
+    # exactly what ``test_every_plugin_dialect_is_installed_by_its_own_extra``
+    # rejects.
 }
 
 #: Import module name -> the distribution that provides it. Only the ones whose
@@ -776,6 +779,15 @@ class SQLAlchemyConnector:
 
         self._silo = silo_name
         self._uri = uri
+        #: Everything :meth:`assets` asked the catalogue for and did not get.
+        #: Reset by every ``assets()`` call, because it describes *that* run.
+        #: See :meth:`diagnostics` for the contract this exists to keep.
+        self._unreadable: list[dict[str, Any]] = []
+        #: ``(namespace, kind)`` lookups that came back successfully. The
+        #: discriminator that makes an empty ``assets()`` list honest: zero
+        #: successes means nothing was ever enumerated, so ``unreadable`` must
+        #: say why; a non-zero count means the database answered "nothing here".
+        self._enumerated: int = 0
 
     #: Schemas every dialect keeps for itself. Enumerating them would list
     #: ``pg_catalog`` next to the operator's tables — noise an auditor has to
@@ -796,6 +808,52 @@ class SQLAlchemyConnector:
             "temp",
         }
     )
+
+    #: Of the names above, the ones that are only "system" when they arrive
+    #: **unqualified**. SQLite has one file and two schemas (``main``,
+    #: ``temp``), so both words mean the whole database is elsewhere; a dialect
+    #: that qualifies schemas by catalog reports the same words as
+    #: ``<catalog>.main``, where they are the operator's own data.
+    _SYSTEM_NAMES_UNQUALIFIED_ONLY: frozenset[str] = frozenset({"main", "temp"})
+
+    #: Catalogs that hold nothing but the engine's bookkeeping. Matched on the
+    #: **first** segment, because that is where a dialect puts the catalog.
+    _SYSTEM_CATALOGS: frozenset[str] = frozenset({"system", "temp"})
+
+    @classmethod
+    def _is_system_namespace(cls, name: str) -> bool:
+        """Whether ``name`` is a namespace the database keeps for itself.
+
+        Written because comparing qualified names against a set of bare ones
+        gets both answers wrong at once `[M]`. A dialect that reports
+        ``system.information_schema`` and ``analitica.main`` hits
+        ``_SYSTEM_SCHEMAS`` as *no match* for the first (so the system catalog is
+        enumerated and its internals surface as the operator's tables) and as
+        *no match* for the second (accidentally right). The mirror-image rule —
+        "compare the last segment only" — fixes the first and breaks the second,
+        because ``analitica.main`` is where this database's tables live.
+
+        So the rule has three clauses, and each one answers a different
+        question:
+
+        * first segment in :attr:`_SYSTEM_CATALOGS` → the whole subtree is the
+          engine's bookkeeping (``system.*``, ``temp.*``);
+        * unqualified and in :attr:`_SYSTEM_NAMES_UNQUALIFIED_ONLY` → SQLite's
+          ``main``/``temp``, where the word means "there is only one file";
+        * last segment in :attr:`_SYSTEM_SCHEMAS` minus those two words →
+          ``information_schema``, ``pg_catalog``, ``pg_toast``, ``sys``, which
+          are unambiguous in any position.
+        """
+        parts = [p for p in (name or "").split(".") if p]
+        if not parts:
+            return True
+        lowered = [p.lower() for p in parts]
+        if lowered[0] in cls._SYSTEM_CATALOGS:
+            return True
+        if len(lowered) == 1 and lowered[0] in cls._SYSTEM_NAMES_UNQUALIFIED_ONLY:
+            return True
+        unambiguous = cls._SYSTEM_SCHEMAS - cls._SYSTEM_NAMES_UNQUALIFIED_ONLY
+        return lowered[-1] in unambiguous
 
     @staticmethod
     def _qualify(
@@ -839,16 +897,26 @@ class SQLAlchemyConnector:
         # deferral was a policy and not a failure. :meth:`count_rows` fetches a
         # single count on demand.
         insp = inspect(self._engine)
+        # v0.8.68: *"I could not read it"* must never be indistinguishable from
+        # *"it does not exist"*. Three ``except Exception: continue`` blocks used
+        # to drop work here without a trace, so in a real Postgres a table whose
+        # ``get_columns`` failed simply **vanished from the map** and the product
+        # reported a clean run. That is the same defect ``row_count_deferred``
+        # already solved for counts, and it is worth naming: a silent empty list
+        # is the most expensive thing a discovery tool can return, because the
+        # operator's next move is to conclude the table is not there.
+        self._unreadable = []
+        self._enumerated = 0
         try:
-            named = [
-                s
-                for s in insp.get_schema_names()
-                if s and s not in self._SYSTEM_SCHEMAS
-            ]
-        except Exception:
-            # A dialect with no schema concept (SQLite via SQLAlchemy) raises
-            # or returns []; the default schema alone is the whole database.
-            named = []
+            raw_schemas = insp.get_schema_names() or []
+        except Exception as exc:  # noqa: BLE001 - reported, never swallowed
+            # A dialect with no schema concept raises or returns []; either way
+            # the default namespace below is still tried, because "the schema
+            # list is unreadable" and "there are no schemas" are different
+            # facts and only one of them is normal.
+            self._note_unreadable("schema_list", exc)
+            raw_schemas = []
+        named = [s for s in raw_schemas if s and not self._is_system_namespace(s)]
         schemas: list[str] = named or [""]
 
         out: list[SiloAsset] = []
@@ -857,20 +925,32 @@ class SQLAlchemyConnector:
             for kind, getter in (("table", insp.get_table_names), ("view", insp.get_view_names)):
                 try:
                     names = getter(schema=schema or None)
-                except Exception:
+                except Exception as exc:
                     # A dialect that cannot reflect one namespace must not cost
-                    # the operator the rest of the database.
+                    # the operator the rest of the database — but it must cost
+                    # them a line in the report, or the missing tables are
+                    # indistinguishable from tables that were never there.
+                    self._note_unreadable(f"{kind}_list", exc, schema=schema)
                     continue
+                self._enumerated += 1
                 for t in names:
                     if (schema, t) in seen:
                         continue
                     seen.add((schema, t))
                     try:
                         cols = insp.get_columns(t, schema=schema or None)
-                    except Exception:
+                    except Exception as exc:
+                        self._note_unreadable("columns", exc, schema=schema, asset=t)
                         continue
                     col_names = tuple(c["name"] for c in cols)
-                    pk, fks = self._declared_keys(insp, t, schema or None)
+                    pk, fks = self._declared_keys(
+                        insp,
+                        t,
+                        schema or None,
+                        note=lambda k, e, _s=schema, _t=t: self._note_unreadable(
+                            k, e, schema=_s, asset=_t
+                        ),
+                    )
                     out.append(
                         SiloAsset(
                             silo=self._silo,
@@ -904,10 +984,63 @@ class SQLAlchemyConnector:
             for asset in out:
                 asset.extras["row_count_deferred"] = True
             return out
-        return [
+        counted = [
             replace(asset, row_count=self.count_rows(asset.name, schema=asset.schema))
             for asset in out
         ]
+        # Stamped **after** the counts, because ``count_rows`` can itself fail
+        # and that failure belongs in the same report. Every asset carries the
+        # count and not the list: the list is one silo-level fact, and copying
+        # it onto 3 000 assets is the payload regression ``/api/silos`` was
+        # split to avoid. The full list travels on the silo record and on
+        # :meth:`diagnostics`.
+        for asset in counted:
+            asset.extras["unreadable_count"] = len(self._unreadable)
+        return counted
+
+    def _note_unreadable(
+        self,
+        kind: str,
+        exc: BaseException,
+        *,
+        schema: str = "",
+        asset: str = "",
+    ) -> None:
+        """Record one thing the catalogue was asked for and did not return.
+
+        ``kind`` names **what** failed — ``schema_list``, ``table_list``,
+        ``view_list``, ``columns``, ``primary_key``, ``foreign_keys``,
+        ``row_count`` — because "could not read the columns" and "could not read
+        the table list" are different facts and an operator fixes them
+        differently. The reason is the exception's type and the first 200
+        characters of its message; the traceback is not copied here because a
+        per-table entry repeated 3 000 times is a log, not a report.
+        """
+        self._unreadable.append(
+            {
+                "schema": schema,
+                "asset": asset,
+                "kind": kind,
+                "reason": f"{type(exc).__name__}: {str(exc)[:200]}",
+            }
+        )
+
+    def diagnostics(self) -> dict[str, Any]:
+        """What :meth:`assets` could not read, and why its list may be short.
+
+        The contract, stated so a caller can rely on it: an empty ``assets()``
+        list is never ambiguous. Either ``unreadable`` is non-empty and says
+        what failed, or ``enumerated`` is greater than zero — the database was
+        asked for its tables and answered "none". ``enumerated == 0`` together
+        with an empty ``unreadable`` is impossible, and a test pins that.
+
+        Read after ``assets()``, not before: both counters describe that call.
+        """
+        return {
+            "unreadable": [dict(u) for u in self._unreadable],
+            "unreadable_count": len(self._unreadable),
+            "enumerated": self._enumerated,
+        }
 
     def count_rows(self, asset: str, *, schema: str = "", catalog: str = "") -> int:
         """``SELECT COUNT(*)`` for one asset, or ``-1`` when it cannot be read.
@@ -933,12 +1066,21 @@ class SQLAlchemyConnector:
                 target = self._qualify(conn.dialect.identifier_preparer, asset, schema)
                 value = conn.execute(text(f"SELECT COUNT(*) FROM {target}")).scalar()
                 return -1 if value is None else int(value)
-        except Exception:
+        except Exception as exc:  # noqa: BLE001 - reported as -1 *and* recorded
+            # ``-1`` already means "not reported", and it is still returned so a
+            # single unreadable table cannot lose the rest of the database. The
+            # report is what stops ``-1`` from being the only trace: a deferred
+            # count is a policy (``row_count_deferred``) while this one is a
+            # failure, and a consumer has to be able to tell them apart.
+            self._note_unreadable("row_count", exc, schema=schema, asset=asset)
             return -1
 
     @staticmethod
     def _declared_keys(
-        insp, table: str, schema: str | None
+        insp,
+        table: str,
+        schema: str | None,
+        note: "Any | None" = None,
     ) -> tuple[tuple[str, ...], tuple[tuple[tuple[str, ...], str, str, tuple[str, ...]], ...]]:
         """The primary and foreign keys the source declares for one table.
 
@@ -965,8 +1107,10 @@ class SQLAlchemyConnector:
             constraint = insp.get_pk_constraint(table, schema=schema) or {}
             names = constraint.get("constrained_columns") or []
             primary = tuple(str(c) for c in names)
-        except Exception:
+        except Exception as exc:  # noqa: BLE001 - reported through ``note``
             primary = ()
+            if note is not None:
+                note("primary_key", exc)
 
         foreign: list[tuple[tuple[str, ...], str, str, tuple[str, ...]]] = []
         try:
@@ -983,8 +1127,10 @@ class SQLAlchemyConnector:
                         referred,
                     )
                 )
-        except Exception:
+        except Exception as exc:  # noqa: BLE001 - reported through ``note``
             foreign = []
+            if note is not None:
+                note("foreign_keys", exc)
         return primary, tuple(foreign)
 
     def iter_rows(

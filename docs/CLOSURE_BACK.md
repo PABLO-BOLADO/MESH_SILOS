@@ -27,8 +27,17 @@ interruption still shows where the work stopped. Provenance is marked:
 | K4 — browser E2E journeys | **DONE** (commit `2d5ccfe`) |
 | K5 — incremental candidate generation | **DONE — DECLINED on its own measurement** (candidate generation = 0.2 % of a warm weave, `[M]`) |
 | K6 — decisions and residues | **DONE** — `SignatureCache` ON in the two callers with an out dir, OFF in `verify` with the measurement that says why |
-| K7 — the live connectors | **BLOCKED on the servers** — the sweep runs end to end and reports 4 `[MISSING]` with exact reasons; the three servers need a container runtime or `$MESH_TEST_*` targets, and DuckDB reflection is a library-level defect (both named, neither estimated) |
+| K7 — the live connectors | **PARTLY CLOSED in BACK-B1** — DuckDB now has a native connector and is `[OK]` in the sweep; the three servers remain `[MISSING]` (reachability, drivers installed) and are recorded as a limitation with a named remedy |
 | K8 — the self-contained deliverable | **DONE** — the `Dockerfile` claim corrected, `all` resolved with a dry run, 183.4 MB bundle built and self-tested, wheel verified to carry the UI |
+
+### Goal 3 — BACK-B1 (this goal)
+
+| Phase | State |
+| --- | --- |
+| B1 — the `continue` that ate tables | **DONE** — `unreadable` / `unreadable_count` on the connector, the silo, `/api/silos`, `/api/silos/{name}/assets` and `/api/graph`; `[PARTIAL]` is not green |
+| B2 — a native DuckDB connector | **DONE** — `duckdb:` and `sqlalchemy+duckdb://` read DuckDB's own catalogue; `duckdb-engine` removed from the extra and from U-08 |
+| B3 — the three servers as a limitation | **DONE** — `docs/LOOSE_ENDS.md` with per-engine reason, remedy and the command; `EXIT=3` is a declared SKIP |
+| B4 — the acta | **DONE** — this section, plus `## FRONTERA` and the literal gate list |
 
 ### Goal 1 — the B/C/H/I phases (closed, verified)
 
@@ -62,8 +71,8 @@ front band has added `f11f59a`, `03c4e4f`, `8f9e95c`, `ea6f02c` on top of
 
 | Gate | Result |
 | --- | --- |
-| `pytest tests -q` | `2016 passed, 22 skipped, 2 xfailed, 481 subtests passed` — **0 failed**, 2040 collected |
-| `coverage report --fail-under=83` (own `COVERAGE_FILE`) | `TOTAL 10227 1683 84%` — **exit 0** |
+| `pytest tests -q` | `2216 passed, 22 skipped, 2 xfailed, 488 subtests passed` — **0 failed**; **2241 collected** (measured on the BACK-B1 tree, `[M]`) |
+| `coverage report --fail-under=83` (own `COVERAGE_FILE`) | `TOTAL 10227 1683 84%` — **exit 0** (the figure recorded for the goal this table originally described; BACK-B1's own gate is in `## GATE LIST (BACK-B1)`) |
 | `python -m ruff check .` | `All checks passed!` — exit 0 |
 | `uvx bandit -c .bandit -r mesh_silos -q -ll` | exit 0, no findings |
 | `python tools/_audit_stubs.py` | `0 failure(s), 19 reviewable interface(s)` |
@@ -1654,6 +1663,310 @@ three containers (the recipe is in `tools/_verify_real_db_engines.py`'s docstrin
 plus `mongo:7` on port 57017) and re-run `python tools/ci.py live` — it will then
 exit 0 and count the engines it reached. No code change is needed.
 
+**Updated in BACK-B1:** `pymongo` is now installed, so the exclusion is narrower
+and more precise than it was — the driver is present and the failure is
+reachability. See `docs/LOOSE_ENDS.md` §"Live database servers" for the per-engine
+reason and remedy, and note that the status did **not** change from `[MISSING]`:
+installing a client library is not the same as proving a connector against a
+server, and this document does not count it as such.
+
+---
+
+## BACK-B1 — a connector that does not lose tables in silence, and DuckDB for real
+
+### The defect, in one sentence
+
+Three `except Exception: continue` blocks in `SQLAlchemyConnector.assets()` dropped
+work without a trace, so on a real Postgres a table whose `get_columns` failed
+**vanished from the map** and the product reported a clean run. An operator
+reading `12 tables` had no way to tell _"your database has 12"_ from _"your
+database has 13 and I read 12"_, and the second one is the expensive error because
+the next move is to conclude the table is not there.
+
+It is the same shape `row_count_deferred` already solved: _"I could not read it"_
+must never be indistinguishable from _"it does not exist"_.
+
+### B1 — `unreadable`, and an empty list that is never ambiguous
+
+| what was added | where |
+| --- | --- |
+| `_note_unreadable(kind, exc, schema=, asset=)` recording `{schema, asset, kind, reason}` with `type(e).__name__: str(e)[:200]` | `sqlalchemy_connector.py` |
+| `diagnostics()` → `{unreadable, unreadable_count, enumerated}` | same |
+| `extras["unreadable_count"]` on every asset (the count, not the list — 3 000 copies of one silo-level fact is the payload regression `/api/silos` was split to avoid) | same |
+| the same treatment for `_declared_keys` (PK and FK separately) and `count_rows` | same |
+| `register_silo(uri, name, assets, diagnostics=None)` keeps the report **at the silo level** | `backend/state.py` |
+| `unreadable_count` in `silo_summary`; `unreadable` + `unreadable_count` in the `/api/silos/{name}/assets` envelope; both in the `POST /api/silos` response | `backend/paging.py`, `backend/app.py` |
+| `DatabaseNode.unreadable_count` in the database projection, fed by `_silo_unreadable()` | `matching/relationship_graph.py`, `backend/app.py` |
+| `[PARTIAL]` as **not green**: a partial catalogue is a failure (exit 1), not a skip | `tools/_live_engines_e2e.py` |
+
+**The contract, and the test that pins it.** An empty `assets()` list is never
+ambiguous: either `unreadable` says what failed, or `enumerated > 0` proves the
+database was asked and answered "no tables". Both zero together is the silent-empty
+case, and `test_unreadable_catalogue.py` fails if it ever happens.
+
+The assertion that matters is not "`unreadable` is non-empty". It is the pair: the
+readable table is **still in `assets()`** _and_ the unreadable one is in
+`unreadable`. A fix that reported everything as unreadable would pass the first
+half and lose the product `[M]` (`29 tests`).
+
+### B2 — a native DuckDB connector, and the removal of `duckdb-engine`
+
+**The decision was to build a connector, not to pin an emulator**, and the reason
+is that the emulator was the defect: `duckdb-engine 0.17` qualifies schemas
+(`analitica.main`, `system.information_schema`), compares them against bare names,
+and emits a PostgreSQL catalogue query against `pg_catalog.pg_collation` — a table
+DuckDB no longer exposes. DuckDB publishes its own catalogue; reading it is both
+more accurate and one fewer dependency.
+
+`mesh_silos/connectors/duckdb_connector.py` reads, per **namespace** rather than
+per table (three queries plus two for keys, whatever the table count):
+
+| question | source |
+| --- | --- |
+| schemas | `information_schema.schemata` — `catalog_name` and `schema_name` as **separate columns**, which is what makes the exclusion unambiguous |
+| tables and views | `information_schema.tables` (`table_type`) |
+| columns and types | `information_schema.columns` (DuckDB's own type names) |
+| primary keys | `table_constraints` ⋈ `key_column_usage` |
+| foreign keys | `referential_constraints` ⋈ `key_column_usage` ⋈ `constraint_column_usage` |
+| approximate size | `duckdb_tables()` (`estimated_size`) |
+| exact rows | `COUNT(*)`, deferred above 200 assets with `extras["row_count_deferred"]` |
+
+`duckdb.connect(path, read_only=True)` is the write guard — enforced by the engine,
+not by a classifier — and a `:memory:` database is refused outright.
+
+**Identity:** `schema` is part of the asset's identity, so `analitica.clientes` and
+`staging.clientes` are two tables, not one. The default schema (`main`) is reported
+as `""`, the same choice the SQLAlchemy connector makes for SQLite, and it cannot
+collide because a named schema always renders with its name.
+
+**The `_SYSTEM_SCHEMAS` rule.** It stopped comparing bare names against qualified
+ones. `_is_system_namespace(name)` now has three clauses — first segment in the
+system catalogs, unqualified and equal to `main`/`temp`, or last segment equal to
+an unambiguous name (`information_schema`, `pg_catalog`, `pg_toast`, `sys`) — and
+`test_unreadable_catalogue.py` pins `analitica.main` (the operator's data) against
+`system.main` (the engine's bookkeeping), because the naive "compare the last
+segment" rule would have **deleted the operator's tables**.
+
+**Three defects found by running it rather than by reading it `[M]`:**
+
+1. `DuckDBConnector` had no `silo_name` property, so a weave died with
+   `MESH_E103 Worker crashed: 'DuckDBConnector' object has no attribute
+   'silo_name'`. Every unit test passed; the sweep caught it. The protocol is now
+   asserted directly and with a real `weave()`.
+2. `_scheme_family()` collapsed **every** `sqlalchemy+…` scheme to the generic
+   SQLAlchemy factory, so `sqlalchemy+duckdb` was classified `dsn` and skipped the
+   data-root check that its path-taking factory needs. The fix is the precedence
+   `registry.open_silo` already uses: **an exact registration wins**.
+3. A `path`-kind URI's authority slashes were left in the path, so
+   `duckdb:///C:/data/x.duckdb` became `///C:/…`, which `Path` reads as a UNC share
+   — the boundary refused a file the connector opens happily. Normalised with the
+   rule that already exists in `connectors/_scheme.py`, imported rather than
+   copied.
+
+`pyproject.toml`: `[duckdb]` installs `duckdb` and **not** `duckdb-engine`;
+`docs/UPGRADE_AUDIT.md` U-08 records the removal and why.
+
+### B3 — the three servers: a limitation with a named remedy
+
+Written into `docs/LOOSE_ENDS.md` §"Live database servers" with one row per engine:
+the exact measured failure (`ConnectionTimeout`, `WinError 10061`,
+`ServerSelectionTimeoutError`), the fact that the driver **is** installed so this is
+reachability and not an import error, the remedy (`docker run …` or `$MESH_TEST_*`),
+and the command that closes it. `EXIT=3` is a declared SKIP and no line of any
+document counts it as green.
+
+### What the sweep proves, literally `[M]`
+
+```
+  [MISSING] postgres: OperationalError: (psycopg.errors.ConnectionTimeout) connection timeout expired
+  [MISSING] mysql:    OperationalError: (pymysql.err.OperationalError) (2003, "Can't connect to MySQL server on '127.0.0.1' …)
+  [MISSING] mongo:    ServerSelectionTimeoutError: No servers found yet, Timeout: 1.5s
+  [OK ] weave succeeded
+  [OK ] every silo's catalogue was read whole
+  [OK ] review accepted
+  [OK ] direction override reached the handler
+  [OK ] audit chain verifies
+  [OK ] SQLAlchemy connector enumerated and profiled (sqlalchemy_sqlite_file)
+  [OK ] export succeeded
+  [OK ] export produced the full declared artefact set (12 entries)
+  [OK ] egress refused a non-allowlisted destination
+  [OK ] uninstall succeeded
+  [OK ] uninstall left 0 residue
+--- engines registered : ['csv', 'duckdb', 'parquet', 'sqlite']
+--- engines in graph   : ['csv', 'duckdb', 'parquet', 'sqlite']
+--- live engines       : 0 exercised, 3 missing
+--- partial catalogues : 0 silo(s) with unreadable tables
+--- silos              : 5      candidate pairs: 69
+--- graph nodes/edges  : 7 / 15 residue after uninst: 0
+[SKIP] no live server was reachable (3 missing). … A SKIP is not a pass.
+```
+
+**Four file engines, DuckDB `[OK]`, and DuckDB is not in `missing`.**
+
+---
+
+## FRONTERA (BACK-B1) — the proof that `frontend/**` was never touched
+
+The rule (§0.2) forbids `frontend/**`, `mesh_silos/frontend/out/**`,
+`mesh_silos/backend/csp_hashes.json` and the front-owned docs. Two independent
+checks, because a promise is not a proof:
+
+**1. Every commit used an explicit pathspec.** Stated as the rule this band followed
+on every commit of this goal — `git commit -m "…" -- <paths>`, never `git add -A`,
+never `git add .`. The pathspec is listed verbatim in `## COMMITS (BACK-B1)` below,
+and the commit hash there is the one that pathspec produced. Until that commit exists
+this line describes an intention; it is not written as a hash before there is a hash
+to write, because a document that cites its own future is exactly how the `2040`
+above went stale.
+
+**2. The tree itself.** `git status --short` at the moment of writing showed
+`frontend/components/{locale-switcher,silo-map}.tsx`, `frontend/lib/i18n.tsx` and
+`mesh_silos/backend/csp_hashes.json` as **`M`** — the front band's own work in
+progress, present in the working tree and **not staged by this band**. Files this
+band created or changed in BACK-B1, in full:
+
+```
+modified : README.md, docs/{ARCHITECTURE,CLOSURE_BACK,LOOSE_ENDS,RUNBOOK,UPGRADE_AUDIT,USER_GUIDE}.md,
+           mesh_silos/backend/{app,paging,state}.py, mesh_silos/compliance/generators.py,
+           mesh_silos/connectors/{__init__,registry,sqlalchemy_connector}.py,
+           mesh_silos/matching/relationship_graph.py, pyproject.toml,
+           tests/integration/test_data_root_boundary.py,
+           tests/unit/{test_api_paging,test_compliance_claims,test_db_projection,
+                        test_sqlalchemy_dialects,test_suffix_inference}.py,
+           tools/_live_engines_e2e.py
+created  : mesh_silos/connectors/duckdb_connector.py,
+           tests/unit/{test_duckdb_connector,test_unreadable_catalogue,
+                        test_unreadable_propagation}.py
+```
+
+No `frontend/` path, no `csp_hashes.json`, no front-owned doc. `duckdb_connector.py`
+is under `mesh_silos/connectors/`, which §0.1 owns; `tools/_live_engines_e2e.py` and
+the tests are §0.1 too.
+
+**A gate that was red because the front was building**, recorded with its hour
+rather than "fixed": `test_staged_copy_is_current` and `build_ui.py --check`
+compare two gitignored build artefacts, so they fail while the other band is
+mid-`npm run build`. In this goal that happened once, at 19:03–19:09, and cleared on
+its own when their staging ran. Nothing here edited `frontend/out` or
+`csp_hashes.json` to silence it — that would have hidden a real divergence later.
+
+---
+
+## COMMITS (BACK-B1)
+
+```
+<the hash is filled in the closing commit of this goal; a hash written before the
+ commit exists is a claim, not a record — the exact mistake §7(c)(3) records>
+```
+
+Pathspec, verbatim:
+`mesh_silos tools tests pyproject.toml docs/CLOSURE_BACK.md docs/LOOSE_ENDS.md
+docs/UPGRADE_AUDIT.md docs/ARCHITECTURE.md docs/RUNBOOK.md docs/USER_GUIDE.md README.md`.
+
+---
+
+## GATE LIST (BACK-B1) — literal, measured on the final tree
+
+**Date:** 2026-10-20 · **Branch:** `main` · **HEAD before the BACK-B1 commit:**
+`b031843` · every line below is `[M]`.
+
+| Gate | Literal result |
+| --- | --- |
+| `pytest tests -q` | `2217 passed, 22 skipped, 2 xfailed, 488 subtests passed in 258.02s` — **0 failed**, exit 0 |
+| `pytest tests --collect-only -q` | `2241 tests collected in 2.11s` |
+| `tools/ci.py coverage` | `PASS  coverage  (exit 0)` — `{"steps": {"coverage": 0}, "failed": [], "skipped": []}` |
+| `python -m ruff check .` | `All checks passed!` — exit 0 |
+| `uvx bandit -c .bandit -r mesh_silos -q -ll` | exit 0, no finding |
+| `python tools/_scan_secrets.py` | `[secrets] clean — scanned 506 tracked file(s), no credential-shaped text` |
+| `python tools/_audit_stubs.py` | `[stubs] 0 failure(s), 19 reviewable interface(s)` |
+| `python tools/_verify_doc_citations.py` | `PASS: every citation in 6 living document(s) resolves …; 20 point-in-time document(s) exempt` |
+| `python scripts/build_ui.py --check` | `[build-ui] OK - staged UI is present, current and covered by the CSP (124 files, 2707.5 KB)` — exit 0 (measured at **09:25:31**; it was red earlier in the session while the front band was building, see `## FRONTERA`) |
+| `python tools/_live_engines_e2e.py` | **`EXIT=3` (SKIP)** — `engines registered: ['csv', 'duckdb', 'parquet', 'sqlite']`, `engines in graph: ['csv', 'duckdb', 'parquet', 'sqlite']`, `live engines: 0 exercised, 3 missing`, `partial catalogues: 0`, `silos: 5`, `candidate pairs: 63`, `nodes/edges: 7 / 15`, `residue: 0`. DuckDB is **`[OK]`** and **not** in `missing`; the three servers are `[MISSING]` with their exact error. `[SKIP] … A SKIP is not a pass.` |
+| `/api/silos` with a DuckDB silo | `POST /api/silos` → **201**, `assets: 1`, `unreadable_count: 0`, `unreadable: []`; `GET /api/silos` → `assets: 1, unreadable_count: 0`; `GET /api/silos/duck/assets` → `total: 1, unreadable_count: 0` |
+
+---
+
+## §7 — the three lists, unadorned
+
+### (a) Measured, and different from what I expected
+
+1. **The migration is not the risk I thought it was, and the missing property
+   was.** I expected the schema-identity work to be where a native DuckDB
+   connector would go wrong. It was not: two schemas with the same table name
+   separated correctly on the first run. What actually killed the weave was a
+   member I never thought about — **`silo_name`**. `MESH_E103 Worker crashed:
+   'DuckDBConnector' object has no attribute 'silo_name'`, from
+   `matching/orchestrator.py` building each silo's manifest. Every unit test I had
+   written passed; the *sweep* caught it, which is the argument for having one.
+2. **`sqlalchemy+duckdb` was reaching the wrong classifier after the connector
+   existed.** `_scheme_family()` collapsed **every** `sqlalchemy+…` to the generic
+   factory, so the new scheme was typed `dsn` — a DSN is exempt from the data-root
+   check at the *path* level — while the factory behind it takes a file path. The
+   security test caught it (`'dsn' != 'path'`). The fix is the precedence
+   `registry.open_silo` already used and this function did not: **exact
+   registration first**.
+3. **A `path` URI's authority slashes were being parsed as a share.**
+   `duckdb:///C:/…` arrives at the validator as `///C:/…`, which `Path` reads as a
+   UNC path, so the boundary refused a file that is inside the root — while the
+   connector opened it happily. Two tests failed with `400 … Path outside the
+   configured data root(s)`. The rule that fixes it already existed in
+   `connectors/_scheme.py`; it is now imported rather than re-derived.
+4. **`analitica.duckdb` with a schema named `analitica` is ambiguous in DuckDB
+   itself** — `Binder Error: Ambiguous reference to catalog or schema
+   "analitica"`. A file's *catalog* takes the file's stem, so the fixture has to
+   keep the two names apart. Found by writing the fixture, not by reading docs.
+5. **Each `app.py` edit moved every line citation in two documents.** Five
+   `_verify_doc_citations` failures per edit, three rounds. The gate is right and
+   it is doing exactly what K2 built it for; the lesson recorded for whoever
+   touches `app.py` next is that citations there are *positional*, so the last edit
+   must come before the last citation pass, not after it.
+
+### (b) Left undone, and why
+
+* **The three live servers.** No Docker on this machine and no `$MESH_TEST_*`
+  targets, so PostgreSQL, MySQL and MongoDB stay `[MISSING]` — with their exact
+  errors, their installed drivers and their remedy in `docs/LOOSE_ENDS.md`. Not
+  attempted: the goal said not to spend a minute on it, and a container runtime
+  cannot be conjured by trying harder. `EXIT=3` is a declared SKIP and this
+  document does not count it as green.
+* **`duckdb_tables()` row estimates are decoration I did not verify against real
+  data.** They are carried as `extras["estimated_rows"]` and never used to decide
+  anything; the exact `COUNT(*)` is what `row_count` reports. On the fixtures the
+  estimate is `0` for a table that has rows, so it is a **lead, not a fact** — and
+  nothing in the product reads it.
+* **`mssql`/ODBC and OCR** stay out of `all`, unchanged from BACK's K8 reasoning:
+  they need a system binary pip cannot install. Not re-litigated here.
+* **I did not re-run `dist/silos-standalone`**, which §6 forbids and which would
+  be stale anyway the moment this commit lands.
+
+### (c) Earlier claims of mine that this goal proves false
+
+1. **K7's `[MISSING]` list said `4 missing`, and one of those four was DuckDB —
+   described in `docs/CLOSURE_BACK.md` as a *library-level defect* needing a
+   future decision.** It was not a dead end: the decision was to build the
+   connector, and it took one file. "Blocked" was the wrong word for something
+   that only needed a catalogue query instead of an emulator.
+2. **`BLOCKERS B-01` said *"the `duckdb` package is not installed"*** while line
+   977 of the same document said the failure was `duckdb-engine`'s
+   `pg_catalog.pg_collation` query. Both cannot be the current state, and neither
+   was: the package had been installed by K7. That blocker is now CLOSED and
+   rewritten.
+3. **The `## STATUS` and `## GATE LIST` tables said `2016`/`2015 passed … 2040
+   collected`.** The tree collects **2241**. Both tables now carry the literal
+   measurement of this tree.
+4. **`test_sqlalchemy_dialects` asserted that `[duckdb]` installs `duckdb-engine`,
+   and `test_it_parses_the_dialect_out_of_sqlalchemys_own_message` used `duckdb`
+   as its example of a plugin dialect.** Both were true and are now false, because
+   the fix was to *remove* the emulation. They are rewritten to assert the new
+   fact, including that the hint must **not** name `duckdb-engine` — a hint that
+   recommends the broken path is the defect wearing a hint.
+5. **`build_standalone.py`'s docstring said `llama-cpp-python` "publishes no
+   wheels"** (corrected in K8) — and this goal adds a second instance of the same
+   class of error to the record: a *defect description* that was accurate when
+   written and became false when a dependency was installed. The lesson is not
+   "the earlier band was careless"; it is that `[MISSING]`-style claims age, and
+   the acta has to be re-measured rather than carried forward.
+
 ---
 
 ## NOT TOUCHED (frontier proof)
@@ -1785,26 +2098,23 @@ commits is the larger risk). The same is true of the coverage figure noted above
 
 ## BLOCKERS
 
-### B-01 (B1) — DuckDB silo not built: the `duckdb` package is not installed
+### B-01 (B1) — **CLOSED in BACK-B1.** DuckDB is installed, and it has its own connector
 
-`mesh_silos/fixtures/real_engines/build.py` builds a DuckDB silo **only when the
-`duckdb` driver is importable**. On this machine it is not
-(`importlib.util.find_spec("duckdb")` → `None`), so the fixture reports
-`skipped: {"duckdb": "the duckdb package is not installed (optional extra)"}`
-and the engine count is **3**, not 4.
+This blocker said _"the `duckdb` package is not installed"_, which was true when it
+was written and contradicted line 977 of this same document by the time anyone read
+the two together. Both halves are now settled, and the second one turned out to be
+the real defect:
 
-**What is needed:** nothing from the front band. Either approve adding the
-`duckdb` dependency (it is already an opt-in extra in `pyproject.toml`:
-`[project.optional-dependencies] duckdb`), or accept 3 file engines as the
-no-server baseline. The builder is written to add the DuckDB silo with **no code
-change** the moment the driver is present.
+- the package **is** installed (`duckdb 1.5.6`), so the fixture builds four file
+  engines;
+- installing it exposed a worse problem that the absence had been hiding:
+  `sqlalchemy+duckdb` went through `duckdb-engine`, which emulates PostgreSQL, and
+  its column query references `pg_catalog.pg_collation` — a table DuckDB no longer
+  exposes. The driver raised, `assets()` caught it per table, and the silo
+  registered **zero tables with no error** `[M]`.
+- `mesh_silos/connectors/duckdb_connector.py` replaces that path, reading DuckDB's
+  own catalogue. `duckdb-engine` is gone from `pyproject.toml` and from the
+  declared dialect matrix in `docs/UPGRADE_AUDIT.md` (U-08).
 
-**Status:** not blocking — the fixture degrades honestly and pins it. The live
-engines (Postgres / MySQL / Mongo) are the opt-in `tools/ci.py live` suite, and
-Docker is not installed on this machine, so they report `[MISSING]` there.
-
----
-
-## NOT TOUCHED (frontier proof)
-
-_(filled at the end)_
+**Status: closed.** The sweep reports four file engines, DuckDB is in the graph,
+and the sweep fails if any silo's catalogue is partial.

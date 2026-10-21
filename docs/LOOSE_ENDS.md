@@ -48,6 +48,42 @@ Everything here was verified in the working tree:
 > records that the documented `sqlalchemy+<dialect>+<driver>` form is rejected
 > by `POST /api/silos` while the CLI accepts it.
 
+### Live database servers — a **known limitation with a named remedy** (BACK-B1)
+
+Three connectors are implemented, registered and unit-tested, and **have never
+run against a real server on this machine**. That is a limitation of the host,
+not a pending task: there is nothing left to write before trying them, only
+something to *have*.
+
+| engine | state | exact reason, measured `[M]` | remedy |
+| --- | --- | --- | --- |
+| PostgreSQL | `[MISSING]` | `psycopg.errors.ConnectionTimeout: connection timeout expired` on `127.0.0.1:55432`. `psycopg` **is** installed, so this is reachability, not a missing driver. | `docker run -p 55432:5432 postgres:16`, or point `$MESH_TEST_PG_URI` at a reachable instance |
+| MySQL | `[MISSING]` | `pymysql.err.OperationalError (2003): Can't connect to MySQL server on '127.0.0.1' ([WinError 10061])` on `:53306`. `PyMySQL` installed. | `docker run -p 53306:3306 mysql:8`, or `$MESH_TEST_MY_URI` |
+| MongoDB | `[MISSING]` | `ServerSelectionTimeoutError: No servers found yet` on `127.0.0.1:57017`. `pymongo` installed. | `docker run -p 57017:27017 mongo:7`, or `$MESH_TEST_MONGO_URI` |
+
+The command that closes it is `python tools/_live_engines_e2e.py`, and its exit
+code is the whole point:
+
+```
+[SKIP] no live server was reachable (3 missing).
+This tool proves a property about live engines and did NOT prove it.
+A SKIP is not a pass.
+```
+
+**`EXIT=3` is a declared SKIP, not a green.** No document in this repository may
+count these three as verified, and this one does not. The same treatment applies
+as to OCR (needs the Tesseract binary) and to SQL Server through `pyodbc` (needs
+a system ODBC driver): the code is there, the capability is not claimed, and the
+thing that would change the answer is named.
+
+**What *is* proven without a server**, so the gap is not read as wider than it
+is: the SQLAlchemy connector runs end to end against a real SQLite database
+through `sqlalchemy+sqlite:///…` in the same sweep — 38 candidate pairs `[M]` —
+which exercises DSN parsing, `create_engine`, Inspector reflection, the
+read-only `on_before_cursor_execute` guard and the schema enumeration. What that
+does **not** prove is that the SQL emitted is valid PostgreSQL or MySQL; the
+statements on the wire are the SQLite dialect's.
+
 ### Route exporters — resolved in v0.8.1
 
 An earlier version of this file claimed the `routes_to_*.py` modules were
