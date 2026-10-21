@@ -3739,4 +3739,3 @@ leaving them out would have made the count of stale claims look smaller than it 
    it denied a control the product ships. A conservative list that is wrong in the
    *safe* direction is still wrong, and this one was on the page a compliance
    officer reads.
-

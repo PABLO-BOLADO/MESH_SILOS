@@ -1,6 +1,6 @@
 # MESH_SILOS 0.3.0 — Production-ready release
 
-Released: 2026-09-16 · EUPL-1.2 · https://github.com/PABLO-BOLADO/MESH_SILOS
+Released: 2026-09-16 · EUPL-1.2 · <https://github.com/PABLO-BOLADO/MESH_SILOS>
 
 This release is the first one we mark as **production-ready**: every UI
 control is wired to a real backend endpoint, the full test suite passes
@@ -16,7 +16,7 @@ orchestrator has been benchmarked on a 3-million-row fixture.
 Every button in the MESH_SILOS web UI now performs a real action:
 
 | Page | Control | Action |
-|------|---------|--------|
+| ------ | --------- | -------- |
 | Topbar | Run weave | `POST /jobs/weave` |
 | Topbar | Bell (Notifications) | Opens recent audit log modal (`GET /audit`) |
 | Topbar | Theme toggle | Light / dark mode |
@@ -71,8 +71,7 @@ above are the record of it rather than a file you can open.
 
 ### Frontend polish
 
-* Framer Motion `layoutId="sidebar-active"` spring pill
-  + page transitions.
+* Framer Motion `layoutId="sidebar-active"` spring pill + page transitions.
 * `KpiCard` hover / tap springs + `CountUp` animation.
 * `PageShell` shared wrapper, `SkeletonStrip` shimmer placeholders.
 * Evidence map: forwardRef + `fit()` + `search()` imperative API.

@@ -599,6 +599,12 @@ and the 196 ms reading, and **no commit separates them**: `git status --short` w
 empty across all four, and nothing under `matching/`, `profilers/` or `connectors/`
 changed.
 
+`wall` is **weave only**, and that matters for reading the number: the fixture is
+built and the connectors are opened before the timer starts
+(`tools/_measure_weave_budget.py:108-117`), so the build and the file handles are
+outside every figure in this section. The axis measures what the orchestrator
+spends, not what the fixture costs to create.
+
 **The cause A7-3 argued was correct; what was wrong was the verdict.** A7-3
 concluded from an invariant that the code path had not regressed — and it was
 right. But it then wrote `RED, NOT CLAIMED` as the state of the surface, and a

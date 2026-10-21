@@ -74,7 +74,6 @@ wealth. Two found:
    2026-10-16 and stopped being true with K2. The sentence stays and this note
    sits beside it, because a scored document is not edited backwards: it is dated.
 
-
 ## 1. What was verified, by running it
 
 Run, not read. All of these passed on this revision:
