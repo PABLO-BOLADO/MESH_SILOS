@@ -15,29 +15,12 @@ interruption still shows where the work stopped. Provenance is marked:
 
 ## STATUS
 
-### Goal 2 — the K phases (this goal)
-
-| Phase | State |
-| --- | --- |
-| K0 — re-baseline the gates | **DONE** (commit `91bf7fd`) |
-| K1 — database-level projection in `/api/graph` | **DONE** (commit `35754c9`) |
-| K2 — documentation citation gate | **DONE** (commit `e6b9ea3`) |
-| K3 — backup / restore | **DONE** (commit `0789231`) |
-| FRONT-01 — `/api/artifacts` serves the produced directories | **DONE** (commit `0b3a813`) — requested by the front band |
-| K4 — browser E2E journeys | **DONE** (commit `2d5ccfe`) |
-| K5 — incremental candidate generation | **DONE — DECLINED on its own measurement** (candidate generation = 0.2 % of a warm weave, `[M]`) |
-| K6 — decisions and residues | **DONE** — `SignatureCache` ON in the two callers with an out dir, OFF in `verify` with the measurement that says why |
-| K7 — the live connectors | **PARTLY CLOSED in BACK-B1** — DuckDB now has a native connector and is `[OK]` in the sweep; the three servers remain `[MISSING]` (reachability, drivers installed) and are recorded as a limitation with a named remedy |
-| K8 — the self-contained deliverable | **DONE** — the `Dockerfile` claim corrected, `all` resolved with a dry run, 183.4 MB bundle built and self-tested, wheel verified to carry the UI |
-
-### Goal 3 — BACK-B1 (this goal)
-
-| Phase | State |
-| --- | --- |
-| B1 — the `continue` that ate tables | **DONE** — `unreadable` / `unreadable_count` on the connector, the silo, `/api/silos`, `/api/silos/{name}/assets` and `/api/graph`; `[PARTIAL]` is not green |
-| B2 — a native DuckDB connector | **DONE** — `duckdb:` and `sqlalchemy+duckdb://` read DuckDB's own catalogue; `duckdb-engine` removed from the extra and from U-08 |
-| B3 — the three servers as a limitation | **DONE** — `docs/LOOSE_ENDS.md` with per-engine reason, remedy and the command; `EXIT=3` is a declared SKIP |
-| B4 — the acta | **DONE** — this section, plus `## FRONTERA` and the literal gate list |
+**Read the tables in order: they are chronological.** Goal 1 ran first, then
+Goal 2 (K0–K8), then Goal 3 (BACK-B1), then Goal 4 (BACK-B2, this one). Each
+table is the state of *that* goal; nothing here is a running tally. Until
+BACK-B2 the Goal 2 table sat above Goal 3 and Goal 1 below it, so the first thing
+a reader met was the second-oldest goal — the same defect as a stale citation,
+one layer up.
 
 ### Goal 1 — the B/C/H/I phases (closed, verified)
 
@@ -52,11 +35,160 @@ interruption still shows where the work stopped. Provenance is marked:
 | H — i18n backend | **DONE** (commit `ab3e118`) |
 | I — live-engines E2E | **DONE** (commit `ee8c49c`) — live servers `[MISSING]`; gate exits 3 = SKIP |
 
-All eight phases of the previous goal are DONE. One non-blocking item is recorded
-(B-01, DuckDB driver) and one honesty item (B-02, live servers absent). Neither
-stops a phase. The K7 phase of this goal is where B-01/B-02 are addressed.
+### Goal 2 — the K phases (closed)
 
-_(This table is rewritten at the end of every phase.)_
+| Phase | State |
+| --- | --- |
+| K0 — re-baseline the gates | **DONE** (commit `91bf7fd`) |
+| K1 — database-level projection in `/api/graph` | **DONE** (commit `35754c9`) |
+| K2 — documentation citation gate | **DONE** (commit `e6b9ea3`) |
+| K3 — backup / restore | **DONE** (commit `0789231`) |
+| FRONT-01 — `/api/artifacts` serves the produced directories | **DONE** (commit `0b3a813`) — requested by the front band |
+| K4 — browser E2E journeys | **DONE** (commit `2d5ccfe`) |
+| K5 — incremental candidate generation | **DONE — DECLINED on its own measurement** (candidate generation = 0.2 % of a warm weave, `[M]`) |
+| K6 — decisions and residues | **DONE** — `SignatureCache` ON in the two callers with an out dir, OFF in `verify` with the measurement that says why |
+| K7 — the live connectors | **CLOSED in BACK-B1** — DuckDB has a native connector and is `[OK]` in the sweep; the three servers remain `[MISSING]` (reachability, drivers installed) and are recorded as a limitation with a named remedy |
+| K8 — the self-contained deliverable | **DONE** — the `Dockerfile` claim corrected, `all` resolved with a dry run, 183.4 MB bundle built and self-tested, wheel verified to carry the UI |
+
+### Goal 3 — BACK-B1 (closed)
+
+| Phase | State |
+| --- | --- |
+| B1 — the `continue` that ate tables | **DONE** — `unreadable` / `unreadable_count` on the connector, the silo, `/api/silos`, `/api/silos/{name}/assets` and `/api/graph`; `[PARTIAL]` is not green |
+| B2 — a native DuckDB connector | **DONE** — `duckdb:` and `sqlalchemy+duckdb://` read DuckDB's own catalogue; `duckdb-engine` removed from the extra and from U-08 |
+| B3 — the three servers as a limitation | **DONE** — `docs/LOOSE_ENDS.md` with per-engine reason, remedy and the command; `EXIT=3` is a declared SKIP |
+| B4 — the acta | **DONE** — this section, plus `## FRONTERA` and the literal gate list |
+
+### Goal 4 — BACK-B2 (this goal)
+
+| Phase | State |
+| --- | --- |
+| B6 — the absence made visible | **DONE** — `/api/artifacts` is an envelope with `items`, `produced_groups`, `missing_groups`; the health probe counts the same number it always did |
+| B7 — the sweep's comment made true | **DONE** — the `duckdb` branch in `tools/_live_engines_e2e.py` no longer claims there is no native connector, and `TestRouting` asserts the class each URI form produces |
+| B8 — the acta stops contradicting itself | **DONE** — one gate list, one frontier proof, STATUS ordering, and a contract section for the front band |
+
+**Recorded, non-blocking, and not magically closed:** B-02 (the three live
+servers are `[MISSING]` on this machine) stands; it is a limitation with a named
+remedy in `docs/LOOSE_ENDS.md`, not a task someone forgot. **B-01 (DuckDB
+driver) is CLOSED** — closed in BACK-B1 by removing the emulation, not by
+installing a wheel. Until BACK-B2 this paragraph still called B-01 an open item
+while `## BLOCKERS` three hundred lines below said `CLOSED in BACK-B1`; that is
+exactly the contradiction the section is meant to end.
+
+*(Each table is rewritten at the end of its goal.)*
+
+---
+
+## CÓMO SE LEE ESTE DOCUMENTO
+
+The body is three goal blocks plus appendices. They are in the order the goals
+were **closed**, which is not the order they ran, so here is the map:
+
+| Goal | Sections | State |
+| --- | --- | --- |
+| 1 — the B/C/H/I phases | `## B0b` … `## I` | closed |
+| 2 — the K phases | `## RE-BASELINE (K0)` … `## K8` | closed |
+| 3 — BACK-B1 | `## BACK-B1` … `## §7` | closed |
+| 4 — BACK-B2 | `## BACK-B2` … `## GATE LIST (BACK-B2)` | this goal |
+| cross-goal | `## DECISIONS`, `## METRICS`, `## COMMITS`, `## BLOCKERS` | — |
+
+No goal block is interleaved with another: each runs to its own literal gate list
+and stops. **`## GATE LIST (BACK-B2)` is the last gate list in the file and the
+only one describing the tree you are holding**; any earlier one is labelled with
+its goal and is history. Before BACK-B2 there were two unlabelled-by-date gate
+lists, and the reader had to guess — see D-06.
+
+---
+
+## CONTRATO PARA LA BANDA DEL FRONT
+
+Everything below is `[M]` on this tree, and it is here so the other band can
+integrate without reading `app.py`.
+
+### `/api/artifacts` — **the shape changed, and that is the point**
+
+`GET /api/artifacts` used to return a bare array. It returns an **object**:
+
+| key | type | meaning |
+| --- | --- | --- |
+| `items` | `list[object]` | unchanged: `{name, size}` for a flat file, `{name, size, group}` for a produced directory's file. `name` is the exact string `GET /api/artifacts/{name}` accepts. |
+| `produced_groups` | `list[str]` | groups that hold at least one artefact on disk |
+| `missing_groups` | `list[str]` | groups the product writes that this run did **not** produce |
+
+Both group lists follow the order `mesh_silos/outputs/artefact_set.py` states
+them in (`translation_tables` before `compliance`), never alphabetical, and their
+union is that definition — so a group added to the module appears here with no
+change to `app.py`. A flat file is never a `group` and never a
+`missing_group`: `weave.json` is not a group.
+
+**`missing_groups` is not "an error".** It is the answer to *"was there anything
+of this kind to show?"*, and an empty directory does **not** count as produced. A
+`verify` run on the bundled fixture leaves `translation_tables/` existing and
+empty, and reports `missing_groups: ["translation_tables"]` — which is true:
+there is no translation table to download. Measured, below.
+
+Literal response, from a real `verify` run (`out/` with 18 entries, 950 bytes,
+`/api/health/routes` detail `18 file(s) in verify`):
+
+```json
+{
+  "items": [
+    {"name": "artefacts.sha256", "size": 857},
+    {"name": "audit.jsonl", "size": 15092},
+    {"name": "compliance/DPA.md", "size": 4509, "group": "compliance"},
+    {"name": "compliance/DPIA.md", "size": 19644, "group": "compliance"},
+    {"name": "compliance/annex_iv.json", "size": 32045, "group": "compliance"},
+    {"name": "compliance/annex_iv.md", "size": 1853, "group": "compliance"},
+    {"name": "compliance/ens_readiness.md", "size": 2799, "group": "compliance"},
+    {"name": "compliance_readiness.html", "size": 8362},
+    {"name": "declared_keys.csv", "size": 74},
+    {"name": "executive_summary.html", "size": 5234},
+    {"name": "fk_candidates.csv", "size": 2932},
+    {"name": "golden_records.csv", "size": 714},
+    {"name": "id_crosswalk.csv", "size": 3956},
+    {"name": "id_crosswalk.parquet", "size": 4607},
+    {"name": "map.html", "size": 33542},
+    {"name": "temporal_windows.csv", "size": 55},
+    {"name": "validation_rules.yaml", "size": 2909},
+    {"name": "weave.json", "size": 431792}
+  ],
+  "produced_groups": ["compliance"],
+  "missing_groups": ["translation_tables"]
+}
+```
+
+Before any run the route answers with the same three keys: `items: []`,
+`produced_groups: []`, `missing_groups: ["translation_tables", "compliance"]`.
+A client that reads the body as an array fails on the first request — which is
+what we preferred to a panel that silently renders "nothing produced" over a
+project where nothing was written yet.
+
+**Payload cost.** 0.1 KB → 0.95 KB on this fixture, against a 16 KB ceiling; the
+growth is two short arrays and `_measure_api_budget.py --tables 300` stays
+`PASS`. No ceiling was raised.
+
+### `unreadable` / `unreadable_count` — unchanged since BACK-B1, restated here
+
+| route | field | shape |
+| --- | --- | --- |
+| `POST /api/silos` (response) | `unreadable`, `unreadable_count` | `list[{schema, asset, kind, reason}]`, `int` |
+| `GET /api/silos` | per-silo `unreadable_count` | `int` (0 when the catalogue was read whole) |
+| `GET /api/silos/{name}/assets` | `unreadable`, `unreadable_count` | as above, envelope around the paged `items` |
+| `GET /api/graph` | `silo_unreadable` | `{silo_name: count}`, only for counts > 0 |
+
+`kind` is one of `tables`, `columns`, `primary_key`, `foreign_key`, `row_count`;
+`reason` is `"<ExceptionType>: <message[:200]>"`. **An empty `unreadable` means
+the catalogue was read whole** — that is the only thing the empty list is
+allowed to mean, and it is why the list exists rather than a boolean.
+
+### The one thing that is still missing, and it is not a backend defect
+
+`GET /api/artifacts` reports groups; it does not report *why* one is missing.
+A project with zero enum-shaped columns and a project where the translation
+writer was never given values look identical here, and today they are the same
+thing in the product (`write_translation_tables` has no caller that passes
+`fetch_values`). If the interface needs that distinction, it needs a reason
+alongside the group name, and that is a backend change nobody has asked for yet.
 
 ---
 
@@ -137,7 +269,7 @@ classifies a cross-silo edge as **DIRECT** when neither endpoint table is
 the code, so I **did not correct it**; the server now computes the same thing.
 
 I confirm it against `mesh_silos/matching/relationship_graph.py`, not by
-courtesy: a table is a bridge when it reaches ≥ 2 silos _other than its own_
+courtesy: a table is a bridge when it reaches ≥ 2 silos *other than its own*
 (`GraphNode.is_bridge`), which is exactly "a table that stands between two
 databases that share nothing directly". An edge whose endpoints are both
 non-bridges is a link the two databases hold on their own.
@@ -192,7 +324,7 @@ Two new top-level arrays on `GET /api/graph`, alongside the existing ones:
 screen and the artefact cannot disagree: they read the same model. The test
 `test_every_row_folds_a_real_cross_silo_edge` re-folds the graph's own edges the
 way the screen does and requires the identical row set, and
-`test_the_route_model_is_the_single_source` asserts the graph's model _is_ the
+`test_the_route_model_is_the_single_source` asserts the graph's model *is* the
 route model's concepts.
 
 ### Acceptance numbers, measured `[M]`
@@ -243,7 +375,7 @@ pinned by the unit fixture above, which has an isolated two-silo link.
 
 ### The hole
 
-Every _claim_ in `mesh_silos/compliance/generators.py` has its citations checked
+Every *claim* in `mesh_silos/compliance/generators.py` has its citations checked
 (`tests/unit/test_compliance_claims.py::EXPECTED_CITATION_SYMBOLS`), and so does
 the compliance package's own prose (`tests/unit/test_compliance_citations_wide.py`).
 `docs/` had **nothing**. So `docs/RUNBOOK.md` — the document an operator follows
@@ -271,9 +403,9 @@ may cite a file the way a reader thinks of it.
 ### Living vs point-in-time — the decision the gate forces
 
 Some documents describe the tree **as it is**; their anchors must resolve today.
-Others are pinned to a named past revision and are _correct for that revision_:
+Others are pinned to a named past revision and are *correct for that revision*:
 `docs/APPLIANCE_AUDIT.md` opens with "Revision: `d959a81`" and its `app.py:2159`
-anchors are right _for `d959a81`_. Re-pointing them at the current tree would make
+anchors are right *for `d959a81`*. Re-pointing them at the current tree would make
 the audit **lie about what it reviewed**. So the two sets are declared explicitly
 in the tool:
 
@@ -354,8 +486,8 @@ artefact cannot be reproduced by any command at any price: the **signed audit
 chain**. A crosswalk can be re-woven, a cache re-filled, a DPIA re-generated — a
 chain of custody is either the log you wrote or it is nothing. An operator who
 tidies up after an evaluation, migrates the appliance, or loses a disk loses it
-today, and no gate in this repository noticed, because _a missing backup is not a
-failing test_.
+today, and no gate in this repository noticed, because *a missing backup is not a
+failing test*.
 
 ### Policy is a decision, not a copy
 
@@ -391,10 +523,10 @@ encryption exists for.
 
 **The consequence, handled rather than hoped for.** `key_mismatch` compares the
 manifest's fingerprint against this host's. If they differ and the cache would be
-written, the restore **refuses** — because an empty cache is _worse_ than an
+written, the restore **refuses** — because an empty cache is *worse* than an
 absent one: the orchestrator trusts a hit, so a cache restored under the wrong key
 does not read as "no data", it reads as "these columns have no sample values", a
-fact the profiler is supposed to have _measured_. The operator gets the choice
+fact the profiler is supposed to have *measured*. The operator gets the choice
 between the right key and `--skip-cache` (slow, correct re-profile) instead of the
 wrong answer.
 
@@ -414,7 +546,7 @@ inspection and the restore is recorded in the chain that is already there. Pinne
 by `test_an_existing_chain_of_custody_is_never_truncated`.
 
 A second, smaller ordering fact was stated rather than left to be discovered:
-`backup.created` is appended to the live chain _after_ `out/audit.jsonl` is
+`backup.created` is appended to the live chain *after* `out/audit.jsonl` is
 copied, because the entry's payload is the manifest digest and the manifest cannot
 name its own digest. So the archive holds the chain **as of the copy**, and the
 backup's own entry is the next line on the live chain. That is documented in the
@@ -429,7 +561,7 @@ module and asserted by the tests.
   neither archive, which is silent corruption rather than a loud failure.
 - **The archive is untrusted input.** `_path_problem` refuses an absolute path, a
   `..` component, a drive letter, and — the one that nearly slipped through — a
-  **backslash**, which `PurePosixPath` does _not_ treat as a separator, so
+  **backslash**, which `PurePosixPath` does *not* treat as a separator, so
   `out\weave.json` would have round-tripped as one long filename on POSIX. Found
   by the test, not by reading.
 - **Verify-then-write.** Every SHA-256 is checked before the first byte is
@@ -473,7 +605,7 @@ the project's own tool and re-read the register versus the code:
   in the comment.
 - The DPIA's own "Scope limit" paragraph cited `cli.py:874` (a docstring sentence)
   and `:1261` (a blank line). Both replaced with the two `write_translation_tables`
-  call sites, and the text now says _why_ they are the evidence: both pass two
+  call sites, and the text now says *why* they are the evidence: both pass two
   arguments, so neither supplies a `fetch_values` provider.
 
 Also re-anchored: the count pinned by `tests/unit/test_readme_truth.py`, which read
@@ -509,7 +641,7 @@ GET /api/artifacts/compliance/DPIA.md          -> 404
 
 **One detail the report did not name, and it matters:** the 404 was not the
 guard refusing. The route pattern `{name}` matches a single segment, so FastAPI's
-router rejected the request _before_ `_safe_artifact_path` ran. The guard was
+router rejected the request *before* `_safe_artifact_path` ran. The guard was
 never the thing that decided — which is why no error message of ours could ever
 have explained it.
 
@@ -596,7 +728,7 @@ the listing equal the sizes on disk.
 
 `tests/integration/test_backend.py::test_artifact_download_traversal_blocked`
 listed `subdir/file.csv` among traversal attempts. A nested name is no longer a
-traversal _shape_ — it is a legitimate one — so leaving it there would have told
+traversal *shape* — it is a legitimate one — so leaving it there would have told
 a reader the opposite of what is true, and would have hidden the next loosening
 instead of catching it. Replaced with `a/b/c.csv` (two levels, refused by shape),
 with the reason in a comment. The `..` and absolute cases stay.
@@ -677,13 +809,13 @@ the correction is worth recording because it decided the whole design `[M]`:
 | `axe-core` | present (4.13.0) — unused by this phase |
 | browser binaries | present: `%LOCALAPPDATA%\ms-playwright\chromium-1243\` |
 | `tools/_smoke_ui.py::find_chrome()` | finds them (glob `chromium-*/chrome-*/chrome.exe`) |
-| `playwright` as a **pip** package | present in the venv _only because I installed it last session while measuring_, and **not** in `pyproject.toml` — so it was never a project dependency |
+| `playwright` as a **pip** package | present in the venv *only because I installed it last session while measuring*, and **not** in `pyproject.toml` — so it was never a project dependency |
 
 ### D-K4-01 — the driver is `websockets`, and the measurement is why
 
 | option | bytes added | reuses the cached Chromium? |
 | --- | --- | --- |
-| `pip install playwright` | **106.7 MB** installed (playwright 106.7 + greenlet 0.8 + pyee 0.1) | **no** `[M]`: 1.64 asks for `chromium_headless_shell-1248`; this machine caches `-1243`, and `launch()` fails with _"Executable doesn't exist … run `playwright install`"_ — a ~130 MB download |
+| `pip install playwright` | **106.7 MB** installed (playwright 106.7 + greenlet 0.8 + pyee 0.1) | **no** `[M]`: 1.64 asks for `chromium_headless_shell-1248`; this machine caches `-1243`, and `launch()` fails with *"Executable doesn't exist … run `playwright install`"* — a ~130 MB download |
 | `pip install websockets` | **797 KB**, zero transitive dependencies | **yes** `[M]`: speaks CDP to `chromium-1243` and to nothing else |
 
 137x less, and the second column is the one that matters here: **an air-gapped
@@ -739,7 +871,7 @@ render error lands) and `Log.enable` (what the browser itself reports,
 **including a CSP violation**, which is the 0.8.58 failure that left every
 screen on the splash and that no `console.error` ever saw).
 
-### Three defects the tool found in the _tool_, and how each was caught
+### Three defects the tool found in the *tool*, and how each was caught
 
 Recorded because each one would have produced a **false red against the
 product** — the worst thing a verification tool can do:
@@ -828,15 +960,15 @@ runtime.
 
 ## K5 — incremental candidate generation: measured, then DECLINED
 
-The phase was conditional on its own measurement — _"only implement it if the
-measurement justifies it"_. **It does not, and the number is 0.2 %.** This
+The phase was conditional on its own measurement — *"only implement it if the
+measurement justifies it"*. **It does not, and the number is 0.2 %.** This
 section is the measurement, because a declined phase that leaves no number
 behind is indistinguishable from a phase nobody did.
 
 ### What was measured, and how
 
 `tools/_measure_incremental.py` already asked the right question about the
-_profile cache_; K5 asks a different one — whether the **candidate list** should
+*profile cache*; K5 asks a different one — whether the **candidate list** should
 become incremental (score only the pairs whose columns changed). The two are
 related: an incremental candidate list would sit on top of the signature cache,
 so first the cache had to be shown to pay.
@@ -881,18 +1013,18 @@ To size K5 rather than guess at it, a warm weave was timed by phase `[M]`
 
 Candidate generation over 4,800 columns costs **3 milliseconds**. Incremental
 candidate generation would therefore have to eliminate a fraction of 0.2 % of a
-warm weave, while adding a second source of truth for _"is this pair still a
-candidate"_ — cached between runs, and keyed on something that has to be
+warm weave, while adding a second source of truth for *"is this pair still a
+candidate"* — cached between runs, and keyed on something that has to be
 versioned with the scoring rules or it goes silently stale. That trade is the
-one `workers/base.py` spends 60 lines refusing: _"'the score cannot reach the
+one `workers/base.py` spends 60 lines refusing: *"'the score cannot reach the
 threshold' is an arithmetic claim about the scoring rule, and implementing it in
-a second place makes two sources of truth for the rule."_
+a second place makes two sources of truth for the rule."*
 
 **Two corrections to my own first reading of these phases**, kept because both
 were plausible and both were wrong:
 
 1. I first attributed **1.0 s to "sketching 4 identifier columns"** and nearly
-   wrote a phase about it. The progress callback fires _before_ the loop it
+   wrote a phase about it. The progress callback fires *before* the loop it
    names, so that gap was the profiling pool, not the sketches. Measured
    directly, the four sketches cost **0.001 s** (they carry 8 sampled values
    each, not 10,000).
@@ -906,7 +1038,7 @@ were plausible and both were wrong:
 cache round-trip (4,800 lookups plus decryption) and one third is listing the
 catalogue. If a future phase wants to make a re-weave faster, the target is the
 `assets()` enumeration — which runs twice, once for `manifests` and once for
-`metas` — and not the candidate list. That is stated here as a _lead_, not as
+`metas` — and not the candidate list. That is stated here as a *lead*, not as
 work done: it is not in this goal's phases, and it needs its own measurement
 before anyone touches it.
 
@@ -937,7 +1069,7 @@ whether the thing it keys on survives the run.
 
 Both are the same act — weave twice against an unchanged catalogue — so both get
 1.4× to 67.2× on the second run (K5's matrix `[M]`). The file is
-`cache.sqlite`, not `signatures.sqlite`: it caches the _profile_ (which is what a
+`cache.sqlite`, not `signatures.sqlite`: it caches the *profile* (which is what a
 signature is derived from), and a name that says less than the contents is how
 the next reader concludes it holds something else. Measured sizes `[M]`:
 249,856 bytes on the 35-column fixture, 4,083,712 bytes on 4,800 columns — under
@@ -984,7 +1116,7 @@ goal added and committed, and a `_scratch*` sweep of `tools/` returns 0.
 | extra | installed | what it buys |
 | --- | --- | --- |
 | `[duckdb]` | `duckdb 1.5.6`, `duckdb-engine 0.17.0` | a **fourth file engine**, and the first non-SQLite database the SQLAlchemy connector can reflect in this session |
-| `[mongo]` | `pymongo 4.19.0`, `dnspython 2.9.0` | the `mongodb://` connector can _open_, so the sweep's copy of the Mongo seed reaches a real driver call instead of `ImportError` |
+| `[mongo]` | `pymongo 4.19.0`, `dnspython 2.9.0` | the `mongodb://` connector can *open*, so the sweep's copy of the Mongo seed reaches a real driver call instead of `ImportError` |
 
 `psycopg`, `PyMySQL` and `SQLAlchemy` were already present, so PostgreSQL and
 MySQL fail on **reachability** rather than on a missing driver — which is the
@@ -1003,7 +1135,7 @@ honest distinction the sweep reports.
 `mesh_silos/fixtures/real_engines/build.py` already had the engine written and
 guarded by `_duckdb_available()`; installing the driver was the whole of the
 work. That is the designed behaviour — an optional engine that appears when its
-driver does — and it is now _observed_ rather than asserted from reading.
+driver does — and it is now *observed* rather than asserted from reading.
 
 ### K7.1b — the SQLAlchemy connector, exercised with no server at all
 
@@ -1014,7 +1146,7 @@ enumeration all run against a real database. Result `[M]`: **38 candidate pairs*
 involving that silo, out of 62 total.
 
 **Scope, declared because the label cannot show it.** This proves the
-_connector_ — structure, schema enumeration, and a real read through SQLAlchemy.
+*connector* — structure, schema enumeration, and a real read through SQLAlchemy.
 It does **not** prove that the SQL this product emits is valid for PostgreSQL or
 MySQL: the statements on the wire are the SQLite dialect's. That claim needs
 `postgres_live` / `mysql_live`, which are `[MISSING]` below.
@@ -1100,7 +1232,7 @@ dropped from the engine count. Measured `[M]` — the same sweep, before and aft
 | `engines registered` | `csv, duckdb, parquet, sqlite` (claimed 4, used 3) | `csv, parquet, sqlite` **+ DuckDB listed as MISSING** |
 | `live engines` | `0 exercised, 3 missing` | `0 exercised, **4** missing` |
 
-The first version of this check opened each silo _before_ registering it, and
+The first version of this check opened each silo *before* registering it, and
 that was wrong in a way worth keeping: a native `csv:clientes.csv` is resolved
 against the **server's** data root, so probing it from the sweep's own process
 raised `FileNotFoundError: clientes.csv` for a fixture the server reads perfectly
@@ -1160,7 +1292,7 @@ builds, which nothing here can claim without a container runtime.
 ### K8.2 — `MANIFEST.in`: keep the container recipe in the sdist, and the reason is the gate
 
 Three options were on the table: (a) drop the two lines and keep the files in
-tree, (b) drop them _and_ make `_verify_dockerfile.py` a loud SKIP, (c) keep both
+tree, (b) drop them *and* make `_verify_dockerfile.py` a loud SKIP, (c) keep both
 and document why.
 
 **Chosen: (c).** `tools/_verify_dockerfile.py` is itself in the sdist
@@ -1176,7 +1308,7 @@ reproduce what this project claims, so it keeps both halves and says so in
 
 `all` carried `psycopg`, `PyMySQL` and `duckdb` while omitting `trino`,
 `sqlalchemy-trino` and `oracledb` — three DBAPI extras of the same kind — with
-nothing said about them. The rule the comment _should_ have stated is one rule:
+nothing said about them. The rule the comment *should* have stated is one rule:
 **an extra belongs in `all` only when `pip install` alone is enough for the
 capability to work.**
 
@@ -1185,13 +1317,13 @@ Applied with a dry run rather than an opinion `[M]`:
 | package | dry run | verdict |
 | --- | --- | --- |
 | `trino 0.340.0` + `sqlalchemy-trino 0.5.0` + `oracledb 26.0.1` | **8 wheels, no build step**, SQLAlchemy version unchanged | **moved into `all`** |
-| `pyodbc 5.3.0` (mssql) | 1 wheel — so "needs a compiler" would have been the _wrong_ reason | **stays out**, for the real reason below |
+| `pyodbc 5.3.0` (mssql) | 1 wheel — so "needs a compiler" would have been the *wrong* reason | **stays out**, for the real reason below |
 
 `pyodbc` gets a wheel, and that is why the old exclusion had no honest
 justification. The real one is that `pyodbc` reaches SQL Server only through a
 **system ODBC driver**, which pip cannot install. Measured on this machine:
 **22 ODBC drivers exist**, including the legacy "SQL Server" 32- and 64-bit
-ones — which is exactly why putting it in `all` would be _sometimes_ true, and an
+ones — which is exactly why putting it in `all` would be *sometimes* true, and an
 extra that works on some machines is worse than one that names its requirement.
 Same class as `ocr`, which needs the Tesseract binary.
 
@@ -1201,8 +1333,8 @@ reason each, and records the dry run that moved the other three in.
 ### The same wrong reason, in the build script, about `llama-cpp-python`
 
 `tools/build_standalone.py` said the `llm` extra is not bundled because
-llama-cpp-python _"publishes no wheels, so it cannot be bundled from a build
-machine without a C/C++ toolchain"_. **False, and this machine proves it** `[M]`:
+llama-cpp-python *"publishes no wheels, so it cannot be bundled from a build
+machine without a C/C++ toolchain"*. **False, and this machine proves it** `[M]`:
 `llama-cpp-python 0.3.36` is installed in this project's venv, on a host with **no
 MSVC and no C/C++ toolchain at all** — the very fact `pyproject.toml` records
 next to the `llm` extra, which is why `all` includes it since v0.8.67.
@@ -1293,8 +1425,8 @@ OCR. Everything else degrades with a message that names the extra to install.
 ### Six failures the full suite found in my own work, and what each one was
 
 Recorded because every one of them was **caused by this goal** (or by sharing
-one working tree with the other band), and three were caused by _successfully
-measuring something_ — installing an optional extra to prove a path changes the
+one working tree with the other band), and three were caused by *successfully
+measuring something* — installing an optional extra to prove a path changes the
 environment the suite runs in.
 
 1. **`ModuleNotFoundError: No module named 'mesh_silos'`** in
@@ -1304,7 +1436,7 @@ environment the suite runs in.
    denegado` (OneDrive holding the directory), which left the venv with a stale
    `dist-info` and **no** editable `.pth`. `import mesh_silos` then worked only
    from the repo root, because the cwd was on `sys.path` — so every test passed
-   _except_ the ones that run the entry point from a temp directory `[M]`.
+   *except* the ones that run the entry point from a temp directory `[M]`.
    Repaired by deleting the orphan `dist-info` and reinstalling:
    `mesh_silos 0.8.67` editable, `import` verified from `%TEMP%`. Recorded
    because "the venv is subtly half-installed" is invisible until the one test
@@ -1315,11 +1447,11 @@ environment the suite runs in.
    the `signed:` field from its `describe()` map, with the reason written in the
    file: `GET /api/artifacts` publishes a name and a size and nothing else, so a
    green "signed" badge was a verdict on a file nobody had verified. My test
-   (back-owned) was finding _filenames_ by looking for that field, so it found
+   (back-owned) was finding *filenames* by looking for that field, so it found
    zero and failed on its own `len(entries) > 3` guard — **the guard working**.
    Fixed on my side only: name and badge are now extracted independently, and
    the badge test has two honest branches — if a badge exists it must be on the
-   append-only `.jsonl` the product writes; if none exists, the _description_ of
+   append-only `.jsonl` the product writes; if none exists, the *description* of
    `artefacts.sha256` must not smuggle "signed"/"custody" back in as prose. The
    page was not touched.
 3. **`test_mongo_connector.py::test_a_missing_pymongo_is_a_clear_systemexit`** —
@@ -1339,8 +1471,8 @@ environment the suite runs in.
    **19:07:37** — the front band was mid-build, and its new content-hashed chunk
    names are exactly the files the diff listed. The check went green on its own
    at **~19:09** once the staging ran, with no change from this band
-   (`build_ui.py --check`: _staged UI is present, current and covered by the CSP,
-   120 files_). Recorded because the honest reading of a red gate is not always
+   (`build_ui.py --check`: *staged UI is present, current and covered by the CSP,
+   120 files*). Recorded because the honest reading of a red gate is not always
    "something is broken": here it was **two bands sharing one working tree**, and
    the repair was to wait for the owner of the artefact rather than to run their
    build. The alternative — silently staging the front band's output from the
@@ -1495,7 +1627,7 @@ So the red is **contention, not a regression** (a ~2.8× factor that disappears
 when the tree is quiet). This is not a SKIP — it is a real FAIL of a wall-clock
 step. Recorded as-is rather than silenced; see BLOCKERS.
 
-_(The final run after all phases is recorded at the end.)_
+*(The final run after all phases is recorded at the end.)*
 
 ## A0b — D/E end-to-end, measured `[M]`
 
@@ -1567,7 +1699,7 @@ also makes the csv and parquet tables bridges under the same definition.
 - `routes[].path` — the API route the panel reads (the same string the UI fetches).
 - `routes[].ok` — that route's health; `routes[].detail` — a one-line reason.
 - `ok` — AND over `routes[].ok`; `unhealthy` — the count of failures.
-- **Front rule:** a panel is _verified_ iff **its own** route's entry is `ok`.
+- **Front rule:** a panel is *verified* iff **its own** route's entry is `ok`.
   This replaces the single probe to `/api/overview`, which marked every page from
   one route's answer.
 
@@ -1592,7 +1724,7 @@ placeholder interpolation). Catalogues `en/messages.json` and `es/messages.json`
 | externalized surfaces | API errors (11 keys), compliance document titles (3), CLI messages (8) |
 | defined-but-unused keys | 3 (`app.tagline`, `verify.ok`, `verify.fail`) — declared in the test |
 
-The **surfaces** are named, and what is _not_ translated is named too:
+The **surfaces** are named, and what is *not* translated is named too:
 
 - **API errors** — `errors.<name>`: the 401 detail messages, the 404s for an
   unknown silo / user / job, the artefact-name and path-traversal guards, the
@@ -1658,7 +1790,7 @@ is not counted as exercised, and the engine count drops. Nothing is estimated.
 Postgres, MySQL and MongoDB are all `[MISSING]` here: Docker is not installed
 (removed on 2026-10-11 by the operator's request, see the machine notes) and
 `pymongo` is absent. The sweep **ran** and every file-engine check passed; the
-_live_ property is unproven and reported as such. To exercise it: bring up the
+*live* property is unproven and reported as such. To exercise it: bring up the
 three containers (the recipe is in `tools/_verify_real_db_engines.py`'s docstring,
 plus `mongo:7` on port 57017) and re-run `python tools/ci.py live` — it will then
 exit 0 and count the engines it reached. No code change is needed.
@@ -1679,12 +1811,12 @@ server, and this document does not count it as such.
 Three `except Exception: continue` blocks in `SQLAlchemyConnector.assets()` dropped
 work without a trace, so on a real Postgres a table whose `get_columns` failed
 **vanished from the map** and the product reported a clean run. An operator
-reading `12 tables` had no way to tell _"your database has 12"_ from _"your
-database has 13 and I read 12"_, and the second one is the expensive error because
+reading `12 tables` had no way to tell *"your database has 12"* from *"your
+database has 13 and I read 12"*, and the second one is the expensive error because
 the next move is to conclude the table is not there.
 
-It is the same shape `row_count_deferred` already solved: _"I could not read it"_
-must never be indistinguishable from _"it does not exist"_.
+It is the same shape `row_count_deferred` already solved: *"I could not read it"*
+must never be indistinguishable from *"it does not exist"*.
 
 ### B1 — `unreadable`, and an empty list that is never ambiguous
 
@@ -1705,7 +1837,7 @@ database was asked and answered "no tables". Both zero together is the silent-em
 case, and `test_unreadable_catalogue.py` fails if it ever happens.
 
 The assertion that matters is not "`unreadable` is non-empty". It is the pair: the
-readable table is **still in `assets()`** _and_ the unreadable one is in
+readable table is **still in `assets()`** *and* the unreadable one is in
 `unreadable`. A fix that reported everything as unreadable would pass the first
 half and lose the product `[M]` (`29 tests`).
 
@@ -1850,6 +1982,20 @@ mid-`npm run build`. In this goal that happened once, at 19:03–19:09, and clea
 its own when their staging ran. Nothing here edited `frontend/out` or
 `csp_hashes.json` to silence it — that would have hidden a real divergence later.
 
+**The proof this section replaces, and why the other one was false.** Until
+BACK-B2 there was a second frontier section, `## NOT TOUCHED (frontier proof)`,
+written during the B/C/H/I goal. It cited five front-owned files as its evidence:
+`evidence-map.tsx`, `table-graph-map.tsx`, `graph-legend.tsx`,
+`connection-panel.tsx` and `route-signal-note.tsx`. **Four of those five no longer
+exist** — the front band deleted them in `03c4e4f` — and only
+`route-signal-note.tsx` survives in `frontend/components/` `[M]`; the directory
+holds 22 files as of BACK-B2, and that is the list I checked it against. The
+section was true when it was written and became false without anybody editing it:
+a proof whose evidence is "these filenames are not mine" ages the moment the other
+band renames one. Same failure class as the `[MISSING]` claims re-measured in
+§7(c). The proof that survives is this one, and it is `git show --name-only`, not a
+list of names.
+
 ---
 
 ## COMMITS (BACK-B1)
@@ -1925,20 +2071,20 @@ docs/UPGRADE_AUDIT.md docs/ARCHITECTURE.md docs/RUNBOOK.md docs/USER_GUIDE.md RE
 
 ### (b) Left undone, and why
 
-* **The three live servers.** No Docker on this machine and no `$MESH_TEST_*`
+- **The three live servers.** No Docker on this machine and no `$MESH_TEST_*`
   targets, so PostgreSQL, MySQL and MongoDB stay `[MISSING]` — with their exact
   errors, their installed drivers and their remedy in `docs/LOOSE_ENDS.md`. Not
   attempted: the goal said not to spend a minute on it, and a container runtime
   cannot be conjured by trying harder. `EXIT=3` is a declared SKIP and this
   document does not count it as green.
-* **`duckdb_tables()` row estimates are decoration I did not verify against real
+- **`duckdb_tables()` row estimates are decoration I did not verify against real
   data.** They are carried as `extras["estimated_rows"]` and never used to decide
   anything; the exact `COUNT(*)` is what `row_count` reports. On the fixtures the
   estimate is `0` for a table that has rows, so it is a **lead, not a fact** — and
   nothing in the product reads it.
-* **`mssql`/ODBC and OCR** stay out of `all`, unchanged from BACK's K8 reasoning:
+- **`mssql`/ODBC and OCR** stay out of `all`, unchanged from BACK's K8 reasoning:
   they need a system binary pip cannot install. Not re-litigated here.
-* **I did not re-run `dist/silos-standalone`**, which §6 forbids and which would
+- **I did not re-run `dist/silos-standalone`**, which §6 forbids and which would
   be stale anyway the moment this commit lands.
 
 ### (c) Earlier claims of mine that this goal proves false
@@ -1971,24 +2117,178 @@ docs/UPGRADE_AUDIT.md docs/ARCHITECTURE.md docs/RUNBOOK.md docs/USER_GUIDE.md RE
 
 ---
 
-## NOT TOUCHED (frontier proof)
+## BACK-B2 — three loose ends: the absence, the acta, a comment
 
-The back/front frontier (§0.5) was held. **Never** edited by this band:
+**Date:** 2026-10-21 · **Branch:** `main` · **HEAD when this goal started:**
+`9af6881` (BACK-B1's acta) · **The front band's last commit:** `b031843`, still at
+work in `frontend/**` while this ran.
 
-- `frontend/**` — including the four pages the other band changed
-  (`frontend/app/map/page.tsx`, `frontend/components/{evidence-map,table-graph-map}.tsx`)
-  and the files it added (`frontend/lib/engines.ts`, `token-colors.ts`,
-  `components/{graph-legend,connection-panel,route-signal-note}.tsx`). Its commit
-  `32a3e30` is theirs; this band's commits never staged a `frontend/` path.
-- `mesh_silos/frontend/out/**` — generated by the front's build.
-- `mesh_silos/backend/csp_hashes.json` — the front's gate output. It appears
-  `M` in `git status` because the front rewrote it; this band never staged it.
-- `docs/{UI_UX_AUDIT,DESIGN,FAQ}.md`.
+### B6 — a list cannot say what is not there
 
-Proof by construction: every commit used an explicit pathspec, and none of the
-seven back commits lists a `frontend/` or `csp_hashes.json` path. The one shared
-file touched is nothing — `README.md` / `docs/USER_GUIDE.md` (the pinned test
-count) and `docs/CLOSURE_BACK.md` (this band's own document) are back-owned.
+`GET /api/artifacts` answered with what the project produced. A screen built on
+it could not separate *"this run had nothing of this kind to write"* from
+*"nobody ever looked"*, and that difference decides the sentence a panel shows.
+The route now reports the difference against the one definition of the set:
+`mesh_silos/outputs/artefact_set.py::PRODUCED_BY_EVERY_PATH`, minus what is on
+disk. The shape is in `## CONTRATO PARA LA BANDA DEL FRONT` above, with a
+literal response.
+
+**The measurement that changed the rule, and it was not the one I expected.**
+The obvious rule is "the group is produced when its directory exists". Measured
+against the product, it is wrong:
+
+* `write_translation_tables` calls `mkdir(parents=True, exist_ok=True)` **before**
+  it knows whether it has a value to write, so a run that samples nothing leaves
+  an **empty** `translation_tables/` behind `[M]`.
+* No shipped entry point passes the `fetch_values` provider that fills it: the
+  two `cli.py` call sites pass nothing, and the only caller in the tree is
+  `tests/unit/test_real_artefacts.py` `[M]`. A real `verify` run prints
+  `10 artefact(s)` and leaves the directory empty `[M]`.
+
+So the directory rule would have reported the group as produced on **exactly the
+project that has no translation table to offer** — a field that is decoration in
+the one case it exists for. The rule implemented is: *a group is produced when it
+holds at least one artefact*. Both halves are pinned in one test
+(`test_the_group_is_listed_as_missing_while_its_directory_exists`), so an edit
+back to `is_dir()` cannot pass quietly.
+
+**Cost, measured.** `/api/artifacts` went from 0.1 KB to 0.2 KB in the budget run
+and to 950 bytes on a real 18-entry `verify` output; the ceiling stays 16 KB and
+`_measure_api_budget.py --tables 300` is `PASS` `[M]`. The table in that tool now
+says 0.2 KB instead of 0.1.
+
+### B7 — the comment described a tree that has not existed since BACK-B1
+
+`tools/_live_engines_e2e.py` said, in the `duckdb` branch: *"there is no native
+`duckdb:` connector, and the documented way to read a DuckDB file is
+`sqlalchemy+duckdb:///…`"*, naming `sqlalchemy_connector.py` as the destination.
+Four lines below that sentence the registry had, since BACK-B1, both
+`duckdb` **and** `sqlalchemy+duckdb` pointing at `DuckDBConnector` — the URI form
+was kept precisely so the documented one would land on the native path. The
+comment was written before the connector and never revisited.
+
+It now says what happens: the sweep keeps the documented form, that form lands on
+the native connector, `duckdb:` works too, and the three-slash form is
+load-bearing because DuckDB resolves an absolute path.
+
+**And a comment is not a guard.** `TestRouting` gained
+`test_both_schemes_produce_the_same_class_and_it_is_native`: both URIs are opened,
+`type(connector) is DuckDBConnector` (not `isinstance` — a subclass that
+re-derived its catalogue through SQLAlchemy would pass that), each is
+`assertNotIsInstance(SQLAlchemyConnector)`, each reads a non-empty catalogue, and
+the two classes are asserted equal.
+
+### B8 — the acta stops contradicting itself
+
+| What | Verdict | Evidence |
+| --- | --- | --- |
+| `## GATE LIST (literal)` (`2015 … 2040`) | **deleted** | superseded by `GATE LIST (BACK-B1)`; its one unique item (the front's untracked scratch files) moved into D-06 |
+| `## NOT TOUCHED (frontier proof)` | **deleted** | it cited `evidence-map.tsx`, `table-graph-map.tsx`, `graph-legend.tsx`, `connection-panel.tsx` and `route-signal-note.tsx`: **four of the five do not exist** `[M]` — `frontend/components/` holds 22 files and only `route-signal-note.tsx` survives; the live proof is `## FRONTERA (BACK-B1)` |
+| STATUS table order | **reordered** | Goal 1 → 2 → 3 → 4, with a map section, instead of Goal 2 sitting above BACK-B1 |
+| STATUS paragraph "One non-blocking item (B-01)" | **corrected** | B-01 closed in BACK-B1, as `## BLOCKERS` already said |
+
+### (a) Measured, and different from what I expected
+
+1. **A group exists on disk with nothing in it.** The goal's premise was "a
+   project without enum columns does not produce `translation_tables/`". It does
+   produce it — unconditionally, empty — and no shipped command ever fills it,
+   because `fetch_values` has no caller outside a unit test. Two clauses of the
+   goal disagreed with each other about this (the second required
+   `missing_groups` to name the group; the first said the directory would be
+   absent), and the code settled it in favour of the second.
+2. **"A freshly woven project with enum columns has nothing missing" is not
+   reachable through any shipped path.** `POST /api/jobs/weave` writes
+   `weave.json`, `candidates.json`, `promoted.json` and `cache.sqlite` — neither
+   group `[M]`. `export` writes both groups but passes no `fetch_values`, so the
+   translation table is empty anyway. The `missing_groups == []` case is asserted
+   with a run whose translation tables were written by the product's own writer
+   given a provider — the only shape in the tree that produces one — and the
+   empty-group case is asserted on a real `verify` output.
+3. **Thirty tests went red and all thirty were mine.** The first full run failed
+   in `test_data_root_boundary.py` and `test_f7_exposure.py`. Cause: I had set
+   `MESH_DATA_ROOT`, `MESH_OUT_DIR`, `MESH_PROJECT_ROOT`, `MESH_AUTH_MODE`,
+   `MESH_AUTH_DB` and `MESH_CSRF_DISABLE` **in the persistent shell** to capture
+   the literal JSON for the contract, and the suite inherited them — so the
+   boundary module resolved relative paths against a temporary root that did not
+   contain its fixtures. Cleared the variables, re-ran: `2233 passed, 0 failed`
+   `[M]`. A test run's environment is part of its evidence, and I nearly reported
+   the red as the tree's.
+4. **The first sweep reported three engines and four missing; the next two
+   reported four and three `[M]`.** DuckDB dropped out of the fixture build on the
+   first run (a `.duckdb` file still open from the diagnosis I had just run) and
+   came back with no change to the code. The number reported below is from the
+   stable runs.
+5. **The sweep and the API disagree about what "produced" means, and both are
+   right for their own question.** The sweep checks *"export produced the full
+   declared artefact set (12 entries)"* — `[OK]` — counting `translation_tables/`
+   as produced because the writer created the entry. `/api/artifacts` reports the
+   same run as `missing_groups: ["translation_tables"]` because the entry holds
+   no file. Recorded as D-07 rather than "fixed" on either side.
+
+### (b) Left undone, and why
+
+* **No reason is published with a missing group.** The API says *which* group was
+  not produced, not *why*. Today the two possible reasons (no enum-shaped
+  columns; the writer was never given values) are the same condition in the code,
+  so a reason field would be a guess dressed as data. It becomes real the day
+  something passes `fetch_values`; it is named in the contract section as the
+  next change nobody has asked for.
+* **`write_translation_tables` still creates an empty directory.** Making the
+  writer not `mkdir` until it has a table would be a product change with its own
+  risk (a consumer may rely on the directory), and it is not needed for the
+  absence to be visible. Carried as a lead.
+* **The three live servers stay `[MISSING]`** — unchanged, and not attempted.
+* **I did not write a reason field, a group-level `produced` boolean, or a
+  per-entry `group` for flat files.** The last one would break the invariant the
+  front band already consumes on (`result` entries carry no `group`).
+
+### (c) Earlier claims of mine that this goal proves false
+
+1. **STATUS said "One non-blocking item is recorded (B-01, DuckDB driver)"** —
+   false since BACK-B1 closed it. My own paragraph, contradicting my own
+   `## BLOCKERS` in the same file.
+2. **`## NOT TOUCHED (frontier proof)` cited four filenames that do not exist.**
+   Mine, from the B/C/H/I goal. It was true then and rotted without an edit —
+   the third instance of the class of error BACK-B1 recorded twice.
+3. **The acta carried two gate lists with different numbers, and nothing marked
+   which described the tree.** Mine, and the nearer-to-the-bottom one was wrong.
+4. **`tools/_live_engines_e2e.py` said there was no native `duckdb:` connector**
+   four lines above the two `register(...)` calls I added in BACK-B1. I fixed the
+   code and left the sentence describing the old code — a comment that ages the
+   moment the line under it changes.
+5. **`_measure_api_budget.py`'s table said `/api/artifacts` was 0.1 KB.** True
+   when written, false after this goal's own change; corrected to 0.2 KB. The
+   fourth figure this document has had to re-measure rather than carry forward,
+   which is the argument for the citation gate and against numbers in prose.
+
+---
+
+## GATE LIST (BACK-B2) — literal, measured on the final tree
+
+**Date:** 2026-10-21 · every line below is `[M]`, and `app.py` had its last edit
+**before** the citation gate ran.
+
+| Gate | Literal result |
+| --- | --- |
+| `pytest tests -q` | `2233 passed, 22 skipped, 2 xfailed, 490 subtests passed in 206.28s` — **0 failed**, exit 0 |
+| `pytest tests --collect-only -q` | `2257 tests collected in 2.22s` |
+| `tools/ci.py coverage` (own `COVERAGE_FILE`) | `TOTAL 10826 1701 84%` — `PASS  coverage  (exit 0)` |
+| `python -m ruff check .` | `All checks passed!` — exit 0 |
+| `uvx bandit -c .bandit -r mesh_silos -q -ll` | exit 0, no finding |
+| `tools/_scan_secrets.py` | `clean — scanned 510 tracked file(s)` — exit 0 |
+| `tools/_audit_stubs.py` | `0 failure(s), 19 reviewable interface(s)` — exit 0 |
+| `tools/_verify_doc_citations.py` | `PASS: every citation in 6 living document(s) resolves; 20 point-in-time document(s) exempt` — exit 0 |
+| `scripts/build_ui.py --check` | `[build-ui] OK - staged UI is present, current and covered by the CSP (124 files, 2707.5 KB)` — exit 0, at **09:53:33** |
+| `tools/_verify_csp.py` | `15 sha256 hashes, unsafe-inline present: False` — exit 0 |
+| `tools/_measure_api_budget.py --tables 300` | `/api/artifacts 0.2K ... 16K ok` — `PASS: within budget`, exit 0 |
+| `tools/_live_engines_e2e.py` | **exit 3 = SKIP**; `engines registered: ['csv', 'duckdb', 'parquet', 'sqlite']`, `partial catalogues: 0`, `residue after uninst: 0`, `3 missing` |
+| `GET /api/artifacts` on a real `verify` output | `items: 18`, `produced_groups: ["compliance"]`, `missing_groups: ["translation_tables"]`, 950 bytes |
+| `GET /api/health/routes` for `/api/artifacts` | `18 file(s) in verify`, `ok: true` — the same count as before the envelope |
+
+`EXIT=3` on the sweep is a declared SKIP and is **not** counted as green: three
+servers still cannot be reached from this machine.
+
+---
 
 ## DECISIONS
 
@@ -2020,38 +2320,36 @@ Placed at `tools/_live_engines_e2e.py` (the `_verify_real_db_engines.py`
 convention) rather than under `tests/`: a module under `tests/` would be
 collected by `pytest tests`, adding to the pinned count and running on every
 machine — the opposite of opt-in. A tool is not collected, so the pinned count
-only moves for the five tests that pin the _gate's_ behaviour
+only moves for the five tests that pin the *gate's* behaviour
 (`test_ci_live_gate.py`).
 
-## GATE LIST (literal)
+### D-06 (BACK-B2/§2) — one gate list, and the stale one removed rather than archived
 
-| Gate | Result |
-| --- | --- |
-| `pytest tests -q` | `2015 passed, 22 skipped, 2 xfailed, 481 subtests passed` — **0 failed**, 2040 collected |
-| `coverage report --fail-under=83` (own `COVERAGE_FILE`) | `TOTAL 10227 1683 84%` — **exit 0** |
-| `python -m ruff check .` | `All checks passed!` for **every file this band owns**; the command currently reports 3 errors in `_front_seed_extra.py` / `_front_seed_once.py`, two **untracked scratch files owned by the front band** (see the note below) |
-| `python tools/_audit_stubs.py` | `0 failure(s), 19 reviewable interface(s)` — exit 0 |
-| `python tools/_verify_dockerfile.py` | `PASS: 34 instruction(s), 2 stage(s), 18 COPY` — exit 0 |
-| `python tools/_scan_secrets.py` | `clean — scanned 486 tracked file(s)` — exit 0 |
-| `python tools/_measure_weave_budget.py --statements 300` | `per column 1.50 (weaving 1.13, ceiling 1.8)` — **PASS** |
-| `python tools/_measure_api_budget.py --tables 600` | **PASS: within budget** |
-| `python tools/_verify_csp.py` | **EXIT 0** (15 hashes, 0 blocked, 10 routes) |
-| `python scripts/build_ui.py --check` | **EXIT 0** (119 files, 2689.9 KB) |
-| `python tools/ci.py live` | **exit 3 = SKIP** (no live server reachable; printed `[SKIP]`) |
-| `python tools/ci.py all` | **exit 1** — `lint`, `unit`, `integration`, `deps` green; **`budget` FAIL** (wall-clock; see A0) |
+Two `## GATE LIST` sections lived in this document: `GATE LIST (BACK-B1)` (the
+one above, measured on the final BACK-B1 tree) and a second, older
+`GATE LIST (literal)` from the B/C/H/I goal reporting `2015 passed … 2040
+collected`. A reader had no way to tell which one described the tree they were
+holding, and the wrong one was the one nearer the bottom. The old section was
+**deleted**, not marked historical: its numbers are superseded by the BACK-B1 and
+BACK-B2 lists in this same file, and keeping a second table of numbers that were
+once true is how a document stops being evidence. What it contained that is not
+repeated elsewhere — the `ruff` note about the front's two untracked scratch files
+(`_front_seed_extra.py`, `_front_seed_once.py` at the repository root) — is
+recorded here instead: those files were not this band's, were untracked, and were
+not edited or deleted. They are gone from the root as of BACK-B2 `[M]`.
 
-`budget` under `ci.py all` is slow because the whole suite has just run and the
-other band is active; measured in isolation, twice, on a quiet tree: **194.6**
-and **195.8 ms/1k** against a **400** ceiling — comfortably PASS. It is a real
-FAIL of a wall-clock step, recorded as-is, and not a regression.
+### D-07 (BACK-B2/§1) — "produced" means "holds an artefact", and the sweep keeps its own definition
 
-**Note on `ruff check .` (final).** This band's files are ruff-clean. The
-repository-wide `ruff check .` was red at the end of this session **only** because
-the other band left two **untracked** scratch files at the repository root,
-`_front_seed_extra.py` and `_front_seed_once.py`, with `E741`/`E501`. They are
-not this band's (§0.5) and are untracked, so they are not in any commit; they are
-reported here rather than edited or deleted. At every back commit, `ruff check .`
-was green because those scratch files did not exist at that moment.
+The sweep prints `[OK ] export produced the full declared artefact set (12
+entries)` `[M]` on a run whose `translation_tables/` is **empty**, because its
+question is *did the writer create the entry*. The API reports the same run as
+`missing_groups: ["translation_tables"]`, because its question is *is there an
+artefact to show the operator*. Both are true for their own question, and neither
+was rewritten to match the other: an API that called an empty shelf a delivery
+would make the field useless, and a producer check that failed on an empty
+directory would fail on every run that has no enum columns — which is every run
+this tree can make today. The distinction is recorded here because two gates
+that disagree need a stated reason, not a silent divergence.
 
 ## METRICS — before / after
 
@@ -2068,9 +2366,16 @@ was green because those scratch files did not exist at that moment.
 
 All measured in this session (`[M]`). No figure is estimated.
 
+**The `After` column is the B/C/H/I goal's, not this tree's.** The same table read
+six goals later would say `2040` collected while `## GATE LIST (BACK-B2)` says
+`2257`, which is the contradiction D-06 is about, one table over. The current
+numbers are in `GATE LIST (BACK-B2)`: `2257` collected, `2233` passed, coverage
+`84 %`, `/api/artifacts` `0.2 KB`. This table is kept as history, with a marker
+rather than a rewrite.
+
 **Retraction, recorded on purpose.** The commit `ca02ae7` message says coverage was
 "restored to 84%" when it was **83 %** at that moment (the unit tests it added
-raised the number of _statements_ covered but not the percentage). It is **84 %**
+raised the number of *statements* covered but not the percentage). It is **84 %**
 now, after `test_engine_label.py` (33 tests) landed, but the commit message was a
 figure that was not measured before it was written. Stated here so it is not read
 as true of `ca02ae7`.
@@ -2102,7 +2407,7 @@ commits is the larger risk). The same is true of the coverage figure noted above
 
 ### B-01 (B1) — **CLOSED in BACK-B1.** DuckDB is installed, and it has its own connector
 
-This blocker said _"the `duckdb` package is not installed"_, which was true when it
+This blocker said *"the `duckdb` package is not installed"*, which was true when it
 was written and contradicted line 977 of this same document by the time anyone read
 the two together. Both halves are now settled, and the second one turned out to be
 the real defect:

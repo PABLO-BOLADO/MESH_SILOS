@@ -123,6 +123,40 @@ class TestRouting(unittest.TestCase):
             finally:
                 c.close()
 
+    def test_both_schemes_produce_the_same_class_and_it_is_native(self):
+        """The URIs are two spellings of one path; the class proves it.
+
+        ``duckdb:`` and ``sqlalchemy+duckdb:///`` must not diverge, because the
+        second one is the form the documentation and
+        ``tools/_live_engines_e2e.py`` both send. A comment in that tool said
+        there was no native connector until BACK-B2 — and a comment is not a
+        guard, so this asserts the behaviour it describes. ``type(...) is``
+        rather than ``isinstance``: a subclass that re-derived its catalogue
+        through SQLAlchemy would still pass an ``isinstance`` check.
+        """
+        with tempfile.TemporaryDirectory() as td:
+            db = Path(td) / "w.duckdb"
+            _build(db)
+            uris = {
+                "duckdb": f"duckdb:{db.as_posix()}",
+                "sqlalchemy+duckdb": f"sqlalchemy+duckdb:///{db.as_posix()}",
+            }
+            classes = {}
+            for label, uri in uris.items():
+                with self.subTest(scheme=label):
+                    c = open_silo(uri, "w")
+                    try:
+                        self.assertIs(type(c), DuckDBConnector, label)
+                        self.assertNotIsInstance(c, SQLAlchemyConnector, label)
+                        self.assertTrue(c.assets(), f"{label} read no catalogue")
+                        classes[label] = type(c)
+                    finally:
+                        c.close()
+            self.assertEqual(
+                len(set(classes.values())), 1,
+                f"the two URI forms reach different connectors: {classes}",
+            )
+
     def test_a_bare_path_is_inferred_from_the_extension(self):
         with tempfile.TemporaryDirectory() as td:
             db = Path(td) / "w.duckdb"

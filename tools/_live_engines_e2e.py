@@ -200,15 +200,27 @@ def build_fixture(root: Path) -> dict:
     silos: list[dict[str, str]] = []
     for engine, filename in manifest["files"].items():
         if engine == "duckdb":
-            # **The engine label is not always a URI scheme.** csv, parquet and
-            # sqlite are registered schemes under exactly those names, so
-            # ``f"{engine}:{filename}"`` opens them; there is no native
-            # ``duckdb:`` connector, and the documented way to read a DuckDB
-            # file is ``sqlalchemy+duckdb:///…`` (see
-            # ``mesh_silos/connectors/sqlalchemy_connector.py``). ``open_silo``
-            # routes any ``sqlalchemy+<dialect>`` to the generic factory, and
-            # DuckDB wants an absolute path with three slashes — a relative
-            # ``duckdb:name.duckdb`` is not a DSN it accepts.
+            # **The engine label is not always the URI scheme we send.** csv,
+            # parquet and sqlite are registered under exactly those names, so
+            # ``f"{engine}:{filename}"`` opens them. DuckDB is the exception,
+            # and this branch keeps the form the documentation gives an
+            # operator — ``sqlalchemy+duckdb:///…`` — so the URI the sweep
+            # measures is the documented one.
+            #
+            # That form lands on the **native** connector
+            # (``mesh_silos/connectors/duckdb_connector.py``), not on
+            # SQLAlchemy's DuckDB emulation: the registry matches an exact
+            # scheme before its ``sqlalchemy+`` fallback, and
+            # ``sqlalchemy+duckdb`` is registered exactly. Plain ``duckdb:``
+            # works too — same class, same catalogue query. Both routes, and
+            # the class each one produces, are asserted in
+            # ``tests/unit/test_duckdb_connector.py::TestRouting`` so this
+            # comment cannot drift from the behaviour again: until BACK-B2 it
+            # claimed there was no native connector at all, four lines above
+            # the registration that had just been added.
+            #
+            # The three slashes are load-bearing: DuckDB resolves an absolute
+            # path, and a relative ``duckdb:name.duckdb`` is not one.
             #
             # Measured, and this is why the branch exists: before the ``duckdb``
             # extra was installed the builder emitted three engines and this

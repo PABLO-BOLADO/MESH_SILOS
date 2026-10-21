@@ -80,7 +80,7 @@ from mesh_silos.fixtures.warehouse import build as build_warehouse  # noqa: E402
 #   /api/graph                         0.7 KB    0.7 KB    64 KB
 #   /api/pairs?limit=50                6.7 KB    6.7 KB    64 KB
 #   /api/compliance                    0.5 KB    0.5 KB    16 KB
-#   /api/artifacts                     0.1 KB    0.1 KB    16 KB
+#   /api/artifacts                     0.1 KB    0.2 KB    16 KB
 #   /api/jobs                          0.3 KB    0.3 KB    16 KB
 #   /api/audit                         1.3 KB    1.3 KB    64 KB
 #   /api/auth/users                    0.1 KB    0.1 KB    16 KB

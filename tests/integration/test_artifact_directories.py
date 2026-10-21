@@ -35,6 +35,17 @@ Run in its own interpreter, following `test_route_health.py`: importing the
 backend here would perturb the session-wide state singleton the rest of the
 suite shares, and this module has to set `MESH_PROJECT_ROOT`-style paths of its
 own.
+
+## The envelope, and why this file asserts two lists now
+
+`GET /api/artifacts` no longer returns a bare array: it returns
+`{"items", "produced_groups", "missing_groups"}` (BACK-B2). The listing is what
+this module was written for and `items` is unchanged; the two group lists are
+asserted here because **this** probe is the one run that produces both group
+directories with files in them, which is the only place where "nothing is
+missing" means anything. The empty-directory case — the one that decides whether
+`missing_groups` is a field or decoration — lives in
+`test_artifact_missing_groups.py`, next to the real runs that expose it.
 """
 
 from __future__ import annotations
@@ -98,12 +109,18 @@ _SCRIPT = textwrap.dedent(
 
     # Every listed name, fetched. This is the invariant the module docstring
     # describes: a listing that offers what it will not serve is the defect.
-    listed = [item["name"] for item in listing.json()]
+    body = listing.json()
+    listed = [item["name"] for item in body["items"]]
     listed_statuses = {name: client.get("/api/artifacts/" + name).status_code for name in listed}
 
     sys.stdout.write("<<<JSON>>>" + json.dumps({
         "listing_status": listing.status_code,
-        "listing": listing.json(),
+        "listing": body["items"],
+        # The envelope's other two keys, kept apart from the entries so the
+        # assertions below can name them: every directory artefact this probe
+        # writes is a produced group, so `missing_groups` must be empty here.
+        "produced_groups": body["produced_groups"],
+        "missing_groups": body["missing_groups"],
         "listed_statuses": listed_statuses,
         "statuses": statuses,
         "dispositions": dispositions,
@@ -188,6 +205,36 @@ class TestTheListingCoversTheProducedDirectories:
     def test_a_file_no_group_owns_is_not_invented(self, probe):
         """`out/deeper/...` is not part of the produced set, so it is not offered."""
         assert "deeper/two/levels/deep.csv" not in _by_name(probe)
+
+
+class TestTheEnvelopeReportsTheGroups:
+    """The two group lists, on a run that produced both directories.
+
+    Kept here rather than in the envelope's own module because this probe is
+    the one that writes **both** group directories with files in them: the
+    answer "nothing is missing" is only meaningful next to a run that really
+    produced everything.
+    """
+
+    def test_a_run_that_produced_every_group_misses_nothing(self, probe):
+        assert probe["missing_groups"] == [], probe["missing_groups"]
+
+    def test_the_produced_groups_are_the_two_that_exist(self, probe):
+        # Ordered as `PRODUCED_BY_EVERY_PATH` states them, not alphabetically:
+        # the order is part of what a client can rely on.
+        assert probe["produced_groups"] == ["translation_tables", "compliance"], (
+            probe["produced_groups"]
+        )
+
+    def test_the_two_lists_partition_the_definition_of_the_set(self, probe):
+        """Union and disjointness, against the module — not against a literal."""
+        from mesh_silos.outputs.artefact_set import PRODUCED_BY_EVERY_PATH
+
+        expected = [e[:-1] for e in PRODUCED_BY_EVERY_PATH if e.endswith("/")]
+        union = probe["produced_groups"] + probe["missing_groups"]
+        assert set(union) == set(expected), (union, expected)
+        assert len(union) == len(set(union)), f"a group is in both lists: {union}"
+        assert sorted(union) == sorted(expected), (union, expected)
 
 
 class TestEveryListedNameIsServable:

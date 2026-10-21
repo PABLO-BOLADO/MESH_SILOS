@@ -2781,7 +2781,11 @@ def _route_health_report() -> dict[str, Any]:
     else:
         out_dir = Path(p.weave_json_path).parent
         if out_dir.is_dir():
-            n = len(_artifact_entries(out_dir))
+            # ``_artifact_payload``, not a separate count: the probe has to
+            # report on what the route serves, and it did not always. The
+            # number is the same one the route's ``items`` carries, so the
+            # envelope cannot change what this line says.
+            n = len(_artifact_payload(out_dir)["items"])
             record("/api/artifacts", f"{n} file(s) in {out_dir.name}")
         else:
             record("/api/artifacts", f"{out_dir} is missing", healthy=False)
@@ -2908,21 +2912,77 @@ def compliance(_: Principal = Depends(get_principal)) -> dict[str, Any]:
 
 
 @app.get("/api/artifacts")
-def artifacts(_: Principal = Depends(get_principal)) -> list[dict[str, Any]]:
+def artifacts(_: Principal = Depends(get_principal)) -> dict[str, Any]:
+    """What the run produced, **and what it did not**.
+
+    The list alone cannot answer the question the interface actually asks. A
+    project with no enum-shaped columns writes no translation tables, and a
+    client looking at an empty ``translation_tables/`` cannot tell "the product
+    had nothing to write" from "nobody looked" — two states that need different
+    words on screen. So this route reports the difference against the one
+    definition of the set (:data:`mesh_silos.outputs.artefact_set.PRODUCED_BY_EVERY_PATH`)
+    instead of leaving the client to infer it from an absence:
+
+        {"items": [...], "produced_groups": [...], "missing_groups": [...]}
+
+    ``items`` keeps its flat shape and its values, so every entry that was here
+    before is still here, byte for byte. The two group lists are the envelope:
+    **this is a breaking change to the response shape**, and it is deliberate —
+    a client that reads the body as an array fails loudly on the first request
+    rather than quietly rendering "nothing produced" over a screenshot that
+    should have said "not produced by this run".
+
+    ``missing_groups`` never carries a flat file name. ``weave.json`` is not a
+    group, and mixing the two would make the field mean "everything absent",
+    which is not a thing a screen can act on.
+    """
     p = _state.project
     if not p.weave_json_path:
-        return []
-    return _artifact_entries(Path(p.weave_json_path).parent)
+        return _artifact_payload(None)
+    return _artifact_payload(Path(p.weave_json_path).parent)
+
+
+def _artifact_payload(out_dir: Path | None) -> dict[str, Any]:
+    """The ``/api/artifacts`` body for ``out_dir``, or for no run at all.
+
+    ``produced_groups`` is read off the entries that were actually collected,
+    not off ``Path.is_dir()``. The difference is not academic:
+    ``write_translation_tables`` calls ``mkdir(parents=True, exist_ok=True)``
+    **before** it knows whether it has anything to write, so a run that samples
+    no enum values leaves an **empty** ``translation_tables/`` on disk `[M]`. A
+    directory test would then report the group as produced on exactly the
+    project where it has nothing to offer, which is the failure this field
+    exists to prevent. A group is produced when it holds at least one artefact,
+    and an empty shelf is not a delivery.
+
+    ``groups`` is the tuple from :func:`_artifact_group_names`, so both lists
+    come out in the order the definition module states them; the union of the
+    two is that tuple by construction, which is what keeps a group added to
+    ``PRODUCED_BY_EVERY_PATH`` from being silently absent here.
+    """
+    items = (
+        _artifact_entries(out_dir)
+        if out_dir is not None and out_dir.is_dir()
+        else []
+    )
+    groups = _artifact_group_names()
+    present = {item["group"] for item in items if "group" in item}
+    return {
+        "items": items,
+        "produced_groups": [g for g in groups if g in present],
+        "missing_groups": [g for g in groups if g not in present],
+    }
 
 
 def _artifact_entries(out_dir: Path) -> list[dict[str, Any]]:
     """Every artefact under ``out_dir``: flat files **and** produced directories.
 
-    One walk, used by both ``GET /api/artifacts`` and the ``/api/health/routes``
-    probe. Those two had the same blind spot written out twice — ``iterdir``
-    keeping only ``f.is_file()`` — so both the endpoint and the report about the
-    endpoint skipped ``translation_tables/`` and ``compliance/``. A report that
-    counts something different from what it reports on is the same defect as an
+    One walk, reached by both ``GET /api/artifacts`` (through
+    :func:`_artifact_payload`) and the ``/api/health/routes`` probe. Those two
+    had the same blind spot written out twice — ``iterdir`` keeping only
+    ``f.is_file()`` — so both the endpoint and the report about the endpoint
+    skipped ``translation_tables/`` and ``compliance/``. A report that counts
+    something different from what it reports on is the same defect as an
     endpoint that cannot serve what the product writes.
 
     Not everything the product writes is a file at the top of ``out/``.
