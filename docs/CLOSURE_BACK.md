@@ -1855,8 +1855,10 @@ its own when their staging ran. Nothing here edited `frontend/out` or
 ## COMMITS (BACK-B1)
 
 ```
-<the hash is filled in the closing commit of this goal; a hash written before the
- commit exists is a claim, not a record — the exact mistake §7(c)(3) records>
+27fb9d0 feat(connectors): a catalogue that admits what it could not read, and a native DuckDB
+        27 files changed, 2187 insertions(+), 96 deletions(-)
+        frontier proof: `git show --name-only --format="" 27fb9d0 | grep -E '^frontend/|csp_hashes'`
+        returns 0 lines out of 27 files `[M]`
 ```
 
 Pathspec, verbatim:
