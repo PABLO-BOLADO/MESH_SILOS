@@ -6,7 +6,9 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "i18n:check": "node scripts/i18n-check.mjs",
+    "i18n:merge": "node scripts/i18n-merge.mjs"
   },
   "dependencies": {
     "@radix-ui/react-progress": "^1.1.16",

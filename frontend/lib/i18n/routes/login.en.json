@@ -1,0 +1,23 @@
+{
+  "app.login.title": "Sign in",
+  "app.login.intro": "MESH_SILOS reads a local backend. This screen reads no project data — it only checks your credentials. The pages behind it need an account to read your project.",
+  "app.login.noticeExpired": "Your session ended. Sign in again to load real data.",
+  "app.login.noticeRevokeFailed": "Signed out on this device, but the backend could not be reached to revoke the token. It stays valid until it expires.",
+  "app.login.errorTitle": "Could not sign in",
+  "app.login.username": "Username",
+  "app.login.password": "Password",
+  "app.login.usernameTooShort": "Username must be at least {min} characters.",
+  "app.login.passwordRequired": "Enter your password.",
+  "app.login.storageRefused": "This browser refused to store the session. Sign-in needs local storage to be enabled.",
+  "app.login.showPassword": "Show password",
+  "app.login.hidePassword": "Hide password",
+  "app.login.signingIn": "Signing in…",
+  "app.login.submit": "Sign in",
+  "app.login.lifetime.oneHour": "one hour",
+  "app.login.lifetime.hours": "{hours} hours",
+  "app.login.lifetime.oneMinute": "one minute",
+  "app.login.lifetime.minutes": "{minutes} minutes",
+  "app.login.lifetime.seconds": "{seconds} seconds",
+  "app.login.sessionWithDuration": "The session token lives in this browser for {duration} and can be revoked at any time from the Sign out button.",
+  "app.login.sessionWithoutDuration": "The session token lives in this browser, expires on its own, and can be revoked at any time from the Sign out button."
+}

@@ -4,6 +4,7 @@ import * as React from "react";
 import { Moon, Sun } from "lucide-react";
 import { useTheme } from "next-themes";
 import { Button } from "@/components/ui/button";
+import { useI18n } from "@/lib/i18n";
 
 /**
  * next-themes resolves `theme` from localStorage during the first client
@@ -23,6 +24,7 @@ function useHydrated(): boolean {
 }
 
 export function ThemeToggle() {
+  const { t } = useI18n();
   const { setTheme, theme } = useTheme();
   const hydrated = useHydrated();
 
@@ -30,7 +32,7 @@ export function ThemeToggle() {
     <Button
       variant="ghost"
       size="icon"
-      aria-label="Toggle theme"
+      aria-label={t("app.components.toggleTheme")}
       onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
     >
       {hydrated ? (

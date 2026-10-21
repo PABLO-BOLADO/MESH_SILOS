@@ -23,41 +23,50 @@ import {
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useDataSource, type DataSourceStatus } from "@/components/data-source-provider";
+import { useI18n } from "@/lib/i18n";
 
+/**
+ * The tone of each state.
+ *
+ * The label is a **key**, not a string: this map lives at module scope, where
+ * `t()` cannot be called (it is a hook), and a string here would be English
+ * forever. The component translates the key when it renders.
+ */
 const TONE: Record<
   DataSourceStatus,
-  { wrap: string; icon: React.ElementType<{ className?: string }>; label: string }
+  { wrap: string; icon: React.ElementType<{ className?: string }>; labelKey: string }
 > = {
   loading: {
     wrap: "bg-surface-1 text-muted-foreground border-hairline",
     icon: PlugZap,
-    label: "Checking backend…",
+    labelKey: "app.components.checkingBackend",
   },
   connected: {
     wrap: "bg-surface-1 text-muted-foreground border-hairline",
     icon: PlugZap,
-    label: "Backend connected",
+    labelKey: "app.components.backendConnected",
   },
   demo: {
     wrap: "bg-[var(--attention)]/12 text-foreground border-[var(--attention)]/40",
     icon: AlertTriangle,
-    label: "Demo data",
+    labelKey: "app.components.demoData",
   },
   unauthenticated: {
     wrap: "bg-surface-1 text-foreground border-hairline",
     icon: KeyRound,
-    label: "Not signed in",
+    labelKey: "app.components.notSignedInShort",
   },
   error: {
     wrap: "bg-destructive/12 text-foreground border-destructive/45",
     icon: ServerCrash,
-    label: "Backend unhealthy",
+    labelKey: "app.components.backendUnhealthy",
   },
 };
 
 /** Full-width bar. Sits under the topbar row on every page. */
 export function DataSourceBanner({ className }: { className?: string }) {
   const { status, detail, baseUrl, checking, recheck } = useDataSource();
+  const { t } = useI18n();
 
   // Nothing to shout about when the data is real.
   if (status === "connected") return null;
@@ -77,7 +86,7 @@ export function DataSourceBanner({ className }: { className?: string }) {
       )}
     >
       <Icon className="h-4 w-4 shrink-0" aria-hidden />
-      <span className="t-label shrink-0">{tone.label}</span>
+      <span className="t-label shrink-0">{t(tone.labelKey)}</span>
 
       {status === "demo" && (
         /* `w-full sm:w-auto` + `sm:basis-0`: without an explicit basis the
@@ -85,7 +94,7 @@ export function DataSourceBanner({ className }: { className?: string }) {
            whole banner became a one-word-per-line column ~400px tall at
            375px. Below sm it now takes its own full-width row. */
         <p className="t-meta w-full min-w-0 flex-1 sm:w-auto sm:basis-0">
-          <strong className="font-semibold">The backend is not connected.</strong>{" "}
+          <strong className="font-semibold">{t("app.components.backendDown")}</strong>{" "}
           Every figure, table and graph below is a built-in fixture — not your
           data. Do not quote it in a report, a filing or a decision until{" "}
           <code className="t-mono">{baseUrl}</code> answers.
@@ -94,7 +103,7 @@ export function DataSourceBanner({ className }: { className?: string }) {
 
       {status === "error" && (
         <p className="t-meta w-full min-w-0 flex-1 sm:w-auto sm:basis-0">
-          <strong className="font-semibold">The backend answered but is unhealthy.</strong>{" "}
+          <strong className="font-semibold">{t("app.components.backendUnhealthy")}</strong>{" "}
           Falling back to built-in fixtures, so the figures below are not
           trustworthy.
         </p>
@@ -104,9 +113,8 @@ export function DataSourceBanner({ className }: { className?: string }) {
           offer the way out, instead of implying the backend is broken. */}
       {status === "unauthenticated" && (
         <p className="t-meta w-full min-w-0 flex-1 sm:w-auto sm:basis-0">
-          <strong className="font-semibold">You are not signed in.</strong> The
-          backend is up and answering, it just will not serve data without a
-          session. Everything below is a built-in fixture until you sign in.
+          <strong className="font-semibold">{t("app.components.notSignedIn")}</strong>{" "}
+          {t("app.components.notSignedInBody")}
         </p>
       )}
 
@@ -130,7 +138,7 @@ export function DataSourceBanner({ className }: { className?: string }) {
           className="ml-auto h-7 shrink-0 px-2"
         >
           <RefreshCw className={cn("h-3.5 w-3.5", checking && "animate-spin")} />
-          {checking ? "Checking" : "Re-check"}
+          {checking ? t("app.components.checking") : t("app.components.recheck")}
         </Button>
       )}
     </div>
@@ -143,6 +151,7 @@ export function DataSourceBanner({ className }: { className?: string }) {
  */
 export function DataSourcePill({ className }: { className?: string }) {
   const { status, detail, latencyMs, recheck, checking } = useDataSource();
+  const { t } = useI18n();
 
   const meta: Record<DataSourceStatus, { text: string; dot: string }> = {
     loading: { text: "checking", dot: "bg-muted-foreground" },
@@ -151,7 +160,7 @@ export function DataSourcePill({ className }: { className?: string }) {
       dot: "bg-[var(--match)]",
     },
     demo: { text: "demo data", dot: "bg-[var(--attention)]" },
-    unauthenticated: { text: "not signed in", dot: "bg-muted-foreground" },
+    unauthenticated: { text: t("app.components.statusNotSignedIn"), dot: "bg-muted-foreground" },
     error: { text: "backend error", dot: "bg-destructive" },
   };
   const m = meta[status];
@@ -177,7 +186,7 @@ export function DataSourcePill({ className }: { className?: string }) {
         )}
       </span>
       <span className="t-mono truncate">
-        <span className="sr-only">Backend status: </span>
+        <span className="sr-only">{t("app.components.backendStatus")} </span>
         {checking && status === "loading" ? "checking…" : m.text}
       </span>
     </button>
@@ -190,6 +199,7 @@ export function DataSourcePill({ className }: { className?: string }) {
  */
 export function DataSourceCallout({ className }: { className?: string }) {
   const { status, detail, unverified } = useDataSource();
+  const { t } = useI18n();
 
   return (
     <AnimatePresence initial={false} mode="wait">
@@ -225,7 +235,7 @@ export function DataSourceCallout({ className }: { className?: string }) {
             {status === "unauthenticated" ? (
               <>
                 <strong className="font-semibold text-foreground">
-                  Not signed in.
+                  {t("app.components.statusNotSignedIn")}
                 </strong>{" "}
                 This table is a built-in sample until you{" "}
                 <Link href="/login/" className="underline underline-offset-4">
@@ -236,7 +246,7 @@ export function DataSourceCallout({ className }: { className?: string }) {
             ) : (
               <>
                 <strong className="font-semibold text-foreground">
-                  Fixture data.
+                  {t("app.components.fixtureData")}
                 </strong>{" "}
                 No backend answered, so this table is a built-in sample.
               </>

@@ -2,13 +2,14 @@ import * as React from "react";
 import { AlertOctagon, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { useI18n } from "@/lib/i18n";
 
 /**
  * Error surface. Deliberately loud and always offers a retry — in a compliance
  * tool, a failed read must never be mistaken for "there is nothing here".
  */
 export function ErrorState({
-  title = "Could not load this view",
+  title,
   message,
   onRetry,
   retryLabel = "Try again",
@@ -20,6 +21,8 @@ export function ErrorState({
   retryLabel?: string;
   className?: string;
 }) {
+  const { t } = useI18n();
+  const heading = title ?? t("app.components.couldNotLoad");
   return (
     <div
       role="alert"
@@ -29,7 +32,7 @@ export function ErrorState({
       )}
     >
       <AlertOctagon aria-hidden className="h-7 w-7 text-destructive" />
-      <p className="text-sm font-semibold">{title}</p>
+      <p className="text-sm font-semibold">{heading}</p>
       {message && (
         <p className="t-meta max-w-lg break-words text-muted-foreground">{message}</p>
       )}

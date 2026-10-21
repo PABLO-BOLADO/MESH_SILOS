@@ -62,29 +62,26 @@ export function SiloMapKey({ level, engines, colors, links, defaultOpen }: SiloM
               <Stroke color={colors["--match"] ?? "var(--match)"} dashed={false} />
               <span className="t-mono text-[10px]">{t("app.legend.direct")}</span>
               <span className="t-meta text-muted-foreground">
-                The two databases share an identifier on their own. No table
-                stands in between.
+                {t("app.components.lineDirect")}
               </span>
             </li>
             <li className="flex flex-wrap items-baseline gap-x-2 text-xs">
               <Stroke color={colors["--candidate"] ?? "var(--candidate)"} dashed />
               <span className="t-mono text-[10px]">{t("app.legend.bridge")}</span>
               <span className="t-meta text-muted-foreground">
-                They share nothing directly. One table reaches into both, and
-                that table is the translation.
+                {t("app.components.lineBridge")}
               </span>
             </li>
             <li className="flex flex-wrap items-baseline gap-x-2 text-xs">
               <Stroke color={colors["--muted-foreground"] ?? "var(--muted-foreground)"} dashed={false} />
               <span className="t-mono text-[10px]">{t("app.legend.owns")}</span>
               <span className="t-meta text-muted-foreground">
-                The table is in this database. This is the line that leaves it.
+                {t("app.components.lineOwns")}
               </span>
             </li>
           </ul>
           <p className="t-meta mt-1 text-muted-foreground">
-            The word on a line is the identifier that carries it. A thicker line
-            means more table links behind it, not a higher score.
+            {t("app.components.lineWidth")}
           </p>
         </div>
 
@@ -106,8 +103,7 @@ export function SiloMapKey({ level, engines, colors, links, defaultOpen }: SiloM
               </svg>
               <span className="t-mono text-[10px]">{t("app.legend.diamond")}</span>
               <span className="t-meta text-muted-foreground">
-                A bridge table: the translation between two databases. Click it
-                to open the database that holds it.
+                {t("app.components.bridgeDiamond")}
               </span>
             </li>
           </ul>
@@ -133,8 +129,7 @@ export function SiloMapKey({ level, engines, colors, links, defaultOpen }: SiloM
           <div>
             <p className="t-label mb-1 text-muted-foreground">A table</p>
             <p className="t-meta text-muted-foreground">
-              A ring in amber marks a bridge: a table reaching two or more
-              databases other than its own.
+              {t("app.components.bridgeRing")}
             </p>
           </div>
         )}
@@ -142,7 +137,7 @@ export function SiloMapKey({ level, engines, colors, links, defaultOpen }: SiloM
         <div>
           <p className="t-label mb-1 text-muted-foreground">Getting around</p>
           <p className="t-meta text-muted-foreground">
-            Arrow keys move, Enter opens, Escape goes back one level.
+            {t("app.components.gettingAround")}
           </p>
         </div>
       </div>

@@ -1,0 +1,23 @@
+{
+  "app.login.title": "Iniciar sesión",
+  "app.login.intro": "MESH_SILOS lee un backend local. Esta pantalla no lee datos del proyecto: solo comprueba tus credenciales. Las páginas que hay detrás necesitan una cuenta para leer tu proyecto.",
+  "app.login.noticeExpired": "Tu sesión ha terminado. Vuelve a iniciar sesión para cargar datos reales.",
+  "app.login.noticeRevokeFailed": "Has cerrado la sesión en este dispositivo, pero no se pudo contactar con el backend para revocar el token. Sigue siendo válido hasta que caduque.",
+  "app.login.errorTitle": "No se ha podido iniciar sesión",
+  "app.login.username": "Usuario",
+  "app.login.password": "Contraseña",
+  "app.login.usernameTooShort": "El usuario debe tener al menos {min} caracteres.",
+  "app.login.passwordRequired": "Escribe tu contraseña.",
+  "app.login.storageRefused": "Este navegador se ha negado a guardar la sesión. Para iniciar sesión hace falta que el almacenamiento local esté habilitado.",
+  "app.login.showPassword": "Mostrar contraseña",
+  "app.login.hidePassword": "Ocultar contraseña",
+  "app.login.signingIn": "Iniciando sesión…",
+  "app.login.submit": "Iniciar sesión",
+  "app.login.lifetime.oneHour": "una hora",
+  "app.login.lifetime.hours": "{hours} horas",
+  "app.login.lifetime.oneMinute": "un minuto",
+  "app.login.lifetime.minutes": "{minutes} minutos",
+  "app.login.lifetime.seconds": "{seconds} segundos",
+  "app.login.sessionWithDuration": "El token de sesión vive en este navegador durante {duration} y se puede revocar en cualquier momento desde el botón de cierre de sesión.",
+  "app.login.sessionWithoutDuration": "El token de sesión vive en este navegador, caduca por sí solo y se puede revocar en cualquier momento desde el botón de cierre de sesión."
+}

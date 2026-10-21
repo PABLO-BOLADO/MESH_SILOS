@@ -30,6 +30,13 @@
  * * **The silo filter filters on the server.** It used to narrow only the page
  *   already fetched, so choosing a silo whose pairs were on page 4 reported
  *   "no results".
+ *
+ * LANGUAGE
+ * --------
+ * The chrome of this screen — titles, headers, buttons, the empty states — is
+ * translated. The prose the **engine** writes (the verdict sentence, the
+ * worker's rationale) stays in English and is declared with `lang="en"`,
+ * because it is written for an auditor and it is the engine's own wording.
  */
 
 import * as React from "react";
@@ -67,6 +74,9 @@ import {
 import { DataSourceCallout } from "@/components/data-source-notice";
 import { useDataSource } from "@/components/data-source-provider";
 import { useResource } from "@/components/use-resource";
+import catalogue from "@/lib/i18n/routes/results.en.json";
+import { registerCatalogue } from "@/lib/i18n";
+import { useI18n } from "@/lib/i18n";
 import { getPairsVerified } from "@/lib/verified-api";
 import {
   DIRECTION_GLOSS,
@@ -77,10 +87,83 @@ import {
   explainPair,
   type PairExplanation,
 } from "@/lib/evidence";
-import type { CandidatePair, EvidenceRecord, EvidenceType, Promotion } from "@/lib/types";
+import type {
+  CandidatePair,
+  Direction,
+  EvidenceRecord,
+  EvidenceType,
+  Promotion,
+} from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const PAGE_SIZE = 50;
+
+/**
+ * The catalogue keys of the shared vocabularies this screen renders.
+ *
+ * The **verdict**, the **direction** and the **evidence type** are product
+ * vocabulary: the codes themselves (MATCH, 1:1, IDENTIFIER) are values and
+ * never change with the language, but their labels and their explanations do.
+ * A vocabulary this build does not know falls back to the wording the
+ * evidence library carries, which is English.
+ */
+const PROMO_KEY: Record<Promotion, string> = {
+  MATCH: "match",
+  CANDIDATE_LIKELY: "candidateLikely",
+  REDUCED: "reduced",
+  EXCLUDED: "excluded",
+  NO: "no",
+};
+
+const DIRECTION_KEY: Record<Direction, string> = {
+  "1:1": "oneToOne",
+  "1:X": "oneToMany",
+  "X:1": "manyToOne",
+  "X:X": "manyToMany",
+  "?": "unknown",
+};
+
+const EVIDENCE_KEY: Record<EvidenceType, string> = {
+  IDENTIFIER: "identifier",
+  VALUE_OVERLAP: "valueOverlap",
+  FK_STRUCTURAL: "fkStructural",
+  FRAMEWORK_GUIDED: "frameworkGuided",
+  DISTRIBUTION: "distribution",
+  PATTERN: "pattern",
+  TEMPORAL: "temporal",
+  EMBEDDING: "embedding",
+  SEMANTIC: "semantic",
+  VALUE_DISJOINT: "valueDisjoint",
+  SPECIAL: "special",
+  EXCLUSION: "exclusion",
+};
+
+/** The message for a key, in the reader's language. */
+type Translate = (key: string, values?: Record<string, string | number>) => string;
+
+/** The verdict's explanation, translated. */
+function promoGloss(t: Translate, promotion: Promotion): string {
+  const key = PROMO_KEY[promotion];
+  return key ? t(`app.results.promoGloss.${key}`) : PROMO_GLOSS[promotion];
+}
+
+/** The direction's explanation, translated. */
+function directionGloss(t: Translate, direction: Direction): string {
+  const key = DIRECTION_KEY[direction];
+  return key ? t(`app.results.directionGloss.${key}`) : DIRECTION_GLOSS[direction];
+}
+
+/** The evidence type's chip label, translated. */
+function evidenceLabel(t: Translate, type: EvidenceType): string {
+  const key = EVIDENCE_KEY[type];
+  return key ? t(`app.results.evidence.label.${key}`) : EVIDENCE_PRESENTATION[type].label;
+}
+
+/** The evidence type's explanation, translated. */
+function evidenceGloss(t: Translate, type: EvidenceType): string {
+  const key = EVIDENCE_KEY[type];
+  return key ? t(`app.results.evidence.gloss.${key}`) : EVIDENCE_PRESENTATION[type].gloss;
+}
 
 /** Every pair is the same two column references in a canonical order. */
 function pairKey(p: CandidatePair): string {
@@ -98,6 +181,7 @@ function pairKey(p: CandidatePair): string {
  * human-owned value is never mistaken for a measurement.
  */
 function DirectionCell({ pair }: { pair: CandidatePair }) {
+  const { t } = useI18n();
   const value = pair.direction ?? "?";
   const manual = pair.direction_source === "manual";
   return (
@@ -106,16 +190,22 @@ function DirectionCell({ pair }: { pair: CandidatePair }) {
         size="sm"
         variant={value === "?" ? "neutral" : "soft"}
         className="t-mono"
-        title={DIRECTION_GLOSS[value]}
+        title={directionGloss(t, value)}
       >
         {value}
       </Badge>
-      {manual && <span className="t-meta text-muted-foreground">manual</span>}
+      {manual && (
+        <span className="t-meta text-muted-foreground">{t("app.results.direction.manual")}</span>
+      )}
     </span>
   );
 }
 
+registerCatalogue("results", catalogue);
+
 export default function ResultsPage() {
+  const { t } = useI18n();
+
   const [page, setPage] = React.useState(0);
   const [promotion, setPromotion] = React.useState<Promotion | "__all__">("__all__");
   const [search, setSearch] = React.useState("");
@@ -167,7 +257,7 @@ export default function ResultsPage() {
   const quotable = !readFailed && !unverified;
   const unmeasured = (
     <span className="text-sm font-mono text-muted-foreground">
-      {readFailed ? "not read" : "unverified"}
+      {readFailed ? t("app.results.status.notRead") : t("app.results.status.unverified")}
     </span>
   );
 
@@ -215,38 +305,47 @@ export default function ResultsPage() {
     a.download = `crosswalk-${promotion === "__all__" ? "all" : promotion}-p${page + 1}.csv`;
     a.click();
     URL.revokeObjectURL(url);
-    toast.success(`Exported ${list.length} of ${total.toLocaleString()} rows`, {
-      description: filtersActive
-        ? "This is one page of the current filter — page through, or clear a filter, to export more."
-        : "This is one page. Use the API or a route exporter for the whole crosswalk.",
-    });
-  }, [list, total, promotion, page, filtersActive, csvFor]);
+    toast.success(
+      t("app.results.toast.exported", {
+        count: list.length,
+        total: total.toLocaleString(),
+      }),
+      {
+        description: filtersActive
+          ? t("app.results.toast.exported.filtered")
+          : t("app.results.toast.exported.all"),
+      },
+    );
+  }, [list, total, promotion, page, filtersActive, csvFor, t]);
 
   const onCopyJson = React.useCallback(async () => {
     try {
       await navigator.clipboard.writeText(JSON.stringify(list, null, 2));
-      toast.success(`Copied ${list.length} pairs to the clipboard`);
+      toast.success(t("app.results.toast.copied", { count: list.length }));
     } catch {
-      toast.error("Clipboard unavailable", {
-        description: "The browser refused clipboard access.",
+      toast.error(t("app.results.toast.clipboard.title"), {
+        description: t("app.results.toast.clipboard.description"),
       });
     }
-  }, [list]);
+  }, [list, t]);
 
   return (
     <PageShell
       reads={["/api/pairs"]}
       eyebrow="Operations"
-      title="Crosswalk"
-      subtitle="Every pair the orchestrator classified, with the evidence that decided it."
+      title={t("app.results.title")}
+      subtitle={t("app.results.subtitle")}
       status={
         res.loading
-          ? { label: "loading", tone: "neutral" }
+          ? { label: t("app.results.status.loading"), tone: "neutral" }
           : readFailed
-            ? { label: "not read", tone: "neutral" }
+            ? { label: t("app.results.status.notRead"), tone: "neutral" }
             : unverified
-              ? { label: "unverified", tone: "neutral" }
-              : { label: `${total.toLocaleString()} pairs`, tone: "match" }
+              ? { label: t("app.results.status.unverified"), tone: "neutral" }
+              : {
+                  label: t("app.results.status.pairs", { count: total.toLocaleString() }),
+                  tone: "match",
+                }
       }
     >
       <DataSourceCallout />
@@ -274,7 +373,7 @@ export default function ResultsPage() {
                   setExpanded(null);
                 }}
                 aria-pressed={selected}
-                title={PROMO_GLOSS[k]}
+                title={promoGloss(t, k)}
                 className={cn(
                   "flex w-full flex-col items-start gap-1.5 rounded-lg border px-3 py-2.5 text-left transition-colors",
                   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
@@ -290,7 +389,7 @@ export default function ResultsPage() {
                   {quotable ? count.toLocaleString() : unmeasured}
                 </span>
                 <span className="text-xs leading-tight text-muted-foreground">
-                  {selected ? "filtering on this" : "pairs with this verdict"}
+                  {selected ? t("app.results.facet.filtering") : t("app.results.facet.count")}
                 </span>
               </button>
             </motion.div>
@@ -303,7 +402,7 @@ export default function ResultsPage() {
       {/* ---------------------------------------------------------------- */}
       <Card>
         <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 pb-3">
-          <CardTitle className="text-base">Filters</CardTitle>
+          <CardTitle className="text-base">{t("app.results.filters.title")}</CardTitle>
           <div className="flex flex-wrap items-center gap-2">
             {filtersActive && (
               <Button
@@ -316,19 +415,19 @@ export default function ResultsPage() {
                   setPage(0);
                 }}
               >
-                Clear all
+                {t("app.results.filters.clear")}
               </Button>
             )}
             <Button variant="outline" size="sm" onClick={res.reload} disabled={res.loading}>
               <RefreshCw aria-hidden className={cn("h-3.5 w-3.5", res.loading && "animate-spin")} />
-              Refresh
+              {t("common.refresh")}
             </Button>
           </div>
         </CardHeader>
         <CardContent className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div className="space-y-1.5 lg:col-span-2">
             <label htmlFor="res-search" className="t-label block text-muted-foreground">
-              Search
+              {t("common.search")}
             </label>
             <div className="relative">
               <Search
@@ -342,7 +441,7 @@ export default function ResultsPage() {
                   setSearch(e.target.value);
                   setPage(0);
                 }}
-                placeholder="silo / asset / column"
+                placeholder={t("app.results.filters.searchPlaceholder")}
                 className="t-mono pl-8"
               />
             </div>
@@ -350,7 +449,7 @@ export default function ResultsPage() {
 
           <div className="space-y-1.5">
             <label id="res-promo-label" className="t-label block text-muted-foreground">
-              Verdict
+              {t("app.results.filters.verdict")}
             </label>
             <Select
               value={promotion}
@@ -364,7 +463,9 @@ export default function ResultsPage() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="__all__">
-                  {quotable ? `All (${matched.toLocaleString()})` : "All"}
+                  {quotable
+                    ? t("app.results.filters.allWithCount", { count: matched.toLocaleString() })
+                    : t("app.results.filters.all")}
                 </SelectItem>
                 {PROMOTIONS.map((p) => (
                   <SelectItem key={p} value={p} className="t-mono">
@@ -377,7 +478,7 @@ export default function ResultsPage() {
 
           <div className="space-y-1.5">
             <label id="res-silo-label" className="t-label block text-muted-foreground">
-              Silo
+              {t("app.results.filters.silo")}
             </label>
             <Select
               value={silo}
@@ -390,7 +491,7 @@ export default function ResultsPage() {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="__all__">All</SelectItem>
+                <SelectItem value="__all__">{t("app.results.filters.all")}</SelectItem>
                 {silos.map((s) => (
                   <SelectItem key={s} value={s} className="t-mono">
                     {quotable ? `${s} (${facets?.silo[s] ?? 0})` : s}
@@ -407,13 +508,13 @@ export default function ResultsPage() {
       {/* ---------------------------------------------------------------- */}
       {res.error ? (
         <ErrorState
-          title="The crosswalk could not be read"
+          title={t("app.results.error.title")}
           message={
             <>
-              {res.error} This is a failed read, not an empty crosswalk: no
-              count on this page says anything about the pairs in this project.
+              <span lang="en">{res.error}</span> {t("app.results.error.note")}
             </>
           }
+          retryLabel={t("common.retry")}
           onRetry={res.reload}
         />
       ) : (
@@ -423,10 +524,12 @@ export default function ResultsPage() {
               <CardTitle className="text-base">
                 {quotable ? (
                   <>
-                    {total.toLocaleString()} pair{total === 1 ? "" : "s"}
+                    {total === 1
+                      ? t("app.results.table.pairsOne")
+                      : t("app.results.table.pairs", { count: total.toLocaleString() })}
                     {filtersActive && (
                       <span className="ml-2 text-sm font-normal text-muted-foreground">
-                        of {matched.toLocaleString()} compared
+                        {t("app.results.table.ofCompared", { count: matched.toLocaleString() })}
                       </span>
                     )}
                   </>
@@ -435,7 +538,7 @@ export default function ResultsPage() {
                 )}
               </CardTitle>
               <p className="t-meta mt-0.5 text-muted-foreground">
-                Expand a row to read the evidence behind the verdict.
+                {t("app.results.table.hint")}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -446,11 +549,11 @@ export default function ResultsPage() {
                 disabled={list.length === 0}
               >
                 <Copy aria-hidden className="h-3.5 w-3.5" />
-                Copy JSON
+                {t("app.results.action.copyJson")}
               </Button>
               <Button size="sm" onClick={onDownloadCsv} disabled={list.length === 0}>
                 <Download aria-hidden className="h-3.5 w-3.5" />
-                Download CSV
+                {t("app.results.action.downloadCsv")}
               </Button>
             </div>
           </CardHeader>
@@ -473,24 +576,24 @@ export default function ResultsPage() {
                       and invisible on the screen.
                     */}
                     <TableHead className="w-8 pl-5">
-                      <span className="sr-only">Expand</span>
+                      <span className="sr-only">{t("app.results.table.expand")}</span>
                     </TableHead>
-                    <TableHead>Verdict</TableHead>
-                    <TableHead>Left column</TableHead>
-                    <TableHead>Right column</TableHead>
-                    <TableHead>Direction</TableHead>
-                    <TableHead className="pr-5">Why</TableHead>
+                    <TableHead>{t("app.results.table.verdict")}</TableHead>
+                    <TableHead>{t("app.results.table.leftColumn")}</TableHead>
+                    <TableHead>{t("app.results.table.rightColumn")}</TableHead>
+                    <TableHead>{t("app.results.table.direction")}</TableHead>
+                    <TableHead className="pr-5">{t("app.results.table.why")}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {list.length === 0 ? (
                     <EmptyRow
                       colSpan={6}
-                      title="No pairs match these filters"
+                      title={t("app.results.empty.title")}
                       description={
                         matched > 0
-                          ? `There are ${matched.toLocaleString()} pairs in this run, none with this verdict. Widen the filter.`
-                          : "This project has no classified pairs yet — run a weave first."
+                          ? t("app.results.empty.withPairs", { count: matched.toLocaleString() })
+                          : t("app.results.empty.noPairs")
                       }
                     />
                   ) : (
@@ -507,7 +610,11 @@ export default function ResultsPage() {
                               <button
                                 type="button"
                                 aria-expanded={open}
-                                aria-label={open ? "Collapse evidence" : "Expand evidence"}
+                                aria-label={
+                                  open
+                                    ? t("app.results.expand.collapse")
+                                    : t("app.results.expand.expand")
+                                }
                                 className="rounded p-0.5 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                                 onClick={(e) => {
                                   e.stopPropagation();
@@ -525,7 +632,7 @@ export default function ResultsPage() {
                               <Badge
                                 size="sm"
                                 variant={PROMO_TONE[p.promotion]}
-                                title={PROMO_GLOSS[p.promotion]}
+                                title={promoGloss(t, p.promotion)}
                               >
                                 {p.promotion}
                               </Badge>
@@ -572,16 +679,18 @@ export default function ResultsPage() {
                 }}
                 disabled={page === 0 || res.loading}
               >
-                ← Previous
+                {t("app.results.pagination.previous")}
               </Button>
               <span className="t-mono text-muted-foreground">
                 {total === 0
-                  ? "no rows"
-                  : `${(page * PAGE_SIZE + 1).toLocaleString()}–${(
-                    page * PAGE_SIZE + list.length
-                  ).toLocaleString()} of ${total.toLocaleString()}`}
+                  ? t("app.results.pagination.noRows")
+                  : t("app.results.pagination.range", {
+                      from: (page * PAGE_SIZE + 1).toLocaleString(),
+                      to: (page * PAGE_SIZE + list.length).toLocaleString(),
+                      total: total.toLocaleString(),
+                    })}
                 {" · "}
-                page {page + 1} / {pageCount}
+                {t("app.results.pagination.page", { page: page + 1, pages: pageCount })}
               </span>
               <Button
                 size="sm"
@@ -592,7 +701,7 @@ export default function ResultsPage() {
                 }}
                 disabled={(page + 1) * PAGE_SIZE >= total || res.loading}
               >
-                Next →
+                {t("app.results.pagination.next")}
               </Button>
             </div>
           </CardContent>
@@ -602,10 +711,11 @@ export default function ResultsPage() {
       <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
         <FileSearch aria-hidden className="mt-px h-3 w-3 shrink-0" />
         <span>
-          The exports above cover the rows on this page. For the whole crosswalk,
-          use a route exporter (<code className="t-mono">mesh_silos export --emit all</code>)
-          — the artefacts in <code className="t-mono">out/</code> are complete and
-          carry their own chain of custody.
+          {t("app.results.footer.note.lead")}
+          <code className="t-mono">mesh_silos export --emit all</code>
+          {t("app.results.footer.note.mid")}
+          <code className="t-mono">out/</code>
+          {t("app.results.footer.note.tail")}
         </span>
       </p>
     </PageShell>
@@ -614,6 +724,7 @@ export default function ResultsPage() {
 
 /** The evidence types that produced the verdict, as compact chips. */
 function EvidenceChips({ pair }: { pair: CandidatePair }) {
+  const { t } = useI18n();
   const { decisive, identifying } = React.useMemo(() => {
     const types = new Set<EvidenceType>((pair.evidence ?? []).map((e) => e.evidence_type));
     const all = [...types].sort();
@@ -621,28 +732,30 @@ function EvidenceChips({ pair }: { pair: CandidatePair }) {
     const dec = explanation.decisive;
     return {
       decisive: dec,
-      identifying: all.filter((t) => !dec.includes(t)),
+      identifying: all.filter((type) => !dec.includes(type)),
     };
   }, [pair]);
 
   return (
     <div className="flex flex-wrap items-center gap-1">
-      {decisive.map((t) => (
+      {decisive.map((type) => (
         <Badge
-          key={t}
+          key={type}
           size="sm"
-          variant={EVIDENCE_PRESENTATION[t].tone}
-          title={EVIDENCE_PRESENTATION[t].gloss}
+          variant={EVIDENCE_PRESENTATION[type].tone}
+          title={evidenceGloss(t, type)}
         >
-          {EVIDENCE_PRESENTATION[t].label}
+          {evidenceLabel(t, type)}
         </Badge>
       ))}
       {identifying.length > 0 && (
         <span
           className="t-mono text-[10px] text-muted-foreground"
-          title={identifying.map((t) => `${EVIDENCE_PRESENTATION[t].label}: ${EVIDENCE_PRESENTATION[t].gloss}`).join("\n")}
+          title={identifying
+            .map((type) => `${evidenceLabel(t, type)}: ${evidenceGloss(t, type)}`)
+            .join("\n")}
         >
-          +{identifying.length} more
+          {t("app.results.evidence.more", { count: identifying.length })}
         </span>
       )}
     </div>
@@ -656,9 +769,10 @@ function EvidenceChips({ pair }: { pair: CandidatePair }) {
  * the numbers rather than repeating the type name — the Jaccard overlap, the
  * shared-value count, the identifier type detected on each side. The `rationale`
  * string comes from the worker that produced the evidence and is written for an
- * auditor, so it is shown verbatim.
+ * auditor, so it is shown verbatim, in English, and declared as such.
  */
 function PairDossier({ pair }: { pair: CandidatePair }) {
+  const { t } = useI18n();
   const explanation = React.useMemo<PairExplanation>(() => explainPair(pair), [pair]);
   const disagreement = explanation.promotion !== pair.promotion;
   const evidence = pair.evidence ?? [];
@@ -666,17 +780,16 @@ function PairDossier({ pair }: { pair: CandidatePair }) {
   return (
     <div className="space-y-3 border-t border-hairline/60 px-5 py-4">
       <div className="flex flex-wrap items-start gap-2">
-        <span className="t-label text-muted-foreground">Why</span>
-        <p className="max-w-3xl text-sm text-foreground">{explanation.sentence}</p>
+        <span className="t-label text-muted-foreground">{t("app.results.dossier.why")}</span>
+        <p className="max-w-3xl text-sm text-foreground" lang="en">
+          {explanation.sentence}
+        </p>
       </div>
 
       {explanation.governed && (
         <div className="flex items-start gap-2 rounded-md border border-hairline bg-surface-2 px-3 py-2">
           <AlertTriangle aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--attention-ink)]" />
-          <p className="text-xs text-muted-foreground">
-            A governance rule decided this pair, not the algorithm. It is listed
-            here so the decision is visible rather than silent.
-          </p>
+          <p className="text-xs text-muted-foreground">{t("app.results.dossier.governed")}</p>
         </div>
       )}
 
@@ -684,9 +797,11 @@ function PairDossier({ pair }: { pair: CandidatePair }) {
         <div className="flex items-start gap-2 rounded-md border border-hairline bg-surface-2 px-3 py-2">
           <AlertTriangle aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--excluded)]" />
           <p className="text-xs text-muted-foreground">
-            This screen reads the evidence as <strong>{explanation.promotion}</strong>{" "}
-            while the API reported <strong>{pair.promotion}</strong>. One of the two
-            is out of date — worth reporting, because they must agree.
+            {t("app.results.dossier.disagreement.lead")}{" "}
+            <strong>{explanation.promotion}</strong>{" "}
+            {t("app.results.dossier.disagreement.mid")}{" "}
+            <strong>{pair.promotion}</strong>{" "}
+            {t("app.results.dossier.disagreement.tail")}
           </p>
         </div>
       )}
@@ -696,9 +811,7 @@ function PairDossier({ pair }: { pair: CandidatePair }) {
           <EvidenceCard key={`${e.evidence_type}-${i}`} evidence={e} />
         ))}
         {evidence.length === 0 && (
-          <p className="text-xs text-muted-foreground">
-            No evidence was recorded for this pair.
-          </p>
+          <p className="text-xs text-muted-foreground">{t("app.results.dossier.noEvidence")}</p>
         )}
       </div>
     </div>
@@ -706,6 +819,7 @@ function PairDossier({ pair }: { pair: CandidatePair }) {
 }
 
 function EvidenceCard({ evidence }: { evidence: EvidenceRecord }) {
+  const { t } = useI18n();
   const presentation = EVIDENCE_PRESENTATION[evidence.evidence_type];
   const extras = Object.entries(evidence.extras ?? {}).filter(
     ([, v]) => v !== null && v !== undefined && typeof v !== "object",
@@ -715,7 +829,7 @@ function EvidenceCard({ evidence }: { evidence: EvidenceRecord }) {
     <div className="rounded-md border border-hairline bg-surface-2 px-3 py-2.5">
       <div className="flex flex-wrap items-center gap-2">
         <Badge size="sm" variant={presentation.tone}>
-          {presentation.label}
+          {evidenceLabel(t, evidence.evidence_type)}
         </Badge>
         {/* `text-xs` here, not a bare `t-mono`: `.t-mono` sets size and family,
             but dropping the arbitrary px size instead of replacing it left
@@ -726,10 +840,10 @@ function EvidenceCard({ evidence }: { evidence: EvidenceRecord }) {
           {evidence.worker_id}
         </span>
         <span className="t-mono ml-auto text-xs text-muted-foreground">
-          score {Number(evidence.score).toFixed(3)}
+          {t("app.results.evidence.score", { score: Number(evidence.score).toFixed(3) })}
         </span>
       </div>
-      <p className="mt-1.5 text-xs leading-relaxed text-foreground">
+      <p className="mt-1.5 text-xs leading-relaxed text-foreground" lang="en">
         {evidence.rationale}
       </p>
       {extras.length > 0 && (

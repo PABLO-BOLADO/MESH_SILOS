@@ -26,6 +26,9 @@ import { DataSourceCallout } from "@/components/data-source-notice";
 import { useDataSource } from "@/components/data-source-provider";
 import { useResource } from "@/components/use-resource";
 import { getAuditLogVerified, getComplianceVerified, type AuditPage } from "@/lib/api";
+import catalogue from "@/lib/i18n/routes/audit.en.json";
+import { registerCatalogue } from "@/lib/i18n";
+import { useI18n } from "@/lib/i18n";
 import { formatDateTime } from "@/lib/time";
 import type { AuditEntry, ComplianceReadiness } from "@/lib/types";
 import { Search, ShieldAlert, ShieldCheck } from "lucide-react";
@@ -33,7 +36,10 @@ import { Search, ShieldAlert, ShieldCheck } from "lucide-react";
 /** Rows per request. The endpoint caps at 1000; this is a reading page. */
 const PAGE_SIZE = 50;
 
+registerCatalogue("audit", catalogue);
+
 export default function AuditPage() {
+  const { t, n } = useI18n();
   // Newest first, and paged for real.
   //
   // The mirror evicts from the front, so `/api/audit` with its default order
@@ -101,19 +107,22 @@ export default function AuditPage() {
    * zero, a ratio or a timestamp it does not have.
    */
   const readFailed = Boolean(entriesRes.error);
-  const notRead = <span className="text-sm font-mono text-muted-foreground">not read</span>;
+  const notRead = <span className="text-sm font-mono text-muted-foreground">{t("app.audit.status.notRead")}</span>;
 
   return (
     <PageShell
       reads={["/api/audit", "/api/compliance"]}
-      title="Audit log"
-      subtitle="Decisions on the signed, hash-chained trail, newest first. Entries marked 'memory' are operational events that were never signed."
+      title={t("app.audit.title")}
+      subtitle={t("app.audit.subtitle", { badge: t("app.audit.custody.memory") })}
       status={{
         label: readFailed || unverified
-          ? "not read"
+          ? t("app.audit.status.notRead")
           : entriesRes.loading || total <= entries.length
-            ? `${total} entries`
-            : `${entries.length} of ${total} entries`,
+            ? t("app.audit.status.count", {
+              count: n(total),
+              noun: total === 1 ? t("app.audit.noun.entry") : t("app.audit.noun.entries"),
+            })
+            : t("app.audit.status.of", { shown: n(entries.length), total: n(total) }),
         // `getAuditPage` falls back to a NON-EMPTY DEMO_AUDIT, so an
         // unverifiable read used to render a confident green count of rows
         // that were never counted. The tone was hardcoded "match".
@@ -123,31 +132,29 @@ export default function AuditPage() {
       <DataSourceCallout />
 
       {evicted > 0 && (
-        <AlertBanner tone="attention" title="This view is a window, not the record">
-          The read mirror keeps the most recent{" "}
-          {mirrorCap?.toLocaleString() ?? "—"} entries and has already dropped{" "}
-          {evicted.toLocaleString()} older ones. The counts on this page
-          describe that window. Nothing is lost from the trail itself: the
-          signed file on disk is the record, and its path is published by
-          <span className="t-mono"> /api/compliance</span>.
+        <AlertBanner tone="attention" title={t("app.audit.banner.title")}>
+          {t("app.audit.banner.body", {
+            cap: mirrorCap === undefined ? "—" : n(mirrorCap),
+            evicted: n(evicted),
+          })}{" "}
+          <span className="t-mono">/api/compliance</span>.
         </AlertBanner>
       )}
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <ChainIntegrityCard compliance={compliance} loading={complianceRes.loading} failed={Boolean(complianceRes.error)} />
-        <Card><CardHeader className="pb-2"><CardDescription className="text-xs uppercase tracking-wider">Newest entry</CardDescription></CardHeader><CardContent className="pt-0">{readFailed ? notRead : <span className="text-sm font-mono">{entriesRes.loading ? "…" : newest ? formatDateTime(newest.ts) : "—"}</span>}</CardContent></Card>
-        <Card><CardHeader className="pb-2"><CardDescription className="text-xs uppercase tracking-wider">Signed, on this page</CardDescription></CardHeader><CardContent className="pt-0">{readFailed ? notRead : <span className="text-sm font-mono">{entriesRes.loading ? "…" : `${durableOnPage} / ${entries.length}`}</span>}<p className="t-meta mt-1 text-muted-foreground">The rest of this page is mirror-only. The signed chain itself is the file on disk, not this view.</p></CardContent></Card>
+        <Card><CardHeader className="pb-2"><CardDescription className="text-xs uppercase tracking-wider">{t("app.audit.card.newest")}</CardDescription></CardHeader><CardContent className="pt-0">{readFailed ? notRead : <span className="text-sm font-mono">{entriesRes.loading
+          ? "…"
+          : newest ? formatDateTime(newest.ts) : "—"}</span>}</CardContent></Card>
+        <Card><CardHeader className="pb-2"><CardDescription className="text-xs uppercase tracking-wider">{t("app.audit.card.signed")}</CardDescription></CardHeader><CardContent className="pt-0">{readFailed ? notRead : <span className="text-sm font-mono">{entriesRes.loading ? "…" : `${durableOnPage} / ${entries.length}`}</span>}<p className="t-meta mt-1 text-muted-foreground">{t("app.audit.card.signedHint")}</p></CardContent></Card>
       </div>
 
       <Card>
         <CardHeader className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
           <div>
-            <CardTitle className="text-base">Entries</CardTitle>
+            <CardTitle className="text-base">{t("app.audit.card.entries")}</CardTitle>
             <CardDescription>
-              A signed entry carries the hash of the one before it, so
-              tampering breaks the chain. Entries badged{" "}
-              <span className="t-mono">memory</span> are not on it at all —
-              they are process events from this view&rsquo;s read mirror.
+              {t("app.audit.card.entriesDescription", { badge: t("app.audit.custody.memory") })}
             </CardDescription>
           </div>
           <div className="relative">
@@ -158,8 +165,8 @@ export default function AuditPage() {
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Filter this page…"
-              aria-label="Filter the loaded audit entries by kind or payload"
+              placeholder={t("app.audit.filter.placeholder")}
+              aria-label={t("app.audit.filter.label")}
               autoComplete="off"
               className="pl-8 w-[280px]"
             />
@@ -169,11 +176,11 @@ export default function AuditPage() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead className="w-44">Timestamp</TableHead>
-                <TableHead className="w-44">Kind</TableHead>
-                <TableHead>Payload</TableHead>
-                <TableHead className="w-24">Custody</TableHead>
-                <TableHead className="w-36">Chain hash</TableHead>
+                <TableHead className="w-44">{t("app.audit.column.timestamp")}</TableHead>
+                <TableHead className="w-44">{t("app.audit.column.kind")}</TableHead>
+                <TableHead>{t("app.audit.column.payload")}</TableHead>
+                <TableHead className="w-24">{t("app.audit.column.custody")}</TableHead>
+                <TableHead className="w-36">{t("app.audit.column.chainHash")}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -186,20 +193,24 @@ export default function AuditPage() {
                    would conclude the company had signed nothing. */
                 <EmptyRow
                   colSpan={5}
-                  title="The audit log could not be read."
+                  title={t("app.audit.error.title")}
                   description={
                     <>
-                      {entriesRes.error} This is a failed read, not an empty
-                      mirror: nothing below says what is or is not in the signed
-                      chain.
+                      {/* The backend writes the reason in English: it is declared
+                          as such instead of being read with Spanish phonetics. */}
+                      <span lang="en">{entriesRes.error}</span> {t("app.audit.error.message")}
                     </>
                   }
                 />
               ) : filtered.length === 0 ? (
                 <EmptyRow
                   colSpan={5}
-                  title="No entries match."
-                  description={search ? `Nothing in this page matches "${search}".` : "The read mirror is empty."}
+                  title={t("app.audit.empty.title")}
+                  description={
+                    search
+                      ? t("app.audit.empty.filtered", { search })
+                      : t("app.audit.empty.mirror")
+                  }
                 />
               ) : (
                 filtered.map((e, i) => (
@@ -209,9 +220,9 @@ export default function AuditPage() {
                     <TableCell className="text-xs font-mono max-w-[440px] truncate" title={JSON.stringify(e.payload)}>{JSON.stringify(e.payload)}</TableCell>
                     <TableCell>
                       {e.durable ? (
-                        <Badge variant="match" size="sm">signed</Badge>
+                        <Badge variant="match" size="sm">{t("app.audit.custody.signed")}</Badge>
                       ) : (
-                        <Badge variant="neutral" size="sm">memory</Badge>
+                        <Badge variant="neutral" size="sm">{t("app.audit.custody.memory")}</Badge>
                       )}
                     </TableCell>
                     <TableCell className="t-mono text-muted-foreground">{e.chain_hash ? `${e.chain_hash.slice(0, 14)}…` : "—"}</TableCell>
@@ -225,11 +236,11 @@ export default function AuditPage() {
         {!entriesRes.loading && pageCount > 1 && (
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--hairline)] px-5 py-3">
             <p className="t-meta text-muted-foreground">
-              Newest first — showing{" "}
-              <span className="t-mono">
-                {page * PAGE_SIZE + 1}–{page * PAGE_SIZE + entries.length}
-              </span>{" "}
-              of <span className="t-mono">{total.toLocaleString()}</span>
+              {t("app.audit.pagination.summary", {
+                from: n(page * PAGE_SIZE + 1),
+                to: n(page * PAGE_SIZE + entries.length),
+                total: n(total),
+              })}
             </p>
             <div className="flex items-center gap-2">
               <Button
@@ -238,7 +249,7 @@ export default function AuditPage() {
                 disabled={page === 0}
                 onClick={() => setPage((p) => Math.max(0, p - 1))}
               >
-                Newer
+                {t("app.audit.pagination.newer")}
               </Button>
               <span className="t-meta t-mono text-muted-foreground">
                 {page + 1} / {pageCount}
@@ -249,7 +260,7 @@ export default function AuditPage() {
                 disabled={page >= pageCount - 1}
                 onClick={() => setPage((p) => Math.min(pageCount - 1, p + 1))}
               >
-                Older
+                {t("app.audit.pagination.older")}
               </Button>
             </div>
           </div>
@@ -276,36 +287,37 @@ function ChainIntegrityCard({
   loading: boolean;
   failed: boolean;
 }) {
+  const { t, n } = useI18n();
   let icon = <ShieldAlert className="h-5 w-5 text-muted-foreground" aria-hidden />;
-  let label = "Checking…";
-  let hint = "Reading the chain state from /api/compliance.";
+  let label = t("app.audit.chain.checking");
+  let hint = t("app.audit.chain.reading");
 
   if (!loading && (failed || !compliance)) {
     icon = <ShieldAlert className="h-5 w-5 text-muted-foreground" aria-hidden />;
-    label = "Unavailable";
+    label = t("app.audit.chain.unavailable");
     hint = failed
-      ? "The custody state could not be read, so no verdict is claimed either way."
-      : "The custody state could not be read.";
+      ? t("app.audit.chain.failed")
+      : t("app.audit.chain.failedShort");
   } else if (!loading && compliance) {
     if (compliance.audit_log_chain_intact && compliance.audit_log_anchored) {
       icon = <ShieldCheck className="h-5 w-5 text-[var(--match)]" aria-hidden />;
-      label = "Valid, anchored";
-      hint = `${compliance.audit_log_signed_entries} signed entries, pinned to your public key.`;
+      label = t("app.audit.chain.valid");
+      hint = t("app.audit.chain.validHint", { count: n(compliance.audit_log_signed_entries) });
     } else if (compliance.audit_log_chain_intact) {
       icon = <ShieldAlert className="h-5 w-5 text-[var(--attention-ink)]" aria-hidden />;
-      label = "Consistent, unanchored";
-      hint = "Internally consistent only — no trust anchor pinned, so this is tamper-evident, not custody.";
+      label = t("app.audit.chain.consistent");
+      hint = t("app.audit.chain.consistentHint");
     } else {
       icon = <ShieldAlert className="h-5 w-5 text-[var(--excluded)]" aria-hidden />;
-      label = "Not verified";
-      hint = "The chain did not verify. Treat every entry below as suspect.";
+      label = t("app.audit.chain.notVerified");
+      hint = t("app.audit.chain.notVerifiedHint");
     }
   }
 
   return (
     <Card>
       <CardHeader className="pb-2">
-        <CardDescription className="text-xs uppercase tracking-wider">Chain integrity</CardDescription>
+        <CardDescription className="text-xs uppercase tracking-wider">{t("app.audit.chain.title")}</CardDescription>
       </CardHeader>
       <CardContent className="pt-0">
         <div className="flex items-center gap-2">

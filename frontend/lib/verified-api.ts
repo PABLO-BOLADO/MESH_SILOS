@@ -83,10 +83,26 @@ export async function getJobsVerified(): Promise<JobSummary[]> {
 export interface ArtifactEntry {
   name: string;
   size: number;
+  /** The group the artefact belongs to, for the ones in a directory. */
+  group?: string;
 }
 
-export async function getArtifactsVerified(): Promise<ArtifactEntry[]> {
-  return fetchVerified<ArtifactEntry[]>("/artifacts");
+/**
+ * What the run produced, **and what it did not**.
+ *
+ * The endpoint answers with an envelope, not a flat array:
+ * `{"items": [...], "produced_groups": [...], "missing_groups": [...]}`. The
+ * two group lists are what let a screen say "this project produced no
+ * translation tables" — a different claim from "there is nothing to see".
+ */
+export interface ArtifactListing {
+  items: ArtifactEntry[];
+  produced_groups: string[];
+  missing_groups: string[];
+}
+
+export async function getArtifactsVerified(): Promise<ArtifactListing> {
+  return fetchVerified<ArtifactListing>("/artifacts");
 }
 
 /**

@@ -26,8 +26,10 @@ import { usePathname, useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import { decideRoute, isPublicPath, loginUrl, readToken, subscribeToken } from "@/lib/auth";
 import { Sidebar } from "@/components/sidebar";
+import { useI18n } from "@/lib/i18n";
 
 export function SessionGuard({ children }: { children: React.ReactNode }) {
+  const { t } = useI18n();
   const pathname = usePathname() ?? "/";
   const router = useRouter();
 
@@ -109,7 +111,7 @@ export function SessionGuard({ children }: { children: React.ReactNode }) {
   return (
     <>
       <a href="#main" className="skip-link">
-        Skip to main content
+        {t("app.components.skipToMain")}
       </a>
 
       {/* Column on mobile so the sub-md nav bar sits above <main>;

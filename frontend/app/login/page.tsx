@@ -24,6 +24,9 @@ import { Input } from "@/components/ui/input";
 import { login } from "@/lib/api";
 import { AuthError, safeNextPath, writeToken } from "@/lib/auth";
 import { cn } from "@/lib/utils";
+import catalogue from "@/lib/i18n/routes/login.en.json";
+import { registerCatalogue } from "@/lib/i18n";
+import { useI18n } from "@/lib/i18n";
 
 /** `AuthRequest` in `mesh_silos/backend/app.py` enforces `username.min_length = 3`. */
 const MIN_USERNAME = 3;
@@ -62,27 +65,41 @@ function storeLifetime(seconds: number | null): void {
 }
 
 /** A reported lifetime, in words. */
-function describeLifetime(seconds: number): string {
+function describeLifetime(
+  seconds: number,
+  t: (key: string, values?: Record<string, string | number>) => string,
+): string {
   if (seconds >= 3600 && seconds % 3600 === 0) {
     const hours = seconds / 3600;
-    return hours === 1 ? "one hour" : `${hours} hours`;
+    return hours === 1
+      ? t("app.login.lifetime.oneHour")
+      : t("app.login.lifetime.hours", { hours });
   }
   if (seconds >= 60 && seconds % 60 === 0) {
     const minutes = seconds / 60;
-    return minutes === 1 ? "one minute" : `${minutes} minutes`;
+    return minutes === 1
+      ? t("app.login.lifetime.oneMinute")
+      : t("app.login.lifetime.minutes", { minutes });
   }
-  return `${seconds} seconds`;
+  return t("app.login.lifetime.seconds", { seconds });
 }
 
-/** Why the operator landed here, keyed by the `reason` the guard or the sign-out
- *  button attached. An empty map entry means: nothing to say. */
+/**
+ * Why the operator landed here, keyed by the `reason` the guard or the sign-out
+ *  button attached. An empty map entry means: nothing to say.
+ *
+ * Each entry is a catalogue key, not a sentence: the screen says it in the
+ * language the reader is using.
+ */
 const NOTICES: Record<string, string> = {
-  expired: "Your session ended. Sign in again to load real data.",
-  "revoke-failed":
-    "Signed out on this device, but the backend could not be reached to revoke the token. It stays valid until it expires.",
+  expired: "app.login.noticeExpired",
+  "revoke-failed": "app.login.noticeRevokeFailed",
 };
 
+registerCatalogue("login", catalogue);
+
 export default function LoginPage() {
+  const { t } = useI18n();
   const router = useRouter();
 
   const [username, setUsername] = React.useState("");
@@ -115,13 +132,14 @@ export default function LoginPage() {
     // Reading the document's location once on mount is a genuine sync with an
     // external system, which is what an effect is for — the lint rule reads it
     // as derived state. Scoped to this one line.
+    const reasonKey = NOTICES[params.get("reason") ?? ""];
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setNotice(NOTICES[params.get("reason") ?? ""] ?? null);
+    setNotice(reasonKey ? t(reasonKey) : null);
     // The lifetime of the last token this browser was given, if there was
     // one. Read after mount rather than during render: the page is
     // prerendered, and the server has no local storage to read.
     setSessionLifetime(readStoredLifetime());
-  }, []);
+  }, [t]);
 
   const onSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -129,12 +147,12 @@ export default function LoginPage() {
 
     const user = username.trim();
     if (user.length < MIN_USERNAME) {
-      setError(`Username must be at least ${MIN_USERNAME} characters.`);
+      setError(t("app.login.usernameTooShort", { min: MIN_USERNAME }));
       pendingFocus.current = "username";
       return;
     }
     if (!password) {
-      setError("Enter your password.");
+      setError(t("app.login.passwordRequired"));
       pendingFocus.current = "password";
       return;
     }
@@ -146,10 +164,7 @@ export default function LoginPage() {
       if (!writeToken(session.access_token)) {
         // Storage refused the write (disabled by policy, private mode). Say so
         // instead of navigating: the guard would otherwise bounce straight back.
-        throw new AuthError(
-          "This browser refused to store the session. Sign-in needs local storage to be enabled.",
-          0,
-        );
+        throw new AuthError(t("app.login.storageRefused"), 0);
       }
       // The lifetime is the server's number, and it is kept so this screen can
       // state it — here and on the next visit — instead of quoting one of its
@@ -205,16 +220,14 @@ export default function LoginPage() {
             <div className="flex min-w-0 flex-col">
               <span className="t-label">MESH_SILOS</span>
               <span className="t-mono truncate text-muted-foreground">
-                local-first mapping
+                {t("app.login.tagline")}
               </span>
             </div>
           </div>
 
-          <h1 className="t-display mt-6">Sign in</h1>
+          <h1 className="t-display mt-6">{t("app.login.title")}</h1>
           <p className="t-meta mt-1.5 text-muted-foreground">
-            MESH_SILOS reads a local backend. This screen reads no project
-            data — it only checks your credentials. The pages behind it need
-            an account to read your project.
+            {t("app.login.intro")}
           </p>
 
           {/* Persistent live region: the banner appears INTO this element, which
@@ -227,7 +240,7 @@ export default function LoginPage() {
               <AlertBanner
                 tone="danger"
                 role="alert"
-                title="Could not sign in"
+                title={t("app.login.couldNotSignIn")}
                 icon={LogIn}
               >
                 {/* Referenced by both fields via aria-describedby, so the reason
@@ -243,7 +256,7 @@ export default function LoginPage() {
                 htmlFor="silos-username"
                 className="t-label block text-muted-foreground"
               >
-                Username
+                {t("app.login.username")}
               </label>
               <Input
                 id="silos-username"
@@ -271,7 +284,7 @@ export default function LoginPage() {
                 htmlFor="silos-password"
                 className="t-label block text-muted-foreground"
               >
-                Password
+                {t("app.login.password")}
               </label>
               <div className="relative">
                 <Input
@@ -292,7 +305,7 @@ export default function LoginPage() {
                   type="button"
                   onClick={() => setShowPassword((v) => !v)}
                   aria-pressed={showPassword}
-                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  aria-label={showPassword ? t("app.login.hidePassword") : t("app.login.showPassword")}
                   className={cn(
                     "absolute right-1 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center",
                     "rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground",
@@ -312,12 +325,12 @@ export default function LoginPage() {
               {busy ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-                  Signing in…
+                  {t("app.login.signingIn")}
                 </>
               ) : (
                 <>
                   <LogIn aria-hidden />
-                  Sign in
+                  {t("app.login.submit")}
                 </>
               )}
             </Button>
@@ -332,14 +345,13 @@ export default function LoginPage() {
                   reported it. */}
               {sessionLifetime !== null ? (
                 <>
-                  The session token lives in this browser for{" "}
-                  {describeLifetime(sessionLifetime)} and can be revoked at any
-                  time from the Sign out button.
+                  {t("app.login.sessionWithDuration", {
+                    duration: describeLifetime(sessionLifetime, t),
+                  })}
                 </>
               ) : (
                 <>
-                  The session token lives in this browser, expires on its own,
-                  and can be revoked at any time from the Sign out button.
+                  {t("app.login.sessionWithoutDuration")}
                 </>
               )}
             </span>

@@ -49,6 +49,9 @@ import { DataSourceCallout } from "@/components/data-source-notice";
 import { useDataSource } from "@/components/data-source-provider";
 import { useResource } from "@/components/use-resource";
 import { getSiloAssets, getSilos, registerSilo } from "@/lib/api";
+import catalogue from "@/lib/i18n/routes/silos.en.json";
+import { registerCatalogue } from "@/lib/i18n";
+import { useI18n } from "@/lib/i18n";
 import type { Page, SiloAsset, SiloSummary } from "@/lib/types";
 
 const ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
@@ -108,6 +111,20 @@ function assetLabel(a: SiloAsset): string {
 }
 
 /**
+ * The last two segments of a path: the folder the file is in, and the file.
+ *
+ * A silo's URI is an **absolute** path, and on a real installation it lives
+ * inside the operator's home directory. The part that identifies the file is
+ * the folder and the name; the part that identifies the *machine* is noise in
+ * a demo and a privacy problem in a screenshot.
+ */
+function shortPath(uri: string): string {
+  const parts = uri.split(/[\\/]/).filter(Boolean);
+  if (parts.length <= 2) return uri;
+  return parts.slice(-2).join("/");
+}
+
+/**
  * The first few assets of one silo, for its card.
  *
  * Its own request rather than a slice of a shared catalogue: the card renders
@@ -116,6 +133,7 @@ function assetLabel(a: SiloAsset): string {
  * the design that made the payload scale with the warehouse.
  */
 function SiloCardAssets({ silo }: { silo: SiloSummary }) {
+  const { t, n } = useI18n();
   const page = useResource<Page<SiloAsset>>(
     () => getSiloAssets(silo.name, { limit: ASSETS_PER_CARD, offset: 0 }),
     [silo.name],
@@ -150,8 +168,12 @@ function SiloCardAssets({ silo }: { silo: SiloSummary }) {
               </Badge>
             </div>
             <p className="t-meta mt-1 text-muted-foreground">
-              {a.columns.length.toLocaleString()} column
-              {a.columns.length === 1 ? "" : "s"} ·{" "}
+              {t("app.silos.asset.columns", {
+                count: n(a.columns.length),
+                noun: a.columns.length === 1
+                  ? t("app.silos.noun.column")
+                  : t("app.silos.noun.columns"),
+              })} ·{" "}
               {/*
                 "not read" and "unavailable" are different facts and are
                 worded differently: the first is a policy on a silo this large
@@ -160,10 +182,10 @@ function SiloCardAssets({ silo }: { silo: SiloSummary }) {
                 Collapsing them would report a decision as a failure.
               */}
               {a.row_count >= 0
-                ? `${a.row_count.toLocaleString()} rows`
+                ? t("app.silos.asset.rows", { count: n(a.row_count) })
                 : a.extras?.row_count_deferred
-                  ? "row counts not read (silo too large)"
-                  : "row count unavailable"}
+                  ? t("app.silos.asset.rowsDeferred")
+                  : t("app.silos.asset.rowsUnavailable")}
             </p>
             {/*
               The keys the *source* declares, when it declares any. Reported
@@ -182,13 +204,17 @@ function SiloCardAssets({ silo }: { silo: SiloSummary }) {
                 {a.foreign_keys?.length ? (
                   <span className="t-mono text-muted-foreground">
                     {a.primary_key?.length ? "· " : ""}
-                    {a.foreign_keys.length} declared FK
-                    {a.foreign_keys.length === 1 ? "" : "s"}
+                    {t("app.silos.asset.declaredFk", {
+                      count: n(a.foreign_keys.length),
+                      noun: a.foreign_keys.length === 1
+                        ? t("app.silos.asset.fkNoun.one")
+                        : t("app.silos.asset.fkNoun.many"),
+                    })}
                   </span>
                 ) : null}
               </p>
             ) : a.extras?.keys_reflected ? (
-              <p className="t-meta mt-1 text-muted-foreground/70">no keys declared</p>
+              <p className="t-meta mt-1 text-muted-foreground/70">{t("app.silos.asset.noKeys")}</p>
             ) : null}
             <div className="mt-2 flex flex-wrap gap-1">
               {a.columns.slice(0, 12).map((c) => (
@@ -201,7 +227,7 @@ function SiloCardAssets({ silo }: { silo: SiloSummary }) {
               ))}
               {a.columns.length > 12 && (
                 <span className="t-mono self-center text-muted-foreground/70">
-                  +{a.columns.length - 12} more
+                  {t("app.silos.asset.moreColumns", { count: n(a.columns.length - 12) })}
                 </span>
               )}
             </div>
@@ -213,14 +239,17 @@ function SiloCardAssets({ silo }: { silo: SiloSummary }) {
           href="#catalogue"
           className="t-meta block w-full rounded-md border border-hairline px-2 py-1 text-center text-muted-foreground transition-colors hover:text-foreground"
         >
-          {hidden.toLocaleString()} more in the catalogue below
+          {t("app.silos.asset.moreInCatalogue", { count: n(hidden) })}
         </a>
       )}
     </>
   );
 }
 
+registerCatalogue("silos", catalogue);
+
 export default function SilosPage() {
+  const { t, n } = useI18n();
   const silos = useResource<Page<SiloSummary>>(() => getSilos(), []);
   const { unverified } = useDataSource();
 
@@ -289,33 +318,41 @@ export default function SilosPage() {
       setSubmitting(true);
       try {
         await registerSilo(name.trim(), uri.trim());
-        toast.success("Silo registered", { description: `${name.trim()} → ${uri.trim()}` });
+        toast.success(t("app.silos.toast.registered"), { description: `${name.trim()} → ${uri.trim()}` });
         setName("");
         setUri("");
         setShowForm(false);
         silos.reload();
       } catch (err) {
-        toast.error("Registration failed", {
-          description: err instanceof Error ? err.message : String(err),
+        toast.error(t("app.silos.toast.failed"), {
+          // The message comes from the backend, which writes in English, so it
+          // is declared as English instead of being read with Spanish phonetics.
+          description: <span lang="en">{err instanceof Error ? err.message : String(err)}</span>,
         });
       } finally {
         setSubmitting(false);
       }
     },
-    [name, uri, silos],
+    [name, uri, silos, t],
   );
 
   return (
     <PageShell
       reads={["/api/silos"]}
-      title="Sources"
-      subtitle="Registered silos. MESH_SILOS reads them in place — it never copies, moves or writes to user data."
+      title={t("app.silos.title")}
+      subtitle={t("app.silos.subtitle")}
       status={
         silos.loading
-          ? { label: "loading", tone: "neutral" }
+          ? { label: t("app.silos.status.loading"), tone: "neutral" }
           : unverified
-            ? { label: "not read", tone: "neutral" }
-            : { label: `${list.length} silos`, tone: list.length ? "match" : "neutral" }
+            ? { label: t("app.silos.status.notRead"), tone: "neutral" }
+            : {
+              label: t("app.silos.status.count", {
+                count: n(list.length),
+                noun: list.length === 1 ? t("app.silos.noun.silo") : t("app.silos.noun.silos"),
+              }),
+              tone: list.length ? "match" : "neutral",
+            }
       }
       showRunWeave={false}
     >
@@ -323,9 +360,9 @@ export default function SilosPage() {
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-sm font-semibold">Registered silos</h2>
+          <h2 className="text-sm font-semibold">{t("app.silos.section.registered")}</h2>
           <p className="t-meta text-muted-foreground">
-            Schema is auto-detected on registration.
+            {t("app.silos.section.schemaNote")}
           </p>
         </div>
         <div className="flex gap-2">
@@ -336,7 +373,7 @@ export default function SilosPage() {
             disabled={silos.loading}
           >
             <RefreshCw aria-hidden className="h-3.5 w-3.5" />
-            Refresh
+            {t("common.refresh")}
           </Button>
           <Button size="sm" onClick={() => setShowForm((v) => !v)} aria-expanded={showForm}>
             {showForm ? (
@@ -344,7 +381,7 @@ export default function SilosPage() {
             ) : (
               <Plus aria-hidden className="h-3.5 w-3.5" />
             )}
-            {showForm ? "Cancel" : "Add silo"}
+            {showForm ? t("app.silos.cancel") : t("app.silos.addSilo")}
           </Button>
         </div>
       </div>
@@ -375,12 +412,12 @@ export default function SilosPage() {
       ) : list.length === 0 ? (
         <EmptyState
           icon={Database}
-          title="No silos registered yet"
-          description="Point MESH_SILOS at a CSV, JSON, Parquet, XLSX or SQLite source. It profiles the schema without moving any data."
+          title={t("app.silos.empty.title")}
+          description={t("app.silos.empty.description")}
           action={
             <Button size="sm" onClick={() => setShowForm(true)}>
               <Plus aria-hidden className="h-3.5 w-3.5" />
-              Register the first silo
+              {t("app.silos.empty.action")}
             </Button>
           }
         />
@@ -404,8 +441,25 @@ export default function SilosPage() {
                     </span>
                     <div className="min-w-0 flex-1">
                       <CardTitle className="truncate">{s.name}</CardTitle>
+                      {/*
+                        The last two segments of the path, not the whole one.
+
+                        The API answers with the **absolute** path of the file,
+                        which on a real installation is inside the operator's
+                        home directory: `C:\Users\<someone>\…`. Printing that
+                        in a screenshot of the product puts a stranger's home
+                        directory in the picture, and it is noise for the
+                        operator too — the folder the file is in and the file
+                        itself are the parts that identify it.
+
+                        The whole path stays in the `title`, for the reader who
+                        needs it, and the proper fix belongs to the backend:
+                        a silo summary should carry a path **relative to the
+                        project**, and that is declared in
+                        `docs/CLOSURE_FRONT.md` §9.
+                      */}
                       <p className="t-mono truncate text-muted-foreground" title={s.uri}>
-                        {s.uri}
+                        {shortPath(s.uri)}
                       </p>
                     </div>
                   </div>
@@ -422,10 +476,15 @@ export default function SilosPage() {
       {list.length > 0 && (
         <>
           <MetricGrid cols={4}>
-            <Metric size="md" label="Silos" value={list.length} icon={Database} />
-            <Metric size="md" label="Assets" value={totals.assets} />
-            <Metric size="md" label="Columns" value={totals.columns.toLocaleString()} />
-            <Metric size="md" label="Rows in scope" value={totals.rows.toLocaleString()} hint="capped per silo" />
+            <Metric size="md" label={t("app.silos.metric.silos")} value={list.length} icon={Database} />
+            <Metric size="md" label={t("app.silos.metric.assets")} value={totals.assets} />
+            <Metric size="md" label={t("app.silos.metric.columns")} value={n(totals.columns)} />
+            <Metric
+              size="md"
+              label={t("app.silos.metric.rows")}
+              value={n(totals.rows)}
+              hint={t("app.silos.metric.rowsHint")}
+            />
           </MetricGrid>
 
           <Card>
@@ -435,17 +494,14 @@ export default function SilosPage() {
                 className="flex flex-wrap items-end justify-between gap-3"
               >
                 <div>
-                  <CardTitle>Column catalogue</CardTitle>
+                  <CardTitle>{t("app.silos.catalogue.title")}</CardTitle>
                   <p className="t-meta text-muted-foreground">
-                    The columns the evidence map is built from, one silo at a
-                    time and one page at a time. This is the only list whose
-                    size is a function of your warehouse, so the server pages
-                    and filters it rather than sending it whole.
+                    {t("app.silos.catalogue.description")}
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <label className="sr-only" htmlFor="catalogue-silo">
-                    Silo to show in the catalogue
+                    {t("app.silos.catalogue.siloLabel")}
                   </label>
                   <select
                     id="catalogue-silo"
@@ -458,7 +514,11 @@ export default function SilosPage() {
                   >
                     {list.map((s) => (
                       <option key={s.name} value={s.name}>
-                        {s.name} ({s.assets.toLocaleString()} assets)
+                        {t("app.silos.catalogue.option", {
+                          name: s.name,
+                          count: n(s.assets),
+                          noun: s.assets === 1 ? t("app.silos.noun.asset") : t("app.silos.noun.assets"),
+                        })}
                       </option>
                     ))}
                   </select>
@@ -476,8 +536,8 @@ export default function SilosPage() {
                         setCatalogueFilter(e.target.value);
                         setCataloguePage(0);
                       }}
-                      placeholder="Filter asset or column…"
-                      aria-label="Filter the column catalogue"
+                      placeholder={t("app.silos.catalogue.filterPlaceholder")}
+                      aria-label={t("app.silos.catalogue.filterLabel")}
                       autoComplete="off"
                       className="h-8 w-56 pl-7"
                     />
@@ -499,20 +559,20 @@ export default function SilosPage() {
                   colSpan={4}
                   title={
                     catalogueTotal === 0 && !filter
-                      ? "This silo has no assets"
-                      : "No column matches the filter"
+                      ? t("app.silos.catalogue.empty.noAssets")
+                      : t("app.silos.catalogue.empty.noMatch")
                   }
-                  description="Clear the filter to see the whole catalogue."
+                  description={t("app.silos.catalogue.empty.clear")}
                 />
               ) : (
                 <>
                   <Table density="compact">
                     <TableHeader>
                       <TableRow>
-                        <TableHead className="pl-5">Silo</TableHead>
-                        <TableHead>Asset</TableHead>
-                        <TableHead>Column</TableHead>
-                        <TableHead className="text-right">Rows</TableHead>
+                        <TableHead className="pl-5">{t("app.silos.column.silo")}</TableHead>
+                        <TableHead>{t("app.silos.column.asset")}</TableHead>
+                        <TableHead>{t("app.silos.column.column")}</TableHead>
+                        <TableHead className="text-right">{t("app.silos.column.rows")}</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -540,12 +600,16 @@ export default function SilosPage() {
                         into "of N" — the old text said "of N columns" over a
                         list of all of them, which nothing could check.
                       */}
-                      Assets {safePage * CATALOGUE_PAGE + 1}–
-                      {safePage * CATALOGUE_PAGE + (catalogue.data?.count ?? 0)} of{" "}
-                      {catalogueTotal.toLocaleString()}
-                      {filter ? " (filtered)" : ""} ·{" "}
-                      {catalogueRows.length.toLocaleString()} column
-                      {catalogueRows.length === 1 ? "" : "s"} on this page
+                      {t("app.silos.catalogue.summary", {
+                        from: n(safePage * CATALOGUE_PAGE + 1),
+                        to: n(safePage * CATALOGUE_PAGE + (catalogue.data?.count ?? 0)),
+                        total: n(catalogueTotal),
+                        filtered: filter ? t("app.silos.catalogue.filtered") : "",
+                        count: n(catalogueRows.length),
+                        noun: catalogueRows.length === 1
+                          ? t("app.silos.noun.column")
+                          : t("app.silos.noun.columns"),
+                      })}
                     </span>
                     <div className="flex items-center gap-2">
                       <Button
@@ -555,7 +619,7 @@ export default function SilosPage() {
                         onClick={() => setCataloguePage((p) => Math.max(0, p - 1))}
                       >
                         <ChevronLeft className="h-3.5 w-3.5" />
-                        Previous
+                        {t("app.silos.previous")}
                       </Button>
                       <span className="t-mono text-muted-foreground">
                         {safePage + 1} / {cataloguePages}
@@ -568,7 +632,7 @@ export default function SilosPage() {
                           setCataloguePage((p) => Math.min(cataloguePages - 1, p + 1))
                         }
                       >
-                        Next
+                        {t("app.silos.next")}
                         <ChevronRight className="h-3.5 w-3.5" />
                       </Button>
                     </div>
@@ -600,6 +664,7 @@ function RegisterForm({
   onUri: (v: string) => void;
   onSubmit: (e: React.FormEvent) => void;
 }) {
+  const { t } = useI18n();
   return (
     <AnimatePresence initial={false}>
       <motion.div
@@ -618,7 +683,7 @@ function RegisterForm({
             >
               <div className="space-y-1.5">
                 <label htmlFor="silo-name" className="t-label block text-muted-foreground">
-                  Silo name
+                  {t("app.silos.form.name")}
                 </label>
                 <Input
                   id="silo-name"
@@ -643,18 +708,18 @@ function RegisterForm({
                 />
               </div>
               <Button type="submit" disabled={submitting}>
-                {submitting ? "Registering…" : "Register"}
+                {submitting ? t("app.silos.form.registering") : t("app.silos.form.register")}
               </Button>
             </form>
             <AlertBanner tone="info" className="mt-4">
-              Accepted schemes:{" "}
+              {t("app.silos.form.schemesLabel")}{" "}
               {SCHEMES.map((s, i) => (
                 <code key={s} className="t-mono">
                   {s}
                   {i < SCHEMES.length - 1 ? " " : ""}
                 </code>
               ))}
-              . MESH_SILOS profiles the schema in place; no rows are moved.
+              . {t("app.silos.form.schemesNote")}
             </AlertBanner>
           </CardContent>
         </Card>

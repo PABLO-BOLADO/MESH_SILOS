@@ -5,8 +5,10 @@ import { FileDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { downloadComplianceDoc } from "@/lib/api";
+import { useI18n } from "@/lib/i18n";
 
 export function ComplianceDownloadButton({ kind, label }: { kind: "dpia" | "dpa"; label: string }) {
+  const { t } = useI18n();
   const [busy, setBusy] = React.useState(false);
   return (
     <Button
@@ -17,7 +19,7 @@ export function ComplianceDownloadButton({ kind, label }: { kind: "dpia" | "dpa"
           await downloadComplianceDoc(kind);
           toast.success(`Downloaded ${label}`);
         } catch (e) {
-          toast.error("Download failed", {
+          toast.error(t("app.components.downloadFailed"), {
             description: e instanceof Error ? e.message : String(e),
           });
         } finally {

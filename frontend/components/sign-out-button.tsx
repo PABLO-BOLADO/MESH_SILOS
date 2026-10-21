@@ -21,8 +21,10 @@ import { Button } from "@/components/ui/button";
 import { logout } from "@/lib/api";
 import { endSession } from "@/lib/auth";
 import { cn } from "@/lib/utils";
+import { useI18n } from "@/lib/i18n";
 
 export function SignOutButton({ className }: { className?: string }) {
+  const { t } = useI18n();
   const [busy, setBusy] = React.useState(false);
 
   const onClick = async () => {
@@ -55,7 +57,7 @@ export function SignOutButton({ className }: { className?: string }) {
       ) : (
         <LogOut className="h-3.5 w-3.5" aria-hidden />
       )}
-      {busy ? "Signing out…" : "Sign out"}
+      {busy ? t("app.components.signingOut") : "Sign out"}
     </Button>
   );
 }

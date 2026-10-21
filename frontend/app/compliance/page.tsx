@@ -39,16 +39,17 @@ import { DataSourceCallout } from "@/components/data-source-notice";
 import { ErrorState } from "@/components/ui/error-state";
 import { useResource } from "@/components/use-resource";
 import { getComplianceVerified } from "@/lib/api";
+import catalogue from "@/lib/i18n/routes/compliance.en.json";
+import { registerCatalogue } from "@/lib/i18n";
+import { useI18n } from "@/lib/i18n";
 import type { ComplianceReadiness } from "@/lib/types";
 import { CheckCircle2, HelpCircle, ShieldAlert } from "lucide-react";
 import { ComplianceDownloadButton } from "@/components/compliance-download-button";
 
-// Declared once: the loading branch and the loaded branch both render a header,
-// and a second hardcoded copy is a second thing to forget to update.
-const TITLE = "Compliance dashboard";
-const SUBTITLE = "Designed for (not yet certified to) the four EU frameworks.";
+registerCatalogue("compliance", catalogue);
 
 export default function CompliancePage() {
+  const { t } = useI18n();
   const res = useResource<ComplianceReadiness>(() => getComplianceVerified(), []);
   const compliance = res.data;
 
@@ -59,17 +60,32 @@ export default function CompliancePage() {
       // A failed read is a failed read, not a page that is still loading. The
       // endpoint is named because the reader has to go and look at it.
       return (
-        <PageShell title={TITLE} subtitle={SUBTITLE} status={{ label: "not read", tone: "excluded" }}>
+        <PageShell
+          title={t("app.compliance.title")}
+          subtitle={t("app.compliance.subtitle")}
+          status={{ label: t("app.compliance.status.notRead"), tone: "excluded" }}
+        >
           <ErrorState
-            title="The compliance state could not be read"
-            message={`${res.error} — this is a failed read of /api/compliance, not an empty report. Nothing on this page is measured until it succeeds.`}
+            title={t("app.compliance.error.title")}
+            message={
+              <>
+                {/* The backend writes the reason in English: it is declared as
+                    such instead of being read with Spanish phonetics. */}
+                <span lang="en">{res.error}</span> — {t("app.compliance.error.message")}
+              </>
+            }
             onRetry={res.reload}
+            retryLabel={t("common.retry")}
           />
         </PageShell>
       );
     }
     return (
-      <PageShell title={TITLE} subtitle={SUBTITLE} status={{ label: "loading", tone: "neutral" }}>
+      <PageShell
+        title={t("app.compliance.title")}
+        subtitle={t("app.compliance.subtitle")}
+        status={{ label: t("app.compliance.status.loading"), tone: "neutral" }}
+      >
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           {[0, 1, 2, 3].map((i) => (
             <Skeleton key={i} variant="block" className="h-32" />
@@ -84,14 +100,14 @@ export default function CompliancePage() {
   return (
     <PageShell
       reads={["/api/compliance"]}
-      title={TITLE}
-      subtitle={SUBTITLE}
+      title={t("app.compliance.title")}
+      subtitle={t("app.compliance.subtitle")}
       status={{
         // The badge used to read "67%" with nothing to say what the 67 was a
         // percentage *of*. It is the unweighted mean of four sub-scores, and
         // an unweighted mean of a self-assessment is not a certification —
         // saying which is the whole point of this screen.
-        label: `${(overall * 100).toFixed(0)}% mean of four`,
+        label: t("app.compliance.status.mean", { pct: (overall * 100).toFixed(0) }),
         tone: overall >= 0.85 ? "match" : "candidate",
       }}
     >
@@ -107,22 +123,19 @@ export default function CompliancePage() {
 
       <Tabs defaultValue="readiness">
         <TabsList>
-          <TabsTrigger value="readiness">Readiness</TabsTrigger>
+          <TabsTrigger value="readiness">{t("app.compliance.tab.readiness")}</TabsTrigger>
           <TabsTrigger value="dpia">DPIA / DPA</TabsTrigger>
-          <TabsTrigger value="ai-act">AI Act Annex IV</TabsTrigger>
-          <TabsTrigger value="controls">Controls</TabsTrigger>
+          <TabsTrigger value="ai-act">{t("app.compliance.tab.aiAct")}</TabsTrigger>
+          <TabsTrigger value="controls">{t("app.compliance.tab.controls")}</TabsTrigger>
         </TabsList>
 
         <TabsContent value="readiness">
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
             <Card className="lg:col-span-2">
               <CardHeader>
-                <CardTitle className="text-base">Framework breakdown</CardTitle>
+                <CardTitle className="text-base">{t("app.compliance.breakdown.title")}</CardTitle>
                 <CardDescription>
-                  Each line is a control surface the auditor will inspect. The{" "}
-                  {(overall * 100).toFixed(0)}% in the header is the plain mean
-                  of these four — not a weighted score and not a
-                  certification. Read the lines, not the mean.
+                  {t("app.compliance.breakdown.description", { pct: (overall * 100).toFixed(0) })}
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
@@ -135,9 +148,16 @@ export default function CompliancePage() {
                         <span className="font-medium">{label}</span>
                         <span className="tabular-nums">{(score * 100).toFixed(0)}%</span>
                       </div>
-                      <Progress value={score * 100} label={`${label} readiness`} />
+                      <Progress
+                        value={score * 100}
+                        label={t("app.compliance.progress.readiness", { framework: label })}
+                      />
                       <p className="text-xs text-muted-foreground">
-                        {score >= 0.9 ? "Ready for auditor walk-through." : score >= 0.7 ? "Improvements documented; gaps in audit log + release signing." : "Material gaps; do not claim certification."}
+                        {score >= 0.9
+                          ? t("app.compliance.readiness.ready")
+                          : score >= 0.7
+                            ? t("app.compliance.readiness.improving")
+                            : t("app.compliance.readiness.gaps")}
                       </p>
                     </div>
                   );
@@ -146,26 +166,25 @@ export default function CompliancePage() {
             </Card>
             <Card>
               <CardHeader>
-                <CardTitle className="text-base">Quick controls</CardTitle>
+                <CardTitle className="text-base">{t("app.compliance.controls.title")}</CardTitle>
                 <CardDescription>
-                  Each row is the value the API returned, on the read above. A
-                  row that could not be read says so instead of showing a tick.
+                  {t("app.compliance.controls.description")}
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-2 text-xs">
-                <ControlRow label="Payroll refusal enforced" ok={compliance.payroll_refused} />
-                <ControlRow label="GDPR Art. 9 reduced" ok={compliance.gdpr_art9_reduced} />
+                <ControlRow label={t("app.compliance.control.payroll")} ok={compliance.payroll_refused} />
+                <ControlRow label={t("app.compliance.control.art9")} ok={compliance.gdpr_art9_reduced} />
                 <ControlRow
-                  label="Audit log signed AND anchored (Ed25519)"
+                  label={t("app.compliance.control.signedAndAnchored")}
                   ok={compliance.audit_log_signed}
                 />
                 <ControlRow
-                  label="Audit log chain verifies (against the anchor when one is pinned)"
+                  label={t("app.compliance.control.chainVerifies")}
                   ok={compliance.audit_log_chain_intact}
                 />
-                <ControlRow label="Air-gap enforced" ok={compliance.air_gap_enforced} />
-                <ControlRow label="SBOM present per release" ok={compliance.sbom_present} />
-                <ControlRow label="Chain of custody (SHA-256)" ok={compliance.chain_of_custody_present} />
+                <ControlRow label={t("app.compliance.control.airGap")} ok={compliance.air_gap_enforced} />
+                <ControlRow label={t("app.compliance.control.sbom")} ok={compliance.sbom_present} />
+                <ControlRow label={t("app.compliance.control.custody")} ok={compliance.chain_of_custody_present} />
               </CardContent>
             </Card>
           </div>
@@ -175,11 +194,9 @@ export default function CompliancePage() {
           <Card>
             <CardHeader className="flex flex-row items-center justify-between">
               <div>
-                <CardTitle className="text-base">DPIA / DPA generator</CardTitle>
+                <CardTitle className="text-base">{t("app.compliance.dpia.title")}</CardTitle>
                 <CardDescription>
-                  Article 35 RGPD · LOPDGDD §77. The download below is produced
-                  from the latest run; the table is the template&apos;s own table
-                  of contents, not a measurement of this installation.
+                  {t("app.compliance.dpia.description")}
                 </CardDescription>
               </div>
               <div className="flex gap-2">
@@ -191,19 +208,21 @@ export default function CompliancePage() {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Section</TableHead>
-                    <TableHead>Description</TableHead>
-                    <TableHead className="w-32">In the template</TableHead>
+                    <TableHead>{t("app.compliance.dpia.column.section")}</TableHead>
+                    <TableHead>{t("app.compliance.dpia.column.description")}</TableHead>
+                    <TableHead className="w-32">{t("app.compliance.dpia.column.inTemplate")}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {DPIA_SECTIONS.map((s) => (
                     <TableRow key={s.id}>
-                      <TableCell className="font-medium text-xs">{s.id}</TableCell>
-                      <TableCell className="text-xs text-muted-foreground">{s.desc}</TableCell>
+                      <TableCell className="font-medium text-xs" lang="es">{s.id}</TableCell>
+                      <TableCell className="text-xs text-muted-foreground">{t(s.descKey)}</TableCell>
                       <TableCell>
                         <Badge variant={s.critical ? "excluded" : "neutral"} size="sm">
-                          {s.critical ? "required" : "standard"}
+                          {s.critical
+                            ? t("app.compliance.dpia.badge.required")
+                            : t("app.compliance.dpia.badge.standard")}
                         </Badge>
                       </TableCell>
                     </TableRow>
@@ -217,30 +236,30 @@ export default function CompliancePage() {
         <TabsContent value="ai-act">
           <Card>
             <CardHeader>
-              <CardTitle className="text-base">EU AI Act · Annex IV technical file</CardTitle>
+              <CardTitle className="text-base">{t("app.compliance.annex.title")}</CardTitle>
               <CardDescription>
-                The section map of the Annex IV file the run produces, and where
-                each section finds its evidence. This is the product&apos;s own
-                map of its own document — it is not a measurement of this
-                installation, and the file it maps is the one the download
-                button produces.
+                {t("app.compliance.annex.description")}
               </CardDescription>
             </CardHeader>
             <CardContent>
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Annex IV §</TableHead>
-                    <TableHead>Topic</TableHead>
-                    <TableHead>Where the evidence is</TableHead>
+                    <TableHead>{t("app.compliance.annex.column.section")}</TableHead>
+                    <TableHead>{t("app.compliance.annex.column.topic")}</TableHead>
+                    <TableHead>{t("app.compliance.annex.column.evidence")}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {ANNEX_IV.map((r) => (
                     <TableRow key={r.id}>
                       <TableCell className="font-mono text-xs">{r.id}</TableCell>
-                      <TableCell className="text-xs">{r.topic}</TableCell>
-                      <TableCell className="text-xs text-muted-foreground">{r.evidence}</TableCell>
+                      {/* The topic and the evidence are the generated file's own
+                          words and identifiers — the file the download button
+                          produces is in English, so these two columns are
+                          declared as English instead of being translated. */}
+                      <TableCell className="text-xs" lang="en">{r.topic}</TableCell>
+                      <TableCell className="text-xs text-muted-foreground" lang="en">{r.evidence}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -252,12 +271,9 @@ export default function CompliancePage() {
         <TabsContent value="controls">
           <Card>
             <CardHeader>
-              <CardTitle className="text-base">Master prompt §2 controls</CardTitle>
+              <CardTitle className="text-base">{t("app.compliance.controlsTab.title")}</CardTitle>
               <CardDescription>
-                The twelve non-negotiables of the product&apos;s design. Four of
-                them are reported by the API and carry the value it returned;
-                the other eight cannot be measured from this screen, and are
-                marked as unmeasured rather than given a verdict.
+                {t("app.compliance.controlsTab.description")}
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -265,8 +281,8 @@ export default function CompliancePage() {
                 <TableHeader>
                   <TableRow>
                     <TableHead className="w-10">#</TableHead>
-                    <TableHead>Control</TableHead>
-                    <TableHead className="w-40">Status</TableHead>
+                    <TableHead>{t("app.compliance.controlsTab.column.control")}</TableHead>
+                    <TableHead className="w-40">{t("app.compliance.controlsTab.column.status")}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -278,15 +294,20 @@ export default function CompliancePage() {
                     return (
                       <TableRow key={c.id}>
                         <TableCell className="font-mono text-xs">{c.id}</TableCell>
-                        <TableCell className="text-xs">{c.name}</TableCell>
+                        {/* The name of the control is the interface's own copy:
+                            the reader has to be able to act on it, so it is
+                            translated. */}
+                        <TableCell className="text-xs">{t(c.nameKey)}</TableCell>
                         <TableCell>
                           {isMeasured ? (
                             <Badge variant={measured ? "match" : "excluded"} size="sm">
-                              {measured ? "enforced" : "not enforced"}
+                              {measured
+                                ? t("app.compliance.controlsTab.badge.enforced")
+                                : t("app.compliance.controlsTab.badge.notEnforced")}
                             </Badge>
                           ) : (
                             <Badge variant="neutral" size="sm">
-                              not measured
+                              {t("common.notMeasured")}
                             </Badge>
                           )}
                         </TableCell>
@@ -296,10 +317,7 @@ export default function CompliancePage() {
                 </TableBody>
               </Table>
               <p className="t-meta mt-3 text-muted-foreground">
-                &quot;Not measured&quot; means the API does not report it — not
-                that the control is absent. The product&apos;s design is
-                described in the master prompt; what this installation did is
-                reported by the API, and only that is a verdict.
+                {t("app.compliance.controlsTab.note")}
               </p>
             </CardContent>
           </Card>
@@ -310,6 +328,7 @@ export default function CompliancePage() {
 }
 
 function FrameworkCard({ name, score, region }: { name: string; score: number; region: string }) {
+  const { t } = useI18n();
   const tone = score >= 0.9 ? "match" : score >= 0.7 ? "candidate" : "reduced";
   return (
     <Card>
@@ -324,9 +343,17 @@ function FrameworkCard({ name, score, region }: { name: string; score: number; r
           <span className="text-3xl font-semibold tabular-nums">{(score * 100).toFixed(0)}</span>
           <span className="text-xs text-muted-foreground">/ 100</span>
         </div>
-        <Progress value={score * 100} className="mt-2" label={`${name} readiness`} />
+        <Progress
+          value={score * 100}
+          className="mt-2"
+          label={t("app.compliance.progress.readiness", { framework: name })}
+        />
         <Badge variant={tone} className="mt-2" size="sm">
-          {tone === "match" ? "ready for auditor" : tone === "candidate" ? "improvements logged" : "gaps open"}
+          {tone === "match"
+            ? t("app.compliance.framework.ready")
+            : tone === "candidate"
+              ? t("app.compliance.framework.improving")
+              : t("app.compliance.framework.gaps")}
         </Badge>
       </CardContent>
     </Card>
@@ -341,13 +368,14 @@ function FrameworkCard({ name, score, region }: { name: string; score: number; r
  * already prints the second one. A tick that cannot be earned is not printed.
  */
 function ControlRow({ label, ok }: { label: string; ok: boolean | null }) {
+  const { t } = useI18n();
   return (
     <div className="flex items-center justify-between gap-2">
       <span className="text-muted-foreground">{label}</span>
       {ok === null ? (
         <span className="flex items-center gap-1 text-muted-foreground">
           <HelpCircle aria-hidden className="h-3.5 w-3.5" />
-          <span className="text-[10px]">unverified</span>
+          <span className="text-[10px]">{t("common.unverified")}</span>
         </span>
       ) : ok ? (
         <CheckCircle2 aria-hidden className="h-3.5 w-3.5 text-[var(--match)]" />
@@ -358,15 +386,31 @@ function ControlRow({ label, ok }: { label: string; ok: boolean | null }) {
   );
 }
 
+/**
+ * The sections of the DPIA template, and what each one is for.
+ *
+ * The section names are the template's own, and the template is written in
+ * Spanish, so they stay exactly as they are: the cell that shows them declares
+ * `lang="es"`, which is what WCAG 3.1.2 asks for a passage in another
+ * language. The description of each section is prose the reader has to
+ * understand, so it is a catalogue key and is translated.
+ */
 const DPIA_SECTIONS = [
-  { id: "1. Descripción", desc: "Nature, scope, context and purposes of the processing.", critical: false },
-  { id: "2. Necesidad", desc: "Necessity and proportionality of the processing.", critical: false },
-  { id: "3. Riesgos", desc: "Risks to the rights and freedoms of data subjects.", critical: true },
-  { id: "4. Medidas", desc: "Measures envisaged to address the risks.", critical: false },
-  { id: "5. Salvaguardas", desc: "Safeguards, security measures, mechanisms to ensure RGPD compliance.", critical: false },
-  { id: "6. Anexo", desc: "Annex: data flows, processors, transfers, retention.", critical: false },
+  { id: "1. Descripción", descKey: "app.compliance.dpia.desc.1", critical: false },
+  { id: "2. Necesidad", descKey: "app.compliance.dpia.desc.2", critical: false },
+  { id: "3. Riesgos", descKey: "app.compliance.dpia.desc.3", critical: true },
+  { id: "4. Medidas", descKey: "app.compliance.dpia.desc.4", critical: false },
+  { id: "5. Salvaguardas", descKey: "app.compliance.dpia.desc.5", critical: false },
+  { id: "6. Anexo", descKey: "app.compliance.dpia.desc.6", critical: false },
 ];
 
+/**
+ * The section map of the generated Annex IV file.
+ *
+ * `topic` and `evidence` are the generated document's own words and
+ * identifiers, so they stay in English and the cells that hold them are
+ * declared as English.
+ */
 const ANNEX_IV = [
   { id: "1", topic: "General description of the AI system", evidence: "Master prompt §4, §10" },
   { id: "2", topic: "Detailed description of elements", evidence: "silos/connectors/, matching/" },
@@ -386,22 +430,25 @@ const ANNEX_IV = [
  * something was verified when nothing had been read. Now a control names the
  * payload field that measures it, and the ones the API does not report are
  * marked **not measured**, which is a different claim and the honest one.
+ *
+ * The `name` of each control is the interface's own copy — the reader has to
+ * be able to act on it — so it is a catalogue key and is translated.
  */
 const MASTER_PROMPT_CONTROLS: {
   id: number;
-  name: string;
+  nameKey: string;
   measuredBy?: keyof ComplianceReadiness;
 }[] = [
-  { id: 1, name: "Local-first (no outbound network)", measuredBy: "air_gap_enforced" },
-  { id: 2, name: "Read-only on user data" },
-  { id: 3, name: "No migration by default" },
-  { id: 4, name: "Match by content, not by header" },
-  { id: 5, name: "Deterministic orchestrator + SLM arbiter" },
-  { id: 6, name: "Never payroll (hard-excluded)", measuredBy: "payroll_refused" },
-  { id: 7, name: "GDPR special categories explicit", measuredBy: "gdpr_art9_reduced" },
-  { id: 8, name: "EU AI Act transparency (logging)" },
-  { id: 9, name: "No telemetry" },
-  { id: 10, name: "Verifiable chain of custody", measuredBy: "chain_of_custody_present" },
-  { id: 11, name: "Auditor-first explanations" },
-  { id: 12, name: "User owns everything (wipe on command)" },
+  { id: 1, nameKey: "app.compliance.controlsTab.name.1", measuredBy: "air_gap_enforced" },
+  { id: 2, nameKey: "app.compliance.controlsTab.name.2" },
+  { id: 3, nameKey: "app.compliance.controlsTab.name.3" },
+  { id: 4, nameKey: "app.compliance.controlsTab.name.4" },
+  { id: 5, nameKey: "app.compliance.controlsTab.name.5" },
+  { id: 6, nameKey: "app.compliance.controlsTab.name.6", measuredBy: "payroll_refused" },
+  { id: 7, nameKey: "app.compliance.controlsTab.name.7", measuredBy: "gdpr_art9_reduced" },
+  { id: 8, nameKey: "app.compliance.controlsTab.name.8" },
+  { id: 9, nameKey: "app.compliance.controlsTab.name.9" },
+  { id: 10, nameKey: "app.compliance.controlsTab.name.10", measuredBy: "chain_of_custody_present" },
+  { id: 11, nameKey: "app.compliance.controlsTab.name.11" },
+  { id: 12, nameKey: "app.compliance.controlsTab.name.12" },
 ];

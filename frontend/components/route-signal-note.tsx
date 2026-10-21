@@ -31,6 +31,7 @@
 import { AlertTriangle, CircleSlash } from "lucide-react";
 
 import { cn } from "@/lib/utils";
+import { useI18n } from "@/lib/i18n";
 
 export type RouteSignalState = "unavailable" | "fixture";
 
@@ -54,6 +55,7 @@ export interface RouteSignalNoteProps {
  * contract: a page that has nothing to confess does not print a banner.
  */
 export function RouteSignalNote({ signals, className }: RouteSignalNoteProps) {
+  const { t } = useI18n();
   if (signals.length === 0) return null;
 
   return (
@@ -67,7 +69,7 @@ export function RouteSignalNote({ signals, className }: RouteSignalNoteProps) {
     >
       <p className="flex items-center gap-1.5 text-sm font-semibold">
         <AlertTriangle aria-hidden className="h-4 w-4 shrink-0 text-attention-ink" />
-        Part of this page is not reading live data
+        {t("app.components.notReadingLive")}
       </p>
       <ul className="mt-1.5 space-y-1.5">
         {signals.map((s) => (

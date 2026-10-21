@@ -711,8 +711,27 @@ export async function deleteSilo(name: string): Promise<void> {
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
 }
 
-export async function getArtifacts(): Promise<Array<{ name: string; size: number }>> {
-  return tryFetch<Array<{ name: string; size: number }>>("/artifacts", []);
+/**
+ * The artefact listing, or the empty set.
+ *
+ * The endpoint answers with an envelope — `{"items": [...], "produced_groups":
+ * [...], "missing_groups": [...]}` — so the fallback has to be one too, or a
+ * failed read would render as "nothing was produced" instead of "nothing was
+ * read". A screen that states what a run did not produce reads the groups from
+ * this answer; it does not keep its own list of them.
+ */
+export interface ArtifactListing {
+  items: Array<{ name: string; size: number; group?: string }>;
+  produced_groups: string[];
+  missing_groups: string[];
+}
+
+export async function getArtifacts(): Promise<ArtifactListing> {
+  return tryFetch<ArtifactListing>("/artifacts", {
+    items: [],
+    produced_groups: [],
+    missing_groups: [],
+  });
 }
 
 export async function downloadArtifact(name: string): Promise<void> {

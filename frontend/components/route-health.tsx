@@ -50,17 +50,24 @@ import * as React from "react";
 
 import { getRouteHealth, type RouteHealthReport } from "@/lib/api";
 import { RouteSignalNote, type RouteSignal } from "@/components/route-signal-note";
+import { useI18n } from "@/lib/i18n";
 
-/** In the reader's words. The endpoint path is printed next to it anyway. */
+/**
+ * In the reader's words. The endpoint path is printed next to it anyway.
+ *
+ * The values are **keys**, not strings: this map lives at module scope, where
+ * `t()` cannot be called (it is a hook), and a string here would be English
+ * for ever. The component translates the key when it renders.
+ */
 const LABELS: Record<string, string> = {
-  "/api/overview": "The project overview",
-  "/api/silos": "The silo registry",
-  "/api/pairs": "The classified pairs",
-  "/api/graph": "The relationship graph",
-  "/api/artifacts": "The artefact list",
-  "/api/audit": "The audit entries",
-  "/api/compliance": "The compliance and custody state",
-  "/api/jobs": "The run history",
+  "/api/overview": "app.components.healthOverview",
+  "/api/silos": "app.components.healthSilos",
+  "/api/pairs": "app.components.healthPairs",
+  "/api/graph": "app.components.healthGraph",
+  "/api/artifacts": "app.components.healthArtefacts",
+  "/api/audit": "app.components.healthAudit",
+  "/api/compliance": "app.components.healthCompliance",
+  "/api/jobs": "app.components.healthRuns",
 };
 
 export interface RouteHealthState {
@@ -100,22 +107,24 @@ export function useRouteHealth(): RouteHealthState {
  * Turn a report into the signals for the endpoints a page reads.
  *
  * Exported separately from the component so the mapping can be read (and
- * changed) without going through React.
+ * changed) without going through React. The translator comes in as an
+ * argument, because `t()` is a hook and this is a plain function.
  */
 export function healthSignals(
   reads: readonly string[],
   state: RouteHealthState,
   labels: Record<string, string> = {},
+  t: (key: string) => string = (key) => key,
 ): RouteSignal[] {
   if (state.loading) return [];
 
   if (state.report === null) {
     return [
       {
-        label: "This page's data sources",
+        label: t("app.components.healthSources"),
         source: "GET /api/health/routes",
         state: "unavailable",
-        detail: "The health report could not be read, so nothing on this page is verified.",
+        detail: t("app.components.healthNotRead"),
       },
     ];
   }
@@ -125,14 +134,15 @@ export function healthSignals(
 
   for (const path of reads) {
     const entry = byPath.get(path);
-    const label = labels[path] ?? LABELS[path] ?? path;
+    const key = LABELS[path];
+    const label = labels[path] ?? (key ? t(key) : path);
 
     if (!entry) {
       signals.push({
         label,
         source: path,
         state: "unavailable",
-        detail: "The health report does not cover this endpoint, so this panel has no verified state.",
+        detail: t("app.components.healthNotCovered"),
       });
       continue;
     }
@@ -160,10 +170,11 @@ export interface RouteHealthNoteProps {
 
 /** Renders nothing when every endpoint this page reads is healthy. */
 export function RouteHealthNote({ reads, labels, className }: RouteHealthNoteProps) {
+  const { t } = useI18n();
   const state = useRouteHealth();
   const signals = React.useMemo(
-    () => healthSignals(reads, state, labels),
-    [reads, state, labels],
+    () => healthSignals(reads, state, labels, t),
+    [reads, state, labels, t],
   );
   if (signals.length === 0) return null;
   return <RouteSignalNote signals={signals} className={className} />;

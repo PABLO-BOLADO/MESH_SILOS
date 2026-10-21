@@ -7,6 +7,13 @@
  * "how much is matched?"), then the promotion distribution, then the last run.
  * Compliance scores are demoted to a compact block — on this page they are
  * context, not the subject. The full regulatory view lives in layer 2.
+ *
+ * LANGUAGE
+ * --------
+ * Everything the reader needs to operate this screen goes through the
+ * catalogue. What the *engine* produces — the read error, the job id, the
+ * verdict codes — stays as it is: those are values, and a value that changes
+ * with the interface can no longer be searched for.
  */
 
 import * as React from "react";
@@ -43,6 +50,9 @@ import {
 import { DataSourceCallout } from "@/components/data-source-notice";
 import { useResource } from "@/components/use-resource";
 import { CountUp } from "@/components/count-up";
+import catalogue from "@/lib/i18n/routes/home.en.json";
+import { registerCatalogue } from "@/lib/i18n";
+import { useI18n } from "@/lib/i18n";
 import { getOverview } from "@/lib/api";
 import { getJobsVerified } from "@/lib/verified-api";
 import { PROMO_TONE, type VerdictTone } from "@/lib/evidence";
@@ -61,7 +71,26 @@ const PROMOTIONS = ["MATCH", "CANDIDATE_LIKELY", "REDUCED", "NO", "EXCLUDED"] as
 
 type PromoVariant = VerdictTone;
 
+/**
+ * The job status, in the reader's language.
+ *
+ * The API sends an enum, and a Spanish reader should not have to read it in
+ * English. A status the catalogue does not know falls back to the raw value,
+ * so a new one shows up as itself instead of as a missing key.
+ */
+const JOB_STATUS: Record<string, string> = {
+  queued: "app.home.jobStatus.queued",
+  running: "app.home.jobStatus.running",
+  succeeded: "app.home.jobStatus.succeeded",
+  failed: "app.home.jobStatus.failed",
+  cancelled: "app.home.jobStatus.cancelled",
+};
+
+registerCatalogue("home", catalogue);
+
 export default function OverviewPage() {
+  const { t } = useI18n();
+
   const overview = useResource<Awaited<ReturnType<typeof getOverview>>>(
     () => getOverview(),
     [],
@@ -84,10 +113,10 @@ export default function OverviewPage() {
 
   const totals: PromotionCounts | null = o
     ? (() => {
-      const c = o.promotion_counts;
-      const total = c.MATCH + c.CANDIDATE_LIKELY + c.NO + c.EXCLUDED + c.REDUCED;
-      return total ? c : null;
-    })()
+        const c = o.promotion_counts;
+        const total = c.MATCH + c.CANDIDATE_LIKELY + c.NO + c.EXCLUDED + c.REDUCED;
+        return total ? c : null;
+      })()
     : null;
   const pairTotal = totals
     ? totals.MATCH + totals.CANDIDATE_LIKELY + totals.NO + totals.EXCLUDED + totals.REDUCED
@@ -109,79 +138,99 @@ export default function OverviewPage() {
         ? "excluded"
         : "neutral";
 
+  /** The status of a job, in the reader's language. */
+  const jobStatus = (status?: string): string => {
+    if (!status) return t("app.home.status.idle");
+    const key = JOB_STATUS[status];
+    return key ? t(key) : status;
+  };
+
   return (
     <PageShell
       reads={["/api/overview", "/api/jobs"]}
-      title="Project overview"
-      subtitle={o ? o.name : "Everything the orchestrator currently knows."}
+      title={t("app.home.title")}
+      subtitle={o ? o.name : t("app.home.subtitle")}
       status={
         loading
-          ? { label: "loading", tone: "neutral" }
+          ? { label: t("app.home.status.loading"), tone: "neutral" }
           : jobs.error
-            ? { label: "not read", tone: "neutral" }
-            : { label: lastJob?.status ?? "idle", tone: statusTone }
+            ? { label: t("app.home.status.notRead"), tone: "neutral" }
+            : { label: jobStatus(lastJob?.status), tone: statusTone }
       }
     >
       <DataSourceCallout />
 
-      {error ? (
+      {error && (
         <ErrorState
-          title="Could not read the project overview"
-          message={error}
+          title={t("app.home.error.title")}
+          message={<span lang="en">{error}</span>}
+          retryLabel={t("common.retry")}
           onRetry={() => {
             overview.reload();
             jobs.reload();
           }}
         />
-      ) : loading ? (
+      )}
+
+      {!error && loading && (
         <div className="grid gap-6 lg:grid-cols-[1.6fr_1fr]">
           <SkeletonTable rows={6} cols={3} />
           <SkeletonTable rows={6} cols={2} />
         </div>
-      ) : !o ? (
-        <EmptyState title="No project loaded" description="Register a silo to get started." />
-      ) : (
+      )}
+
+      {!error && !loading && !o && (
+        <EmptyState
+          title={t("app.home.empty.title")}
+          description={t("app.home.empty.description")}
+        />
+      )}
+
+      {!error && !loading && o && (
         <>
           <MetricGrid cols={5}>
             <Metric
               size="lg"
-              label="Silos"
+              label={t("app.home.metric.silos")}
               value={<CountUp value={o.silos.length} />}
-              hint="registered sources"
+              hint={t("app.home.metric.silos.hint")}
               icon={Database}
             />
             <Metric
               size="lg"
-              label="Columns"
+              label={t("app.home.metric.columns")}
               value={<CountUp value={o.total_columns} />}
-              hint="profiled"
+              hint={t("app.home.metric.columns.hint")}
               icon={Waypoints}
             />
             <Metric
               size="lg"
-              label="Rows"
+              label={t("app.home.metric.rows")}
               value={<CountUp value={o.total_rows} />}
-              hint="scanned per silo"
+              hint={t("app.home.metric.rows.hint")}
               icon={FileSpreadsheet}
             />
             <Metric
               size="lg"
-              label="Matches"
+              label={t("app.home.metric.matches")}
               tone="match"
               value={<CountUp value={o.promotion_counts.MATCH} />}
               hint={
                 pairTotal
-                  ? `${((o.promotion_counts.MATCH / pairTotal) * 100).toFixed(1)}% of ${pairTotal.toLocaleString()} pairs, last run`
-                  : "no pairs yet"
+                  ? t("app.home.metric.matches.hint", {
+                      percent: ((o.promotion_counts.MATCH / pairTotal) * 100).toFixed(1),
+                      pairs: pairTotal.toLocaleString(),
+                    })
+                  : t("app.home.metric.matches.hintNone")
               }
               icon={GitMerge}
             />
             <Metric
               size="lg"
-              label="Needs review"
+              label={t("app.home.metric.needsReview")}
               tone={o.promotion_counts.CANDIDATE_LIKELY > 0 ? "attention" : "neutral"}
               value={<CountUp value={o.promotion_counts.CANDIDATE_LIKELY} />}
-              hint="awaiting your decision"
+              hint={t("app.home.metric.needsReview.hint")}
               icon={Activity}
             />
           </MetricGrid>
@@ -195,11 +244,9 @@ export default function OverviewPage() {
             <motion.div variants={staggerItem}>
               <Card className="h-full">
                 <CardHeader>
-                  <CardTitle>Promotion breakdown</CardTitle>
+                  <CardTitle>{t("app.home.promotion.title")}</CardTitle>
                   <p className="t-meta text-muted-foreground">
-                    How the last run&rsquo;s candidate pairs ended up
-                    classified — the same pair set the Crosswalk and the review
-                    queue show.
+                    {t("app.home.promotion.subtitle")}
                   </p>
                 </CardHeader>
                 <CardContent className="space-y-3.5">
@@ -226,7 +273,11 @@ export default function OverviewPage() {
                             {value.toLocaleString()} · {pct.toFixed(1)}%
                           </span>
                         </div>
-                        <Progress value={pct} className="h-1.5" label={`${key} share of promoted pairs`} />
+                        <Progress
+                          value={pct}
+                          className="h-1.5"
+                          label={t("app.home.promotion.share", { verdict: key })}
+                        />
                       </motion.div>
                     );
                   })}
@@ -240,15 +291,13 @@ export default function OverviewPage() {
                   */}
                   {runsCounted > 1 && cumulativeTotal !== null && (
                     <p className="t-meta border-t border-[var(--hairline)] pt-3 text-muted-foreground">
-                      The bars are the last run. Across all{" "}
-                      {runsCounted.toLocaleString()} runs this process has made,
-                      the orchestrator scored{" "}
+                      {t("app.home.promotion.cumulative.lead")}{" "}
+                      <span className="t-mono">{runsCounted.toLocaleString()}</span>{" "}
+                      {t("app.home.promotion.cumulative.mid")}{" "}
                       <span className="t-mono">
-                        {cumulativeTotal.toLocaleString()}
+                        → {cumulativeTotal.toLocaleString()}
                       </span>{" "}
-                      pair-verdicts in total — a larger number on purpose, since
-                      every run re-scores the same columns. It counts work
-                      done, not pairs found.
+                      {t("app.home.promotion.cumulative.tail")}
                     </p>
                   )}
                 </CardContent>
@@ -258,9 +307,9 @@ export default function OverviewPage() {
             <motion.div variants={staggerItem}>
               <Card tone="well" className="h-full">
                 <CardHeader>
-                  <CardTitle>What to do next</CardTitle>
+                  <CardTitle>{t("app.home.next.title")}</CardTitle>
                   <p className="t-meta text-muted-foreground">
-                    The operational path, in order.
+                    {t("app.home.next.subtitle")}
                   </p>
                 </CardHeader>
                 <CardContent>
@@ -268,26 +317,41 @@ export default function OverviewPage() {
                     <NextStep
                       step={1}
                       href="/silos"
-                      label="Confirm the sources"
-                      detail={`${o.silos.length} silo${o.silos.length === 1 ? "" : "s"} · ${o.total_columns.toLocaleString()} columns profiled`}
+                      label={t("app.home.next.sources.label")}
+                      detail={
+                        o.silos.length === 1
+                          ? t("app.home.next.sources.detailOne", {
+                              columns: o.total_columns.toLocaleString(),
+                            })
+                          : t("app.home.next.sources.detail", {
+                              silos: o.silos.length,
+                              columns: o.total_columns.toLocaleString(),
+                            })
+                      }
                     />
                     <NextStep
                       step={2}
                       href="/map"
-                      label="Inspect the evidence"
-                      detail="Trace any node back to the pairs that produced it"
+                      label={t("app.home.next.evidence.label")}
+                      detail={t("app.home.next.evidence.detail")}
                     />
                     <NextStep
                       step={3}
                       href="/review"
-                      label="Clear the queue"
-                      detail={`${o.promotion_counts.CANDIDATE_LIKELY} pair${o.promotion_counts.CANDIDATE_LIKELY === 1 ? "" : "s"} the orchestrator would not commit on`}
+                      label={t("app.home.next.queue.label")}
+                      detail={
+                        o.promotion_counts.CANDIDATE_LIKELY === 1
+                          ? t("app.home.next.queue.detailOne")
+                          : t("app.home.next.queue.detail", {
+                              pairs: o.promotion_counts.CANDIDATE_LIKELY,
+                            })
+                      }
                     />
                     <NextStep
                       step={4}
                       href="/results"
-                      label="Export the crosswalk"
-                      detail="CSV or JSON, for the BI layer"
+                      label={t("app.home.next.export.label")}
+                      detail={t("app.home.next.export.detail")}
                     />
                   </ol>
 
@@ -295,7 +359,7 @@ export default function OverviewPage() {
                     <div className="flex items-center gap-2">
                       <ShieldCheck aria-hidden className="h-3.5 w-3.5 text-muted-foreground" />
                       <span className="t-label text-muted-foreground">
-                        Compliance readiness
+                        {t("app.home.compliance.label")}
                       </span>
                       <span className="t-mono ml-auto">
                         {Math.round(
@@ -304,14 +368,14 @@ export default function OverviewPage() {
                             o.compliance.eu_ai_act_score +
                             o.compliance.ens_media_score) /
                             4) *
-                          100,
+                            100,
                         )}
                         %
                       </span>
                     </div>
                     <Button variant="ghost" size="sm" className="mt-1.5 h-7 px-1.5" asChild>
                       <Link href="/compliance">
-                        Open the governance layer
+                        {t("app.home.compliance.open")}
                         <ArrowRight aria-hidden className="h-3.5 w-3.5" />
                       </Link>
                     </Button>
@@ -324,16 +388,16 @@ export default function OverviewPage() {
           <Card>
             <CardHeader className="flex-row items-center justify-between gap-3">
               <div>
-                <CardTitle>Recent runs</CardTitle>
+                <CardTitle>{t("app.home.runs.title")}</CardTitle>
                 <p className="t-meta text-muted-foreground">
                   {jobs.error
-                    ? "The run history was not read, so no run is shown."
-                    : `Last ${Math.min(5, jobList.length)} orchestrator runs on this project.`}
+                    ? t("app.home.runs.subtitleError")
+                    : t("app.home.runs.subtitle", { runs: Math.min(5, jobList.length) })}
                 </p>
               </div>
               <Button variant="outline" size="sm" asChild>
                 <Link href="/observability">
-                  All runs
+                  {t("app.home.runs.all")}
                   <ArrowRight aria-hidden className="h-3.5 w-3.5" />
                 </Link>
               </Button>
@@ -342,13 +406,13 @@ export default function OverviewPage() {
               {jobs.error ? (
                 <div className="px-5 pb-5">
                   <ErrorState
-                    title="The run history could not be read"
+                    title={t("app.home.runs.error.title")}
                     message={
                       <>
-                        {jobs.error} This is a failed read, not an empty run
-                        history: nothing here says whether a run succeeded.
+                        <span lang="en">{jobs.error}</span> {t("app.home.runs.error.note")}
                       </>
                     }
+                    retryLabel={t("common.retry")}
                     onRetry={jobs.reload}
                   />
                 </div>
@@ -357,19 +421,19 @@ export default function OverviewPage() {
                   <EmptyState
                     compact
                     icon={Activity}
-                    title="No runs recorded yet"
-                    description="Start a weave from the top bar to generate the first crosswalk."
+                    title={t("app.home.runs.empty.title")}
+                    description={t("app.home.runs.empty.description")}
                   />
                 </div>
               ) : (
                 <Table density="compact">
                   <TableHeader>
                     <TableRow>
-                      <TableHead className="pl-5">Job</TableHead>
-                      <TableHead>Status</TableHead>
-                      <TableHead>Started</TableHead>
-                      <TableHead className="text-right">Duration</TableHead>
-                      <TableHead className="text-right">Pairs</TableHead>
+                      <TableHead className="pl-5">{t("app.home.table.job")}</TableHead>
+                      <TableHead>{t("app.home.table.status")}</TableHead>
+                      <TableHead>{t("app.home.table.started")}</TableHead>
+                      <TableHead className="text-right">{t("app.home.table.duration")}</TableHead>
+                      <TableHead className="text-right">{t("app.home.table.pairs")}</TableHead>
                       <TableHead className="pr-5 text-right">MATCH</TableHead>
                     </TableRow>
                   </TableHeader>
@@ -388,7 +452,7 @@ export default function OverviewPage() {
                                   : "neutral"
                             }
                           >
-                            {j.status}
+                            {jobStatus(j.status)}
                           </Badge>
                         </TableCell>
                         <TableCell className="t-mono text-muted-foreground">
@@ -418,9 +482,7 @@ export default function OverviewPage() {
             <span aria-hidden>·</span>
             <span>EUPL-1.2</span>
             <span aria-hidden>·</span>
-            <span>
-              Last run {formatDateTime(o.last_run_at)}{" "}
-            </span>
+            <span>{t("app.home.footer.lastRun", { date: formatDateTime(o.last_run_at) })}</span>
           </p>
         </>
       )}

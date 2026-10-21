@@ -24,6 +24,7 @@ import { formatTime } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { AlertBanner } from "@/components/ui/alert-banner";
 import { DataSourceBanner } from "@/components/data-source-notice";
+import { useI18n } from "@/lib/i18n";
 import {
   layerAccentClasses,
   layerForPath,
@@ -52,6 +53,7 @@ export function Topbar({
   showRunWeave = true,
   eyebrow,
 }: TopbarProps) {
+  const { t } = useI18n();
   const pathname = usePathname();
   const router = useRouter();
 
@@ -79,17 +81,17 @@ export function Topbar({
     setRunning(true);
     try {
       const job = await startWeave();
-      toast.success("Weave started", {
+      toast.success(t("app.components.weaveStarted"), {
         description: `Job ${job.id} is queued. Refresh Observability to follow progress.`,
       });
     } catch (e) {
-      toast.error("Weave failed to start", {
+      toast.error(t("app.components.weaveFailed"), {
         description: e instanceof Error ? e.message : String(e),
       });
     } finally {
       setRunning(false);
     }
-  }, []);
+  }, [t]);
 
   const onOpenNotif = React.useCallback(async () => {
     setNotifOpen(true);
@@ -204,7 +206,7 @@ export function Topbar({
           className="order-last w-full lg:order-none lg:w-auto lg:max-w-xs lg:flex-1"
         >
           <label htmlFor="global-search" className="sr-only">
-            Search silos, assets and columns
+            {t("app.components.searchLabel")}
           </label>
           <div className="relative">
             <Search
@@ -215,7 +217,7 @@ export function Topbar({
               id="global-search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search silos, assets, columns…"
+              placeholder={t("app.components.searchPlaceholder")}
               className="h-9 pl-8"
             />
           </div>
@@ -229,7 +231,7 @@ export function Topbar({
           >
             <Button size="sm" onClick={onRunWeave} disabled={running}>
               <Play className="h-3.5 w-3.5" aria-hidden />
-              {running ? "Starting…" : "Run weave"}
+              {running ? t("app.components.starting") : "Run weave"}
             </Button>
           </motion.div>
         )}
@@ -239,7 +241,7 @@ export function Topbar({
             ref={notifButtonRef}
             variant="ghost"
             size="icon"
-            aria-label="Recent audit entries"
+            aria-label={t("app.components.auditEntries")}
             aria-expanded={notifOpen}
             aria-haspopup="dialog"
             onClick={onOpenNotif}
@@ -256,7 +258,7 @@ export function Topbar({
         <>
           <button
             type="button"
-            aria-label="Close audit entries"
+            aria-label={t("app.components.closeAuditEntries")}
             onClick={() => {
               setNotifOpen(false);
               notifButtonRef.current?.focus();
@@ -267,7 +269,7 @@ export function Topbar({
             ref={notifPanelRef}
             role="dialog"
             aria-modal="true"
-            aria-label="Recent audit entries"
+            aria-label={t("app.components.auditEntries")}
             initial={{ opacity: 0, y: -6, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             transition={{ duration: 0.18 }}
@@ -278,7 +280,7 @@ export function Topbar({
               <Button
                 variant="ghost"
                 size="icon"
-                aria-label="Close audit entries"
+                aria-label={t("app.components.closeAuditEntries")}
                 onClick={() => {
                   setNotifOpen(false);
                   notifButtonRef.current?.focus();
@@ -289,9 +291,9 @@ export function Topbar({
             </div>
             <p className="t-meta mb-3 text-muted-foreground">
               {notifError
-                ? "The audit log was not read."
+                ? t("app.components.auditNotRead")
                 : notifEntries.length === 0
-                  ? "The read mirror is empty."
+                  ? t("app.components.mirrorEmpty")
                   : notifTotal !== null && notifTotal > notifEntries.length
                     ? `The ${notifEntries.length} most recent of ${notifTotal.toLocaleString()} entries. Full chain lives in the Audit page.`
                     : `The ${notifEntries.length} most recent entries — that is the whole log.`}
@@ -299,7 +301,7 @@ export function Topbar({
 
             {loadingNotif ? (
               <p className="py-8 text-center text-sm text-muted-foreground">
-                Loading…
+                {t("app.components.loading")}
               </p>
             ) : notifError ? (
               /* The defect this replaces: the drawer used to render the demo
@@ -307,14 +309,14 @@ export function Topbar({
                  not run because the read it used never rejected. An empty
                  log and an unreadable log are different facts, and only one
                  of them was true here. */
-              <AlertBanner tone="danger" role="alert" title="The audit log could not be read.">
+              <AlertBanner tone="danger" role="alert" title={t("app.components.auditUnreadable")}>
                 <span className="t-mono">/api/audit</span> answered {notifError}.
                 This is a failed read, not an empty log: nothing here says what
                 is or is not in the signed chain.
               </AlertBanner>
             ) : notifEntries.length === 0 ? (
               <p className="py-8 text-center text-sm text-muted-foreground">
-                No audit entries yet.
+                {t("app.components.noAuditEntries")}
               </p>
             ) : (
               <ul className="max-h-[60vh] space-y-1.5 overflow-y-auto">

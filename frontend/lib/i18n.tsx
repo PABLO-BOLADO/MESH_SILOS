@@ -39,8 +39,10 @@
  */
 
 import * as React from "react";
+import { usePathname } from "next/navigation";
 
 import catalogueEn from "./i18n/catalogue.en.json";
+import componentsEn from "./i18n/routes/components.en.json";
 
 export type Locale = "en" | "es";
 
@@ -79,6 +81,12 @@ export function writeLocale(locale: Locale): void {
 /**
  * The message for a key, with `{placeholders}` filled in.
  *
+ * The lookup happens **at call time**, not when the provider rendered: a
+ * route's module is evaluated *after* the layout has rendered (the page is a
+ * lazy chunk), so a catalogue that was merged at provider-render time would
+ * not yet contain the route's strings, and every title on the route would
+ * read `⚠ app.artifacts.title`.
+ *
  * A key that is **missing** from the catalogue is a defect, and it is
  * reported rather than hidden: the English text is shown with the key
  * visible, so the gap is obvious on the screen instead of silently turning
@@ -91,6 +99,37 @@ export function translateIn(
   values?: Record<string, string | number>,
 ): string {
   const template = catalogue[key] ?? CATALOGUES.en[key];
+  if (template === undefined) return `⚠ ${key}`;
+  if (!values) return template;
+  return template.replace(/\{(\w+)\}/g, (whole, name: string) =>
+    name in values ? String(values[name]) : whole,
+  );
+}
+
+/**
+ * The live lookup: the shared catalogue, then the route catalogues that have
+ * registered themselves.
+ */
+function lookup(locale: Locale, key: string): string | undefined {
+  if (locale === "es" && state.spanish) {
+    const spanish = state.spanish[key];
+    if (spanish !== undefined) return spanish;
+  }
+  const shared = CATALOGUES.en[key];
+  if (shared !== undefined) return shared;
+  for (const catalogue of registered.values()) {
+    if (key in catalogue) return catalogue[key];
+  }
+  return undefined;
+}
+
+/** The message for a key, in the language the reader is reading. */
+function translateLive(
+  locale: Locale,
+  key: string,
+  values?: Record<string, string | number>,
+): string {
+  const template = lookup(locale, key);
   if (template === undefined) return `⚠ ${key}`;
   if (!values) return template;
   return template.replace(/\{(\w+)\}/g, (whole, name: string) =>
@@ -134,30 +173,118 @@ export function useI18n(): I18nContextValue {
 /**
  * The catalogues, and when they arrive.
  *
- * The **English** catalogue is in the bundle: it is the language the static
- * HTML is built in, so it has to be there before anything is rendered.
+ * The **shared** catalogue is in the bundle: it is the chrome — the rail, the
+ * top bar, the banner — and every route needs it.
  *
- * The **Spanish** one is loaded **on demand**, when a reader asks for it. It
- * becomes another chunk of the same static export, served from the same
- * origin: **no request leaves the machine**, which is the whole point of a
- * local-first appliance. What it buys is that the Spanish catalogue is not
- * carried by every route for the readers who never switch to it.
+ * A **route's** catalogue is imported by the route and handed to
+ * `registerCatalogue` when the module is evaluated, which is before the first
+ * render. That is what keeps a route's strings out of every other route's
+ * bundle: the shared part is small, and a route pays only for its own.
+ *
+ * The **Spanish** catalogues are loaded **on demand**, when a reader asks for
+ * them. They become another chunk of the same static export, served from the
+ * same origin: **no request leaves the machine**, which is the whole point of
+ * a local-first appliance. What it buys is that the Spanish strings are not
+ * carried by every route for the readers who never switch to them.
  */
 const CATALOGUES: Record<string, Record<string, string>> = {
   en: catalogueEn as Record<string, string>,
 };
 
-let spanishPromise: Promise<Record<string, string>> | null = null;
+/** The route catalogues, registered by the route that owns them. */
+const registered = new Map<string, Record<string, string>>();
 
-function loadSpanish(): Promise<Record<string, string>> {
-  if (!spanishPromise) {
-    spanishPromise = import("./i18n/catalogue.es.json").then((m) => {
-      const catalogue = m.default as Record<string, string>;
-      CATALOGUES.es = catalogue;
-      return catalogue;
-    });
+/**
+ * Hand a route's catalogue to the provider.
+ *
+ * Called at module scope, before the component renders: the route's module is
+ * evaluated before the page renders, so the strings are there for the first
+ * paint and there is no flash of a missing key.
+ */
+export function registerCatalogue(
+  route: string,
+  catalogue: Record<string, string>,
+): void {
+  registered.set(route, catalogue);
+}
+
+/**
+ * The chrome's catalogue, registered here.
+ *
+ * The rail, the top bar and the banner are on every route, so their strings
+ * are the only ones every route shares. Registering them in this module — a
+ * **client** module, so the registration happens in the browser and never on
+ * the server — keeps them out of the route bundles.
+ */
+registerCatalogue("components", componentsEn);
+
+/** The Spanish catalogue of a route, loaded on demand. */
+const SPANISH_LOADERS: Record<string, () => Promise<Record<string, string>>> = {
+  artifacts: () => import("./i18n/routes/artifacts.es.json").then((m) => m.default as Record<string, string>),
+  audit: () => import("./i18n/routes/audit.es.json").then((m) => m.default as Record<string, string>),
+  compliance: () => import("./i18n/routes/compliance.es.json").then((m) => m.default as Record<string, string>),
+  components: () => import("./i18n/routes/components.es.json").then((m) => m.default as Record<string, string>),
+  home: () => import("./i18n/routes/home.es.json").then((m) => m.default as Record<string, string>),
+  intake: () => import("./i18n/routes/intake.es.json").then((m) => m.default as Record<string, string>),
+  login: () => import("./i18n/routes/login.es.json").then((m) => m.default as Record<string, string>),
+  map: () => import("./i18n/routes/map.es.json").then((m) => m.default as Record<string, string>),
+  model: () => import("./i18n/routes/model.es.json").then((m) => m.default as Record<string, string>),
+  observability: () => import("./i18n/routes/observability.es.json").then((m) => m.default as Record<string, string>),
+  results: () => import("./i18n/routes/results.es.json").then((m) => m.default as Record<string, string>),
+  review: () => import("./i18n/routes/review.es.json").then((m) => m.default as Record<string, string>),
+  silos: () => import("./i18n/routes/silos.es.json").then((m) => m.default as Record<string, string>),
+};
+
+const spanishPromises = new Map<string, Promise<Record<string, string>>>();
+
+/** The shared Spanish catalogue: the chrome, on every route. */
+let sharedSpanish: Promise<Record<string, string>> | null = null;
+
+function loadSharedSpanish(): Promise<Record<string, string>> {
+  if (!sharedSpanish) {
+    sharedSpanish = import("./i18n/catalogue.es.json").then(
+      (m) => m.default as Record<string, string>,
+    );
   }
-  return spanishPromise;
+  return sharedSpanish;
+}
+
+function loadSpanish(route: string): Promise<Record<string, string>> {
+  if (!spanishPromises.has(route)) {
+    const loader = SPANISH_LOADERS[route];
+    const own = loader ? loader() : Promise.resolve({} as Record<string, string>);
+    spanishPromises.set(
+      route,
+      Promise.all([loadSharedSpanish(), own]).then(([shared, ownCatalogue]) => ({
+        ...shared,
+        ...ownCatalogue,
+      })),
+    );
+  }
+  return spanishPromises.get(route)!;
+}
+
+/** The route a path belongs to, for the catalogue to load. */
+export function routeOf(pathname: string): string {
+  const clean = pathname.split("?")[0].replace(/\/+$/, "");
+  if (clean === "" || clean === "/") return "home";
+  const first = clean.split("/").filter(Boolean)[0] ?? "home";
+  return first in SPANISH_LOADERS ? first : "components";
+}
+
+/**
+ * English: the shared catalogue plus every route catalogue that has been
+ * registered.
+ *
+ * The registration happens when the route's module is evaluated, which is
+ * before the first render, so the strings are there for the first paint.
+ */
+function mergedEnglish(): Record<string, string> {
+  const out: Record<string, string> = { ...CATALOGUES.en };
+  for (const catalogue of registered.values()) {
+    Object.assign(out, catalogue);
+  }
+  return out;
 }
 
 /**
@@ -177,7 +304,8 @@ function loadSpanish(): Promise<Record<string, string>> {
  */
 interface I18nState {
   locale: Locale;
-  catalogue: Record<string, string>;
+  /** The Spanish catalogue, once it has been fetched. */
+  spanish: Record<string, string> | null;
   /** What the last change announced, in the language it changed to. */
   announcement: string;
 }
@@ -185,7 +313,7 @@ interface I18nState {
 const listeners = new Set<() => void>();
 let state: I18nState = {
   locale: DEFAULT_LOCALE,
-  catalogue: CATALOGUES.en,
+  spanish: null,
   announcement: "",
 };
 let read = false;
@@ -201,11 +329,7 @@ function getSnapshot(): I18nState {
   if (!read) {
     read = true;
     const stored = readLocale();
-    // The stored language is only applied if its catalogue is already here;
-    // otherwise it is fetched first and the switch happens when it lands.
-    if (stored === "en" || CATALOGUES[stored]) {
-      state = { ...state, locale: stored, catalogue: CATALOGUES[stored] };
-    }
+    if (stored === "en") state = { ...state, locale: stored };
   }
   return state;
 }
@@ -216,7 +340,7 @@ function getServerSnapshot(): I18nState {
 
 const SERVER_STATE: I18nState = {
   locale: DEFAULT_LOCALE,
-  catalogue: CATALOGUES.en,
+  spanish: null,
   announcement: "",
 };
 
@@ -237,10 +361,11 @@ function publish(next: I18nState): void {
  * markers for the moment the chunk is in flight, and a half-translated
  * screen is worse than a screen that is briefly still in the old language.
  */
-export function applyLocale(locale: Locale): void {
+export function applyLocale(locale: Locale, route = "components"): void {
   if (locale === state.locale) return;
-  const announce = () =>
-    translate(
+  const announce = (catalogue: Record<string, string>) =>
+    translateIn(
+      catalogue,
       locale,
       locale === "en" ? "app.language.changed" : "app.language.changedTo",
       { language: locale === "en" ? "English" : "Español" },
@@ -250,34 +375,35 @@ export function applyLocale(locale: Locale): void {
     if (typeof document !== "undefined") {
       document.documentElement.lang = locale;
     }
-    publish({ locale, catalogue, announcement: announce() });
+    publish({ locale, spanish: locale === "es" ? catalogue : null, announcement: announce(catalogue) });
   };
   if (locale === "en") {
-    commit(CATALOGUES.en);
+    commit(mergedEnglish());
     return;
   }
-  if (CATALOGUES.es) {
-    commit(CATALOGUES.es);
-    return;
-  }
-  void loadSpanish().then(commit);
+  void loadSpanish(route).then(commit);
 }
 
 export function I18nProvider({ children }: { children: React.ReactNode }) {
-  const { locale, catalogue, announcement } = React.useSyncExternalStore(
+  const { locale, announcement } = React.useSyncExternalStore(
     subscribe,
     getSnapshot,
     getServerSnapshot,
   );
+  const pathname = usePathname() ?? "/";
+  const route = routeOf(pathname);
 
-  const setLocale = React.useCallback((next: Locale) => {
-    applyLocale(next);
-  }, []);
+  const setLocale = React.useCallback(
+    (next: Locale) => {
+      applyLocale(next, route);
+    },
+    [route],
+  );
 
   const value = React.useMemo<I18nContextValue>(
     () => ({
       locale,
-      t: (key, values) => translateIn(catalogue, locale, key, values),
+      t: (key, values) => translateLive(locale, key, values),
       setLocale,
       announcement,
       n: (value) => new Intl.NumberFormat(locale).format(value),
@@ -288,7 +414,7 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
             : value,
         ),
     }),
-    [locale, catalogue, announcement, setLocale],
+    [locale, announcement, setLocale],
   );
 
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;

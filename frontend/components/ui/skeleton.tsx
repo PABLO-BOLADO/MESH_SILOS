@@ -1,5 +1,6 @@
 import * as React from "react";
 import { cn } from "@/lib/utils";
+import { useI18n } from "@/lib/i18n";
 
 /**
  * Shimmer placeholder. Two variants so loading states can be composed to match
@@ -58,10 +59,11 @@ function SkeletonTable({
   className,
   ...props
 }: { rows?: number; cols?: number; className?: string } & React.HTMLAttributes<HTMLDivElement>) {
+  const { t } = useI18n();
   return (
     <div
       role="status"
-      aria-label="Loading data"
+      aria-label={t("app.components.loadingData")}
       className={cn("space-y-2.5", className)}
       {...props}
     >

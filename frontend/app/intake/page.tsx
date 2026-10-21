@@ -13,6 +13,9 @@ import { Badge } from "@/components/ui/badge";
 import { AlertBanner } from "@/components/ui/alert-banner";
 import { Sparkles, FileText, Save, Upload, Plus, Trash2 } from "lucide-react";
 import { saveIntake } from "@/lib/api";
+import catalogue from "@/lib/i18n/routes/intake.en.json";
+import { registerCatalogue } from "@/lib/i18n";
+import { useI18n } from "@/lib/i18n";
 import { toast } from "sonner";
 
 interface Process { id: string; departments: string; silos: string }
@@ -36,8 +39,11 @@ interface EntityRow { name: string; expected: string[] }
 const EMPTY_PROCESS: Process = { id: "", departments: "", silos: "" };
 const EMPTY_ENTITY: EntityRow = { name: "", expected: [] };
 
+registerCatalogue("intake", catalogue);
+
 export default function IntakePage() {
   const pathname = usePathname();
+  const { t } = useI18n();
   const [tab, setTab] = React.useState("form");
   const [company, setCompany] = React.useState({ name: "", sectors: "", markets: "", headcount: "" });
   const [excluded, setExcluded] = React.useState("");
@@ -144,14 +150,14 @@ ${excludeList.length > 0 ? excludeList.map((x) => `  - "${x}"`).join("\n") : "  
       await saveIntake(text);
       return true;
     } catch (e) {
-      toast.error("Save failed", {
+      toast.error(t("app.intake.toast.saveFailed"), {
         description: e instanceof Error ? e.message : String(e),
       });
       return false;
     } finally {
       setSaving(false);
     }
-  }, []);
+  }, [t]);
 
   const onSaveForm = React.useCallback(async () => {
     const saved = await saveYaml(generated);
@@ -159,10 +165,10 @@ ${excludeList.length > 0 ? excludeList.map((x) => `  - "${x}"`).join("\n") : "  
     setYamlText(generated);
     setYamlEdited(false);
     setConflict(false);
-    toast.success("Intake draft saved", {
-      description: "framework.yml written to disk.",
+    toast.success(t("app.intake.toast.saved"), {
+      description: t("app.intake.toast.savedDescription"),
     });
-  }, [saveYaml, generated]);
+  }, [saveYaml, generated, t]);
 
   const onSaveYaml = React.useCallback(async () => {
     const saved = await saveYaml(yamlText);
@@ -171,23 +177,23 @@ ${excludeList.length > 0 ? excludeList.map((x) => `  - "${x}"`).join("\n") : "  
     // may regenerate from here without losing anything.
     setYamlEdited(false);
     setConflict(false);
-    toast.success("Intake draft saved", {
-      description: "framework.yml written to disk.",
+    toast.success(t("app.intake.toast.saved"), {
+      description: t("app.intake.toast.savedDescription"),
     });
-  }, [saveYaml, yamlText]);
+  }, [saveYaml, yamlText, t]);
 
   const addProcess = () => {
     // A blank row, like the first one: a row the operator has not named is
     // not written into the document.
     setProcesses((p) => [...p, { ...EMPTY_PROCESS }]);
-    toast.info("Process row added");
+    toast.info(t("app.intake.toast.processAdded"));
   };
   const removeProcess = (idx: number) => {
     setProcesses((p) => p.filter((_, i) => i !== idx));
   };
   const addEntity = () => {
     setEntities((e) => [...e, { ...EMPTY_ENTITY }]);
-    toast.info("Entity row added");
+    toast.info(t("app.intake.toast.entityAdded"));
   };
   const removeEntity = (idx: number) => {
     setEntities((e) => e.filter((_, i) => i !== idx));
@@ -196,36 +202,35 @@ ${excludeList.length > 0 ? excludeList.map((x) => `  - "${x}"`).join("\n") : "  
   return (
     <PageTransition routeKey={pathname}>
       <Topbar
-        title="Knowledge Framework intake"
-        subtitle="Capture the company's structure so the orchestrator knows what to look for."
-        status={{ label: "draft", tone: "candidate" }}
+        title={t("app.intake.title")}
+        subtitle={t("app.intake.subtitle")}
+        status={{ label: t("app.intake.status.draft"), tone: "candidate" }}
       />
       <div className="flex-1 p-6 space-y-6">
         {conflict && (
           <AlertBanner
             tone="attention"
-            title="The form changed while you had YAML edits"
+            title={t("app.intake.conflict.title")}
             role="alert"
             action={
               <div className="flex gap-2">
                 <Button size="sm" variant="outline" onClick={keepYaml}>
-                  Keep my YAML
+                  {t("app.intake.conflict.keepYaml")}
                 </Button>
                 <Button size="sm" onClick={useFormInstead}>
-                  Use the form instead
+                  {t("app.intake.conflict.useForm")}
                 </Button>
               </div>
             }
           >
-            Save in the YAML tab writes your YAML. Save in the Form tab writes the
-            form and drops those edits, so the choice has to be yours.
+            {t("app.intake.conflict.body")}
           </AlertBanner>
         )}
         <Tabs value={tab} onValueChange={setTab}>
           <TabsList>
-            <TabsTrigger value="form">Form</TabsTrigger>
-            <TabsTrigger value="yaml">YAML</TabsTrigger>
-            <TabsTrigger value="docs">Documents</TabsTrigger>
+            <TabsTrigger value="form">{t("app.intake.tab.form")}</TabsTrigger>
+            <TabsTrigger value="yaml">{t("app.intake.tab.yaml")}</TabsTrigger>
+            <TabsTrigger value="docs">{t("app.intake.tab.docs")}</TabsTrigger>
           </TabsList>
 
           <TabsContent value="form">
@@ -235,28 +240,27 @@ ${excludeList.length > 0 ? excludeList.map((x) => `  - "${x}"`).join("\n") : "  
               empty and says so, instead of opening with another company's
               structure in the fields.
             */}
-            <AlertBanner tone="info" title="This form starts empty">
-              The API exposes no read for{" "}
-              <span className="t-mono">framework.yml</span>, so a saved draft
-              cannot be loaded back into this form. Fill it in here, or paste
-              the file into the YAML tab — the YAML tab is the document.
+            <AlertBanner tone="info" title={t("app.intake.empty.title")}>
+              {t("app.intake.empty.before")}{" "}
+              <span className="t-mono">framework.yml</span>
+              {t("app.intake.empty.after")}
             </AlertBanner>
             <Card className="mt-6">
               <CardHeader>
-                <CardTitle className="text-base">Company</CardTitle>
-                <CardDescription>High-level descriptors used by the FrameworkWorker.</CardDescription>
+                <CardTitle className="text-base">{t("app.intake.company.title")}</CardTitle>
+                <CardDescription>{t("app.intake.company.description")}</CardDescription>
               </CardHeader>
               <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <Field label="Company name" placeholder="e.g. PABLO-BOLADO Holdings"
+                <Field lang="en" label={t("app.intake.field.companyName")} placeholder="e.g. PABLO-BOLADO Holdings"
                        value={company.name}
-                       onChange={(v) => setCompany((c) => ({ ...c, name: v }))} />
-                <Field label="Sectors (comma-separated)" placeholder="commercial-banking, insurance"
+                       onChange={(v) => setCompany((c) => ({ ...c, name: v }))}></Field>
+                <Field lang="en" label={t("app.intake.field.sectors")} placeholder="commercial-banking, insurance"
                        value={company.sectors}
-                       onChange={(v) => setCompany((c) => ({ ...c, sectors: v }))} />
-                <Field label="Markets (comma-separated)" placeholder="ES, PT, FR"
+                       onChange={(v) => setCompany((c) => ({ ...c, sectors: v }))}></Field>
+                <Field label={t("app.intake.field.markets")} placeholder="ES, PT, FR"
                        value={company.markets}
                        onChange={(v) => setCompany((c) => ({ ...c, markets: v }))} />
-                <Field label="Headcount" placeholder="1200" type="number"
+                <Field label={t("app.intake.field.headcount")} placeholder="1200" type="number"
                        value={company.headcount}
                        onChange={(v) => setCompany((c) => ({ ...c, headcount: v }))} />
               </CardContent>
@@ -264,20 +268,22 @@ ${excludeList.length > 0 ? excludeList.map((x) => `  - "${x}"`).join("\n") : "  
 
             <Card className="mt-6">
               <CardHeader>
-                <CardTitle className="text-base">Business processes</CardTitle>
-                <CardDescription>The workflow steps the orchestrator should expect to find in the data.</CardDescription>
+                <CardTitle className="text-base">{t("app.intake.processes.title")}</CardTitle>
+                <CardDescription>{t("app.intake.processes.description")}</CardDescription>
               </CardHeader>
               <CardContent className="space-y-3">
                 {processes.map((proc, i) => (
                   <div key={i} className="rounded-md border p-3 grid grid-cols-1 md:grid-cols-4 gap-2 text-xs items-end">
-                    <Field label="Process id" defaultValue={proc.id} mono
+                    <Field label={t("app.intake.field.processId")} defaultValue={proc.id} mono
                            onChange={(v) => setProcesses((arr) => arr.map((p, j) => j === i ? { ...p, id: v } : p))} />
-                    <Field label="Departments" placeholder="sales, compliance" value={proc.departments}
-                           onChange={(v) => setProcesses((arr) => arr.map((p, j) => j === i ? { ...p, departments: v } : p))} />
-                    <Field label="Silos involved" placeholder="crm, core_banking" value={proc.silos}
-                           onChange={(v) => setProcesses((arr) => arr.map((p, j) => j === i ? { ...p, silos: v } : p))} />
+                    <Field lang="en" label={t("app.intake.field.departments")} placeholder="sales, compliance" value={proc.departments}
+                           onChange={(v) => setProcesses((arr) => arr.map((p, j) => j === i ? { ...p, departments: v } : p))}></Field>
+                    <Field lang="en" label={t("app.intake.field.silos")} placeholder="crm, core_banking" value={proc.silos}
+                           onChange={(v) => setProcesses((arr) => arr.map((p, j) => j === i ? { ...p, silos: v } : p))}></Field>
                     <Button variant="ghost" size="sm"
-                            aria-label={`Remove business process ${proc.id || `row ${i + 1}`}`}
+                            aria-label={t("app.intake.process.remove", {
+                              id: proc.id || t("app.intake.row", { row: i + 1 }),
+                            })}
                             onClick={() => removeProcess(i)}
                             disabled={processes.length <= 1}>
                       <Trash2 className="h-3.5 w-3.5" />
@@ -285,30 +291,32 @@ ${excludeList.length > 0 ? excludeList.map((x) => `  - "${x}"`).join("\n") : "  
                   </div>
                 ))}
                 <Button variant="outline" size="sm" onClick={addProcess}>
-                  <Plus className="h-3.5 w-3.5" /> Add process
+                  <Plus className="h-3.5 w-3.5" /> {t("app.intake.process.add")}
                 </Button>
               </CardContent>
             </Card>
 
             <Card className="mt-6">
               <CardHeader>
-                <CardTitle className="text-base">Critical entities</CardTitle>
-                <CardDescription>Identifiers and shape the orchestrator should look for.</CardDescription>
+                <CardTitle className="text-base">{t("app.intake.entities.title")}</CardTitle>
+                <CardDescription>{t("app.intake.entities.description")}</CardDescription>
               </CardHeader>
               <CardContent className="space-y-3">
                 {entities.map((ent, i) => (
                   <div key={i} className="rounded-md border p-3 flex items-center gap-3 text-xs">
                     <div className="flex-1 space-y-1.5">
-                      <Field label="Name" defaultValue={ent.name} mono
+                      <Field label={t("app.intake.field.entityName")} defaultValue={ent.name} mono
                              onChange={(v) => setEntities((arr) => arr.map((e, j) => j === i ? { ...e, name: v } : e))} />
-                      <Field label="Expected identifiers (comma-separated)"
+                      <Field lang="en" label={t("app.intake.field.expectedIdentifiers")}
                              placeholder="dni, cif, iban, email"
                              value={ent.expected.join(", ")}
                              onChange={(v) => setEntities((arr) => arr.map((e, j) =>
-                               j === i ? { ...e, expected: v.split(",").map((s) => s.trim()).filter(Boolean) } : e))} />
+                               j === i ? { ...e, expected: v.split(",").map((s) => s.trim()).filter(Boolean) } : e))}></Field>
                     </div>
                     <Button variant="ghost" size="sm"
-                            aria-label={`Remove critical entity ${ent.name || `row ${i + 1}`}`}
+                            aria-label={t("app.intake.entity.remove", {
+                              id: ent.name || t("app.intake.row", { row: i + 1 }),
+                            })}
                             onClick={() => removeEntity(i)}
                             disabled={entities.length <= 1}>
                       <Trash2 className="h-3.5 w-3.5" />
@@ -316,23 +324,25 @@ ${excludeList.length > 0 ? excludeList.map((x) => `  - "${x}"`).join("\n") : "  
                   </div>
                 ))}
                 <Button variant="outline" size="sm" onClick={addEntity}>
-                  <Plus className="h-3.5 w-3.5" /> Add entity
+                  <Plus className="h-3.5 w-3.5" /> {t("app.intake.entity.add")}
                 </Button>
               </CardContent>
             </Card>
 
             <Card className="mt-6">
               <CardHeader>
-                <CardTitle className="text-base">Hard exclusions</CardTitle>
-                <CardDescription>Silos or tables that must never be materialised. <Badge variant="excluded" className="ml-1" size="sm">payroll</Badge></CardDescription>
+                <CardTitle className="text-base">{t("app.intake.exclusions.title")}</CardTitle>
+                <CardDescription>
+                  {t("app.intake.exclusions.description")}{" "}
+                  <Badge variant="excluded" className="ml-1" size="sm">payroll</Badge>
+                </CardDescription>
               </CardHeader>
               <CardContent>
-                <Field label="Exclude any silo / table / column matching" placeholder="nomina, salario, irpf, …"
+                <Field lang="en" label={t("app.intake.field.excludeMatching")} placeholder="nomina, salario, irpf, …"
                        value={excluded}
-                       onChange={setExcluded} />
+                       onChange={setExcluded}></Field>
                 <p className="text-xs text-muted-foreground mt-2">
-                  MESH_SILOS ships a built-in payroll catalogue (master prompt §2.6). Override it here for
-                  organisation-specific exclusions.
+                  {t("app.intake.exclusions.note")}
                 </p>
               </CardContent>
             </Card>
@@ -341,7 +351,7 @@ ${excludeList.length > 0 ? excludeList.map((x) => `  - "${x}"`).join("\n") : "  
 
             <div className="flex items-center gap-2">
               <Button onClick={onSaveForm} disabled={saving}>
-                <Save className="h-4 w-4" /> {saving ? "Saving…" : "Save draft"}
+                <Save className="h-4 w-4" /> {saving ? t("app.intake.saving") : t("app.intake.saveDraft")}
               </Button>
               {/*
                 The SLM-1 arbiter is not bundled in this build, so there is
@@ -352,29 +362,28 @@ ${excludeList.length > 0 ? excludeList.map((x) => `  - "${x}"`).join("\n") : "  
                 bundled in this build."
               */}
               <Button variant="outline" disabled>
-                <Sparkles className="h-4 w-4" /> Run intake with SLM
+                <Sparkles className="h-4 w-4" /> {t("app.intake.runSlm")}
               </Button>
             </div>
             <p className="t-meta mt-2 text-muted-foreground">
-              The SLM-1 arbiter is not bundled in this build: the button is
-              disabled, nothing is queued, and no arbiter runs. Save draft
-              writes <span className="t-mono">framework.yml</span> to disk and
-              stops there.
+              {t("app.intake.slmNote.before")}{" "}
+              <span className="t-mono">framework.yml</span>{" "}
+              {t("app.intake.slmNote.after")}
             </p>
           </TabsContent>
 
           <TabsContent value="yaml">
             <Card>
               <CardHeader>
-                <CardTitle className="text-base">YAML editor</CardTitle>
+                <CardTitle className="text-base">{t("app.intake.yaml.title")}</CardTitle>
                 <CardDescription>
-                  This is <code className="text-xs">framework.yml</code> itself. Type
-                  here and Save writes exactly the text on screen.
+                  {t("app.intake.yaml.before")} <code className="text-xs">framework.yml</code>{" "}
+                  {t("app.intake.yaml.after")}
                 </CardDescription>
               </CardHeader>
               <CardContent>
                 <label htmlFor="framework-yaml" className="sr-only">
-                  framework.yml source
+                  {t("app.intake.yaml.sourceLabel")}
                 </label>
                 <textarea
                   id="framework-yaml"
@@ -388,13 +397,13 @@ ${excludeList.length > 0 ? excludeList.map((x) => `  - "${x}"`).join("\n") : "  
                 />
                 <div className="flex items-center gap-2 mt-3">
                   <Button size="sm" onClick={onSaveYaml} disabled={saving}>
-                    <Save className="h-3.5 w-3.5" /> {saving ? "Saving…" : "Save"}
+                    <Save className="h-3.5 w-3.5" /> {saving ? t("app.intake.saving") : t("app.intake.yaml.save")}
                   </Button>
                   <Button size="sm" variant="outline" disabled>
-                    <Upload className="h-3.5 w-3.5" /> Load… (file upload disabled in static export)
+                    <Upload className="h-3.5 w-3.5" /> {t("app.intake.yaml.load")}
                   </Button>
                   <span className="text-xs text-muted-foreground ml-auto">
-                    {yamlEdited ? "Edited by hand, not yet saved." : "Matches the form."}
+                    {yamlEdited ? t("app.intake.yaml.edited") : t("app.intake.yaml.matches")}
                   </span>
                 </div>
               </CardContent>
@@ -404,18 +413,15 @@ ${excludeList.length > 0 ? excludeList.map((x) => `  - "${x}"`).join("\n") : "  
           <TabsContent value="docs">
             <Card>
               <CardHeader>
-                <CardTitle className="text-base">Upload reference documents</CardTitle>
-                <CardDescription>
-                  PDF / Word docs the SLM-2 reasoner ingests to draft the framework.
-                  Documents are stored locally, encrypted, and wiped with one command.
-                </CardDescription>
+                <CardTitle className="text-base">{t("app.intake.docs.title")}</CardTitle>
+                <CardDescription>{t("app.intake.docs.description")}</CardDescription>
               </CardHeader>
               <CardContent>
                 <div className="border-2 border-dashed rounded-lg p-10 text-center text-muted-foreground text-sm">
                   <FileText className="h-8 w-8 mx-auto mb-2" />
-                  Drag PDF / DOCX here, or
-                  <Button variant="link" size="sm" disabled>browse (disabled — file uploads need a running backend)</Button>
-                  <p className="text-xs mt-2">Files stay on this machine. Nothing is uploaded.</p>
+                  {t("app.intake.docs.drop")}{" "}
+                  <Button variant="link" size="sm" disabled>{t("app.intake.docs.browse")}</Button>
+                  <p className="text-xs mt-2">{t("app.intake.docs.local")}</p>
                 </div>
               </CardContent>
             </Card>
@@ -426,7 +432,7 @@ ${excludeList.length > 0 ? excludeList.map((x) => `  - "${x}"`).join("\n") : "  
   );
 }
 
-function Field({ label, placeholder, defaultValue, mono, type, value, onChange }: {
+function Field({ label, placeholder, defaultValue, mono, type, value, onChange, lang }: {
   label: string;
   placeholder?: string;
   defaultValue?: string;
@@ -434,6 +440,15 @@ function Field({ label, placeholder, defaultValue, mono, type, value, onChange }
   type?: string;
   value?: string;
   onChange?: (v: string) => void;
+  /**
+   * The language of the example this field shows.
+   *
+   * The placeholders are example values, not prose: a company name, a list
+   * of sector codes, a list of column patterns the backend matches. They are
+   * shown as they are and declared, so a screen reader does not pronounce
+   * them with the wrong voice.
+   */
+  lang?: string;
 }) {
   const [inner, setInner] = React.useState(value ?? defaultValue ?? "");
   const isControlled = value !== undefined;
@@ -447,17 +462,19 @@ function Field({ label, placeholder, defaultValue, mono, type, value, onChange }
   return (
     <div className="space-y-1.5">
       <label htmlFor={id} className="text-xs font-medium">{label}</label>
-      <Input
-        id={id}
-        placeholder={placeholder}
-        value={v}
-        onChange={(e) => {
-          if (isControlled) onChange?.(e.target.value);
-          else { setInner(e.target.value); onChange?.(e.target.value); }
-        }}
-        type={type}
-        className={mono ? "font-mono text-xs" : ""}
-      />
+      <div lang={lang}>
+        <Input
+          id={id}
+          placeholder={placeholder}
+          value={v}
+          onChange={(e) => {
+            if (isControlled) onChange?.(e.target.value);
+            else { setInner(e.target.value); onChange?.(e.target.value); }
+          }}
+          type={type}
+          className={mono ? "font-mono text-xs" : ""}
+        />
+      </div>
     </div>
   );
 }

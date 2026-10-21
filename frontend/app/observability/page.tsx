@@ -41,6 +41,9 @@ import { CountUp } from "@/components/count-up";
 import { getJobsVerified } from "@/lib/verified-api";
 import { formatDateTime, formatDuration, secondsBetween } from "@/lib/time";
 import type { JobSummary } from "@/lib/types";
+import catalogue from "@/lib/i18n/routes/observability.en.json";
+import { registerCatalogue } from "@/lib/i18n";
+import { useI18n } from "@/lib/i18n";
 
 type StatusVariant = "match" | "excluded" | "candidate" | "neutral";
 
@@ -51,7 +54,10 @@ function statusVariant(status: JobSummary["status"]): StatusVariant {
   return "neutral";
 }
 
+registerCatalogue("observability", catalogue);
+
 export default function ObservabilityPage() {
+  const { t } = useI18n();
   // A read that rejects, not `getJobs`. `getJobs` answers with the demo
   // fixture when the read fails and does not say so, and every figure on this
   // screen is a claim about runs that were measured: how many succeeded, how
@@ -78,7 +84,7 @@ export default function ObservabilityPage() {
   const readFailed = Boolean(res.error);
   const unmeasured = (
     <span className="text-sm font-mono text-muted-foreground">
-      {readFailed ? "not read" : "unverified"}
+      {readFailed ? t("app.observability.status.notRead") : t("common.unverified")}
     </span>
   );
   const quotable = !readFailed && !unverified;
@@ -106,29 +112,32 @@ export default function ObservabilityPage() {
   return (
     <PageShell
       reads={["/api/jobs"]}
-      title="Observability"
-      subtitle="Job runs, durations and failures. Read-only — this screen never mutates a run."
+      title={t("app.observability.title")}
+      subtitle={t("app.observability.subtitle")}
       status={
         res.loading
-          ? { label: "loading", tone: "neutral" }
+          ? { label: t("app.observability.status.loading"), tone: "neutral" }
           : readFailed
-            ? { label: "not read", tone: "neutral" }
+            ? { label: t("app.observability.status.notRead"), tone: "neutral" }
             : unverified
-              ? { label: "unverified", tone: "neutral" }
+              ? { label: t("common.unverified"), tone: "neutral" }
               : {
-                label: `${list.length} runs`,
+                label:
+                  list.length === 1
+                    ? t("app.observability.status.runs.one", { count: list.length })
+                    : t("app.observability.status.runs.many", { count: list.length }),
                 tone: stats.failed > 0 ? "excluded" : list.length ? "match" : "neutral",
               }
       }
       showRunWeave={false}
-      eyebrow="Runs"
+      eyebrow={t("app.observability.eyebrow")}
     >
       <DataSourceCallout />
 
       <MetricGrid cols={5}>
         <Metric
           size="sm"
-          label="Succeeded"
+          label={t("app.observability.metric.succeeded")}
           tone={quotable ? "match" : "neutral"}
           value={quotable ? <CountUp value={stats.succeeded} /> : unmeasured}
           icon={CheckCircle2}
@@ -136,21 +145,21 @@ export default function ObservabilityPage() {
         />
         <Metric
           size="sm"
-          label="Failed"
+          label={t("app.observability.metric.failed")}
           tone={quotable && stats.failed ? "excluded" : "neutral"}
           value={quotable ? <CountUp value={stats.failed} /> : unmeasured}
           icon={AlertCircle}
         />
         <Metric
           size="sm"
-          label="Running"
+          label={t("app.observability.metric.running")}
           tone={quotable && stats.running ? "candidate" : "neutral"}
           value={quotable ? <CountUp value={stats.running} /> : unmeasured}
           icon={Activity}
         />
         <Metric
           size="sm"
-          label="Avg duration"
+          label={t("app.observability.metric.avgDuration")}
           value={
             quotable ? (
               <CountUp value={Math.round(stats.avg * 10) / 10} decimals={1} suffix=" s" />
@@ -163,7 +172,7 @@ export default function ObservabilityPage() {
         />
         <Metric
           size="sm"
-          label="Pairs produced"
+          label={t("app.observability.metric.pairs")}
           value={quotable ? stats.totalPairs.toLocaleString() : unmeasured}
           rule={false}
         />
@@ -172,11 +181,13 @@ export default function ObservabilityPage() {
       <Card>
         <CardHeader className="flex-row flex-wrap items-center justify-between gap-3 pb-3">
           <div>
-            <CardTitle>All runs</CardTitle>
+            <CardTitle>{t("app.observability.runs.title")}</CardTitle>
             <p className="t-meta text-muted-foreground">
               {readFailed
-                ? "The run history was not read."
-                : `Newest first · last run ${formatDateTime(stats.lastAt)}`}
+                ? t("app.observability.runs.notRead")
+                : t("app.observability.runs.newestFirst", {
+                    date: formatDateTime(stats.lastAt),
+                  })}
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -186,7 +197,9 @@ export default function ObservabilityPage() {
               onClick={() => setAutoRefresh((v) => !v)}
               aria-pressed={autoRefresh}
             >
-              {autoRefresh ? "Stop auto-refresh" : "Auto-refresh 5s"}
+              {autoRefresh
+                ? t("app.observability.autoRefresh.off")
+                : t("app.observability.autoRefresh.on")}
             </Button>
             <Button
               variant="outline"
@@ -198,7 +211,7 @@ export default function ObservabilityPage() {
                 aria-hidden
                 className={res.loading ? "h-3.5 w-3.5 animate-spin" : "h-3.5 w-3.5"}
               />
-              Refresh
+              {t("common.refresh")}
             </Button>
           </div>
         </CardHeader>
@@ -207,11 +220,13 @@ export default function ObservabilityPage() {
           {res.error ? (
             <div className="px-5 pb-5">
               <ErrorState
-                title="The run history could not be read"
+                title={t("app.observability.error.title")}
                 message={
                   <>
-                    {res.error} This is a failed read, not an empty run history:
-                    nothing here says how many runs succeeded.
+                    {/* The error is the backend's own message, in English: it is
+                        quoted, so it declares its language. */}
+                    <span lang="en">{res.error}</span>{" "}
+                    {t("app.observability.error.body")}
                   </>
                 }
                 onRetry={res.reload}
@@ -225,21 +240,21 @@ export default function ObservabilityPage() {
             <Table density="compact">
               <TableHeader>
                 <TableRow>
-                  <TableHead className="pl-5">Job</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Started</TableHead>
-                  <TableHead>Finished</TableHead>
-                  <TableHead className="text-right">Duration</TableHead>
-                  <TableHead className="text-right">Pairs</TableHead>
-                  <TableHead className="pr-5">Error</TableHead>
+                  <TableHead className="pl-5">{t("app.observability.table.job")}</TableHead>
+                  <TableHead>{t("app.observability.table.status")}</TableHead>
+                  <TableHead>{t("app.observability.table.started")}</TableHead>
+                  <TableHead>{t("app.observability.table.finished")}</TableHead>
+                  <TableHead className="text-right">{t("app.observability.table.duration")}</TableHead>
+                  <TableHead className="text-right">{t("app.observability.table.pairs")}</TableHead>
+                  <TableHead className="pr-5">{t("app.observability.table.error")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {list.length === 0 ? (
                   <EmptyRow
                     colSpan={7}
-                    title="No runs recorded"
-                    description="The orchestrator has not executed yet on this project."
+                    title={t("app.observability.empty.title")}
+                    description={t("app.observability.empty.description")}
                   />
                 ) : (
                   list.map((j) => {

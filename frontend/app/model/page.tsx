@@ -62,6 +62,9 @@ import { getPairs, getRelationshipGraph, setPairDirection } from "@/lib/api";
 import { DIRECTION_GLOSS, DIRECTION_LABEL, DIRECTIONS, PROMO_TONE } from "@/lib/evidence";
 import type { CandidatePair, Direction, GraphNode } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import catalogue from "@/lib/i18n/routes/model.en.json";
+import { registerCatalogue } from "@/lib/i18n";
+import { useI18n } from "@/lib/i18n";
 
 /** Largest page the endpoint will serve. */
 const MODEL_LIMIT = 1000;
@@ -93,7 +96,10 @@ function rows(n: number): string {
     return n < 0 ? "not reported" : n.toLocaleString();
 }
 
+registerCatalogue("model", catalogue);
+
 export default function ModelPage() {
+  const { t } = useI18n();
     const res = useResource<Awaited<ReturnType<typeof getPairs>>>(
         () => getPairs({ promotion: [...PROMOTED], limit: MODEL_LIMIT }),
         [],
@@ -149,35 +155,35 @@ export default function ModelPage() {
             const key = pairKey(p);
             setSaving(key);
             try {
-                await setPairDirection(key, next, "Set from the Model screen");
+                await setPairDirection(key, next, t("app.model.setFromHere"));
                 setOverrides((o) => ({ ...o, [key]: next }));
                 toast.success(`Direction set to ${next}`, {
-                    description: "Recorded in the signed audit log.",
+                    description: t("app.model.recordedInAudit"),
                 });
             } catch (e) {
-                toast.error("Could not set the direction", {
-                    description: e instanceof Error ? e.message : "The backend refused it.",
+                toast.error(t("app.model.couldNotSet"), {
+                    description: e instanceof Error ? e.message : t("app.model.backendRefused"),
                 });
             } finally {
                 setSaving(null);
             }
         },
-        [],
+        [t],
     );
 
     const bridgeSummary =
         bridges.length === 0
-            ? "No table links two other silos in this run."
+            ? t("app.model.noBridgeTables")
             : `${bridges.length} table(s) link silos that share no column of their own.`;
 
     return (
         <PageShell
             reads={["/api/pairs", "/api/graph"]}
-            title="Model"
+            title={t("app.model.title")}
             subtitle={
                 truncated
                     ? `Showing the first ${relationships.length.toLocaleString()} of ${total.toLocaleString()} promoted relationships. Changing a direction is written to the signed audit log.`
-                    : "Promoted relationships, with the cardinality between the two columns. Changing a direction is written to the signed audit log."
+                    : t("app.model.subtitle")
             }
             status={
                 res.loading
@@ -233,15 +239,12 @@ export default function ModelPage() {
                         />
                     </MetricGrid>
 
-                    <AlertBanner tone="attention" title="A cardinality change is auditable">
-                        Setting the direction records a signed entry with your identity. The
-                        inference comes from how many distinct values the profiler saw in each
-                        column, so a small sample can read as unique when the full column
-                        repeats — override it when you know better.
+                    <AlertBanner tone="attention" title={t("app.model.cardinalityAuditable")}>
+                      {t("app.model.cardinalityExplained")}
                     </AlertBanner>
 
                     {truncated && (
-                        <AlertBanner tone="info" title="More relationships than one page">
+                        <AlertBanner tone="info" title={t("app.model.moreThanOnePage")}>
                             The promoted set is {total.toLocaleString()} and this screen holds{" "}
                             {relationships.length.toLocaleString()}. Filter the crosswalk to narrow
                             it; the rest are not lost. The overridden cardinality above is counted
@@ -288,7 +291,7 @@ export default function ModelPage() {
                                         {relationships.length === 0 ? (
                                             <EmptyRow
                                                 colSpan={5}
-                                                title="No promoted relationships yet"
+                                                title={t("app.model.noRelationships")}
                                                 description="Run a weave, then come back — promoted pairs become relationships here."
                                             />
                                         ) : (
@@ -309,7 +312,7 @@ export default function ModelPage() {
                                                             <DirectionBadge value={shown} manual={manual} />
                                                         </TableCell>
                                                         <TableCell>
-                                                            <div className="flex flex-wrap gap-1" role="group" aria-label="Set cardinality">
+                                                            <div className="flex flex-wrap gap-1" role="group" aria-label={t("app.model.setCardinality")}>
                                                                 {DIRECTIONS.map((d) => {
                                                                     const active = d === shown;
                                                                     return (
@@ -380,12 +383,13 @@ function TableGraphSection({
     orderedTables: GraphNode[];
     bridges: GraphNode[];
 }) {
-    return (
+  const { t } = useI18n();
+  return (
         <Card>
             <CardHeader className="pb-3">
                 <CardTitle>Tables &amp; bridges</CardTitle>
                 <p className="t-meta text-muted-foreground">
-                    The same promoted pairs collapsed to <strong>tables</strong>. A{" "}
+                    {t("app.model.collapsedTo")} <strong>tables</strong>. A{" "}
                     <em>bridge</em> is a table that reaches two or more silos other than its own
                     — the transitory table a multi-silo join is built on. Silos reached are{" "}
                     <span className="t-mono">silo.schema.asset</span> names; the schema is part
@@ -401,22 +405,22 @@ function TableGraphSection({
                 ) : graph === null ? (
                     <div className="px-5 pb-5">
                         <ErrorState
-                            title="The graph could not be read"
-                            message="GET /api/graph did not return a graph. This screen does not know why — the endpoint may have answered an error, refused the session, or been unreachable — and it does not guess. The gap is left empty on purpose: a bridge table that does not exist would be worse than an empty panel."
+                            title={t("app.model.graphUnreadable")}
+                            message={t("app.model.graphUnreadableBody")}
                             onRetry={onRetry}
                         />
                     </div>
                 ) : orderedTables.length === 0 ? (
                     <EmptyState
-                        title="No tables in the graph yet"
-                        description="Run a weave — promoted pairs become table-to-table links here."
+                        title={t("app.model.noTablesYet")}
+                        description={t("app.model.noTablesYetBody")}
                     />
                 ) : (
                     <>
                         <div className="px-5 pb-4">
                             <AlertBanner
                                 tone={bridges.length ? "attention" : "info"}
-                                title={bridges.length ? "Bridge tables found" : "No bridge tables"}
+                                title={bridges.length ? t("app.model.bridgesFound") : t("app.model.noBridges")}
                             >
                                 {bridgeSummary}
                                 {graph.edges_truncated && (
@@ -461,7 +465,7 @@ function TableGraphSection({
                                                 <span className="flex flex-wrap gap-1">
                                                     {others.length === 0 ? (
                                                         <span className="t-meta text-muted-foreground">
-                                                            own silo only
+                                                            {t("app.model.ownSiloOnly")}
                                                         </span>
                                                     ) : (
                                                         others.map((s) => (
@@ -490,12 +494,11 @@ function TableGraphSection({
 
                         {graph.held_back && graph.held_back.length > 0 && (
                             <div className="px-5 py-5">
-                                <h3 className="t-h3 mb-2">Held back for a human</h3>
+                                <h3 className="t-h3 mb-2">{t("app.model.heldBack")}</h3>
                                 <p className="t-meta mb-3 text-muted-foreground">
-                                    These weak pairs would merge two already-confident identifier
-                                    concepts. They are reported and <strong>never</strong>{" "}
-                                    joined, because transitive closure would tie two unrelated
-                                    routes together on a single soft signal.
+                                    {t("app.model.heldBackBody")}{" "}
+                                    <strong>never</strong>{" "}
+                                    {t("app.model.heldBackBody2")}
                                 </p>
                                 <ul className="flex flex-col gap-2">
                                     {graph.held_back.map((e, i) => (

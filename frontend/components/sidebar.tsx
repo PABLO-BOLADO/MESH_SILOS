@@ -29,6 +29,7 @@ import { DataSourcePill } from "@/components/data-source-notice";
 import { LocaleSwitcher } from "@/components/locale-switcher";
 import { getAirGapState } from "@/lib/api";
 import { SignOutButton } from "@/components/sign-out-button";
+import { useI18n } from "@/lib/i18n";
 import {
   LAYERS,
   SECONDARY_NAV,
@@ -52,6 +53,7 @@ function readStoredLayer(): LayerId | null {
 }
 
 export function Sidebar() {
+  const { t } = useI18n();
   const pathname = usePathname();
   const [drawerOpen, setDrawerOpen] = React.useState(false);
   const [storedLayer] = React.useState<LayerId | null>(readStoredLayer);
@@ -152,7 +154,7 @@ export function Sidebar() {
             onClick={() => setDrawerOpen(true)}
             aria-expanded={drawerOpen}
             aria-haspopup="dialog"
-            aria-label="Open navigation"
+            aria-label={t("app.components.openNav")}
             className={cn(
               "inline-flex h-9 w-9 items-center justify-center rounded-md border border-hairline",
               "bg-surface-2 transition-colors hover:bg-surface-3",
@@ -179,7 +181,7 @@ export function Sidebar() {
           <div className="md:hidden">
             <motion.button
               type="button"
-              aria-label="Close navigation"
+              aria-label={t("app.components.closeNav")}
               onClick={() => setDrawerOpen(false)}
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
@@ -191,7 +193,7 @@ export function Sidebar() {
               ref={drawerRef}
               role="dialog"
               aria-modal="true"
-              aria-label="Site navigation"
+              aria-label={t("app.components.siteNav")}
               initial={{ x: "-100%" }}
               animate={{ x: 0 }}
               exit={{ x: "-100%" }}
@@ -204,7 +206,7 @@ export function Sidebar() {
                   ref={closeButtonRef}
                   type="button"
                   onClick={() => setDrawerOpen(false)}
-                  aria-label="Close navigation"
+                  aria-label={t("app.components.closeNav")}
                   className={cn(
                     "inline-flex h-8 w-8 items-center justify-center rounded-md",
                     "transition-colors hover:bg-accent",
@@ -232,7 +234,7 @@ export function Sidebar() {
        * Desktop rail (>= md)
        * ---------------------------------------------------------------- */}
       <aside
-        aria-label="Primary"
+        aria-label={t("app.components.primary")}
         className="sticky top-0 hidden h-screen w-[16.5rem] shrink-0 flex-col border-r bg-card md:flex"
       >
         <div className="flex h-14 shrink-0 items-center gap-2.5 border-b px-4">
@@ -245,7 +247,7 @@ export function Sidebar() {
           <div className="flex min-w-0 flex-col">
             <span className="t-label">MESH_SILOS</span>
             <span className="t-mono truncate text-muted-foreground">
-              local-first mapping
+              {t("app.components.tagline")}
             </span>
           </div>
         </div>
@@ -308,14 +310,15 @@ function RailBody({
   }, []);
   const activeIndicatorId =
     layoutScope === "rail" ? "nav-active-rail" : "nav-active-drawer";
+  const { t } = useI18n();
 
   return (
     <div className="flex min-h-full flex-col">
-      <nav aria-label="Workspace" className="px-3 pt-4">
+      <nav aria-label={t("app.components.workspace")} className="px-3 pt-4">
         {/* Layer switcher — the whole point of the redesign. */}
         <div
           role="group"
-          aria-label="Workspace layer"
+          aria-label={t("app.components.workspaceLayer")}
           className="relative grid grid-cols-2 gap-1 rounded-lg bg-surface-1 p-1"
         >
           {LAYERS.map((l) => {
@@ -485,7 +488,7 @@ function RailBody({
               airGap === null && "text-muted-foreground",
             )}
           >
-            {airGap === true ? "enforced" : airGap === false ? "NOT enforced" : "unverified"}
+            {airGap === true ? "enforced" : airGap === false ? t("app.components.notEnforced") : "unverified"}
           </dd>
           <dt className="text-muted-foreground">Licence</dt>
           <dd className="t-mono text-right">EUPL-1.2</dd>

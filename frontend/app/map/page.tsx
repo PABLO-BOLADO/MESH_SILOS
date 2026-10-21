@@ -46,6 +46,8 @@ import { getPairsVerified } from "@/lib/verified-api";
 import { buildEngineMap, engineFor, withDeclaredEngines } from "@/lib/engines";
 import type { EngineRef } from "@/lib/engines";
 import { clusterName } from "@/lib/naming";
+import catalogue from "@/lib/i18n/routes/map.en.json";
+import { registerCatalogue } from "@/lib/i18n";
 import { useI18n } from "@/lib/i18n";
 import { useResolvedTokens } from "@/lib/token-colors";
 
@@ -105,8 +107,11 @@ function useReducedMotion(): boolean {
   return reduced;
 }
 
+registerCatalogue("map", catalogue);
+
 export default function MapPage() {
   const reducedMotion = useReducedMotion();
+  const { t } = useI18n();
 
   const res = useResource<Awaited<ReturnType<typeof getPairs>>>(
     () => getPairsVerified({ limit: MAP_LIMIT }),
@@ -316,16 +321,25 @@ export default function MapPage() {
       try {
         await submitReview(`${ref(p.left)}<->${ref(p.right)}`, decision);
         toast.success(
-          `Pair ${decision === "accept" ? "accepted" : decision === "reject" ? "rejected" : "flagged"}`,
-          { description: `${p.left.column} ↔ ${p.right.column}, written to the audit log.` },
+          decision === "accept"
+            ? t("app.map.toast.pairAccepted")
+            : decision === "reject"
+              ? t("app.map.toast.pairRejected")
+              : t("app.map.toast.pairFlagged"),
+          {
+            description: t("app.map.toast.pairDescription", {
+              left: p.left.column,
+              right: p.right.column,
+            }),
+          },
         );
       } catch (e) {
-        toast.error("Review not submitted", {
+        toast.error(t("app.map.toast.reviewFailed"), {
           description: e instanceof Error ? e.message : String(e),
         });
       }
     },
-    [relatedPairs],
+    [relatedPairs, t],
   );
 
   /**
@@ -408,7 +422,6 @@ export default function MapPage() {
   }, [level, links, focusSilo, visibleGraph, assetsRes.data, engines, focusColumns, relatedPairs]);
 
   /** The columns of the table, per level. The shape is the same every time. */
-  const { t } = useI18n();
   const columns = React.useMemo<TableColumn<MapRow>[]>(() => {
     /**
      * The level decides the kind of row, so the narrowing is safe — and it
@@ -431,7 +444,7 @@ export default function MapPage() {
             /* The short word: the panel and the legend carry the full phrase,
                and a column of "VIA A BRIDGE" is a column of two lines. */
             <Badge size="sm" variant={asRoute(r).cls === "direct" ? "match" : "candidate"}>
-              {asRoute(r).cls === "direct" ? "DIRECT" : "BRIDGE"}
+              {asRoute(r).cls === "direct" ? t("app.map.badge.direct") : t("app.map.badge.bridge")}
             </Badge>
           ),
         },
@@ -484,7 +497,7 @@ export default function MapPage() {
           render: (r) =>
             asTable(r).bridge ? (
               <Badge size="sm" variant="attention">
-                bridge
+                {t("app.map.badge.isBridge")}
               </Badge>
             ) : (
               <span className="text-muted-foreground">—</span>
@@ -583,11 +596,10 @@ export default function MapPage() {
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
-    toast.success(`${visibleRows.length} ${rowsNoun} exported`, {
-      description:
-        "The rows you are looking at, in the order you see them. Not the whole crosswalk.",
+    toast.success(t("app.download.done", { rows: visibleRows.length, noun: rowsNoun }), {
+      description: t("app.download.description"),
     });
-  }, [visibleRows, columns, level, rowsNoun]);
+  }, [visibleRows, columns, level, rowsNoun, t]);
 
   const directCount = links.filter((l) => l.edgeClass === "direct").length;  const viaCount = links.filter((l) => l.edgeClass === "via-bridge").length;
 
@@ -617,20 +629,24 @@ export default function MapPage() {
       title={t("app.title")}
       subtitle={
         pairsReadFailed
-          ? "The classified pairs could not be read, so the counts on this screen are the graph's, not the crosswalk's."
+          ? t("app.map.subtitle.pairsUnreadable")
           : truncated
-            ? `The first ${pairs.length.toLocaleString()} of ${totalPairs.toLocaleString()} classified pairs. The graph is capped at ${MAP_LIMIT.toLocaleString()}.`
+            ? t("app.map.subtitle.truncated", {
+                shown: pairs.length.toLocaleString(),
+                total: totalPairs.toLocaleString(),
+                limit: MAP_LIMIT.toLocaleString(),
+              })
             : t("app.subtitle")
       }
       status={
         res.loading || graphRes.loading
-          ? { label: "loading", tone: "neutral" }
+          ? { label: t("app.map.status.loading"), tone: "neutral" }
           : {
               label: `${dbNames.length} ${dbNames.length === 1 ? t("app.filter.databaseWordOne") : t("app.filter.databaseWord")} · ${directCount} ${t("app.legend.direct").toLowerCase()} · ${viaCount} ${t("app.legend.bridge").toLowerCase()}`,
               tone: links.length ? "match" : "neutral",
             }
       }
-      eyebrow="Evidence"
+      eyebrow={t("app.map.evidence")}
       padded={false}
     >
       {/*
@@ -666,7 +682,10 @@ export default function MapPage() {
               size="sm"
               onClick={downloadView}
               disabled={visibleRows.length === 0}
-              title={`Download the ${visibleRows.length} ${rowsNoun} you are looking at, as CSV. This is the view, not the whole crosswalk.`}
+              title={t("app.map.download.title", {
+                rows: visibleRows.length,
+                noun: rowsNoun,
+              })}
             >
               <Download aria-hidden className="h-3.5 w-3.5" />
               <span className="sr-only sm:not-sr-only">{t("app.download")}</span>
@@ -695,20 +714,20 @@ export default function MapPage() {
               ) : graphReadFailed ? (
                 <EmptyState
                   icon={Database}
-                  title="The relationship graph could not be read"
-                  description="Nothing below has been loaded, so this map is not showing an empty mesh, it is showing nothing. The health report above names the reason when the backend can reach it."
+                  title={t("app.map.graphUnreadable")}
+                  description={t("app.map.graphUnreadable.description")}
                   action={
                     <Button variant="outline" size="sm" onClick={graphRes.reload}>
                       <RefreshCw aria-hidden className="h-3.5 w-3.5" />
-                      Try again
+                      {t("common.retry")}
                     </Button>
                   }
                 />
               ) : !visibleGraph || visibleGraph.nodes.length === 0 ? (
                 <EmptyState
                   icon={Database}
-                  title="No relationships to map yet"
-                  description="Run a weave from the top bar, or register two silos that share an identifier."
+                  title={t("app.map.noRelationships")}
+                  description={t("app.map.noRelationships.description")}
                 />
               ) : (
                 <SiloMap
@@ -728,7 +747,7 @@ export default function MapPage() {
           </div>
 
           <aside
-            aria-label="Map detail"
+            aria-label={t("app.map.detail.label")}
             className="flex min-h-0 flex-col gap-3 xl:overflow-y-auto"
           >
             <RoutePanel
@@ -766,9 +785,9 @@ export default function MapPage() {
               empty={
                 level === "db"
                   ? pairsReadFailed
-                    ? "The classified pairs could not be read, so there are no routes to count. This is a failed read, not an empty mesh."
-                    : "No route matches the filter. Clear it to see the whole mesh."
-                  : "Nothing to show at this level."
+                    ? t("app.map.empty.pairsUnreadable")
+                    : t("app.table.empty.routes")
+                  : t("app.table.empty.other")
               }
             />
 
@@ -805,7 +824,7 @@ export default function MapPage() {
                 </CardHeader>
                 <CardContent className="space-y-2">
                   <p className="t-meta text-muted-foreground">
-                    Open a table to see its columns and the evidence behind them.
+                    {t("app.map.openATable")}
                   </p>
                 </CardContent>
               </Card>
@@ -814,11 +833,13 @@ export default function MapPage() {
             {level === "column" && focusTable && relatedPairs.length > 0 && (
               <Card>
                 <CardHeader className="pb-2">
-                  <CardTitle>Evidence</CardTitle>
+                  <CardTitle>{t("app.map.evidence")}</CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-2">
                   <p className="t-meta text-muted-foreground">
-                    {relatedPairs.length} pair{relatedPairs.length === 1 ? "" : "s"} touch this table.
+                    {relatedPairs.length === 1
+                      ? t("app.map.evidence.pairs.one", { count: relatedPairs.length })
+                      : t("app.map.evidence.pairs.many", { count: relatedPairs.length })}
                   </p>
                   <ul className="space-y-1.5">
                     {relatedPairs.slice(0, 6).map((p, i) => (
@@ -835,10 +856,14 @@ export default function MapPage() {
                     ))}
                   </ul>
                   <div className="flex flex-wrap gap-2 border-t pt-3">
-                    <Button size="sm" onClick={() => onDecide("accept")}>Accept first</Button>
-                    <Button size="sm" variant="outline" onClick={() => onDecide("reject")}>Reject first</Button>
+                    <Button size="sm" onClick={() => onDecide("accept")}>
+                      {t("app.map.acceptFirst")}
+                    </Button>
+                    <Button size="sm" variant="outline" onClick={() => onDecide("reject")}>
+                      {t("app.map.rejectFirst")}
+                    </Button>
                     <Button size="sm" variant="ghost" onClick={() => onDecide("unsure")}>
-                      Needs review
+                      {t("app.map.needsReview")}
                     </Button>
                   </div>
                 </CardContent>
@@ -848,8 +873,7 @@ export default function MapPage() {
             {level !== "db" && (
               <p className="t-meta text-muted-foreground">
                 <GitMerge aria-hidden className="mr-1 inline h-3 w-3" />
-                A bridge is a table reaching two or more databases other than its
-                own. It is the translation between them.
+                {t("app.map.bridgeDefinition")}
               </p>
             )}
 
@@ -869,14 +893,12 @@ export default function MapPage() {
               </CardHeader>
               <CardContent className="space-y-2">
                 <p className="t-meta text-muted-foreground">
-                  A run that finds an enum or a code column writes a table of
-                  the values that translate between two systems. They are
-                  written by the export and served from the artefacts list.
+                  {t("app.translations.body")}
                 </p>
                 <Button variant="outline" size="sm" asChild>
                   <Link href="/artifacts">
                     <Package aria-hidden className="h-3.5 w-3.5" />
-                    Open the artefacts
+                    {t("app.translations.open")}
                   </Link>
                 </Button>
               </CardContent>
@@ -928,9 +950,7 @@ function RoutePanel({
       <CardContent className="space-y-2">
         {collapsed && (
           <p className="t-meta text-attention-ink">
-            {bridgeTables} bridge tables reach across this map. That is more than
-            the canvas draws one by one, so the names are on the lines instead.
-            The table below is complete.
+            {t("app.route.collapsed", { count: bridgeTables })}
           </p>
         )}
         {!picked ? (
@@ -1006,11 +1026,14 @@ function LevelBar({
       ? t("app.level.databases")
       : level === "table"
         ? t("app.level.tables", { silo: silo ?? "" })
-        : t("app.level.columns", { table: tableName ?? "", silo: silo ?? "" });
+        : t("app.level.columns", {
+            table: tableName ?? "",
+            silo: silo ?? "",
+          });
 
   return (
     <nav
-      aria-label="Map level"
+      aria-label={t("app.map.level.label")}
       className="flex flex-wrap items-center gap-x-2 gap-y-2 rounded-lg border border-hairline bg-surface-1 px-3 py-2"
     >
       <span className="t-label shrink-0 text-muted-foreground">{t("app.level.label")}</span>
@@ -1023,7 +1046,7 @@ function LevelBar({
           </span>
           <div className="flex flex-wrap items-center gap-1 text-sm">
             <LevelChip
-              label="Databases"
+              label={t("app.map.silosLabel")}
               onClick={() => onGo({ level: "db" })}
             />
             {silo && (
@@ -1055,7 +1078,7 @@ function LevelBar({
           onClick={() => onGo({ level: "db" })}
         >
           <ArrowLeft aria-hidden className="h-3.5 w-3.5" />
-          All databases
+          {t("app.map.allSilos")}
         </Button>
       )}
     </nav>
@@ -1111,7 +1134,10 @@ function LevelAnnouncement({
       ? t("app.level.databases")
       : level === "table"
         ? t("app.level.tables", { silo: silo ?? "" })
-        : t("app.level.columns", { table: tableName ?? "", silo: silo ?? "" });
+        : t("app.level.columns", {
+            table: tableName ?? "",
+            silo: silo ?? "",
+          });
   return (
     <p aria-live="polite" className="sr-only">
       {text}

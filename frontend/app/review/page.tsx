@@ -6,6 +6,13 @@
  *
  * Fixes a pre-existing build break: `getPairs()` returns
  * `{ items, total, offset, limit }`; the old file spread it as an array.
+ *
+ * LANGUAGE
+ * --------
+ * The screen's own words — headings, headers, buttons, the announcements —
+ * are translated. The prose the **engine** writes (the verdict sentence, the
+ * worker's rationale) stays in English and is declared with `lang="en"`,
+ * because it is written for an auditor and it is the engine's own wording.
  */
 
 import * as React from "react";
@@ -37,6 +44,9 @@ import {
 } from "@/components/ui/table";
 import { DataSourceCallout } from "@/components/data-source-notice";
 import { useResource } from "@/components/use-resource";
+import catalogue from "@/lib/i18n/routes/review.en.json";
+import { registerCatalogue } from "@/lib/i18n";
+import { useI18n } from "@/lib/i18n";
 import { getPairs, submitReview } from "@/lib/api";
 import {
   EVIDENCE_PRESENTATION,
@@ -44,7 +54,7 @@ import {
   PROMO_TONE,
   explainPair,
 } from "@/lib/evidence";
-import type { CandidatePair, Promotion } from "@/lib/types";
+import type { CandidatePair, EvidenceType, Promotion } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 type Decision = "accept" | "reject" | "unsure";
@@ -83,6 +93,58 @@ const ORDER: Record<CandidatePair["promotion"], number> = {
   EXCLUDED: 4,
 };
 
+/**
+ * The catalogue keys of the shared vocabularies this screen renders.
+ *
+ * The **verdict** code (MATCH) and the **evidence type** (IDENTIFIER) are
+ * values and never change with the language; their labels and their
+ * explanations do. A vocabulary this build does not know falls back to the
+ * wording the evidence library carries, which is English.
+ */
+const PROMO_KEY: Record<Promotion, string> = {
+  MATCH: "match",
+  CANDIDATE_LIKELY: "candidateLikely",
+  REDUCED: "reduced",
+  EXCLUDED: "excluded",
+  NO: "no",
+};
+
+const EVIDENCE_KEY: Record<EvidenceType, string> = {
+  IDENTIFIER: "identifier",
+  VALUE_OVERLAP: "valueOverlap",
+  FK_STRUCTURAL: "fkStructural",
+  FRAMEWORK_GUIDED: "frameworkGuided",
+  DISTRIBUTION: "distribution",
+  PATTERN: "pattern",
+  TEMPORAL: "temporal",
+  EMBEDDING: "embedding",
+  SEMANTIC: "semantic",
+  VALUE_DISJOINT: "valueDisjoint",
+  SPECIAL: "special",
+  EXCLUSION: "exclusion",
+};
+
+/** The message for a key, in the reader's language. */
+type Translate = (key: string, values?: Record<string, string | number>) => string;
+
+/** The verdict's explanation, translated. */
+function promoGloss(t: Translate, promotion: Promotion): string {
+  const key = PROMO_KEY[promotion];
+  return key ? t(`app.review.promoGloss.${key}`) : PROMO_GLOSS[promotion];
+}
+
+/** The evidence type's chip label, translated. */
+function evidenceLabel(t: Translate, type: EvidenceType): string {
+  const key = EVIDENCE_KEY[type];
+  return key ? t(`app.review.evidence.label.${key}`) : EVIDENCE_PRESENTATION[type].label;
+}
+
+/** The evidence type's explanation, translated. */
+function evidenceGloss(t: Translate, type: EvidenceType): string {
+  const key = EVIDENCE_KEY[type];
+  return key ? t(`app.review.evidence.gloss.${key}`) : EVIDENCE_PRESENTATION[type].gloss;
+}
+
 function pairKey(p: CandidatePair): string {
   const side = (r: CandidatePair["left"]) =>
     [r.silo, r.schema, r.asset, r.column].filter(Boolean).join(".");
@@ -118,7 +180,11 @@ function acceptButtonId(key: string): string {
   return `review-accept-${key}`;
 }
 
+registerCatalogue("review", catalogue);
+
 export default function ReviewPage() {
+  const { t } = useI18n();
+
   const res = useResource<Awaited<ReturnType<typeof getPairs>>>(
     () => getPairs({ promotion: REVIEWABLE, limit: QUEUE_LIMIT }),
     [],
@@ -189,9 +255,18 @@ export default function ReviewPage() {
       pendingFocus.current = { kind: "after", key };
       try {
         await submitReview(key, decision);
-        toast.success(`Pair ${decision === "accept" ? "accepted" : decision === "reject" ? "rejected" : "flagged"}`, {
-          description: `${target.left.column} ↔ ${target.right.column} — written to the audit log.`,
-        });
+        toast.success(
+          t(
+            decision === "accept"
+              ? "app.review.toast.accepted"
+              : decision === "reject"
+                ? "app.review.toast.rejected"
+                : "app.review.toast.flagged",
+          ),
+          {
+            description: `${target.left.column} ↔ ${target.right.column} — ${t("app.review.toast.logged")}`,
+          },
+        );
       } catch (e) {
         setReviewed((r) => {
           const next = { ...r };
@@ -201,7 +276,7 @@ export default function ReviewPage() {
         // A failed decision leaves the row as it was, so the focus belongs
         // back on the button that was pressed.
         pendingFocus.current = { kind: "row", key };
-        toast.error("Review not submitted", {
+        toast.error(t("app.review.toast.notSubmitted"), {
           description: e instanceof Error ? e.message : String(e),
         });
       } finally {
@@ -210,7 +285,7 @@ export default function ReviewPage() {
     },
     // The destination is worked out in the effect, from the state as it is
     // then, so this callback does not need the state at all.
-    [],
+    [t],
   );
 
   /**
@@ -260,9 +335,7 @@ export default function ReviewPage() {
         const list = document.getElementById("review-queue");
         list?.focus();
         pendingFocus.current = null;
-        setAnnouncement(
-          `The row you decided is no longer in the list. The list has the focus. ${pending} pairs still pending.`,
-        );
+        setAnnouncement(t("app.review.announce.rowGone", { pending }));
         return;
       }
       if (el instanceof HTMLButtonElement && el.disabled) {
@@ -273,32 +346,42 @@ export default function ReviewPage() {
       pendingFocus.current = null;
       setAnnouncement(
         destination.kind === "row"
-          ? `Row ${rowPosition(destination.key)} of ${rows.length} has the focus. ${pending} pairs still pending.`
-          : `The list has the focus. ${pending} pairs still pending.`,
+          ? t("app.review.announce.rowFocus", {
+              row: rowPosition(destination.key),
+              rows: rows.length,
+              pending,
+            })
+          : t("app.review.announce.listFocus", { pending }),
       );
     };
     handle = requestAnimationFrame(move);
     return () => cancelAnimationFrame(handle);
-  }, [reviewed, submitting, rows, pending, rowPosition]);
+  }, [reviewed, submitting, rows, pending, rowPosition, t]);
 
   return (
     <PageShell
       reads={["/api/pairs"]}
-      title="Review queue"
+      title={t("app.review.title")}
       subtitle={
         truncated
-          ? `Showing the first ${queue.length.toLocaleString()} of ${totalReviewable.toLocaleString()} pairs that need a decision. Your decision is written to the signed audit log.`
-          : "Pairs the orchestrator would not commit on. Your decision is written to the signed audit log."
+          ? t("app.review.subtitle.truncated", {
+              shown: queue.length.toLocaleString(),
+              total: totalReviewable.toLocaleString(),
+            })
+          : t("app.review.subtitle")
       }
       status={
         res.loading
-          ? { label: "loading", tone: "neutral" }
+          ? { label: t("app.review.status.loading"), tone: "neutral" }
           : {
-            label: truncated
-              ? `${pending} of ${totalReviewable.toLocaleString()} pending`
-              : `${pending} pending`,
-            tone: pending > 0 ? "candidate" : "match",
-          }
+              label: truncated
+                ? t("app.review.status.pendingOf", {
+                    pending,
+                    total: totalReviewable.toLocaleString(),
+                  })
+                : t("app.review.status.pending", { pending }),
+              tone: pending > 0 ? "candidate" : "match",
+            }
       }
       eyebrow="Review"
     >
@@ -318,57 +401,66 @@ export default function ReviewPage() {
       </p>
 
       {res.error ? (
-        <ErrorState message={res.error} onRetry={res.reload} />
+        <ErrorState
+          title={t("app.review.error.title")}
+          message={<span lang="en">{res.error}</span>}
+          retryLabel={t("common.retry")}
+          onRetry={res.reload}
+        />
       ) : (
         <>
           <MetricGrid cols={4}>
             <Metric
               size="lg"
-              label="Pending"
+              label={t("app.review.metric.pending")}
               tone={pending > 0 ? "attention" : "match"}
               value={pending}
-              hint="awaiting your decision"
+              hint={t("app.review.metric.pending.hint")}
               icon={ListChecks}
             />
-            <Metric size="lg" label="Accepted" tone="match" value={accepted} hint="this session" />
             <Metric
               size="lg"
-              label="Rejected"
-              tone="excluded"
-              value={rejected}
-              hint="this session"
+              label={t("app.review.metric.accepted")}
+              tone="match"
+              value={accepted}
+              hint={t("app.review.metric.session")}
             />
             <Metric
               size="lg"
-              label="Queue size"
+              label={t("app.review.metric.rejected")}
+              tone="excluded"
+              value={rejected}
+              hint={t("app.review.metric.session")}
+            />
+            <Metric
+              size="lg"
+              label={t("app.review.metric.queueSize")}
               value={totalReviewable}
-              hint={`MATCH, CANDIDATE_LIKELY and NO — ${queue.length.toLocaleString()} loaded`}
+              hint={t("app.review.metric.queueSize.hint", {
+                loaded: queue.length.toLocaleString(),
+              })}
             />
           </MetricGrid>
 
           {truncated && (
-            <AlertBanner tone="attention" title="This queue is longer than one page">
-              The reviewable set is {totalReviewable.toLocaleString()} pairs and this
-              screen holds {queue.length.toLocaleString()}. Decisions you make here
-              are recorded either way; the rest are not lost, but they are not
-              visible until the page is raised or the crosswalk is filtered.
+            <AlertBanner tone="attention" title={t("app.review.alert.truncated.title")}>
+              {t("app.review.alert.truncated.body", {
+                total: totalReviewable.toLocaleString(),
+                shown: queue.length.toLocaleString(),
+              })}
             </AlertBanner>
           )}
 
           {pending > 0 && (
-            <AlertBanner tone="attention" title="Decisions are final and auditable">
-              Accepting or rejecting a pair appends a signed entry to the audit
-              log. There is no undo — if you change your mind, raise a new pair.
+            <AlertBanner tone="attention" title={t("app.review.alert.final.title")}>
+              {t("app.review.alert.final.body")}
             </AlertBanner>
           )}
 
           <Card>
             <CardHeader className="pb-3">
-              <CardTitle>Pairs awaiting review</CardTitle>
-              <p className="t-meta text-muted-foreground">
-                Most uncertain first. The Why column is the evidence that
-                decided the verdict — read it before you accept.
-              </p>
+              <CardTitle>{t("app.review.card.title")}</CardTitle>
+              <p className="t-meta text-muted-foreground">{t("app.review.card.subtitle")}</p>
             </CardHeader>
             <CardContent className="px-0 pb-0 pt-0">
               {res.loading ? (
@@ -385,23 +477,24 @@ export default function ReviewPage() {
                     in the tab order.
                   */}
                   <caption id="review-queue" tabIndex={-1} className="sr-only">
-                    Pairs awaiting review, {rows.length} on this page, {pending} still
-                    pending.
+                    {t("app.review.caption", { rows: rows.length, pending })}
                   </caption>
                   <TableHeader>
                     <TableRow>
-                      <TableHead className="pl-5">Verdict</TableHead>
-                      <TableHead className="max-w-[24rem]">Why</TableHead>
-                      <TableHead>Pair</TableHead>
-                      <TableHead className="pr-5 text-right">Decision</TableHead>
+                      <TableHead className="pl-5">{t("app.review.table.verdict")}</TableHead>
+                      <TableHead className="max-w-[24rem]">{t("app.review.table.why")}</TableHead>
+                      <TableHead>{t("app.review.table.pair")}</TableHead>
+                      <TableHead className="pr-5 text-right">
+                        {t("app.review.table.decision")}
+                      </TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {queue.length === 0 ? (
                       <EmptyRow
                         colSpan={4}
-                        title="Nothing waiting for you"
-                        description="The read returned no pairs awaiting a decision. This screen does not read the decision history, so it cannot say what became of them: they may have been decided, and they may never have existed."
+                        title={t("app.review.empty.title")}
+                        description={t("app.review.empty.description")}
                       />
                     ) : (
                       rows.map((p) => {
@@ -421,28 +514,34 @@ export default function ReviewPage() {
                               <Badge
                                 size="sm"
                                 variant={PROMO_TONE[p.promotion]}
-                                title={PROMO_GLOSS[p.promotion]}
+                                title={promoGloss(t, p.promotion)}
                               >
                                 {p.promotion}
                               </Badge>
                             </TableCell>
                             <TableCell className="align-top">
+                              {/*
+                                The verdict sentence is the engine's own
+                                wording, written for an auditor, so it stays in
+                                English — and is declared as English.
+                              */}
                               <p
                                 className="t-meta line-clamp-2 text-muted-foreground"
                                 title={why.sentence}
+                                lang="en"
                               >
                                 {why.sentence}
                               </p>
                               {(why.decisive.length > 0 || why.vetoing.length > 0) && (
                                 <div className="mt-1 flex flex-wrap gap-1">
-                                  {[...why.decisive, ...why.vetoing].map((t) => (
+                                  {[...why.decisive, ...why.vetoing].map((type) => (
                                     <Badge
-                                      key={t}
+                                      key={type}
                                       size="sm"
-                                      variant={EVIDENCE_PRESENTATION[t].tone}
-                                      title={EVIDENCE_PRESENTATION[t].gloss}
+                                      variant={EVIDENCE_PRESENTATION[type].tone}
+                                      title={evidenceGloss(t, type)}
                                     >
-                                      {EVIDENCE_PRESENTATION[t].label}
+                                      {evidenceLabel(t, type)}
                                     </Badge>
                                   ))}
                                 </div>
@@ -459,6 +558,7 @@ export default function ReviewPage() {
                                 <span
                                   className="t-meta mt-1 block text-muted-foreground"
                                   title={top.rationale}
+                                  lang="en"
                                 >
                                   <span className="t-mono">{top.worker_id}</span>
                                   {": "}
@@ -478,12 +578,15 @@ export default function ReviewPage() {
                                         : "candidate"
                                   }
                                 >
-                                  {decision === "unsure" ? "needs-review" : decision}
+                                  {t(`app.review.decision.${decision}`)}
                                 </Badge>
                               ) : (
                                 <div
                                   role="group"
-                                  aria-label={`Decide ${p.left.column} against ${p.right.column}`}
+                                  aria-label={t("app.review.aria.decide", {
+                                    left: p.left.column,
+                                    right: p.right.column,
+                                  })}
                                   className="flex justify-end gap-1"
                                 >
                                   <Button
@@ -497,7 +600,7 @@ export default function ReviewPage() {
                                       aria-hidden
                                       className="h-3.5 w-3.5 text-[var(--match)]"
                                     />
-                                    Accept
+                                    {t("app.review.action.accept")}
                                   </Button>
                                   <Button
                                     size="sm"
@@ -509,7 +612,7 @@ export default function ReviewPage() {
                                       aria-hidden
                                       className="h-3.5 w-3.5 text-[var(--excluded)]"
                                     />
-                                    Reject
+                                    {t("app.review.action.reject")}
                                   </Button>
                                   <Button
                                     size="sm"
@@ -518,7 +621,9 @@ export default function ReviewPage() {
                                     onClick={() => decide(p, "unsure")}
                                   >
                                     <MessageSquareWarning aria-hidden className="h-3.5 w-3.5" />
-                                    <span className="sr-only sm:not-sr-only">Unsure</span>
+                                    <span className="sr-only sm:not-sr-only">
+                                      {t("app.review.action.unsure")}
+                                    </span>
                                   </Button>
                                 </div>
                               )}
@@ -530,56 +635,53 @@ export default function ReviewPage() {
                   </TableBody>
                 </Table>
               )}
-            </CardContent>
 
-            {!res.loading && pageCount > 1 && (
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--hairline)] px-5 py-3">
-                <p className="t-meta text-muted-foreground">
-                  Showing{" "}
-                  <span className="t-mono">
-                    {safePage * PAGE_SIZE + 1}–{safePage * PAGE_SIZE + rows.length}
-                  </span>{" "}
-                  of <span className="t-mono">{queue.length.toLocaleString()}</span>
-                </p>
-                <div className="flex items-center gap-2">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={safePage === 0}
-                    onClick={() => setPage((p) => Math.max(0, p - 1))}
-                  >
-                    Previous
-                  </Button>
-                  <span className="t-meta t-mono text-muted-foreground">
-                    {safePage + 1} / {pageCount}
-                  </span>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={safePage >= pageCount - 1}
-                    onClick={() => setPage((p) => Math.min(pageCount - 1, p + 1))}
-                  >
-                    Next
-                  </Button>
+              {!res.loading && pageCount > 1 && (
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--hairline)] px-5 py-3">
+                  <p className="t-meta text-muted-foreground">
+                    {t("app.review.pagination.showing", {
+                      from: safePage * PAGE_SIZE + 1,
+                      to: safePage * PAGE_SIZE + rows.length,
+                      total: queue.length.toLocaleString(),
+                    })}
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={safePage === 0}
+                      onClick={() => setPage((p) => Math.max(0, p - 1))}
+                    >
+                      {t("app.review.pagination.previous")}
+                    </Button>
+                    <span className="t-meta t-mono text-muted-foreground">
+                      {safePage + 1} / {pageCount}
+                    </span>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={safePage >= pageCount - 1}
+                      onClick={() => setPage((p) => Math.min(pageCount - 1, p + 1))}
+                    >
+                      {t("app.review.pagination.next")}
+                    </Button>
+                  </div>
                 </div>
-              </div>
-            )}
+              )}
+            </CardContent>
           </Card>
 
           <Card tone="well">
             <CardHeader className="pb-2">
               <CardTitle className="flex items-center gap-2">
                 <Sparkles aria-hidden className="h-4 w-4 text-muted-foreground" />
-                SLM-1 referee
+                {t("app.review.referee.title")}
               </CardTitle>
             </CardHeader>
             <CardContent>
-              <p className="t-meta text-muted-foreground">
-                For the hardest pairs an on-device arbiter can propose a verdict.
-                Not bundled in this build.
-              </p>
+              <p className="t-meta text-muted-foreground">{t("app.review.referee.body")}</p>
               <Button variant="outline" size="sm" className="mt-3" disabled>
-                Suggest a verdict
+                {t("app.review.referee.suggest")}
               </Button>
             </CardContent>
           </Card>
