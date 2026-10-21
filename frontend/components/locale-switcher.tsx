@@ -15,23 +15,8 @@ import { Globe } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import type { Locale } from "@/lib/i18n";
 
-const NAMES: Record<Locale, string> = {
-  en: "English",
-  es: "Español",
-};
-
 export function LocaleSwitcher({ className }: { className?: string }) {
-  const { locale, setLocale, t } = useI18n();
-  const [announcement, setAnnouncement] = React.useState("");
-
-  const choose = (next: Locale) => {
-    setLocale(next);
-    setAnnouncement(
-      next === "en"
-        ? t("app.language.changed")
-        : t("app.language.changedTo", { language: NAMES[next] }),
-    );
-  };
+  const { locale, setLocale, announcement, t } = useI18n();
 
   return (
     <div className={className}>
@@ -40,7 +25,7 @@ export function LocaleSwitcher({ className }: { className?: string }) {
         <span className="sr-only sm:not-sr-only">{t("app.language.label")}</span>
         <select
           value={locale}
-          onChange={(e) => choose(e.target.value as Locale)}
+          onChange={(e) => setLocale(e.target.value as Locale)}
           aria-label={t("app.language.label")}
           className="rounded-md border border-hairline bg-surface-1 px-2 py-1 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
         >
@@ -48,6 +33,12 @@ export function LocaleSwitcher({ className }: { className?: string }) {
           <option value="es">Español</option>
         </select>
       </label>
+      {/*
+        The announcement comes from the store, because the switch is not
+        instantaneous: the Spanish catalogue is a chunk that has to arrive
+        first, and the announcement belongs to the moment the language really
+        changed, not to the moment the box was ticked.
+      */}
       <p aria-live="polite" className="sr-only">
         {announcement}
       </p>

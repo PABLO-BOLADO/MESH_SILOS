@@ -41,16 +41,10 @@
 import * as React from "react";
 
 import catalogueEn from "./i18n/catalogue.en.json";
-import catalogueEs from "./i18n/catalogue.es.json";
 
 export type Locale = "en" | "es";
 
 export const LOCALES: Locale[] = ["en", "es"];
-
-const CATALOGUES: Record<Locale, Record<string, string>> = {
-  en: catalogueEn as Record<string, string>,
-  es: catalogueEs as Record<string, string>,
-};
 
 /** The key under which the reader's language is kept. */
 export const LOCALE_KEY = "mesh.locale";
@@ -90,18 +84,27 @@ export function writeLocale(locale: Locale): void {
  * visible, so the gap is obvious on the screen instead of silently turning
  * into a blank.
  */
-export function translate(
+export function translateIn(
+  catalogue: Record<string, string>,
   locale: Locale,
   key: string,
   values?: Record<string, string | number>,
 ): string {
-  const catalogue = CATALOGUES[locale] ?? CATALOGUES[DEFAULT_LOCALE];
-  const template = catalogue[key] ?? CATALOGUES[DEFAULT_LOCALE][key];
+  const template = catalogue[key] ?? CATALOGUES.en[key];
   if (template === undefined) return `⚠ ${key}`;
   if (!values) return template;
   return template.replace(/\{(\w+)\}/g, (whole, name: string) =>
     name in values ? String(values[name]) : whole,
   );
+}
+
+/** The message for a key, in the language the reader is reading. */
+export function translate(
+  locale: Locale,
+  key: string,
+  values?: Record<string, string | number>,
+): string {
+  return translateIn(CATALOGUES[locale] ?? CATALOGUES.en, locale, key, values);
 }
 
 export interface I18nContextValue {
@@ -110,6 +113,8 @@ export interface I18nContextValue {
   t: (key: string, values?: Record<string, string | number>) => string;
   /** Change the language, and tell the document about it. */
   setLocale: (locale: Locale) => void;
+  /** What the last change announced, in the language it changed to. */
+  announcement: string;
   /** The number, formatted for the language. */
   n: (value: number) => string;
   /** The date, formatted for the language. */
@@ -127,6 +132,35 @@ export function useI18n(): I18nContextValue {
 }
 
 /**
+ * The catalogues, and when they arrive.
+ *
+ * The **English** catalogue is in the bundle: it is the language the static
+ * HTML is built in, so it has to be there before anything is rendered.
+ *
+ * The **Spanish** one is loaded **on demand**, when a reader asks for it. It
+ * becomes another chunk of the same static export, served from the same
+ * origin: **no request leaves the machine**, which is the whole point of a
+ * local-first appliance. What it buys is that the Spanish catalogue is not
+ * carried by every route for the readers who never switch to it.
+ */
+const CATALOGUES: Record<string, Record<string, string>> = {
+  en: catalogueEn as Record<string, string>,
+};
+
+let spanishPromise: Promise<Record<string, string>> | null = null;
+
+function loadSpanish(): Promise<Record<string, string>> {
+  if (!spanishPromise) {
+    spanishPromise = import("./i18n/catalogue.es.json").then((m) => {
+      const catalogue = m.default as Record<string, string>;
+      CATALOGUES.es = catalogue;
+      return catalogue;
+    });
+  }
+  return spanishPromise;
+}
+
+/**
  * The language, as an **external store**.
  *
  * The language lives in `localStorage`, which is outside React, so React is
@@ -141,8 +175,20 @@ export function useI18n(): I18nContextValue {
  * about the source of the value, and `set-state-in-effect` is exactly the
  * smell that rule exists to catch.
  */
+interface I18nState {
+  locale: Locale;
+  catalogue: Record<string, string>;
+  /** What the last change announced, in the language it changed to. */
+  announcement: string;
+}
+
 const listeners = new Set<() => void>();
-let current: Locale | null = null;
+let state: I18nState = {
+  locale: DEFAULT_LOCALE,
+  catalogue: CATALOGUES.en,
+  announcement: "",
+};
+let read = false;
 
 function subscribe(onChange: () => void): () => void {
   listeners.add(onChange);
@@ -151,13 +197,32 @@ function subscribe(onChange: () => void): () => void {
   };
 }
 
-function getSnapshot(): Locale {
-  if (current === null) current = readLocale();
-  return current;
+function getSnapshot(): I18nState {
+  if (!read) {
+    read = true;
+    const stored = readLocale();
+    // The stored language is only applied if its catalogue is already here;
+    // otherwise it is fetched first and the switch happens when it lands.
+    if (stored === "en" || CATALOGUES[stored]) {
+      state = { ...state, locale: stored, catalogue: CATALOGUES[stored] };
+    }
+  }
+  return state;
 }
 
-function getServerSnapshot(): Locale {
-  return DEFAULT_LOCALE;
+function getServerSnapshot(): I18nState {
+  return SERVER_STATE;
+}
+
+const SERVER_STATE: I18nState = {
+  locale: DEFAULT_LOCALE,
+  catalogue: CATALOGUES.en,
+  announcement: "",
+};
+
+function publish(next: I18nState): void {
+  state = next;
+  for (const listener of listeners) listener();
 }
 
 /**
@@ -166,18 +231,44 @@ function getServerSnapshot(): Locale {
  * The document's language is part of the interface: a screen reader
  * pronounces the page in the language it is written in, and the browser's own
  * hyphenation and spell-check follow it.
+ *
+ * Switching to Spanish **fetches the Spanish catalogue first** and switches
+ * when it arrives. Switching without it would paint a screen full of `⚠ key`
+ * markers for the moment the chunk is in flight, and a half-translated
+ * screen is worse than a screen that is briefly still in the old language.
  */
 export function applyLocale(locale: Locale): void {
-  current = locale;
-  writeLocale(locale);
-  if (typeof document !== "undefined") {
-    document.documentElement.lang = locale;
+  if (locale === state.locale) return;
+  const announce = () =>
+    translate(
+      locale,
+      locale === "en" ? "app.language.changed" : "app.language.changedTo",
+      { language: locale === "en" ? "English" : "Español" },
+    );
+  const commit = (catalogue: Record<string, string>) => {
+    writeLocale(locale);
+    if (typeof document !== "undefined") {
+      document.documentElement.lang = locale;
+    }
+    publish({ locale, catalogue, announcement: announce() });
+  };
+  if (locale === "en") {
+    commit(CATALOGUES.en);
+    return;
   }
-  for (const listener of listeners) listener();
+  if (CATALOGUES.es) {
+    commit(CATALOGUES.es);
+    return;
+  }
+  void loadSpanish().then(commit);
 }
 
 export function I18nProvider({ children }: { children: React.ReactNode }) {
-  const locale = React.useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+  const { locale, catalogue, announcement } = React.useSyncExternalStore(
+    subscribe,
+    getSnapshot,
+    getServerSnapshot,
+  );
 
   const setLocale = React.useCallback((next: Locale) => {
     applyLocale(next);
@@ -186,8 +277,9 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
   const value = React.useMemo<I18nContextValue>(
     () => ({
       locale,
-      t: (key, values) => translate(locale, key, values),
+      t: (key, values) => translateIn(catalogue, locale, key, values),
       setLocale,
+      announcement,
       n: (value) => new Intl.NumberFormat(locale).format(value),
       d: (value) =>
         new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(
@@ -196,7 +288,7 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
             : value,
         ),
     }),
-    [locale, setLocale],
+    [locale, catalogue, announcement, setLocale],
   );
 
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
