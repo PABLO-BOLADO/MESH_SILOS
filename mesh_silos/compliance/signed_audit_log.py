@@ -221,10 +221,31 @@ class SignedAuditLog(AuditLog):
         n = 0
         # Read the file as one logical block and split on blank-line
         # boundaries - every entry occupies two physical lines.
+        #
+        # ``strict=True`` (v0.8.68): a block that is not *blank* and is
+        # not JSON-plus-signature is a format error, not something to
+        # skip. Before this, ``_iter_entries`` dropped it and the loop
+        # below walked zero entries, which is vacuously true -- so a
+        # file emptied to one byte, or replaced by anything that is not
+        # a chain, answered ``(True, 0)``. Deleting the evidence was the
+        # one attack the custody control reported as success. Readers
+        # that merely want the records (``AuditLog.entries``) keep the
+        # tolerant default; only the verifier is strict.
         text = self._path.read_text(encoding="utf-8")
-        for block in _iter_entries(text):
+        try:
+            blocks = list(_iter_entries(text, strict=True))
+        except ValueError:
+            # Nothing parsed, or a block parsed into nonsense. Either way
+            # the file is not the chain it claims to be.
+            return False, 0
+        if text and not blocks:
+            # A non-empty file that yields no entry is blanked, not new:
+            # a blank or whitespace-only file used to reach the loop with
+            # nothing to walk and answer (True, 0) below. Zero bytes still
+            # means "nothing recorded yet" and keeps that answer.
+            return False, 0
+        for json_part, sig_hex in blocks:
             n += 1
-            json_part, sig_hex = block
             try:
                 record = json.loads(json_part)
                 if record.get("prev") != prev:
@@ -257,12 +278,18 @@ class SignedAuditLog(AuditLog):
         return bool(os.environ.get("MESH_AUDIT_PUBLIC_KEY_HEX", "").strip())
 
 
-def _iter_entries(text: str):
+def _iter_entries(text: str, *, strict: bool = False):
     """Yield ``(json_part, sig_hex)`` tuples from the file text.
 
     Each entry occupies two physical lines: JSON, signature. We split
     on double newlines first to be robust to accidental blank lines,
     then split each block into JSON + signature.
+
+    ``strict=True`` turns "a block that is not an entry" into a
+    :class:`ValueError` instead of a silent ``continue``. The default
+    stays tolerant because the readers that use it want the records
+    they can read; the verifier must not, because a skipped block is an
+    entry the verifier did not verify.
     """
     for raw_block in text.split("\n\n"):
         raw_block = raw_block.strip()
@@ -270,6 +297,11 @@ def _iter_entries(text: str):
             continue
         parts = raw_block.split("\n")
         if len(parts) < 2:
+            if strict:
+                raise ValueError(
+                    "audit block without a signature line: "
+                    f"{raw_block[:60]!r}"
+                )
             continue
         sig_hex = parts[-1]
         json_part = "\n".join(parts[:-1])

@@ -86,6 +86,7 @@ _SEARCH_BASES = (
 #: Documents that describe the tree **as it is**: every citation must resolve.
 LIVE_DOCS: tuple[str, ...] = (
     "ARCHITECTURE.md",
+    "BACKEND_AUDIT.md",
     "ENGINE.md",
     "PERFORMANCE.md",
     "RUNBOOK.md",

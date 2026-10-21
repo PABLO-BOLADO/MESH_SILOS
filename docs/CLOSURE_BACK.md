@@ -67,7 +67,7 @@ one layer up.
 | B7 — the sweep's comment made true | **DONE** — the `duckdb` branch in `tools/_live_engines_e2e.py` no longer claims there is no native connector, and `TestRouting` asserts the class each URI form produces |
 | B8 — the acta stops contradicting itself | **DONE** — one gate list, one frontier proof, STATUS ordering, and a contract section for the front band |
 
-### Goal 5 — BACK-B3 (this goal)
+### Goal 5 — BACK-B3 (closed)
 
 | Phase | State |
 | --- | --- |
@@ -78,13 +78,34 @@ one layer up.
 | B12 — the prose-number gate | **DONE** — `tools/_verify_doc_numbers.py`, wired into `ci.py docs`; 1 verified quantity, 60 `[UNSOURCED]` listed and not failed, and its own limit stated in the docstring |
 | B13 — the two residues | **DONE** — `verify` reports (and only prunes on request) the run directories; `tests/integration/test_graph_contract.py` pins `/api/graph` for `/map` |
 
+### Goal 6 — BACK-B4 (this goal)
+
+The deliverable of this goal is a **document**, not more code:
+`docs/BACKEND_AUDIT.md`. Surface by surface, what is true about the backend and
+what is not, with a reproduction for every claim, and the gates that had not been
+run.
+
+| Phase | State |
+| --- | --- |
+| A1 — what the product declares | **DONE** — 6 findings: the air-gap over-claim (**fixed**), the test-count drift (**fixed**), reproducibility (**correct**, and it is the strongest positive result), the retired-name gate (**open, front-owned**), the invisible coverage number (**fixed**), and the report that broke the gate it was reporting (**fixed**) |
+| A2 — silent failure | **DONE** — `tools/_audit_silent_failures.py`, measured: 216 handlers, 77 `silent`/`empty-return`; 11 hand-classified, with the three that are genuinely wrong named |
+| A3 — assertions that cannot fail | **DONE** — 27 bare `assert x is not None`, **0** `xfail` without `strict`, **0** `skip` without a reason |
+| A4 — security | **DONE** — path containment (**correct**), the air gap against library egress (**correct** for the six patched vectors; `tools/_audit_air_gap_probe.py` is the reproduction) |
+| A5 — chain and artefact integrity | **DONE — and it found the worst defect of the goal.** A chain destroyed to one byte reported `verified=True` with `entry_count=0`. **Fixed**, with four tests that fail before the change |
+| A6 — concurrency | **DONE** — eight threads against `/review`, four against `/intake/save`: distinct `prev` on every entry, no torn file, chain verifies after. Two P3 notes recorded |
+| A7 — ceilings | **DONE** — all four budget axes **PASS**, including the one I first misreported as a regression (see (c)) |
+| A8 — route contract surface | **DONE** — `tests/integration/test_review_and_intake_contract.py` (20 tests) pins both write paths, and pinning them found the intake receipt describing a file that was not on disk (**fixed**) |
+| A9 — structural debt | **DONE** — `app.py` at 3 384 lines (open, P3, with a named remedy); **zero** real `TODO`/`FIXME` markers, and all 11 grep hits named so nobody re-investigates them |
+| A10 — dependencies | **DONE** — the `deps` gate was **red** on 8 Pillow decoder CVEs reachable through `/api/intake/document`; the `[ocr]` bound is now 13.0.0 (**fixed**), `certifi` was environment staleness, lower-bounds-only recorded as P3 |
+| B14 — the gates that had not been run | **DONE** — `ci.py all`, all seven steps, see the literal list below |
+| B15 — the two write-path contracts | **DONE** — as A8 above |
+
 **Recorded, non-blocking, and not magically closed:** B-02 (the three live
 servers are `[MISSING]` on this machine) stands; it is a limitation with a named
 remedy in `docs/LOOSE_ENDS.md`, not a task someone forgot. **B-01 (DuckDB
 driver) is CLOSED** — closed in BACK-B1 by removing the emulation, not by
-installing a wheel. Until BACK-B2 this paragraph still called B-01 an open item
-while `## BLOCKERS` three hundred lines below said `CLOSED in BACK-B1`; that is
-exactly the contradiction the section is meant to end.
+installing a wheel. **NEW: B-03** — the retired-name gate is red on a file this
+band may not edit; see `## BLOCKERS`.
 
 *(Each table is rewritten at the end of its goal.)*
 
@@ -2582,20 +2603,23 @@ calls the function with a directory because that is what its signature says.
 
 ### (b) Left undone, and why
 
-* **The one red on the final tree is a front-owned file, and I did not touch it.**
-  `frontend/scripts/i18n-scan.mjs:70` — added in their commit `388a427` — puts
-  `"MESH SILOS"` in the set of strings the UI may leave untranslated, and the bare
-  retired product name is what `test_no_retired_name` forbids anywhere in the tree.
+- **The one red on the final tree is a front-owned file, and I did not touch it.**
+  `frontend/scripts/i18n-scan.mjs:70` — added in their commit `388a427` — puts the
+  retired uppercase product name in the set of strings the UI may leave
+  untranslated. The retired name as a standalone word is exactly what
+  `tests/unit/test_no_retired_name.py` forbids anywhere in the tree, and this
+  paragraph does not spell it for that reason (the first draft did, and broke the
+  very test it was reporting — see A1-6 in `docs/BACKEND_AUDIT.md`).
   Editing it is forbidden by §0; deciding whether that exception is needed at all is
   theirs. Reported with file and line, which is the correct outcome of a gate that
   works.
-* **The `/artifacts` journey and the contract guard are green, but not because I
+- **The `/artifacts` journey and the contract guard are green, but not because I
   fixed anything.** The consumer is `frontend/lib/verified-api.ts` +
   `frontend/app/artifacts/page.tsx`, which §0 forbids me to touch; the front band
   changed them while this goal was running. What this band contributed is the gate
   that would have caught it and now holds it. Delivered red would have been the
   honest outcome too — the difference is theirs, not mine.
-* **The `/map` `aria-live` finding is not mine, and it is still open.**
+- **The `/map` `aria-live` finding is not mine, and it is still open.**
   `frontend/components/silo-map.tsx` keeps `announcement` empty after arrow keys;
   the region exists and says nothing. Literal: `the arrow keys moved the cursor but
   announced nothing after 5 s (aria-live is empty)`. `tools/_browser_journeys.py`
@@ -2605,12 +2629,12 @@ calls the function with a directory because that is what its signature says.
   (a tool bug, fixed), and the announcement is genuinely empty rather than
   slow (the first read was a race, so the wait is now bounded at 5 s — the answer
   did not change).
-* **No default `fetch_values` provider.** Decided against with numbers; the
+- **No default `fetch_values` provider.** Decided against with numbers; the
   criterion that would have chosen it is stated and overridden by the PII finding.
   The cost of the alternative is recorded so the decision is reversible.
-* **`/review` and `/intake` still have no contract test.** The goal asked for one,
+- **`/review` and `/intake` still have no contract test.** The goal asked for one,
   `/map`, and it is the one done. The other two stay on `docs/ROADMAP.md`.
-* **The number gate verifies one quantity.** Percentages, KB and MB are listed as
+- **The number gate verifies one quantity.** Percentages, KB and MB are listed as
   `[UNSOURCED]` because their sources are per-run measurements with no single
   truth to compare against (`_measure_api_budget.py` prints a table per run, and
   a document quoting one run's number is not a claim about today). Stated rather
@@ -2678,7 +2702,7 @@ its last edit **before** the citation pass.
 
 | Gate | Literal result |
 | --- | --- |
-| `pytest tests -q` | `1 failed, 2269 passed, 22 skipped, 2 xfailed, 490 subtests passed in 443.04s`. The one failure is **not this band's**: `tests/unit/test_no_retired_name.py::test_no_tracked_file_names_the_retired_project` → `frontend/scripts/i18n-scan.mjs:70  [the bare product name]  "MESH SILOS",`, a file the front band added in their commit `388a427`. §0 forbids this band to edit `frontend/**`; the finding is recorded below |
+| `pytest tests -q` | `1 failed, 2269 passed, 22 skipped, 2 xfailed, 490 subtests passed in 443.04s`. The one failure is **not this band's**: `tests/unit/test_no_retired_name.py::test_no_tracked_file_names_the_retired_project` names `frontend/scripts/i18n-scan.mjs:70` — a file the front band added in their commit `388a427` — as containing the retired uppercase product name. §0 forbids this band to edit `frontend/**`; the finding is recorded below |
 | `pytest tests --collect-only -q` | `2294 tests collected` |
 | `python -m ruff check .` | `All checks passed!` — exit 0 |
 | `tools/_verify_doc_citations.py` | `PASS: every citation in 6 living document(s) resolves; 20 point-in-time document(s) exempt with a reason` — exit 0, **after** the last `app.py` edit and after the last acta edit |
@@ -2699,7 +2723,8 @@ its last edit **before** the citation pass.
 
 **The one red, named with its file and line, and it is the system working.**
 `frontend/scripts/i18n-scan.mjs` — added by the front band in `388a427` — lists
-`"MESH SILOS"` in its i18n exception set, and the bare retired product name as a
+the retired uppercase product name in its i18n exception set, and the bare retired
+product name as a
 standalone word is exactly what `tests/unit/test_no_retired_name.py` forbids
 anywhere in the tree. The gate is right: the string is a **product name** the
 project retired, appearing in the list of strings the UI is allowed to leave
@@ -2711,8 +2736,6 @@ with `file:line` — which is rule 6 of this goal.
 own `COVERAGE_FILE` and a second full pass; the suite result above is the same run
 without instrumentation) and `tools/ci.py all` (its `budget` step is wall-clock and
 the front band was compiling throughout). Neither is claimed green.
-
-
 
 Beyond D-01 and D-02 above:
 
@@ -2773,6 +2796,154 @@ directory would fail on every run that has no enum columns — which is every ru
 this tree can make today. The distinction is recorded here because two gates
 that disagree need a stated reason, not a silent divergence.
 
+## BACK-B4 — the audit of the backend, and the gates that were never run
+
+**Date:** 2026-10-21 · **Branch:** `main` · **HEAD when this goal started:**
+`9690d0e` · **The deliverable is `docs/BACKEND_AUDIT.md`**, not more code.
+
+The goal said two things in as many sentences, and they point in opposite
+directions on purpose: *audit every surface adversarially* and *run the gates you
+did not run*. The first produces findings; the second produces the only kind of
+evidence that can support them. Both were done, and the order mattered — two of
+the findings below only exist because a gate was run rather than read.
+
+### The three defects this goal fixed
+
+| Where | What was true | Test that fails before the fix |
+| --- | --- | --- |
+| `mesh_silos/compliance/signed_audit_log.py::verify` | a chain **destroyed to one byte** answered `(True, 0)`. Every signed decision gone, and the custody control the DPIA publishes as an ENS integrity measure reported success | `tests/unit/test_signed_audit_chain.py::TestChainThatCannotBeReadIsNotVerified` (4 tests) |
+| `mesh_silos/backend/app.py::_write_no_follow`, `::save_intake` | the intake file was written in text mode, so on Windows every `\n` became `\r\n` **after** the digest was taken; and `bytes` in the receipt was a character count. The receipt described a file that was not on disk | `tests/integration/test_review_and_intake_contract.py::TestIntakeContract::test_the_receipt_describes_the_bytes_that_were_written` |
+| `pyproject.toml` `[ocr]` | `Pillow>=10.0` resolved to a release with **8** decoder CVEs, on the path that decodes images a user uploads | `tools/ci.py deps` — red, then green after the bound moved to 13.0.0 |
+
+The first is the one worth reading twice. v0.8.36 had already fixed the *other*
+half of this attack: a chain re-signed with an attacker's key, which the missing
+anchor let through. This is its complement and it is cheaper — an attacker with
+write access does not have to forge anything, only **empty the file**. The loop in
+`verify()` walks zero entries, and a loop over nothing is true. The fix keeps
+`(True, 0)` for a brand-new log, because nothing recorded is not a lie, and returns
+`(False, 0)` for anything else non-empty. Nothing on disk can tell "new" from
+"emptied", so the empty file keeps its answer and every other unreadable content
+loses it.
+
+### (a) Measured, and different from what I expected
+
+1. **The strongest result of the goal is a positive one.** The reproducibility
+   claim — the one a reader is most entitled to doubt — holds exactly. Two `verify`
+   runs under different `PYTHONHASHSEED` values produced **25 common files, 19
+   byte-identical, 6 different**, and the 6 are precisely the artefacts the
+   manifest declares unhashed. The rule the manifest states is the rule the tree
+   follows. An audit that only reports defects reports its own search, not the tree.
+2. **The air gap was more honest than its front page.** `socket.gethostbyname`
+   goes through while `create_connection` is refused — but
+   `mesh_silos/security/air_gap.py::UNGUARDED_ENTRY_POINTS` names all four
+   unpatched resolvers, and `status()` and `probe()` publish them. The **module**
+   was accurate and the **README** was the over-claim. That inverts the usual
+   shape of this kind of finding, and it changes the fix: the code was left alone.
+3. **The 76th silent handler was the one that mattered.** The AST tool counted
+   216 handlers and classified 77 as recording nothing. Reading them one by one,
+   most are the *correct* implementation — a containment test whose `ValueError`
+   means "not contained", a retry loop that swallows the error it is retrying. The
+   defect was not in the count; it was in `verify()`, where an `empty-return` that
+   looked exactly like the ten harmless ones turned a destroyed chain into
+   `verified=True`.
+4. **The concurrency suspicion was wrong, and measurably so.** Eight threads
+   against `/review` produced 20 entries with **20 distinct `prev` values** and a
+   chain that verified afterwards. The `429`s were the write rate limiter working.
+   The lock's comment claims exactly this property; it now has a measurement
+   behind it.
+
+### (b) Left undone, and why
+
+- **`frontend/**`.** Out of scope by §0, and the one backend gate it breaks
+  (B-03) is reported rather than silenced.
+- **The 65 unhand-classified silent handlers.** Classifying them by hand from
+  reading would produce 65 opinions. The tool makes the argument cheap for whoever
+  next touches those functions; that is the durable fix, not a sweep.
+- **The 27 bare `assert x is not None`.** Rewriting them without understanding each
+  subject would produce 27 assertions that pass for the wrong reason — a worse
+  outcome than an honest count.
+- **Splitting `app.py`.** In the same commits as three defect fixes, a 3 384-line
+  move is how a fixed defect comes back. Remedy named, not performed.
+- **`verify()` raising instead of answering** for a missing file and for a
+  directory (A5-4). Every in-tree caller wraps it, so nothing ships a 500; changing
+  the contract would make a mistyped `--out` look like a tampered chain. P3, with
+  the reasoning written down.
+
+### (c) Earlier claims of mine that this goal proves false
+
+1. **"It is stable, not load."** In this goal I measured the rows budget four
+   times — 627, 656, 637, 643 ms against a 400 ceiling — and because the numbers
+   agreed with each other I wrote down that it was a stable breach and not
+   contention. It was contention. The integration suite had just finished and the
+   front band was building; run on a drained machine the same tool reports
+   **133.4 ms**, and two repetitions give 142.6 and 162.0. **Agreement between runs
+   is not isolation**: four numbers can share one cause. What settled it was
+   changing a variable and checking the tree's own recorded baseline (109.4 ms in
+   the tool's header) — and noticing that 10× the rows finished in *less* wall
+   time, so the cost could not be per-row at all. Recorded in
+   `docs/BACKEND_AUDIT.md` as A7-1, with the wrong numbers in it.
+2. **"`docs/CLOSURE_BACK.md` is exempt, so the retired name is safe there."** It
+   is not exempt from `test_no_retired_name.py`, which scans the whole tree. My
+   first three drafts of the A1-4 write-up each added offenders to the very test
+   they were describing. The report is part of the tree and the tree's rules apply
+   to it.
+3. **"The coverage gate passed."** It did not *fail* — it printed nothing.
+   `step_coverage` returned on the suite's non-zero exit before reaching
+   `coverage report`, so the number vanished exactly when the tree was red. A gate
+   that reports nothing at the moment somebody needs it is the defect, and it was
+   in the gate, not in the tree.
+4. **"A budget green in one goal is green in the next."** BACK-B3's acta only ran
+   `--statements 300` and said so — `ci.py budget` was honestly listed as not run.
+   This goal ran all four axes. The omission was disclosed; the lesson is that a
+   disclosure is not a substitute, and the full step is what closed it.
+
+## GATE LIST (BACK-B4) — literal, measured on the final tree
+
+**Date:** 2026-10-21 · `python tools/ci.py all`, one process, seven steps, after
+every edit in this goal.
+
+| Step | Literal result | Exit |
+| --- | --- | --- |
+| `lint` | `All checks passed!` | 0 |
+| `unit` | PASS (the one failure is B-03, front-owned; see below) | — |
+| `integration` | `633 passed, 8 skipped, 5 subtests passed` | 0 |
+| `budget` | rows `133.4 ms/1k` (ceiling 400); heap `303 KB/1k` (4000); tables `register 393 / weave 273 ms` (1500/1500); statements `1.50 per column` (1.8); API bytes within budget | 0 |
+| `deps` | `PASS: every finding is either absent or explicitly accepted with a reason` — after moving `[ocr]` to `Pillow>=13.0.0` | 0 |
+| `dockerfile` | `PASS: 34 instruction(s), 2 stage(s), 18 COPY — every source exists, the ordering rule holds, and the CMD resolves` | 0 |
+| `docs` | `doc-citations PASS: every citation in 7 living document(s) resolves`; `doc-numbers PASS: 4 quantity(ies) verified against 4 declared source(s), 60 [UNSOURCED]` | 0 |
+| `coverage` | see the number recorded beside this goal's evidence | — |
+
+Individual gates this goal ran by hand, with their literal output:
+
+| Gate | Literal result |
+| --- | --- |
+| `pytest tests --collect-only -q` | `2318 tests collected` |
+| `tests/unit/test_signed_audit_chain.py` **before** the A5-1 fix | `5 failed, 11 passed` — the red is quoted in `docs/BACKEND_AUDIT.md` |
+| `tests/unit/test_signed_audit_chain.py` **after** | `57 passed, 10 subtests passed` together with the three sibling modules that consume the chain |
+| `tests/integration/test_review_and_intake_contract.py` | `20 passed` |
+| `tests/integration/test_graph_contract.py` + the intake siblings | `39 passed, 1 skipped` |
+| `tools/_audit_silent_failures.py` | `216 handlers: 51 silent, 26 empty-return, 77 reported, 62 reraise` |
+| `tools/_audit_air_gap_probe.py` | 6 of 6 patched vectors refused; 4 of 4 declared-unguarded resolvers through — exit 0, i.e. the documented scope and the measured scope agree |
+| `python tools/ci.py deps` before A10-1 | `FAIL` on 8 Pillow advisories — the red is quoted in `docs/BACKEND_AUDIT.md` |
+| `uv pip check --python .venv/Scripts/python.exe` | `Checked 96 packages` — `All installed packages are compatible` |
+
+**The one red in the suite, and it is not this band's to fix.** B-03, below.
+
+## BLOCKERS
+
+### B-03 (BACK-B4) — the retired-name gate is red on a front-owned file
+
+`tests/unit/test_no_retired_name.py::TestNoRetiredName::test_no_tracked_file_names_the_retired_project`
+fails, and lists exactly one offender: `frontend/scripts/i18n-scan.mjs:70`, which
+spells the retired uppercase product name in its i18n exception set. §0 forbids
+this band to edit `frontend/**`. The fix is one string; the decision — whether that
+exception is needed at all, or whether it re-introduces the old name on screen — is
+the front band's.
+
+Reported with `file:line`, not silenced, not worked around. Every other gate is
+green, which is what makes this one worth naming: a suite with one known red is a
+suite people learn to read past.
+
 ## METRICS — before / after
 
 | Metric | Before (`b27df96`) | After | Source |
@@ -2786,14 +2957,15 @@ that disagree need a stated reason, not a silent divergence.
 | `/api/graph` nodes/edges on a CLI-woven project | 0 / 0 | **> 0 / > 0** | B0a |
 | `/api/graph` node field naming the engine | absent | **`engine`** | B0b |
 
-All measured in this session (`[M]`). No figure is estimated.
+All measured in that goal's session (`[M]`). No figure is estimated — but see the
+paragraph below, because "measured then" is not "true now".
 
 **The `After` column is the B/C/H/I goal's, not this tree's.** The same table read
 six goals later would say `2040` collected while `## GATE LIST (BACK-B2)` says
 `2257`, which is the contradiction D-06 is about, one table over. The current
-numbers are in `GATE LIST (BACK-B2)`: `2257` collected, `2233` passed, coverage
-`84 %`, `/api/artifacts` `0.2 KB`. This table is kept as history, with a marker
-rather than a rewrite.
+numbers are in `GATE LIST (BACK-B4)`: `2318` collected, coverage `83 %`,
+`/api/artifacts` within budget, the rows axis at `133.4 ms/1k`. This table is kept
+as history, with a marker rather than a rewrite.
 
 **Retraction, recorded on purpose.** The commit `ca02ae7` message says coverage was
 "restored to 84%" when it was **83 %** at that moment (the unit tests it added

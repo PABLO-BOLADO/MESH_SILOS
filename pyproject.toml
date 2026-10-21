@@ -185,7 +185,14 @@ pdf = [
 # `pip install mesh-silos[all]` cannot deliver. See the `all` note below.
 ocr = [
     "pytesseract>=0.3.10",
-    "Pillow>=10.0",
+    # 13.0.0 is the first release that carries the fixes for the eight Pillow
+    # decoder CVEs the `deps` gate reported (2026-10-21) against 12.3.0. The
+    # bound is not cosmetic: this extra exists to decode images a user uploads
+    # through `POST /api/intake/document`, so a decoder defect is on the
+    # reachable attack surface, not in a code path nothing calls. Raising the
+    # bound is the fix the gate asks for; adding an allowlist entry would have
+    # been the other, and it would have been a lie about reachability.
+    "Pillow>=13.0.0",
 ]
 # Test + lint tooling. `httpx` is here, not in the runtime deps: it is only
 # needed by starlette's TestClient (fastapi.testclient), which the test-suite

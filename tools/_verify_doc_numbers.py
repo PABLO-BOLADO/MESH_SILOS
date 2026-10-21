@@ -65,6 +65,7 @@ DOCS = REPO / "docs"
 LIVE_DOCS: tuple[str, ...] = (
     "README.md",
     "docs/ARCHITECTURE.md",
+    "docs/BACKEND_AUDIT.md",
     "docs/ENGINE.md",
     "docs/PERFORMANCE.md",
     "docs/RUNBOOK.md",
@@ -138,6 +139,22 @@ SOURCES: tuple[Source, ...] = (
             r"(\d+)\s+entr(?:y|ies)\s+declared",
         ),
     ),
+    Source(
+        key="silent-handlers",
+        describes="`except` handlers walked by the AST audit",
+        command="python tools/_audit_silent_failures.py --json   (the `total` field)",
+        patterns=(
+            r"(\d[\d,]*)\s+handlers",
+        ),
+    ),
+    Source(
+        key="coverage-floor",
+        describes="the coverage floor enforced by `tools/ci.py`",
+        command="the `COVERAGE_MIN` constant in tools/ci.py",
+        patterns=(
+            r"coverage floor of (\d+)\s*%",
+        ),
+    ),
 )
 
 #: A quantity whose unit is unambiguous but which this gate has no source for.
@@ -182,6 +199,20 @@ def _value(key: str) -> int | None:
         from mesh_silos.outputs.artefact_set import PRODUCED_BY_EVERY_PATH
 
         return len(PRODUCED_BY_EVERY_PATH)
+    if key == "silent-handlers":
+        # The tool, not a copy of its answer: a document that states a count the
+        # tool can recount must be checked against the tool, or the two drift and
+        # neither is evidence.
+        sys.path.insert(0, str(REPO / "tools"))
+        import _audit_silent_failures as audit
+
+        return len(audit.scan())
+    if key == "coverage-floor":
+        # Read, not run: the whole point is that the number in the prose is the
+        # number the gate enforces. A 7-minute suite cannot be a doc gate.
+        text = (REPO / "tools" / "ci.py").read_text(encoding="utf-8")
+        match = re.search(r"^COVERAGE_MIN\s*=\s*(\d+)", text, re.MULTILINE)
+        return int(match.group(1)) if match else None
     raise KeyError(key)
 
 

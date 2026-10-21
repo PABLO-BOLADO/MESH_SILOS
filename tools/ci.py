@@ -387,12 +387,22 @@ def step_coverage() -> int:
         sys.executable, "-m", "coverage", "run",
         "--source=mesh_silos", "-m", "pytest", "tests", "-q",
     ])
-    if rc != 0:
-        return rc
-    return run([
+    # **The report runs even when the suite failed**, and that is the fix for a
+    # gate that could not be read. Before this, a single red test — including one
+    # in a file this band may not edit — returned early, so `coverage report`
+    # never ran and the percentage was never printed. A gate whose number
+    # disappears exactly when the tree is in trouble is a gate that reports
+    # nothing at the moment somebody needs it `[M]`. The exit code still reflects
+    # the test failure; the percentage is now always on screen.
+    report_rc = run([
         sys.executable, "-m", "coverage", "report",
         f"--fail-under={COVERAGE_MIN}",
     ])
+    if rc != 0:
+        print("\n[ci] coverage: the suite failed, so the percentage above is over a "
+              "partial run and is not a claim about a green tree.\n", file=sys.stderr)
+        return rc
+    return report_rc
 
 
 def step_live() -> int:

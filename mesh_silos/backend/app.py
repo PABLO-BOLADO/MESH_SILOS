@@ -3408,7 +3408,15 @@ def _write_no_follow(target: Path, payload: str) -> None:
     """
     fd, tmp_name = tempfile.mkstemp(dir=str(target.parent), prefix=".framework-", suffix=".tmp")
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        # ``newline=""`` (v0.8.68): text mode translates ``\n`` to ``\r\n`` on
+        # Windows, and the caller hashes the payload *before* it lands here.
+        # Measured: a five-line draft was stored with five extra bytes, so the
+        # ``sha256`` and ``bytes`` the endpoint returned described a file that
+        # was not on disk, and an auditor recomputing the digest from the file
+        # got a different answer from the one in the record. The receipt has to
+        # be over the bytes that were written, so nothing may rewrite them
+        # between the hash and the write.
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
             handle.write(payload)
         _replace_with_retry(tmp_name, target)
     except OSError:
@@ -3472,17 +3480,24 @@ def save_intake(
     _refuse_symlink_target(target, _INTAKE_DIR.resolve())
     _write_no_follow(target, req.framework_yaml)
 
-    digest = hashlib.sha256(req.framework_yaml.encode("utf-8")).hexdigest()
+    # One encoding, hashed once, and the same number in the response and in the
+    # audit entry (v0.8.68). ``len(req.framework_yaml)`` is a *character* count:
+    # for a draft with an "ñ" or a "€" it disagreed with the length of the bytes
+    # that were hashed and written, so the two halves of the receipt described
+    # different files. The digest was always over the encoded form; the length
+    # now is too.
+    raw = req.framework_yaml.encode("utf-8")
+    digest = hashlib.sha256(raw).hexdigest()
     _state.project.append_audit(
         "intake.save",
         {
             "path": str(target),
-            "bytes": len(req.framework_yaml.encode("utf-8")),
+            "bytes": len(raw),
             "sha256": digest,
             "author": principal.sub,
         },
     )
-    return {"ok": True, "path": str(target), "sha256": digest, "bytes": len(req.framework_yaml)}
+    return {"ok": True, "path": str(target), "sha256": digest, "bytes": len(raw)}
 
 
 class IntakeDocumentRequest(BaseModel):

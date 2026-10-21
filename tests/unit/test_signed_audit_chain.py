@@ -118,5 +118,102 @@ class TestSignedAuditChain(unittest.TestCase):
         self.assertIsInstance(result[1], int)
 
 
+class TestChainThatCannotBeReadIsNotVerified(unittest.TestCase):
+    """Destroying the evidence must be as visible as editing it.
+
+    ``verify()`` reads the file, walks the entries, and answers
+    ``(True, n)``. The loop is *vacuously* true when it walks zero
+    entries -- so a file whose content is no longer a chain at all
+    reported ``verified=True, entry_count=0``.
+
+    That is the worse half of the same defect the anchor fixed in
+    v0.8.36: an unanchored edit was detectable, but an attacker with
+    write access did not need to forge anything. Emptying the file
+    deleted every signed decision *and* let the custody control report
+    success. A prefix still verifying is correct and stays correct
+    (``test_truncated_prefix_is_not_reported_as_tampering``); a file
+    with nothing left to read is a different answer.
+
+    Found by ``tools/_audit_silent_failures.py``-style reading of the
+    reader, not by a test: ``_iter_entries`` dropped any block it could
+    not split into JSON + signature, and the caller could not tell a
+    dropped block from an absent one.
+    """
+
+    def setUp(self) -> None:
+        self._td = tempfile.TemporaryDirectory()
+        self.dir = Path(self._td.name)
+        self.path = self.dir / "audit.jsonl"
+
+    def tearDown(self) -> None:
+        self._td.cleanup()
+
+    def _chain(self, n: int = 3) -> bytes:
+        log = SignedAuditLog(self.path)
+        for i in range(n):
+            log.append("promotion", {"i": i})
+        return self.path.read_bytes()
+
+    def _verify(self, blob: bytes, name: str) -> tuple[bool, int]:
+        path = self.dir / name
+        path.write_bytes(blob)
+        self.assertEqual(path.read_bytes(), blob, "probe bug: not the tamper")
+        return SignedAuditLog(path).verify()
+
+    def test_a_blanked_chain_does_not_report_verified(self):
+        """One replacement byte is the whole attack: no file to verify."""
+        blob = self._chain()
+        self.assertGreater(len(blob), 400)
+        for label, destroyed in (
+            ("one-byte", b"x"),
+            ("one-newline", b"\n"),
+            ("whitespace", b"   \n\n   \n"),
+            ("not-a-chain", b"<html>404 Not Found</html>\n"),
+        ):
+            with self.subTest(label=label):
+                ok, n = self._verify(destroyed, f"{label}.jsonl")
+                self.assertIs(
+                    ok, False,
+                    f"a chain with no readable entry in it ({label!r}) "
+                    f"reported verified=True with {n} entries",
+                )
+
+    def test_an_empty_file_is_not_a_destroyed_one(self):
+        """Zero bytes means nothing was recorded; that is not a lie.
+
+        The distinction is the whole point: ``(True, 0)`` for a brand
+        new log is honest, and the same answer for a log that used to
+        hold signed decisions is not. Nothing on disk can tell the two
+        states apart, so the empty file keeps its answer and *any* other
+        unreadable content loses it.
+        """
+        ok, n = self._verify(b"", "empty.jsonl")
+        self.assertEqual((ok, n), (True, 0))
+
+    def test_an_unparseable_tail_is_not_silently_dropped(self):
+        """A chain plus something that is not an entry is not verified.
+
+        The trailing block was skipped by ``_iter_entries`` (fewer than
+        two lines), so the answer was ``(True, 6)`` -- the six entries
+        that *did* parse -- while the file contained a seventh block
+        nobody read. "Verified" over a file you did not read is the same
+        class of claim the compliance docs forbid.
+        """
+        blob = self._chain()
+        ok, n = self._verify(blob + b"not a signed entry\n", "tail.jsonl")
+        self.assertIs(
+            ok, False,
+            f"an unreadable tail was dropped and the chain reported "
+            f"verified=True with {n} entries",
+        )
+
+    def test_a_partial_entry_left_by_a_crash_fails(self):
+        """The crash case: the signature line stops halfway."""
+        blob = self._chain()
+        ok, n = self._verify(blob[:-40], "crash.jsonl")
+        self.assertIs(ok, False)
+        self.assertEqual(n, 3, "the count is where the read stopped")
+
+
 if __name__ == "__main__":
     unittest.main()

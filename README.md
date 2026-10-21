@@ -30,8 +30,19 @@ the schemas, profiles the columns, compares them, and emits a
 they are, under their existing access controls, and the only new
 artefact is the mapping itself.
 
-It runs air-gapped. The tool installs a socket guard at import time
-and refuses outbound connections and DNS resolution.
+It runs air-gapped. The tool installs a socket guard at import time and
+refuses outbound connections and name resolution through the six entry
+points it patches: `create_connection`, `socket.connect`,
+`socket.connect_ex`, `getaddrinfo`, `sendto` and `sendmsg`. Four legacy
+resolvers are **not** patched — `socket.gethostbyname`,
+`socket.gethostbyname_ex`, `socket.gethostbyaddr` and
+`socket.getnameinfo` — so the guard is a gate on the paths libraries
+actually use, not a kernel boundary. `mesh_silos/security/air_gap.py`
+names them in `UNGUARDED_ENTRY_POINTS`, and `GET /air-gap` and the
+`status()` they publish report them next to the patched map, so the
+report never reads as more than the tool can defend. On a host where the
+difference matters, the interface has to be down; see
+[`SECURITY.md`](SECURITY.md).
 
 ---
 
@@ -572,7 +583,7 @@ different questions:
 
 ```bash
 pip install -e .[dev]
-pytest tests               # 2294 tests collected (count it yourself: pytest tests --collect-only -q)
+pytest tests               # 2318 tests collected (count it yourself: pytest tests --collect-only -q)
 ruff check .
 cd frontend && npm install && npm run build
 ```
