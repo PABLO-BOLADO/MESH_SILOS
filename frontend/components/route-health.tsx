@@ -153,6 +153,12 @@ export function healthSignals(
         source: path,
         state: "unavailable",
         detail: /[.!?]$/.test(detail) ? detail : `${detail}.`,
+        /**
+         * The backend's own words about its own endpoint: a count and two
+         * booleans. The interface does not rewrite them — it declares them,
+         * so a screen reader changes voice where the language changes.
+         */
+        detailLang: "en",
       });
     }
   }

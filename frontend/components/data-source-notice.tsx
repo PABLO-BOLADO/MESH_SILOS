@@ -22,7 +22,11 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { useDataSource, type DataSourceStatus } from "@/components/data-source-provider";
+import {
+  diagnosticText,
+  useDataSource,
+  type DataSourceStatus,
+} from "@/components/data-source-provider";
 import { useI18n } from "@/lib/i18n";
 
 /**
@@ -65,8 +69,10 @@ const TONE: Record<
 
 /** Full-width bar. Sits under the topbar row on every page. */
 export function DataSourceBanner({ className }: { className?: string }) {
-  const { status, detail, baseUrl, checking, recheck } = useDataSource();
+  const { status, reason, baseUrl, httpStatus, transportError, checking, recheck } =
+    useDataSource();
   const { t } = useI18n();
+  const detail = diagnosticText(t, { reason, baseUrl, httpStatus, transportError });
 
   // Nothing to shout about when the data is real.
   if (status === "connected") return null;
@@ -127,7 +133,7 @@ export function DataSourceBanner({ className }: { className?: string }) {
       {/* Re-checking cannot fix a missing session, so the action changes. */}
       {status === "unauthenticated" ? (
         <Button asChild size="sm" className="ml-auto h-7 shrink-0 px-2">
-          <Link href="/login/">Sign in</Link>
+          <Link href="/login/">{t("app.components.signIn")}</Link>
         </Button>
       ) : (
         <Button
@@ -150,18 +156,23 @@ export function DataSourceBanner({ className }: { className?: string }) {
  * Uses `title` + visible text (never colour alone) to convey the state.
  */
 export function DataSourcePill({ className }: { className?: string }) {
-  const { status, detail, latencyMs, recheck, checking } = useDataSource();
+  const { status, reason, baseUrl, httpStatus, transportError, latencyMs, recheck, checking } =
+    useDataSource();
   const { t } = useI18n();
+  const detail = diagnosticText(t, { reason, baseUrl, httpStatus, transportError });
 
   const meta: Record<DataSourceStatus, { text: string; dot: string }> = {
-    loading: { text: "checking", dot: "bg-muted-foreground" },
+    loading: { text: t("app.components.statusChecking"), dot: "bg-muted-foreground" },
     connected: {
-      text: latencyMs === null ? "connected" : `connected · ${latencyMs} ms`,
+      text:
+        latencyMs === null
+          ? t("app.components.statusConnected")
+          : t("app.components.statusConnectedMs", { ms: latencyMs }),
       dot: "bg-[var(--match)]",
     },
-    demo: { text: "demo data", dot: "bg-[var(--attention)]" },
+    demo: { text: t("app.components.statusDemo"), dot: "bg-[var(--attention)]" },
     unauthenticated: { text: t("app.components.statusNotSignedIn"), dot: "bg-muted-foreground" },
-    error: { text: "backend error", dot: "bg-destructive" },
+    error: { text: t("app.components.statusBackendError"), dot: "bg-destructive" },
   };
   const m = meta[status];
 
@@ -187,7 +198,7 @@ export function DataSourcePill({ className }: { className?: string }) {
       </span>
       <span className="t-mono truncate">
         <span className="sr-only">{t("app.components.backendStatus")} </span>
-        {checking && status === "loading" ? "checking…" : m.text}
+        {checking && status === "loading" ? t("app.components.checkingEllipsis") : m.text}
       </span>
     </button>
   );
@@ -198,8 +209,10 @@ export function DataSourcePill({ className }: { className?: string }) {
  * the provenance is unambiguous even when the global banner is scrolled past.
  */
 export function DataSourceCallout({ className }: { className?: string }) {
-  const { status, detail, unverified } = useDataSource();
+  const { status, reason, baseUrl, httpStatus, transportError, unverified } =
+    useDataSource();
   const { t } = useI18n();
+  const detail = diagnosticText(t, { reason, baseUrl, httpStatus, transportError });
 
   return (
     <AnimatePresence initial={false} mode="wait">
@@ -237,9 +250,9 @@ export function DataSourceCallout({ className }: { className?: string }) {
                 <strong className="font-semibold text-foreground">
                   {t("app.components.statusNotSignedIn")}
                 </strong>{" "}
-                This table is a built-in sample until you{" "}
+                {t("app.components.callout.sampleUntilSignIn")}{" "}
                 <Link href="/login/" className="underline underline-offset-4">
-                  sign in
+                  {t("app.components.signIn")}
                 </Link>
                 .
               </>
@@ -248,7 +261,7 @@ export function DataSourceCallout({ className }: { className?: string }) {
                 <strong className="font-semibold text-foreground">
                   {t("app.components.fixtureData")}
                 </strong>{" "}
-                No backend answered, so this table is a built-in sample.
+                {t("app.components.callout.noBackend")}
               </>
             )}
             {detail ? ` (${detail})` : ""}

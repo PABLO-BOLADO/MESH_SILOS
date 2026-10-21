@@ -29,17 +29,52 @@ const CODE_LIKE =
   /[;{}]|\b(const|let|var|function|return|import|export|await|async|React\.)\b|=>|\|\||&&/;
 
 /**
+ * The prose inside a **template literal**.
+ *
+ * `` `Job ${job.id} is queued. Refresh Observability to follow progress.` ``
+ * is a visible sentence that the double-quote scanner never sees, because the
+ * sentence is not between two quotes — it is between two backticks, with a
+ * hole in it for the variable.
+ *
+ * The rule is conservative on purpose: only the **static** parts of the
+ * template are read, and a part has to carry three words of at least three
+ * letters before it counts as prose. That keeps ` · ${eyebrow}` and
+ * `text-${size}` out of the report, and catches the sentences.
+ */
+export function staticProse(template) {
+  const statics = template
+    .split(/\$\{[^}]*\}/)
+    .map((part) => part.replace(/\s+/g, " ").trim())
+    .filter(Boolean);
+  for (const part of statics) {
+    if (isCssLike(part)) continue;
+    if (CODE_LIKE.test(part)) continue;
+    if (isCode(part)) continue;
+    const words = part.match(/[A-Za-zÀ-ÿ]{3,}/g) || [];
+    if (words.length >= 3) return part;
+  }
+  return null;
+}
+
+/**
  * A string of only lower-case tokens: a class list, a YAML fragment, a slug.
  *
  * "h-3.5 w-3.5 animate-spin" and ", departments:" are not prose, and the
- * gate has to be able to tell them from "No database reaches another" — the
- * difference is a capital letter.
+ * gate has to be able to tell them from "No database reaches another".
+ *
+ * The tokens have to look like **code**, not like prose: at least one of them
+ * carries a separator (`-`, `_`, `/`, `.`) or a digit. Without that rule every
+ * lower-case English sentence is mistaken for a class list — "promoted column
+ * pairs" is not a class list, it is a sentence, and the gate that called it
+ * one let it through to the screen.
  */
 const CSS_LIKE = /^[a-z0-9@:%/.,[\]_&!>=() -]*$/;
 
 function isCssLike(value) {
   if (!value.includes(" ")) return false;
-  return value.split(/\s+/).every((token) => CSS_LIKE.test(token));
+  const tokens = value.split(/\s+/);
+  if (!tokens.every((token) => CSS_LIKE.test(token))) return false;
+  return tokens.some((token) => /[-_/.\d]/.test(token));
 }
 
 /**
@@ -51,9 +86,18 @@ function isCssLike(value) {
  */
 const SELECTOR_LIKE = /^[\w.#\[\]\s"'=_-]+$/;
 
+/**
+ * A YAML or a JSON key: `departments:`, `, headcount:`.
+ *
+ * The intake screen writes YAML into a textarea, and the keys of that
+ * document are the document's, not the interface's.
+ */
+const YAML_KEY = /^[\w\s,.-]*:\s*$/;
+
 function isCode(value) {
   if (value.includes("\\")) return true;
   if (value.includes("[") && SELECTOR_LIKE.test(value)) return true;
+  if (value.includes(":") && YAML_KEY.test(value)) return true;
   return false;
 }
 
@@ -67,16 +111,12 @@ function isCode(value) {
  */
 export const EXCEPTIONS = new Set([
   "MESH_SILOS",
-  "MESH SILOS",
   "Local-first mapping",
   "Knowledge Framework intake",
   "EUPL-1.2",
   "Ed25519",
   "SHA-256",
   "JetBrains Mono",
-  "DPO · Compliance · Auditor",
-  "Operations",
-  "Governance",
   // Example **values**: they show the operator the shape of what to type, and
   // a value is not translated in any language.
   "e.g. PABLO-BOLADO Holdings",
@@ -128,7 +168,27 @@ function isRealTag(name, after) {
  * lower-case one is an identifier ("dni", "iban"): both are values.
  */
 export function looksLikeALabel(value) {
-  if (value.includes(" ")) return value.length >= MIN_LENGTH;
+  // A file name is a value: "DPIA.md", "readiness.json". The name of the
+  // artefact is not the interface's copy.
+  if (/^[\w.-]+\.[a-z]{1,5}$/.test(value)) return false;
+  if (value.includes(" ")) {
+    if (value.length >= MIN_LENGTH) return true;
+    /**
+     * A short capitalised phrase is still a label.
+     *
+     * "Sign out" is eight characters and it is a button. The length floor
+     * exists to keep a class list out of the report, and a class list never
+     * starts with a capital letter — so the capital is the better test, and
+     * the value is not a label when it is a compound of names ("DPIA / DPA")
+     * or of identifiers.
+     */
+    return (
+      /^[A-ZÁÉÍÓÚÑ]/.test(value) &&
+      value !== value.toUpperCase() &&
+      !/[:/|—]/.test(value) &&
+      value.split(/\s+/).at(-1).length >= 2
+    );
+  }
   if (!/^[A-ZÁÉÍÓÚÑ]/.test(value)) return false;
   if (value === value.toUpperCase()) return false; // an acronym
   return value.length >= 4;
@@ -184,7 +244,16 @@ export function scanFile(rawSource) {
 
   const tagRe = /<(\/?)([A-Za-z][\w.]*)((?:"[^"]*"|'[^']*'|\{[^}]*\}|[^>"'])*?)(\/?)>/g;
   const textRe = />([^<>{}"']{2,})</g;
-  const attrRe = /\b(title|aria-label|placeholder|alt)\s*=\s*"([^"]{2,})"/g;
+  /**
+   * The attributes whose value the reader reads.
+   *
+   * `title`, `aria-label`, `placeholder` and `alt` are the ones the goal
+   * names. `label` and `description` are the two the goal's own list of
+   * structural strings implies — a field's label and a panel's description
+   * are read out loud — and the gate that skipped them let "Checking your
+   * session…" and a whole description sentence through.
+   */
+  const attrRe = /\b(title|aria-label|placeholder|alt|label|description)\s*=\s*"([^"]{2,})"/g;
   /**
    * A bare string inside a JSX expression: `{cond ? "yes" : "no"}`.
    *
@@ -194,6 +263,13 @@ export function scanFile(rawSource) {
    * `=`) or a **catalogue key** (inside `t(`).
    */
   const literalRe = /"([^"\n]{2,})"/g;
+  /**
+   * A **template literal** with prose in it.
+   *
+   * The sentence is between backticks and has a hole in it for the variable,
+   * so neither the JSX text scanner nor the double-quote scanner sees it.
+   */
+  const templateRe = /`([^`]*)`/g;
 
   const events = [];
   let m;
@@ -217,6 +293,16 @@ export function scanFile(rawSource) {
       start: hit.index,
       end: hit.index + hit[0].length,
       m: [hit[0], hit[1]],
+    });
+  }
+  for (const hit of source.matchAll(templateRe)) {
+    const prose = staticProse(hit[1]);
+    if (!prose) continue;
+    events.push({
+      kind: "template",
+      start: hit.index,
+      end: hit.index + hit[0].length,
+      m: [hit[0], prose],
     });
   }
   events.sort((a, b) => a.start - b.start);

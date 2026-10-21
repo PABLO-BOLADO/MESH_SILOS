@@ -59,7 +59,7 @@ import {
 import { DataSourceCallout } from "@/components/data-source-notice";
 import { useResource } from "@/components/use-resource";
 import { getPairs, getRelationshipGraph, setPairDirection } from "@/lib/api";
-import { DIRECTION_GLOSS, DIRECTION_LABEL, DIRECTIONS, PROMO_TONE } from "@/lib/evidence";
+import { DIRECTION_GLOSS, DIRECTIONS, PROMO_TONE } from "@/lib/evidence";
 import type { CandidatePair, Direction, GraphNode } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import catalogue from "@/lib/i18n/routes/model.en.json";
@@ -92,14 +92,14 @@ function endpoint(ref: CandidatePair["left"]): string {
 }
 
 /** Rows, or the honest "not reported" when the silo never counted them. */
-function rows(n: number): string {
-    return n < 0 ? "not reported" : n.toLocaleString();
+function rows(n: number, t: (key: string) => string, format: (value: number) => string): string {
+    return n < 0 ? t("app.model.rows.notReported") : format(n);
 }
 
 registerCatalogue("model", catalogue);
 
 export default function ModelPage() {
-  const { t } = useI18n();
+  const { t, n } = useI18n();
     const res = useResource<Awaited<ReturnType<typeof getPairs>>>(
         () => getPairs({ promotion: [...PROMOTED], limit: MODEL_LIMIT }),
         [],
@@ -174,7 +174,12 @@ export default function ModelPage() {
     const bridgeSummary =
         bridges.length === 0
             ? t("app.model.noBridgeTables")
-            : `${bridges.length} table(s) link silos that share no column of their own.`;
+            : t(
+                  bridges.length === 1
+                    ? "app.model.bridges.summary.one"
+                    : "app.model.bridges.summary.many",
+                  { count: bridges.length },
+                );
 
     return (
         <PageShell
@@ -182,15 +187,23 @@ export default function ModelPage() {
             title={t("app.model.title")}
             subtitle={
                 truncated
-                    ? `Showing the first ${relationships.length.toLocaleString()} of ${total.toLocaleString()} promoted relationships. Changing a direction is written to the signed audit log.`
+                    ? t("app.model.subtitleTruncated", { shown: n(relationships.length), total: n(total) })
                     : t("app.model.subtitle")
             }
             status={
                 res.loading
-                    ? { label: "loading", tone: "neutral" }
-                    : { label: `${total.toLocaleString()} relationship(s)`, tone: "match" }
+                    ? { label: t("common.loading"), tone: "neutral" }
+                    : {
+                        label: t(
+                            total === 1
+                                ? "app.model.status.relationships.one"
+                                : "app.model.status.relationships.many",
+                            { count: n(total) },
+                        ),
+                        tone: "match",
+                    }
             }
-            eyebrow="Model"
+            eyebrow={t("app.model.eyebrow")}
         >
             <DataSourceCallout />
 
@@ -201,39 +214,50 @@ export default function ModelPage() {
                     <MetricGrid cols={4}>
                         <Metric
                             size="lg"
-                            label="Relationships"
+                            label={t("app.model.metric.relationships")}
                             value={total}
                             hint={
                                 truncated
-                                    ? "promoted column pairs in the set"
-                                    : "promoted column pairs"
+                                    ? t("app.model.metric.relationshipsHintTruncated")
+                                    : t("app.model.metric.relationshipsHint")
                             }
                             icon={Network}
                         />
                         <Metric
                             size="lg"
-                            label="Tables"
+                            label={t("app.model.metric.tables")}
                             value={graph ? graph.summary.tables : "—"}
-                            hint={graph ? `${graph.summary.silos} silo(s)` : "not read"}
+                            hint={
+                                graph
+                                    ? t(
+                                          graph.summary.silos === 1
+                                              ? "app.model.metric.silo.one"
+                                              : "app.model.metric.silo.many",
+                                          { count: n(graph.summary.silos) },
+                                      )
+                                    : t("app.model.metric.notRead")
+                            }
                             icon={Table2}
                         />
                         <Metric
                             size="lg"
-                            label="Bridges"
+                            label={t("app.model.metric.bridges")}
                             tone={bridges.length ? "attention" : "neutral"}
                             value={graph ? bridges.length : "—"}
-                            hint="tables linking 2+ silos"
+                            hint={t("app.model.metric.bridgesHint")}
                             icon={GitMerge}
                         />
                         <Metric
                             size="lg"
-                            label="Overridden"
+                            label={t("app.model.metric.overridden")}
                             tone="attention"
                             value={manualCount}
                             hint={
                                 truncated
-                                    ? `of the ${relationships.length.toLocaleString()} loaded`
-                                    : "cardinality set by hand"
+                                    ? t("app.model.metric.cardinalityHintTruncated", {
+                                          count: n(relationships.length),
+                                        })
+                                    : t("app.model.metric.cardinalityHint")
                             }
                             icon={PencilRuler}
                         />
@@ -245,11 +269,10 @@ export default function ModelPage() {
 
                     {truncated && (
                         <AlertBanner tone="info" title={t("app.model.moreThanOnePage")}>
-                            The promoted set is {total.toLocaleString()} and this screen holds{" "}
-                            {relationships.length.toLocaleString()}. Filter the crosswalk to narrow
-                            it; the rest are not lost. The overridden cardinality above is counted
-                            over the {relationships.length.toLocaleString()} loaded here, not over
-                            the whole set.
+                            {t("app.model.banner.truncated", {
+                                total: n(total),
+                                shown: n(relationships.length),
+                            })}
                         </AlertBanner>
                     )}
 
@@ -264,11 +287,11 @@ export default function ModelPage() {
 
                     <Card>
                         <CardHeader className="pb-3">
-                            <CardTitle>Relationships</CardTitle>
+                            <CardTitle>{t("app.model.metric.relationships")}</CardTitle>
                             <p className="t-meta text-muted-foreground">
-                                <span className="t-mono">Left ↔ Right</span> with the inferred
-                                cardinality. <span className="t-mono">1:X</span> reads left-to-right:
-                                the left column is the &ldquo;1&rdquo;.
+                                <span className="t-mono">{t("app.model.cardinality.pair")}</span>{" "}
+                                {t("app.model.cardinality.with")} <span className="t-mono">1:X</span>{" "}
+                                {t("app.model.cardinality.reads")}
                             </p>
                         </CardHeader>
                         <CardContent className="px-0 pb-0 pt-0">
@@ -280,11 +303,11 @@ export default function ModelPage() {
                                 <Table density="compact">
                                     <TableHeader>
                                         <TableRow>
-                                            <TableHead>Left</TableHead>
-                                            <TableHead>Right</TableHead>
-                                            <TableHead>Verdict</TableHead>
-                                            <TableHead>Direction</TableHead>
-                                            <TableHead>Set the cardinality</TableHead>
+                                            <TableHead>{t("app.model.table.left")}</TableHead>
+                                            <TableHead>{t("app.model.table.right")}</TableHead>
+                                            <TableHead>{t("app.model.table.verdict")}</TableHead>
+                                            <TableHead>{t("app.model.table.direction")}</TableHead>
+                                            <TableHead>{t("app.model.table.setCardinality")}</TableHead>
                                         </TableRow>
                                     </TableHeader>
                                     <TableBody>
@@ -292,7 +315,7 @@ export default function ModelPage() {
                                             <EmptyRow
                                                 colSpan={5}
                                                 title={t("app.model.noRelationships")}
-                                                description="Run a weave, then come back — promoted pairs become relationships here."
+                                                description={t("app.model.noRelationshipsBody")}
                                             />
                                         ) : (
                                             relationships.map((p) => {
@@ -322,7 +345,7 @@ export default function ModelPage() {
                                                                             disabled={saving === key || active}
                                                                             onClick={() => choose(p, d)}
                                                                             aria-pressed={active}
-                                                                            title={DIRECTION_GLOSS[d]}
+                                                                            title={directionGloss(t, d)}
                                                                             className={cn(
                                                                                 "t-mono rounded-sm border px-2 py-1 text-xs transition-colors",
                                                                                 active
@@ -383,18 +406,21 @@ function TableGraphSection({
     orderedTables: GraphNode[];
     bridges: GraphNode[];
 }) {
-  const { t } = useI18n();
+  // The formatter is named `num` here, not `n`: the table's rows are mapped
+  // over a node called `n`, and a shadowed formatter is a number that never
+  // gets formatted.
+  const { t, n: num } = useI18n();
   return (
         <Card>
             <CardHeader className="pb-3">
-                <CardTitle>Tables &amp; bridges</CardTitle>
+                <CardTitle>{t("app.model.tables.title")}</CardTitle>
                 <p className="t-meta text-muted-foreground">
-                    {t("app.model.collapsedTo")} <strong>tables</strong>. A{" "}
-                    <em>bridge</em> is a table that reaches two or more silos other than its own
-                    — the transitory table a multi-silo join is built on. Silos reached are{" "}
-                    <span className="t-mono">silo.schema.asset</span> names; the schema is part
-                    of the identity, so <span className="t-mono">ventas.orders</span> and{" "}
-                    <span className="t-mono">staging.orders</span> are two tables.
+                    {t("app.model.collapsedTo")} <strong>{t("app.model.tables.strong")}</strong>.{" "}
+                    {t("app.model.tables.bridge")} {t("app.model.tables.silos")}{" "}
+                    <span className="t-mono">silo.schema.asset</span>{" "}
+                    {t("app.model.tables.names")} <span className="t-mono">ventas.orders</span>{" "}
+                    {t("app.model.tables.and")} <span className="t-mono">staging.orders</span>{" "}
+                    {t("app.model.tables.two")}
                 </p>
             </CardHeader>
             <CardContent className="px-0 pb-0 pt-0">
@@ -426,9 +452,7 @@ function TableGraphSection({
                                 {graph.edges_truncated && (
                                     <>
                                         {" "}
-                                        The edge list was capped at{" "}
-                                        {GRAPH_MAX_EDGES.toLocaleString()} for display; the bridge
-                                        list is complete regardless.
+                                        {t("app.model.edgeCap", { max: num(GRAPH_MAX_EDGES) })}
                                     </>
                                 )}
                             </AlertBanner>
@@ -436,12 +460,12 @@ function TableGraphSection({
                         <Table density="compact">
                             <TableHeader>
                                 <TableRow>
-                                    <TableHead>Table</TableHead>
-                                    <TableHead>Silo</TableHead>
-                                    <TableHead>Keys in play</TableHead>
-                                    <TableHead>Reaches</TableHead>
-                                    <TableHead>Rows</TableHead>
-                                    <TableHead>Role</TableHead>
+                                    <TableHead>{t("app.model.graph.table")}</TableHead>
+                                    <TableHead>{t("app.model.graph.silo")}</TableHead>
+                                    <TableHead>{t("app.model.graph.keys")}</TableHead>
+                                    <TableHead>{t("app.model.graph.reaches")}</TableHead>
+                                    <TableHead>{t("app.model.graph.rows")}</TableHead>
+                                    <TableHead>{t("app.model.graph.role")}</TableHead>
                                 </TableRow>
                             </TableHeader>
                             <TableBody>
@@ -459,7 +483,19 @@ function TableGraphSection({
                                             </TableCell>
                                             <TableCell className="t-mono text-xs">{n.silo}</TableCell>
                                             <TableCell className="t-mono text-xs">
-                                                {n.concepts.length} concept(s), {n.columns} column(s)
+                                                {t(
+                                                    n.concepts.length === 1
+                                                        ? "app.model.count.concept.one"
+                                                        : "app.model.count.concept.many",
+                                                    { count: n.concepts.length },
+                                                )}
+                                                ,{" "}
+                                                {t(
+                                                    n.columns === 1
+                                                        ? "app.model.count.column.one"
+                                                        : "app.model.count.column.many",
+                                                    { count: n.columns },
+                                                )}
                                             </TableCell>
                                             <TableCell>
                                                 <span className="flex flex-wrap gap-1">
@@ -477,7 +513,7 @@ function TableGraphSection({
                                                 </span>
                                             </TableCell>
                                             <TableCell className="t-mono text-xs">
-                                                {rows(n.row_count)}
+                                                {rows(n.row_count, t, num)}
                                             </TableCell>
                                             <TableCell>
                                                 {n.is_bridge ? (
@@ -531,19 +567,50 @@ function TableGraphSection({
 }
 
 /**
+ * The direction's explanation, translated.
+ *
+ * The sentence is a `title`, so it is read out loud by a screen reader when
+ * the reader lands on the button: it is prose, and prose in the reader's
+ * language.
+ */
+const DIRECTION_KEY: Record<Direction, string> = {
+  "1:1": "oneToOne",
+  "1:X": "oneToMany",
+  "X:1": "manyToOne",
+  "X:X": "manyToMany",
+  "?": "unmeasured",
+};
+
+function directionGloss(t: (key: string) => string, direction: Direction): string {
+  const key = DIRECTION_KEY[direction];
+  return key ? t(`app.model.direction.gloss.${key}`) : DIRECTION_GLOSS[direction];
+}
+
+/**
  * A direction, with its source. `manual` is shown so a verdict a human owns can
  * never be mistaken for one the profiler measured.
  */
 function DirectionBadge({ value, manual }: { value: Direction; manual: boolean }) {
     const unknown = value === "?";
+    const { t } = useI18n();
+    const labelKey =
+        value === "1:1"
+            ? "app.model.direction.oneToOne"
+            : value === "1:X"
+              ? "app.model.direction.oneToMany"
+              : value === "X:1"
+                ? "app.model.direction.manyToOne"
+                : value === "X:X"
+                  ? "app.model.direction.manyToMany"
+                  : "app.model.direction.unmeasured";
     return (
         <span className="inline-flex items-center gap-2">
             <Badge variant={unknown ? "neutral" : "soft"} className="t-mono">
                 {value}
             </Badge>
             <span className="t-meta text-muted-foreground">
-                {DIRECTION_LABEL[value]}
-                {manual && !unknown ? " · manual" : ""}
+                {t(labelKey)}
+                {manual && !unknown ? ` · ${t("app.model.direction.manual")}` : ""}
             </span>
         </span>
     );

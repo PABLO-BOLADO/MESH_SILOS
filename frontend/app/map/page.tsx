@@ -664,7 +664,10 @@ export default function MapPage() {
           table={focusAsset}
           onGo={onSelect}
         />
-        <LevelAnnouncement level={level} silo={focusSilo} table={focusAsset} />
+        {/* The level is announced by the map itself, in the map's own live
+            region: one region, one voice. A second region saying the same
+            thing in different words is two announcements for one event, and
+            a screen reader that reads both is talking over itself. */}
 
         <div className="flex flex-wrap items-start justify-between gap-2">
           <MapFilterBar
@@ -819,6 +822,7 @@ export default function MapPage() {
                       focusSilo,
                       engineFor(engines, focusSilo).label,
                       (visibleGraph?.nodes ?? []).filter((n) => n.silo === focusSilo).length,
+                      t,
                     ).subtitle}
                   </p>
                 </CardHeader>
@@ -1109,38 +1113,5 @@ function LevelChip({
     >
       {label}
     </button>
-  );
-}
-
-/**
- * The level, announced.
- *
- * A screen reader that is told "the map changed" has learned nothing. This
- * says where the reader now is, in the same words the bar shows.
- */
-function LevelAnnouncement({
-  level,
-  silo,
-  table,
-}: {
-  level: MapLevel;
-  silo: string | null;
-  table: string | null;
-}) {
-  const tableName = table ?? null;
-  const { t } = useI18n();
-  const text =
-    level === "db"
-      ? t("app.level.databases")
-      : level === "table"
-        ? t("app.level.tables", { silo: silo ?? "" })
-        : t("app.level.columns", {
-            table: tableName ?? "",
-            silo: silo ?? "",
-          });
-  return (
-    <p aria-live="polite" className="sr-only">
-      {text}
-    </p>
   );
 }

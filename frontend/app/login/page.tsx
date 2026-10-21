@@ -21,6 +21,7 @@ import { Eye, EyeOff, Loader2, LogIn, ShieldCheck } from "lucide-react";
 import { AlertBanner } from "@/components/ui/alert-banner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { LocaleSwitcher } from "@/components/locale-switcher";
 import { login } from "@/lib/api";
 import { AuthError, safeNextPath, writeToken } from "@/lib/auth";
 import { cn } from "@/lib/utils";
@@ -210,19 +211,28 @@ export default function LoginPage() {
           chrome here, so the landmark has to come from somewhere. */}
       <main id="main" tabIndex={-1} className="w-full max-w-sm focus:outline-none">
         <div className="rounded-lg border border-hairline bg-surface-2 p-6 shadow-panel">
-          <div className="flex items-center gap-2.5">
-            <span
-              aria-hidden
-              className="flex h-8 w-8 items-center justify-center rounded-md bg-primary text-sm font-bold text-primary-foreground"
-            >
-              S
-            </span>
-            <div className="flex min-w-0 flex-col">
-              <span className="t-label">MESH_SILOS</span>
-              <span className="t-mono truncate text-muted-foreground">
-                {t("app.login.tagline")}
+          {/* The language, on the sign-in screen too.
+              This page is the gate in front of the rail, and the rail is where
+              the switcher lives — so without it here, the first screen a
+              reader sees is the one screen they cannot read in their own
+              language. It is the only control on the page that is not about
+              signing in, and it is placed where a thumb reaches it. */}
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <span
+                aria-hidden
+                className="flex h-8 w-8 items-center justify-center rounded-md bg-primary text-sm font-bold text-primary-foreground"
+              >
+                S
               </span>
+              <div className="flex min-w-0 flex-col">
+                <span className="t-label">MESH_SILOS</span>
+                <span className="t-mono truncate text-muted-foreground">
+                  {t("app.login.tagline")}
+                </span>
+              </div>
             </div>
+            <LocaleSwitcher className="shrink-0" />
           </div>
 
           <h1 className="t-display mt-6">{t("app.login.title")}</h1>
@@ -363,11 +373,11 @@ export default function LoginPage() {
         <ul className="mt-5 flex items-center justify-center gap-4 text-muted-foreground">
           <li className="t-label flex items-center gap-1.5">
             <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-layer-ops" />
-            Operations
+            {t("app.login.layerOps")}
           </li>
           <li className="t-label flex items-center gap-1.5">
             <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-layer-gov" />
-            Governance
+            {t("app.login.layerGov")}
           </li>
         </ul>
       </main>

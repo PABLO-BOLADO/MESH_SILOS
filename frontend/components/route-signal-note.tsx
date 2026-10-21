@@ -43,6 +43,14 @@ export interface RouteSignal {
   state: RouteSignalState;
   /** What the reader loses because of it. */
   detail: string;
+  /**
+   * The language of the detail, when it is not the reader's.
+   *
+   * The health report's own words about an endpoint are the backend's, and
+   * they are shown as they are — declared, not rewritten, so a screen reader
+   * changes voice exactly where the language changes.
+   */
+  detailLang?: string;
 }
 
 export interface RouteSignalNoteProps {
@@ -81,7 +89,7 @@ export function RouteSignalNote({ signals, className }: RouteSignalNoteProps) {
             )}
             <p className="t-meta text-muted-foreground">
               <strong className="font-semibold text-foreground">{s.label}</strong>{" "}
-              {s.detail}{" "}
+              <span lang={s.detailLang}>{s.detail}</span>{" "}
               <span className="t-mono text-[10px]">{s.source}</span>
             </p>
           </li>

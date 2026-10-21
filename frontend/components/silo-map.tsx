@@ -53,6 +53,8 @@ import type { Core, EdgeSingular, LayoutOptions, NodeSingular } from "cytoscape"
 import type { EngineRef } from "@/lib/engines";
 import { engineFor } from "@/lib/engines";
 import { clusterName } from "@/lib/naming";
+import { useI18n } from "@/lib/i18n";
+import type { Translate } from "@/lib/i18n";
 import { useResolvedTokens } from "@/lib/token-colors";
 import type { GraphNode, RelationshipGraph } from "@/lib/types";
 
@@ -298,9 +300,15 @@ export function deriveBridgeTables(
   return out;
 }
 
-/** The reading of one node, for the live region and the text alternative. */
+/**
+ * The reading of one node, for the live region and the text alternative.
+ *
+ * The translator is a parameter: this sentence is what a screen reader says
+ * out loud, so it is prose, and prose has to be in the reader's language.
+ */
 function describeNode(
   d: cytoscape.NodeSingular["data"] & Record<string, unknown>,
+  t: Translate,
 ): string {
   if (d.kind === "db") {
     /* The whole name, engine and count, the way it is written in the panel.
@@ -308,12 +316,24 @@ function describeNode(
     return String(d.fullName ?? `${d.silo}, ${d.engineLabel}, ${d.tableCount} table(s)`);
   }
   if (d.kind === "bridge") {
-    return `${d.asset}, a bridge table in ${d.silo} reaching ${d.reaches}.`;
+    return t("app.map.node.bridge", {
+      asset: String(d.asset),
+      silo: String(d.silo),
+      reaches: String(d.reaches),
+    });
   }
   if (d.kind === "table") {
-    return `${d.id}${d.isBridge === "yes" ? ", a bridge table reaching " + d.reaches : ""}.`;
+    return d.isBridge === "yes"
+      ? t("app.map.node.tableBridge", {
+          id: String(d.id),
+          reaches: String(d.reaches),
+        })
+      : t("app.map.node.table", { id: String(d.id) });
   }
-  return `${d.id}, column of ${d.tableLabel}.`;
+  return t("app.map.node.column", {
+    id: String(d.id),
+    table: String(d.tableLabel),
+  });
 }
 
 export interface SiloMapProps {
@@ -367,6 +387,7 @@ export const SiloMap = React.forwardRef<SiloMapHandle, SiloMapProps>(function Si
   },
   ref,
 ) {
+  const { t } = useI18n();
   const containerRef = React.useRef<HTMLDivElement>(null);
   const cyRef = React.useRef<Core | null>(null);
   const tokens = useResolvedTokens(TOKENS);
@@ -421,7 +442,7 @@ export const SiloMap = React.forwardRef<SiloMapHandle, SiloMapProps>(function Si
     };
     const pushDb = (silo: string, tableCount: number) => {
         const engine = engineFor(engines, silo);
-        const name = clusterName(silo, engine.label, tableCount);
+        const name = clusterName(silo, engine.label, tableCount, t);
         out.push({
           group: "nodes",
           data: {
@@ -620,7 +641,7 @@ export const SiloMap = React.forwardRef<SiloMapHandle, SiloMapProps>(function Si
 
     // Level 3: the columns of one table.
     return out;
-  }, [level, graph, links, engines, focusSilo, token]);
+  }, [level, graph, links, engines, focusSilo, token, t]);
 
   // The column level needs its own element set, because its children come from
   // the asset catalogue rather than from the graph payload.
@@ -632,6 +653,7 @@ export const SiloMap = React.forwardRef<SiloMapHandle, SiloMapProps>(function Si
       focusSilo,
       engine.label,
       graph.nodes.filter((n) => n.silo === focusSilo).length,
+      t,
     );
     out.push({
       group: "nodes",
@@ -674,7 +696,7 @@ export const SiloMap = React.forwardRef<SiloMapHandle, SiloMapProps>(function Si
       });
     }
     return out;
-  }, [level, focusSilo, focusColumns, engines, graph, token]);
+  }, [level, focusSilo, focusColumns, engines, graph, token, t]);
 
   const drawable = level === "column" ? columnElements : elements;
 
@@ -1104,7 +1126,24 @@ export const SiloMap = React.forwardRef<SiloMapHandle, SiloMapProps>(function Si
     if (wasLevel.current === level) return;
     wasLevel.current = level;
     containerRef.current?.focus();
-  }, [level]);
+    /**
+     * The level changed, and the live region is the only thing that can say
+     * so.
+     *
+     * The canvas's `aria-label` is the level's *state* ("4 silos, 7 links"),
+     * and a state that changes silently is not an announcement: a screen
+     * reader that is told nothing about the drill-down hears the same
+     * sentence before and after, and cannot tell that the keys did anything.
+     * So the change gets its own sentence, in the reader's language.
+     */
+    setAnnouncement(
+      level === "db"
+        ? t("app.map.announce.db")
+        : level === "table"
+          ? t("app.map.announce.table", { silo: focusSilo ?? "" })
+          : t("app.map.announce.column", { silo: focusSilo ?? "" }),
+    );
+  }, [level, focusSilo, t]);
 
   const enter = React.useCallback(
     (node: NodeSingular) => {
@@ -1190,17 +1229,21 @@ export const SiloMap = React.forwardRef<SiloMapHandle, SiloMapProps>(function Si
       setCursor(next);
       const id = walkable[next];
       const n = id ? cy?.getElementById(id) : null;
-      if (n && n.nonempty()) setAnnouncement(describeNode(n.data() as never));
+      if (n && n.nonempty()) setAnnouncement(describeNode(n.data() as never, t));
     },
-    [walkable, cursor, enter, onSelect],
+    [walkable, cursor, enter, onSelect, t],
   );
 
   const label =
     level === "db"
-      ? `${stats.nodes} databases, ${stats.edges} links between them. Enter opens a database, Escape goes back.`
+      ? t("app.map.aria.db", { nodes: stats.nodes, edges: stats.edges })
       : level === "table"
-        ? `${focusSilo}: ${stats.nodes} nodes, ${stats.edges} links to other databases. Enter opens a table.`
-        : `${focusSilo}: ${stats.nodes} columns. Escape goes back.`;
+        ? t("app.map.aria.table", {
+            silo: focusSilo ?? "",
+            nodes: stats.nodes,
+            edges: stats.edges,
+          })
+        : t("app.map.aria.column", { silo: focusSilo ?? "", nodes: stats.nodes });
 
   return (
     <div className="relative flex min-h-0 flex-col" style={{ height }}>
@@ -1209,14 +1252,14 @@ export const SiloMap = React.forwardRef<SiloMapHandle, SiloMapProps>(function Si
         className="cy-container min-h-0 flex-1"
         role="img"
         tabIndex={0}
-        aria-label={`Silo map. ${label} The same data is in the text alternative below.`}
+        aria-label={t("app.map.aria.label", { label })}
         onKeyDown={onKeyDown}
       />
       <p aria-live="polite" className="sr-only">
         {announcement}
       </p>
       <p className="t-mono mt-1 text-right text-muted-foreground">
-        {stats.nodes} nodes · {stats.edges} edges
+        {t("app.map.stats", { nodes: stats.nodes, edges: stats.edges })}
       </p>
     </div>
   );

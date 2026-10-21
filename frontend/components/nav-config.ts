@@ -35,99 +35,108 @@ export type LayerId = "ops" | "gov";
 
 export interface NavItem {
   href: string;
-  label: string;
+  /**
+   * Catalogue keys, not strings.
+   *
+   * This module is the single source of truth for the information
+   * architecture, and it used to hold the English strings too — which is why
+   * the rail stayed in English when the page switched to Spanish: the strings
+   * were never in the catalogue. `t()` is a hook, so it cannot be called here;
+   * the keys travel and the component translates them when it renders.
+   */
+  labelKey: string;
   /** One line, shown under the label on wide rails. */
-  description: string;
+  descriptionKey: string;
   icon: React.ComponentType<{ className?: string }>;
 }
 
 export interface LayerDef {
   id: LayerId;
   /** Uppercase rail label. */
-  label: string;
+  labelKey: string;
   /** Compact label for the mobile bar and the switcher. */
-  short: string;
+  shortKey: string;
   /** The question this layer answers. Shown in the switcher's tooltip. */
-  question: string;
-  audience: string;
+  questionKey: string;
+  audienceKey: string;
   items: NavItem[];
 }
 
 export const LAYERS: LayerDef[] = [
   {
     id: "ops",
-    label: "Operations",
-    short: "Operate",
-    question: "Where are my data and what has been matched?",
-    audience: "Data steward · Analyst",
+    labelKey: "app.nav.layer.ops.label",
+    shortKey: "app.nav.layer.ops.short",
+    questionKey: "app.nav.layer.ops.question",
+    audienceKey: "app.nav.layer.ops.audience",
     items: [
       {
         href: "/",
-        label: "Overview",
-        description: "KPIs and last weave",
+        labelKey: "app.nav.item.overview.label",
+        descriptionKey: "app.nav.item.overview.description",
         icon: Activity,
       },
       {
         href: "/silos",
-        label: "Sources",
-        description: "Registered silos",
+        labelKey: "app.nav.item.sources.label",
+        descriptionKey: "app.nav.item.sources.description",
         icon: Database,
       },
       {
         href: "/map",
-        label: "Evidence map",
-        description: "Interactive graph",
+        labelKey: "app.nav.item.map.label",
+        descriptionKey: "app.nav.item.map.description",
         icon: FileSearch,
       },
       {
         href: "/results",
-        label: "Results",
-        description: "Promoted crosswalk",
+        labelKey: "app.nav.item.results.label",
+        descriptionKey: "app.nav.item.results.description",
         icon: FileSpreadsheet,
       },
       {
         href: "/model",
-        label: "Model",
-        description: "Relationships & cardinality",
+        labelKey: "app.nav.item.model.label",
+        descriptionKey: "app.nav.item.model.description",
         icon: Network,
       },
       {
         href: "/review",
-        label: "Review queue",
-        description: "Accept or reject",
+        labelKey: "app.nav.item.review.label",
+        descriptionKey: "app.nav.item.review.description",
         icon: ListChecks,
       },
     ],
   },
   {
     id: "gov",
-    label: "Governance",
-    short: "Govern",
-    question: "Can I prove this complies, and who decided what?",
-    audience: "DPO · Compliance · Auditor",
+    labelKey: "app.nav.layer.gov.label",
+    shortKey: "app.nav.layer.gov.short",
+    questionKey: "app.nav.layer.gov.question",
+    audienceKey: "app.nav.layer.gov.audience",
     items: [
       {
         href: "/compliance",
-        label: "Compliance",
-        description: "RGPD · LOPDGDD · EU AI Act · ENS",
+        labelKey: "app.nav.item.compliance.label",
+        descriptionKey: "app.nav.item.compliance.description",
         icon: ShieldCheck,
       },
       {
         href: "/audit",
-        label: "Audit log",
-        description: "Signed decision trail",
+        labelKey: "app.nav.item.audit.label",
+        descriptionKey: "app.nav.item.audit.description",
         icon: ScrollText,
       },
       {
         href: "/artifacts",
-        label: "Artefacts",
-        description: "Downloadable outputs",
+        labelKey: "app.nav.item.artifacts.label",
+        descriptionKey: "app.nav.item.artifacts.description",
         icon: Sparkles,
       },
       {
         href: "/observability",
-        label: "Observability",
-        description: "Runs, failures, traces",
+        labelKey: "app.nav.item.observability.label",
+        descriptionKey: "app.nav.item.observability.description",
         icon: BarChart3,
       },
     ],
@@ -142,8 +151,8 @@ export const LAYERS: LayerDef[] = [
 export const SECONDARY_NAV: NavItem[] = [
   {
     href: "/intake",
-    label: "Knowledge Framework intake",
-    description: "Project configuration",
+    labelKey: "app.nav.item.intake.label",
+    descriptionKey: "app.nav.item.intake.description",
     icon: Workflow,
   },
 ];

@@ -332,7 +332,7 @@ export default function ResultsPage() {
   return (
     <PageShell
       reads={["/api/pairs"]}
-      eyebrow="Operations"
+      eyebrow={t("app.results.eyebrow")}
       title={t("app.results.title")}
       subtitle={t("app.results.subtitle")}
       status={

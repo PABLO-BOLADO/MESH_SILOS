@@ -200,7 +200,10 @@ export function MapFilterBar({
             {filters.class !== "all" && (
               <Badge size="sm" variant="neutral">
                 {t("app.filter.class", {
-                  value: filters.class === "direct" ? "direct" : "via a bridge",
+                  value:
+                    filters.class === "direct"
+                      ? t("app.filter.classDirect")
+                      : t("app.filter.classViaBridge"),
                 })}
               </Badge>
             )}

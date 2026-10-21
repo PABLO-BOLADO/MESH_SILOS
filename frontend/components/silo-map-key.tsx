@@ -56,7 +56,7 @@ export function SiloMapKey({ level, engines, colors, links, defaultOpen }: SiloM
       </summary>
       <div className="space-y-3 border-t border-hairline px-3 py-2.5">
         <div>
-          <p className="t-label mb-1 text-muted-foreground">A line between two databases</p>
+          <p className="t-label mb-1 text-muted-foreground">{t("app.components.lineTitle")}</p>
           <ul className="space-y-1">
             <li className="flex flex-wrap items-baseline gap-x-2 text-xs">
               <Stroke color={colors["--match"] ?? "var(--match)"} dashed={false} />
@@ -86,7 +86,7 @@ export function SiloMapKey({ level, engines, colors, links, defaultOpen }: SiloM
         </div>
 
         <div>
-          <p className="t-label mb-1 text-muted-foreground">A shape</p>
+          <p className="t-label mb-1 text-muted-foreground">{t("app.components.legend.shape")}</p>
           <ul className="space-y-1">
             <li className="flex flex-wrap items-baseline gap-x-2 text-xs">
               <svg aria-hidden width="14" height="14" viewBox="0 0 14 14" className="shrink-0">
@@ -107,7 +107,9 @@ export function SiloMapKey({ level, engines, colors, links, defaultOpen }: SiloM
               </span>
             </li>
           </ul>
-          <p className="t-label mt-2 mb-1 text-muted-foreground">A database</p>
+          <p className="t-label mt-2 mb-1 text-muted-foreground">
+            {t("app.components.legend.silo")}
+          </p>
           <ul className="flex flex-wrap gap-x-3 gap-y-1">
             {[...new Map([...engines.values()].map((e) => [e.id, e])).values()]
               .sort((a, b) => a.slot - b.slot || a.id.localeCompare(b.id))
@@ -119,15 +121,16 @@ export function SiloMapKey({ level, engines, colors, links, defaultOpen }: SiloM
           </ul>
           {anyDerived && (
             <p className="t-meta mt-1 text-attention-ink">
-              These engine names are read off each silo&apos;s URI, because the API
-              does not report them. Treat them as a hint.
+              {t("app.components.legend.engineHint")}
             </p>
           )}
         </div>
 
         {level === "table" && (
           <div>
-            <p className="t-label mb-1 text-muted-foreground">A table</p>
+            <p className="t-label mb-1 text-muted-foreground">
+              {t("app.components.legend.table")}
+            </p>
             <p className="t-meta text-muted-foreground">
               {t("app.components.bridgeRing")}
             </p>

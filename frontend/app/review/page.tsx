@@ -383,7 +383,7 @@ export default function ReviewPage() {
               tone: pending > 0 ? "candidate" : "match",
             }
       }
-      eyebrow="Review"
+      eyebrow={t("app.review.eyebrow")}
     >
       <DataSourceCallout />
 

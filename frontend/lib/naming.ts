@@ -32,6 +32,8 @@
  */
 
 /** The longest cluster label drawn on the canvas, in characters. */
+import type { Translate } from "./i18n";
+
 export const LABEL_MAX = 18;
 
 export interface ClusterName {
@@ -79,14 +81,21 @@ export function truncateLabel(name: string, max: number = LABEL_MAX): { text: st
  * The name of one database, as the interface shows it.
  *
  * `tableCount` is the number of tables the API reports for that silo.
+ *
+ * The translator is **required**, not optional: the count of tables is
+ * prose ("3 tables"), and prose that cannot be translated is prose that will
+ * be read in the wrong language by whoever switched it.
  */
 export function clusterName(
   name: string,
   engineLabel: string,
   tableCount: number,
+  t: Translate,
 ): ClusterName {
   const cut = truncateLabel(name);
-  const tables = `${tableCount} table${tableCount === 1 ? "" : "s"}`;
+  const tables = t(tableCount === 1 ? "app.naming.table" : "app.naming.tables", {
+    count: tableCount,
+  });
   const redundant = nameSaysEngine(name, engineLabel);
   return {
     name,

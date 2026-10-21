@@ -167,7 +167,7 @@ export function Sidebar() {
           <div className="flex min-w-0 flex-1 flex-col">
             <span className="t-label truncate">MESH_SILOS</span>
             <span className="t-mono truncate text-muted-foreground">
-              {activeLayer.short}
+              {t(activeLayer.shortKey)}
             </span>
           </div>
 
@@ -330,7 +330,7 @@ function RailBody({
                 type="button"
                 onClick={() => onChooseLayer(l.id)}
                 aria-pressed={selected}
-                title={`${l.label} — ${l.question}`}
+                title={`${t(l.labelKey)} — ${t(l.questionKey)}`}
                 className={cn(
                   "relative isolate rounded-md px-2 py-1.5 text-xs font-semibold transition-colors",
                   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-1",
@@ -356,7 +356,7 @@ function RailBody({
                       selected ? a.bg : "bg-muted-foreground/40",
                     )}
                   />
-                  {l.label}
+                  {t(l.labelKey)}
                 </span>
               </button>
             );
@@ -366,13 +366,16 @@ function RailBody({
         {/* The question this layer answers — makes the split legible without
             reading a single nav item. */}
         <p className="mt-3 px-1 text-[11px] leading-snug text-muted-foreground">
-          <span className="font-semibold text-foreground">{active.audience}</span>
+          <span className="font-semibold text-foreground">{t(active.audienceKey)}</span>
           <br />
-          {active.question}
+          {t(active.questionKey)}
         </p>
       </nav>
 
-      <nav aria-label={`${active.label} sections`} className="mt-4 flex-1 px-3">
+      <nav
+        aria-label={t("app.components.navSections", { layer: t(active.labelKey) })}
+        className="mt-4 flex-1 px-3"
+      >
         <ul className="space-y-0.5">
           {active.items.map((item) => {
             const isActive = isItemActive(pathname, item.href);
@@ -412,10 +415,10 @@ function RailBody({
                   />
                   <span className="flex min-w-0 flex-col">
                     <span className="truncate text-sm leading-tight">
-                      {item.label}
+                      {t(item.labelKey)}
                     </span>
                     <span className="truncate text-[11px] leading-tight text-muted-foreground">
-                      {item.description}
+                      {t(item.descriptionKey)}
                     </span>
                   </span>
                 </Link>
@@ -447,7 +450,7 @@ function RailBody({
                   )}
                 >
                   <Icon aria-hidden className="h-3.5 w-3.5 shrink-0" />
-                  <span className="truncate">{item.label}</span>
+                  <span className="truncate">{t(item.labelKey)}</span>
                   <ArrowUpRight aria-hidden className="ml-auto h-3 w-3 opacity-50" />
                 </Link>
               </li>
@@ -467,7 +470,7 @@ function RailBody({
             another language should not have to find a control for it. */}
         <LocaleSwitcher className="w-full" />
         <dl className="grid grid-cols-2 gap-x-2 gap-y-1 text-[11px]">
-          <dt className="text-muted-foreground">Air-gap</dt>
+          <dt className="text-muted-foreground">{t("app.components.airGap")}</dt>
           {/* Measured, never asserted. This used to render the literal
               string "enforced" in the match-green, which is a compliance
               claim no code was making: with MESH_ALLOW_NETWORK=1 the
@@ -488,9 +491,13 @@ function RailBody({
               airGap === null && "text-muted-foreground",
             )}
           >
-            {airGap === true ? "enforced" : airGap === false ? t("app.components.notEnforced") : "unverified"}
+            {airGap === true
+              ? t("app.components.enforced")
+              : airGap === false
+                ? t("app.components.notEnforced")
+                : t("app.components.unverified")}
           </dd>
-          <dt className="text-muted-foreground">Licence</dt>
+          <dt className="text-muted-foreground">{t("app.components.licence")}</dt>
           <dd className="t-mono text-right">EUPL-1.2</dd>
         </dl>
       </div>

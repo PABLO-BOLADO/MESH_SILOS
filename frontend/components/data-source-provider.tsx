@@ -30,6 +30,7 @@
 
 import * as React from "react";
 import { authHeaders, endSession, readToken } from "@/lib/auth";
+import type { Translate } from "@/lib/i18n";
 
 export type DataSourceStatus =
   | "loading"
@@ -38,14 +39,34 @@ export type DataSourceStatus =
   | "unauthenticated"
   | "error";
 
+/**
+ * Why the backend is not answering.
+ *
+ * The **reason** travels; the sentence is built where it is shown. A banner
+ * that stores an English sentence can only ever be shown in English, and the
+ * reader who chose Spanish would be told, in English, why the numbers on the
+ * screen are not to be trusted.
+ */
+export type DataSourceReason =
+  | "notSignedIn"
+  | "httpError"
+  | "notJson"
+  | "badContract"
+  | "timeout"
+  | "unreachable";
+
 export interface DataSourceSnapshot {
   status: DataSourceStatus;
   /** Base URL MESH_SILOS talks to, resolved the same way `lib/api.ts` does. */
   baseUrl: string;
   checkedAt: number | null;
   latencyMs: number | null;
-  /** Human-readable reason, shown verbatim in the banner. */
-  detail: string | null;
+  /** Why the backend is not answering, when it is not. */
+  reason: DataSourceReason | null;
+  /** The HTTP status the backend answered, when it answered one. */
+  httpStatus: number | null;
+  /** The transport's own words, when the browser gave any. */
+  transportError: string | null;
 }
 
 export interface DataSourceContextValue extends DataSourceSnapshot {
@@ -67,7 +88,9 @@ const initial: DataSourceSnapshot = {
   baseUrl: BASE_URL,
   checkedAt: null,
   latencyMs: null,
-  detail: null,
+  reason: null,
+  httpStatus: null,
+  transportError: null,
 };
 
 /**
@@ -81,7 +104,10 @@ const DataSourceContext = React.createContext<DataSourceContextValue>({
   recheck: () => {},
 });
 
-type ProbeResult = Pick<DataSourceSnapshot, "status" | "detail" | "latencyMs">;
+type ProbeResult = Pick<
+  DataSourceSnapshot,
+  "status" | "reason" | "httpStatus" | "transportError" | "latencyMs"
+>;
 
 /** Exported so the 401 classification can be exercised without a DOM. */
 export async function probe(baseUrl: string): Promise<ProbeResult> {
@@ -110,7 +136,9 @@ export async function probe(baseUrl: string): Promise<ProbeResult> {
       if (readToken()) endSession("expired");
       return {
         status: "unauthenticated",
-        detail: `${baseUrl}/overview answered HTTP 401 — not signed in`,
+        reason: "notSignedIn",
+        httpStatus: 401,
+        transportError: null,
         latencyMs,
       };
     }
@@ -118,7 +146,9 @@ export async function probe(baseUrl: string): Promise<ProbeResult> {
     if (!r.ok) {
       return {
         status: "error",
-        detail: `backend answered HTTP ${r.status} on /overview`,
+        reason: "httpError",
+        httpStatus: r.status,
+        transportError: null,
         latencyMs,
       };
     }
@@ -127,7 +157,9 @@ export async function probe(baseUrl: string): Promise<ProbeResult> {
     if (!contentType.includes("json")) {
       return {
         status: "demo",
-        detail: `${baseUrl}/overview did not return JSON — no backend is serving the API`,
+        reason: "notJson",
+        httpStatus: r.status,
+        transportError: null,
         latencyMs,
       };
     }
@@ -136,19 +168,27 @@ export async function probe(baseUrl: string): Promise<ProbeResult> {
     if (!isOverviewShaped(body)) {
       return {
         status: "demo",
-        detail: `${baseUrl}/overview returned a payload that does not match the MESH_SILOS overview contract`,
+        reason: "badContract",
+        httpStatus: r.status,
+        transportError: null,
         latencyMs,
       };
     }
 
-    return { status: "connected", detail: null, latencyMs };
+    return {
+      status: "connected",
+      reason: null,
+      httpStatus: r.status,
+      transportError: null,
+      latencyMs,
+    };
   } catch (e) {
+    const timedOut = e instanceof Error && e.name === "AbortError";
     return {
       status: "demo",
-      detail:
-        e instanceof Error
-          ? `${e.name === "AbortError" ? "request timed out" : e.message} — backend unreachable at ${baseUrl}`
-          : `backend unreachable at ${baseUrl}`,
+      reason: timedOut ? "timeout" : "unreachable",
+      httpStatus: null,
+      transportError: e instanceof Error ? e.message : String(e),
       latencyMs: elapsed(),
     };
   } finally {
@@ -167,6 +207,44 @@ function isOverviewShaped(body: unknown): boolean {
     !!b.promotion_counts &&
     typeof b.promotion_counts === "object"
   );
+}
+
+/**
+ * The banner's sentence about a backend that is not answering.
+ *
+ * Built here, at the place that shows it, so it can be in the reader's
+ * language. The values — the URL, the HTTP status, the browser's own error
+ * message — are values, and they stay as they are.
+ */
+export function diagnosticText(
+  t: Translate,
+  snapshot: Pick<
+    DataSourceSnapshot,
+    "reason" | "baseUrl" | "httpStatus" | "transportError"
+  >,
+): string | null {
+  const base = snapshot.baseUrl;
+  switch (snapshot.reason) {
+    case "notSignedIn":
+      return t("app.components.diagnostic.notSignedIn", { base });
+    case "httpError":
+      return t("app.components.diagnostic.httpError", {
+        status: snapshot.httpStatus ?? 0,
+      });
+    case "notJson":
+      return t("app.components.diagnostic.notJson", { base });
+    case "badContract":
+      return t("app.components.diagnostic.badContract", { base });
+    case "timeout":
+      return t("app.components.diagnostic.timeout", { base });
+    case "unreachable":
+      return t("app.components.diagnostic.unreachable", {
+        base,
+        error: snapshot.transportError ?? "",
+      });
+    default:
+      return null;
+  }
 }
 
 export function DataSourceProvider({ children }: { children: React.ReactNode }) {

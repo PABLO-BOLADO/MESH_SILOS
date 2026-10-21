@@ -111,17 +111,27 @@ function assetLabel(a: SiloAsset): string {
 }
 
 /**
- * The last two segments of a path: the folder the file is in, and the file.
+ * The **name of the file**, and nothing else.
  *
  * A silo's URI is an **absolute** path, and on a real installation it lives
- * inside the operator's home directory. The part that identifies the file is
- * the folder and the name; the part that identifies the *machine* is noise in
- * a demo and a privacy problem in a screenshot.
+ * inside the operator's home directory. Printing it in a screenshot of the
+ * product puts a stranger's home directory in the picture, and it is noise
+ * for the operator too.
+ *
+ * Keeping the last **two** segments (`engines5/clientes.csv`) is tempting and
+ * wrong: the parent folder *is* the user's home folder when the file sits in
+ * it (`C:\Users\<someone>\report.csv` → `<someone>/report.csv`), so the rule
+ * leaks exactly the thing it was written to hide. The front band does not know
+ * where the personal part of the path ends — the API reports no project root
+ * — so the only slice that cannot leak is the name of the file itself. The
+ * silo name is already on the card next to it.
+ *
+ * The proper fix belongs to the backend: a silo summary should carry a path
+ * **relative to the project**. That is declared in `docs/CLOSURE_FRONT.md` §9.
  */
-function shortPath(uri: string): string {
+function fileName(uri: string): string {
   const parts = uri.split(/[\\/]/).filter(Boolean);
-  if (parts.length <= 2) return uri;
-  return parts.slice(-2).join("/");
+  return parts.length ? parts[parts.length - 1] : uri;
 }
 
 /**
@@ -318,7 +328,12 @@ export default function SilosPage() {
       setSubmitting(true);
       try {
         await registerSilo(name.trim(), uri.trim());
-        toast.success(t("app.silos.toast.registered"), { description: `${name.trim()} → ${uri.trim()}` });
+        toast.success(t("app.silos.toast.registered"), {
+          // The name of the file, not the path the operator typed: a toast
+          // outlives the form, so an absolute path echoed here would sit in
+          // the DOM — and in the screenshot — long after the form closed.
+          description: `${name.trim()} → ${fileName(uri.trim())}`,
+        });
         setName("");
         setUri("");
         setShowForm(false);
@@ -442,24 +457,22 @@ export default function SilosPage() {
                     <div className="min-w-0 flex-1">
                       <CardTitle className="truncate">{s.name}</CardTitle>
                       {/*
-                        The last two segments of the path, not the whole one.
+                        The name of the file, never the path.
 
                         The API answers with the **absolute** path of the file,
                         which on a real installation is inside the operator's
                         home directory: `C:\Users\<someone>\…`. Printing that
                         in a screenshot of the product puts a stranger's home
                         directory in the picture, and it is noise for the
-                        operator too — the folder the file is in and the file
-                        itself are the parts that identify it.
+                        operator too — the silo's name, already on the card,
+                        is what identifies it.
 
-                        The whole path stays in the `title`, for the reader who
-                        needs it, and the proper fix belongs to the backend:
-                        a silo summary should carry a path **relative to the
-                        project**, and that is declared in
-                        `docs/CLOSURE_FRONT.md` §9.
+                        The `title` carries the same safe string, so a label
+                        the box cuts short can still be read whole, without
+                        the path ever entering the DOM.
                       */}
-                      <p className="t-mono truncate text-muted-foreground" title={s.uri}>
-                        {shortPath(s.uri)}
+                      <p className="t-mono truncate text-muted-foreground" title={fileName(s.uri)}>
+                        {fileName(s.uri)}
                       </p>
                     </div>
                   </div>

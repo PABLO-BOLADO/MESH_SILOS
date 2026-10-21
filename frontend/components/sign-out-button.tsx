@@ -57,7 +57,7 @@ export function SignOutButton({ className }: { className?: string }) {
       ) : (
         <LogOut className="h-3.5 w-3.5" aria-hidden />
       )}
-      {busy ? t("app.components.signingOut") : "Sign out"}
+      {busy ? t("app.components.signingOut") : t("app.components.signOut")}
     </Button>
   );
 }

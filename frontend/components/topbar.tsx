@@ -82,7 +82,7 @@ export function Topbar({
     try {
       const job = await startWeave();
       toast.success(t("app.components.weaveStarted"), {
-        description: `Job ${job.id} is queued. Refresh Observability to follow progress.`,
+        description: t("app.components.weaveQueued", { id: job.id }),
       });
     } catch (e) {
       toast.error(t("app.components.weaveFailed"), {
@@ -171,12 +171,14 @@ export function Topbar({
         <div className="min-w-0 flex-1">
           <p className="t-label flex items-center gap-1.5 text-muted-foreground">
             <span aria-hidden className={cn("h-1.5 w-1.5 rounded-full", accent.bg)} />
-            {layer.label}
-            {eyebrow ? ` · ${eyebrow}` : section ? ` · ${section.label}` : ""}
+            {t(layer.labelKey)}
+            {eyebrow ? ` · ${eyebrow}` : section ? ` · ${t(section.labelKey)}` : ""}
           </p>
 
           <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
-            <h1 className="t-display truncate">{title}</h1>
+            <h1 className="t-display truncate" title={title}>
+              {title}
+            </h1>
             {status && (
               <motion.span
                 initial={{ opacity: 0, scale: 0.9 }}
@@ -191,7 +193,14 @@ export function Topbar({
           </div>
 
           {subtitle && (
-            <p className="t-meta mt-1 truncate text-muted-foreground">
+            /**
+             * The subtitle is one line, and it truncates. In Spanish it is
+             * longer than in English, so it truncates sooner — and a line
+             * that is cut off with no way to read the rest is a line that
+             * does not exist. The `title` carries the whole sentence, the
+             * same rule the cluster names follow.
+             */
+            <p className="t-meta mt-1 truncate text-muted-foreground" title={subtitle}>
               {subtitle}
             </p>
           )}
@@ -231,7 +240,7 @@ export function Topbar({
           >
             <Button size="sm" onClick={onRunWeave} disabled={running}>
               <Play className="h-3.5 w-3.5" aria-hidden />
-              {running ? t("app.components.starting") : "Run weave"}
+              {running ? t("app.components.starting") : t("app.components.runWeave")}
             </Button>
           </motion.div>
         )}
@@ -295,8 +304,11 @@ export function Topbar({
                 : notifEntries.length === 0
                   ? t("app.components.mirrorEmpty")
                   : notifTotal !== null && notifTotal > notifEntries.length
-                    ? `The ${notifEntries.length} most recent of ${notifTotal.toLocaleString()} entries. Full chain lives in the Audit page.`
-                    : `The ${notifEntries.length} most recent entries — that is the whole log.`}
+                    ? t("app.components.auditRecentOf", {
+                        count: notifEntries.length,
+                        total: notifTotal.toLocaleString(),
+                      })
+                    : t("app.components.auditRecentAll", { count: notifEntries.length })}
             </p>
 
             {loadingNotif ? (

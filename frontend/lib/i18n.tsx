@@ -146,10 +146,21 @@ export function translate(
   return translateIn(CATALOGUES[locale] ?? CATALOGUES.en, locale, key, values);
 }
 
+/**
+ * The message for a key, in the language the reader is reading.
+ *
+ * Exported because plain functions need it too: a helper that builds a
+ * sentence cannot call the hook, so the translator is handed to it.
+ */
+export type Translate = (
+  key: string,
+  values?: Record<string, string | number>,
+) => string;
+
 export interface I18nContextValue {
   locale: Locale;
   /** The message for a key. */
-  t: (key: string, values?: Record<string, string | number>) => string;
+  t: Translate;
   /** Change the language, and tell the document about it. */
   setLocale: (locale: Locale) => void;
   /** What the last change announced, in the language it changed to. */
@@ -235,6 +246,22 @@ const SPANISH_LOADERS: Record<string, () => Promise<Record<string, string>>> = {
   silos: () => import("./i18n/routes/silos.es.json").then((m) => m.default as Record<string, string>),
 };
 
+/**
+ * The chrome's Spanish catalogue: the rail, the top bar, the banner.
+ *
+ * It is loaded with **every** route's Spanish catalogue, not with the route
+ * that happens to be named "components". The rail is on every route, so a
+ * reader who switches to Spanish on `/map` must get the rail's Spanish too.
+ *
+ * Loading it only for the route called "components" — which is what
+ * `routeOf()` returns for a path that matches no route — left the rail in
+ * English on all twelve real routes, and nothing said so: the page spoke
+ * Spanish, the rail spoke English, and the reader had no way to tell that one
+ * of the two was a bug.
+ */
+const chromeSpanish = () =>
+  import("./i18n/routes/components.es.json").then((m) => m.default as Record<string, string>);
+
 const spanishPromises = new Map<string, Promise<Record<string, string>>>();
 
 /** The shared Spanish catalogue: the chrome, on every route. */
@@ -255,10 +282,15 @@ function loadSpanish(route: string): Promise<Record<string, string>> {
     const own = loader ? loader() : Promise.resolve({} as Record<string, string>);
     spanishPromises.set(
       route,
-      Promise.all([loadSharedSpanish(), own]).then(([shared, ownCatalogue]) => ({
-        ...shared,
-        ...ownCatalogue,
-      })),
+      // The chrome first, then the route: a route's own string wins over the
+      // chrome's, and the chrome is present on every route.
+      Promise.all([loadSharedSpanish(), chromeSpanish(), own]).then(
+        ([shared, chrome, ownCatalogue]) => ({
+          ...shared,
+          ...chrome,
+          ...ownCatalogue,
+        }),
+      ),
     );
   }
   return spanishPromises.get(route)!;

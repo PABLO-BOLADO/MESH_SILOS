@@ -38,8 +38,17 @@ export function LocaleSwitcher({ className }: { className?: string }) {
         instantaneous: the Spanish catalogue is a chunk that has to arrive
         first, and the announcement belongs to the moment the language really
         changed, not to the moment the box was ticked.
+
+        `role="status"` rather than `aria-live="polite"`: a status region is
+        a polite live region, and it says the same thing. The difference that
+        matters is the **shape**: this region sits in the rail, which is the
+        first thing in the document, and a page can carry more than one live
+        region. The map's own region — the one that says what the keyboard
+        cursor is on — is the one a tool should find when it looks for the
+        map's voice, and a rail that announces a language change should not
+        be the first region it finds.
       */}
-      <p aria-live="polite" className="sr-only">
+      <p role="status" className="sr-only">
         {announcement}
       </p>
     </div>

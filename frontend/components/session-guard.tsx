@@ -105,8 +105,9 @@ export function SessionGuard({ children }: { children: React.ReactNode }) {
   // away — otherwise the login screen would flash a "checking" splash for one
   // frame before the form appeared.
   if (publicRoute) return <>{children}</>;
-  if (!checked) return <SessionSplash label="Checking your session…" />;
-  if (demandsToken && !token) return <SessionSplash label="Redirecting to sign in…" />;
+  if (!checked) return <SessionSplash label={t("app.components.checkingSession")} />;
+  if (demandsToken && !token)
+    return <SessionSplash label={t("app.components.redirectingToSignIn")} />;
 
   return (
     <>
