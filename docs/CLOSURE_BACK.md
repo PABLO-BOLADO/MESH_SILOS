@@ -3961,10 +3961,19 @@ it came from.
 - **`dist/silos-standalone/VERSION` → `0.8.68`** (it said `0.8.67` before this
   goal, which is the whole finding of R5).
 - `dist/silos-standalone/README.txt:1` → `MESH_SILOS 0.8.68 -- standalone`.
-- ZIP: **67 580 379 bytes** (64.4 MB), written from the same run.
+- `mesh_silos-0.8.68.dist-info/METADATA` → `Name: mesh-silos` / `Version: 0.8.68`,
+  and the bundle's own interpreter answers `mesh_silos.__version__ == 0.8.68`.
+- ZIP: **67 580 951 bytes** (64.5 MB), written from the same run.
 - Self-test: `version, air-gap, verify, UI over HTTP` — the four the script
   asserts, and the **UI over HTTP** one is what makes this a product rather than a
   library.
+
+**The bundle was built twice, and the first one was thrown away.** The first build
+ran before the acta and before the pin moved 2348 → 2365, so the README inside it
+described a tree that no longer existed — the same class of defect as the `0.8.67`
+`VERSION` file this goal exists to fix, one layer in. It was deleted and rebuilt
+from `HEAD` after the last commit. **A deliverable is only as current as the last
+commit before it**, which is why rule 10 puts the build last rather than first.
 
 ### The three OneDrive failures, and what each one actually was
 
@@ -4050,7 +4059,8 @@ release ships.
 | bundle version | `Get-Content dist/silos-standalone/VERSION` | **`0.8.68`** |
 | bundle self-test | `tools/build_standalone.py --zip` | `self-test OK: version, air-gap, verify, UI over HTTP` |
 | bundle size | the same run | `183.6 MB`; `heaviest: pyarrow 84MB, sqlalchemy 13MB, cryptography 10MB` |
-| ZIP | the same run | `silos-standalone-0.8.68-windows-amd64.zip`, **67 580 379 bytes** |
+| bundle metadata | `dist/silos-standalone/runtime/Lib/site-packages/mesh_silos-0.8.68.dist-info/METADATA` | `Name: mesh-silos` / `Version: 0.8.68`; the bundle's own interpreter prints `0.8.68` |
+| ZIP | the same run | `silos-standalone-0.8.68-windows-amd64.zip`, **67 580 951 bytes** (64.5 MB) |
 | executables | `PyInstaller … --distpath %TEMP%\pyi-proof` | built, `mesh_silos 0.8.68`, **not copied into `dist/`** — four live processes hold the file |
 | security documents | one canonical policy, or two with declared scope | **two, scopes declared on line 1 of each**, and the air-gap count corrected in the one that was wrong |
 
@@ -4113,6 +4123,11 @@ not superseded.
    goal that adds tests moves it, so it is not an accident; it is a step in the
    cost of writing a test, and the only reason it is survivable is that a check
    fails.
+6. **A bundle built before the last commit is already stale.** The first
+   `silos-standalone` of this goal carried a README from before the pin moved and
+   was thrown away. Rule 10 said to build last; what the first build proved is
+   that "last" has to mean *after the final commit*, not *after the last code
+   change* — documentation commits move what the artefact contains.
 
 ## (b) Left undone, and why
 
