@@ -474,6 +474,94 @@ should carry the groups the product produces that this project did not
 produce, taken from the one module that already knows them.
 **[SHIPPED]** `app/map/page.tsx` (the "Translation tables" card).
 
+### 4.15 The interface speaks the reader's language, all of it
+
+**The rule, in one sentence: a string the reader sees is in the catalogue,
+and the model that holds it carries a key rather than the string.**
+
+Two decisions follow from it, and both were paid for in defects.
+
+**The model carries the key.** `components/nav-config.ts` is the information
+architecture: the two layers, their questions, their audiences and the ten
+routes. It used to hold those as English literals, which meant no catalogue
+could ever translate them and no gate could ever see them. It holds **keys**
+now (`labelKey`, `descriptionKey`, `shortKey`, `questionKey`, `audienceKey`),
+and the component translates them when it renders. The same rule applies to
+`lib/naming.ts` ("3 tables") and to the notice's reason: a plain function
+takes the translator as an argument, because `t()` is a hook.
+
+**A catalogue is loaded with what is on the page, not with what the page is
+called.** The chrome's catalogue (`components.es.json`) is loaded with
+**every** route, because the rail is on every route. It was loaded only for
+the route named "components" — a route that does not exist — and the result
+was a page in Spanish with a rail in English, on eleven of the twelve
+routes, and nothing said so. The route's own catalogue is split per route,
+because the shared one was 8,74 KB gzipped and every route paid for it.
+
+**The gate asks for the key, not only for the sentence.** A key the catalogue
+does not have renders as `⚠ key`. Three keys did exactly that, on two routes,
+under a gate that said PASS. `npm run i18n:check` now reads the source, takes
+the JSX text, the attribute values, the bare strings inside `{…}` and the
+template literals, and it fails both when a visible string is untranslated
+**and** when a key the code asks for does not exist.
+
+**Measured**, in the browser, against the running program: switching to
+Spanish and reading every visible text node on the twelve routes, the strings
+still in English went **274 → 0**, and 0 elements overflow their box without
+the whole text reachable. **[SHIPPED]** `frontend/scripts/i18n-check.mjs`,
+`frontend/scripts/i18n-scan.mjs`, `frontend/scripts/i18n-matrix.mjs`,
+`lib/i18n.tsx`, `components/nav-config.ts`, `lib/naming.ts`,
+`lib/i18n/routes/*.json`.
+
+### 4.16 The path on the screen is the file's name, and nothing else
+
+**The rule, in one sentence: the screen names the file; the path stays in
+the API.**
+
+A silo's URI is an **absolute** path, and on a real installation it lives
+inside the operator's home directory. Printing it puts a stranger's home
+directory in a screenshot of the product, and it is noise for the operator
+too — the silo's name is already on the card next to it.
+
+Keeping the **last two segments** (`engines5/clientes.csv`) looks right and
+is not: when the file sits in the user's own home directory, the parent
+segment **is the user's name** (`C:\Users\<someone>\report.csv` →
+`<someone>/report.csv`), so the rule leaks exactly the thing it was written
+to hide. The front band does not know where the personal part of a path
+ends — the API reports no project root — so the only slice that cannot leak
+is the **name of the file**.
+
+**Measured**: 0 occurrences of `C:\Users\…`, `OneDrive`, `Escritorio` or the
+user name in the DOM of the twelve routes, with a project and with an empty
+one. The proper fix belongs to the backend: a silo summary should carry a
+path **relative to the project**. **[SHIPPED]** `app/silos/page.tsx`
+(`fileName`); the request is in `docs/CLOSURE_FRONT.md` §9.
+
+### 5.8 One live region, one voice
+
+**The rule, in one sentence: a page announces an event once, in one region,
+and the region that owns the event is the one that says it.**
+
+The map's cursor and the map's level are the same event stream, so they are
+the same region: the map announces the level when the level changes and the
+node when the cursor moves, and the page does not keep a second region
+saying the same thing in different words — a screen reader that is told
+twice is talking over itself.
+
+A page can still carry several live regions (the rail's language switcher
+is one). What it must not do is leave the **first** region on the page
+belonging to something else: a tool that looks for the map's voice by
+scanning for a polite live region finds the rail's, and reads it empty. The
+language switcher's region is therefore a `role="status"` — a polite live
+region by another name — and the map's is the one that answers.
+
+**Measured**: the arrow keys move the cursor and the map's region says
+`"src_extra, csv, 1 table"`; `tools/_browser_journeys.py` → `map_keyboard`
+is green. **[SHIPPED]** `components/silo-map.tsx`, `app/map/page.tsx`,
+`components/locale-switcher.tsx`.
+
+
+
 ### 4.6 Iconography
 
 `lucide-react` only, always `aria-hidden` when a text label sits next to it and
@@ -828,7 +916,11 @@ each with the reason it costs something.
 | 5.3 | `error` may not be destructured unused | **[DECIDED — F3]** | per-route sweep |
 | 5.3 | four states never merged | **[DECIDED — F3]** | per-route sweep |
 | 6 | I1–I4 | **[SHIPPED]** | `silo-map.tsx:231-327` |
-| 7.2 | bundled catalogue, no routing | **[DECIDED — F7]** | not implemented |
+| 7.2 | bundled catalogue, no routing | **[SHIPPED]** | `lib/i18n.tsx`, `lib/i18n/catalogue.*.json`; the `es` catalogue is a local chunk, zero requests leave the machine |
+| 4.14 | two languages, bundled, no network, no router | **[SHIPPED]** | `lib/i18n.tsx`; `<html lang>` follows the reader's choice |
+| 4.15 | every string in the catalogue; the model carries keys | **[SHIPPED]** | `npm run i18n:check` PASS; 274 → 0 untranslated, measured in the browser |
+| 4.16 | the path on the screen is the file's name | **[SHIPPED]** | 0 personal paths in the DOM of the twelve routes, with data and empty |
+| 5.8 | one live region, one voice | **[SHIPPED]** | `tools/_browser_journeys.py` → `map_keyboard` green |
 | 8.1 | counts and pixels from one function | **[SHIPPED]** | `silo-map.tsx:107` |
 | — | canvas fully visible at 1280×800 / 1440×900 | **UNVERIFIED** — the map pass could not resize the attached browser window past ~504 px. Not assumed. | `docs/CLOSURE_FRONT.md` §12.3 |
 
