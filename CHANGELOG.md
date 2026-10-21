@@ -5,7 +5,11 @@ All notable changes to MESH_SILOS are documented here. The format follows
 [Semantic Versioning](https://semver.org/).
 
 **Provenance.** Entries for 0.2.0–0.5.0 are derived from the corresponding
-`RELEASE_NOTES_*.md` files. 0.6.x and 0.7.x were cut under time pressure: 0.6.1
+`RELEASE_NOTES_*.md` files —
+[0.2.0](RELEASE_NOTES_0.2.0.md), [0.3.0](RELEASE_NOTES_0.3.0.md),
+[0.4.0](RELEASE_NOTES_0.4.0.md), [0.5.0](RELEASE_NOTES_0.5.0.md) — and
+[0.1.0](RELEASE_NOTES_0.1.0.md) for the first entry. 0.6.x and 0.7.x were cut
+under time pressure: 0.6.1
 through 0.6.5 and 0.7.1 shipped **without tags and without release notes**, so
 those entries are reconstructed from their commit subjects, which are the only
 surviving record of what changed. Where a patch had no release note, its entry
@@ -24,11 +28,170 @@ to the tree in 0.8.8: `pyproject.toml` and `mesh_silos.__version__` had both bee
 left reading `0.7.7` while the code sat eight releases later, so the
 installed package understated what it contained.
 
+**0.8.5 through 0.8.67 were written, but as `###` sections under a single
+`[Unreleased]` heading** — so the last top-level entry a reader met was 0.8.4 and
+63 versions looked undocumented. This release promoted each one to its own
+`##` heading. Where the heading carried no date, the date is derived from
+evidence and not assigned: the `v0.8.N` tag's commit date where a tag exists,
+otherwise the earliest commit whose subject names that version. Four versions
+(0.8.23, 0.8.24, 0.8.25, 0.8.27) had a release commit and no entry at all; each
+now has a short entry reconstructed from that commit's body, and says so. 0.8.49
+has a commit (`686f9ca`) whose content is already recorded under 0.8.48, and its
+entry says that rather than telling the same story twice.
+
 ---
 
-## [Unreleased]
+## [0.8.68] - 2026-10-21
 
-### 0.8.67 — the artefacts that had never been run
+The release where the product stopped being able to lie about what it could not
+read, and the chain of custody stopped verifying what it had not read. Between
+`v0.8.67` and this tag the tree gained a backend that reads the project it is
+pointed at, a catalogue that admits what it failed to open, an artefact API that
+names what is missing, two documentation gates that resolve their own claims, a
+browser journey for the page nobody had driven, and an audit of the backend that
+found three defects nothing had exercised.
+
+Release notes: [RELEASE_NOTES_0.8.68.md](RELEASE_NOTES_0.8.68.md).
+
+### Fixed — a chain that could not be read reported `verified=True`
+
+`SignedAuditLog.verify()` walked the entries it could parse and answered
+`(True, n)`; zero entries is vacuously true. A chain destroyed to **one byte**, a
+blank file, a whitespace file or an HTML error page all answered `(True, 0)`, and
+a valid chain with an unparseable tail answered `(True, 6)` while dropping the
+block: every signed decision gone from the record *and* the custody control the
+DPIA publishes reporting success. Fixed in `98c31a2`. `_iter_entries` grew
+`strict=True` for the verifier only; the readers that want the records they can
+read keep the tolerant default. An empty file still answers `(True, 0)` — nothing
+on disk distinguishes "new" from "emptied". The audit records `5 failed, 11
+passed` before the change; see `docs/BACKEND_AUDIT.md` §A5-1.
+
+### Fixed — `/api/compliance` published a score whose inputs it discarded
+
+`_compliance_payload` computed seven booleans, summed them into
+`0.5 + 0.07 × n`, and published the sum as four readiness scores — while four of
+the seven (DPIA, DPA, Annex IV, ENS readiness) were counted and then thrown away.
+A healthy project scored 0.85 and one with no `out/` scored 0.57 **with a
+byte-identical key set**. The payload now carries `controls`, `controls_present`,
+`controls_total` and `out_dir_present`, so the number can be audited by
+arithmetic instead of taken on trust. Fixed in `96feed4`, five tests red before.
+§A8-4. The formula itself was not touched.
+
+### Fixed — the `[ocr]` extra pinned a Pillow with eight decoder CVEs
+
+`Pillow>=10.0` resolved to 12.3.0, affected by eight advisories with a fix in
+13.0.0, and it is not a transitive package nothing calls:
+`mesh_silos/extractors/ocr.py` imports `PIL.Image`, reached by
+`POST /api/intake/document`, which decodes images a user uploads. Bound raised to
+`>=13.0.0` in `98c31a2`; `ci.py deps` is green. §A10-1.
+
+### Added — the server reads the project it was pointed at
+
+`ProjectState` was populated only by `POST /api/silos` and never read
+`mesh_silos.json`, so restarting the server forgot the registry it had been given,
+and `/api/graph` came from a weave served in-process rather than from
+`out/weave.json`. Importing `app.py` now hydrates from the project root, with a
+run served in-process always winning over the file on disk (`04d9298`). Measured:
+`/api/silos` 0 → 2, `/api/graph` 0 nodes / 0 edges → 2 nodes / 3 edges.
+`/api/graph` also carries `engine` per node and per bridge and `summary.engines`,
+derived from the URI scheme rather than from a second list.
+
+### Added — a catalogue that admits what it could not read, and native DuckDB
+
+Three `except Exception: continue` blocks in `SQLAlchemyConnector.assets()`
+dropped tables without a trace, so on a real Postgres a table whose `get_columns`
+failed vanished from the map and the run read as clean: `12 tables` could not be
+distinguished from *"there are 13 and I read 12"*. `unreadable` and
+`unreadable_count` are now carried on the connector, the silo, `/api/silos`,
+`/api/silos/{name}/assets` and the database projection, and an empty catalogue is
+never ambiguous: either `unreadable` says what failed or `enumerated > 0` proves
+the database answered "no tables" (`27fb9d0`). The same goal replaced the
+`sqlalchemy+duckdb` emulation with a native DuckDB connector, so `duckdb-engine`
+is gone from the extra and from the dependency audit.
+
+### Changed — `/api/artifacts` reports the groups a project did not produce
+
+The route listed files, and a list cannot say what is missing. It is now an
+envelope — `items`, `produced_groups`, `missing_groups` — and it serves the
+produced *directories* (`translation_tables/`, `compliance/`) rather than only
+top-level files (`f7aba0f`, `0b3a813`). This is a shape change, declared as such:
+the front band's consumer was updated against the same contract, and
+`tests/integration/test_artifact_consumer_contract.py` pins both directions.
+
+### Added — documentation gates, and the backend audit they guard
+
+`tools/_verify_doc_citations.py` (`e6b9ea3`) resolves every `file:line` and
+`file::symbol` citation in a living document and fails on one that does not; it
+found ~13 dead anchors in the RUNBOOK and one claim in `ARCHITECTURE.md` that had
+been false since v0.7.3. `tools/_verify_doc_numbers.py` (`7376678`) checks a
+quantity against an executable source and *lists* what it cannot attribute
+instead of failing it. This release adds a third,
+`tools/_verify_doc_index.py`, which fails on a document nobody links or a link to
+a file that does not exist.
+
+`docs/BACKEND_AUDIT.md` is the audit those gates now guard: ten surfaces, a
+reproduction per claim, a table of what was **not** looked at, and the three
+defects above.
+
+### Added — backup and restore that survive the appliance's own rules
+
+`mesh_silos backup` and `mesh_silos restore` (`0789231`): the at-rest key never
+travels (a fingerprint does, and a restore under the wrong key is refused with
+`key_mismatch`), and `--overwrite` cannot truncate an append-only chain of
+custody.
+
+### Added — five browser journeys, and the one that found a consumer defect
+
+`tools/_browser_journeys.py` drives the exported UI over CDP: sign-in, the map's
+keyboard path, the intake YAML editor, a review decision, and `/artifacts`, each
+asserting **0 console errors** (`2d5ccfe`). The `/artifacts` journey was red on a
+real front-owned consumer defect and is green after it was fixed (`7376678`). The
+driver is `websockets` speaking CDP to the cached Chromium: `playwright` would add
+106.7 MB and cannot reuse a browser this machine has without a download, which an
+air-gapped appliance cannot make.
+
+### Added — internationalisation, backend and front
+
+`mesh_silos/i18n/{en,es}/messages.json` with `t()` and `tp()`, and a gate that
+fails when a key used in code is missing from either catalogue (`ab3e118`). The
+front's own catalogues landed separately (`f8a8757`), so no visible string is
+English-only by construction.
+
+### Measured — the ceilings, the engines, and the cost of a warm weave
+
+- The four budget axes: three PASS; the rows axis measured 712.6–783.8 ms against
+  a 400 ms ceiling on a machine running Edge at 824 s CPU, and it was **reported
+  red rather than claimed green** (§A7-3). Re-measured on a quiet machine the same
+  tool on the same tree reads **196.2 and 197.4 ms** (§A7-4) — the code path was
+  never the problem, and the old verdict described the moment of measurement.
+- Incremental candidate generation was **declined on its own measurement**:
+  candidate generation is 0.2 % of a warm weave, so the optimisation would have
+  bought nothing (`402cfd1`).
+- `/map` fell from 466.4 KB to 319.8 KB gzipped once the graph engine was loaded
+  on demand (`80ae6e9`); `/results` sits at 313.0 KB against a 320 KB ceiling.
+- The `[duckdb]` extra produced a fourth engine with **zero code change**
+  (§K7.1a), and the three live servers remain `[MISSING]` on this machine with a
+  named remedy in `docs/LOOSE_ENDS.md`.
+
+### Also in this release
+
+- `POST /api/pairs/direction`, and the `1:1` / `1:X` / `X:1` / `X:X` direction
+  column in the crosswalk artefacts.
+- Per-route health: `GET /api/health/routes` reports `{ok, checked, unhealthy,
+  routes}` instead of one probe standing for the whole surface (`28d9466`).
+- The front's map: silo clusters, direct and via-bridge edges, three levels, a
+  table beside the canvas, `/model`, and the accessibility pass that names every
+  filter field and fixes the contrast failures.
+- Six CSRF/fail-closed/auth controls measured one by one, `8 of 8` on the
+  security surface (§A4), and CSRF skipping a disallowed `Origin` recorded as
+  **P2, DECLARED** rather than quietly fixed.
+
+**Tagged `v0.8.68`.** Release notes:
+[RELEASE_NOTES_0.8.68.md](RELEASE_NOTES_0.8.68.md).
+
+---
+
+## [0.8.67] - 2026-10-16 — the artefacts that had never been run
 
 The previous audit named five things "this machine cannot test" and scored the
 product 74/100. That was the wrong reading of the problem: **four of the five
@@ -130,7 +293,11 @@ Coverage: 82 % → **84 %** on 9 897 statements with no exclusions, and the floo
 moves 81 → **83**, which is the ratchet doing what it exists for. Tests:
 1 800 → 1 951. `docs/PRODUCT_AUDIT.md`: **74 → 85 / 100**.
 
-### 0.8.66
+---
+
+## [0.8.66] - 2026-10-16
+
+**Release notes:** [RELEASE_NOTES_0.8.66.md](RELEASE_NOTES_0.8.66.md).
 
 A deep audit of the whole program, prompted by two questions: does it really work
 without Docker, and are all the technical debts closed with no stubs left? The
@@ -269,7 +436,11 @@ subset ... so `REDUCED` pairs never reach an artefact" is no longer literally
 true once the compliance documents receive the full list, and now says what
 happens instead — no header is emitted, only counts.
 
-### 0.8.65
+---
+
+## [0.8.65] - 2026-10-16
+
+**Release notes:** [RELEASE_NOTES_0.8.65.md](RELEASE_NOTES_0.8.65.md).
 
 The remaining items of `docs/ARCHITECTURE.md` §8, plus a pass over that section
 itself. The premise was that §8 was written incrementally and cannot be trusted
@@ -414,7 +585,11 @@ reviewed, but they are **edited, not executed**.
 `packages`, so a wheel would not have carried it and `mesh_silos verify` on a
 wheel install would have failed. Added.
 
-### 0.8.64
+---
+
+## [0.8.64] - 2026-10-15
+
+**Release notes:** [RELEASE_NOTES_0.8.64.md](RELEASE_NOTES_0.8.64.md).
 
 Closing release for `docs/UPGRADE_AUDIT.md`: all ten items (U-01 … U-10) are
 done. The theme is the one the audit named in its verdict — the product was a
@@ -501,7 +676,9 @@ the fixture produces, not a regression.
 
 New tests: 111. Suite 1,640 passed / 20 skipped / 2 xfailed.
 
-### 0.8.63
+---
+
+## [0.8.63] - 2026-10-15
 
 #### Added — match direction (cardinality)
 
@@ -544,7 +721,9 @@ The hosted workflows (`.github/workflows/ci.yml`, `security.yml`) and
 updated. The consequence is stated plainly in `docs/LOOSE_ENDS.md`: nothing runs
 automatically on push.
 
-### 0.8.62
+---
+
+## [0.8.62] - 2026-10-15
 
 **The project was renamed from `SILOS_MESH` to `MESH_SILOS`.** This is the one
 place in the tree that names the retired project, and it has to: a reader who
@@ -647,7 +826,9 @@ with nothing able to contradict it.
 - **`docs/PERFORMANCE.md`** now records a measured non-decision: the backend was
   not rewritten in Rust, and the numbers that settle it are in the file.
 
-### 0.8.61
+---
+
+## [0.8.61] - 2026-10-15
 
 An adversarial audit pass, run in a loop, on the two questions "is any of this
 wrong?" and "would a stranger be able to read it?". Seven defects, and one of
@@ -776,7 +957,9 @@ and all of them survived a screenshot review.
   `:2517`), in both `mesh_silos/compliance/generators.py` and the test that pins
   it. The README and `docs/USER_GUIDE.md` test counts are current (**1478**).
 
-### 0.8.60
+---
+
+## [0.8.60] - 2026-10-15
 
 Four defects found by *running* the product rather than reading it, and the
 documentation pass that came out of asking "would a stranger be able to use
@@ -871,7 +1054,9 @@ race, bound the app to its own temporary sandbox, and made
 importer fixed it; the reload-and-restore in its fixture makes it correct even
 if the ordering changes again.
 
-### 0.8.59
+---
+
+## [0.8.59] - 2026-10-15
 
 Three bugs that the test suite could not see, because all three only appear
 when the interface talks to a real backend; plus the automated security gates
@@ -938,7 +1123,9 @@ the repository was missing.
   that do. Skipped in `.bandit` with the reason written down; pinning is
   `docs/ROADMAP.md` item 7.
 
-### 0.8.58
+---
+
+## [0.8.58] - 2026-10-15
 
 **No tag.** The SLM engine becomes something the program can carry inside
 itself, on every platform; `[llm]` is slimmed to the engine; and a pass over the
@@ -1021,7 +1208,9 @@ repository's own documentation, which had drifted.
 - The stale "needs CMake / no Windows wheel" claim was corrected in `README`,
   `CONTRIBUTING`, `ARCHITECTURE`, `FAQ` and `RUNBOOK`.
 
-### 0.8.57
+---
+
+## [0.8.57] - 2026-10-13
 
 **No tag.** Correctness fixes found by an independent UI/backend audit: five
 defects where the product *looked* right and was not. Every one is now pinned
@@ -1078,7 +1267,9 @@ this change shifted it, so the citation is updated to `:2393` and
 Verified: full suite **1344 passed / 0 failed / 20 skipped / 2 xfailed** (1366
 collected); `ruff check` clean.
 
-### 0.8.56
+---
+
+## [0.8.56] - 2026-10-12
 
 **No tag.** Standalone, KISS: the product runs from one folder with
 nothing installed on the machine — no Python, no pip, no Docker, no
@@ -1111,7 +1302,9 @@ provisioned, deps installed, minimality probe clean, self-test OK (version,
 air-gap, verify, UI over HTTP); `dist/` is gitignored; ruff clean. Version
 0.8.55 -> 0.8.56.
 
-### 0.8.55
+---
+
+## [0.8.55] - 2026-10-11
 
 **No tag.** The last item of §7: the weave budget, formalised. A budget
 written after seeing the number is a description, not a budget, so the
@@ -1138,7 +1331,9 @@ Verified: `python tools/_measure_weave_budget.py --rows 10000` and
 `--rows 100000` both PASS; ruff clean; README release-gate list updated.
 Version 0.8.54 -> 0.8.55.
 
-### 0.8.54
+---
+
+## [0.8.54] - 2026-10-11
 
 **No tag.** §7's concurrency item: the in-memory rate limiter and the
 revocation denylist, raced for real. Both are single-process by design
@@ -1163,7 +1358,9 @@ atomic. A gate that cannot go red is a gate people stop running.
 Verified: pytest tests -> 1337 + 6 passed, 20 skipped, 2 xfailed (1365
 collected); ruff clean. Version 0.8.53 -> 0.8.54.
 
-### 0.8.53
+---
+
+## [0.8.53] - 2026-10-11
 
 **No tag.** §6's frontend item, closed by rebuilding the UI from source
 rather than trusting the staged export already in the tree.
@@ -1188,7 +1385,9 @@ one command for the same reason.
 Still residual in §6: the TestPyPI rehearsal (operator credentials), with
 the exact commands written in docs/VERIFICATION_PLAN.md.
 
-### 0.8.52
+---
+
+## [0.8.52] - 2026-10-11
 
 **No tag.** The last executable item of §6: the release signature. GnuPG
 2.4.9 turned out to be already present — it ships inside Git for Windows,
@@ -1206,7 +1405,9 @@ key; this proves the tool and the invariant, not a shipped signature.
 Still residual in §6: the TestPyPI rehearsal (operator credentials) and
 the frontend rebuild from source.
 
-### 0.8.51
+---
+
+## [0.8.51] - 2026-10-11
 
 **No tag.** Docker is decoupled from the project. The product never
 required it — `pip install mesh-silos[all]` is the documented install,
@@ -1238,7 +1439,9 @@ including the new HTTP block (`/healthz` 200 `ok`, `/version` 200,
 (`tests/unit/test_readme_truth.py`, `tools/_verify_readme.py`) green.
 Version 0.8.50 -> 0.8.51.
 
-### 0.8.50
+---
+
+## [0.8.50] - 2026-10-11
 
 **No tag.** Closes §7 of `docs/VERIFICATION_PLAN.md`, the depth half: a
 fuzz over the identifier path and a re-check that the deterministic
@@ -1303,7 +1506,20 @@ Also fixed while building: a test that imported `mesh_silos.serve` in-process
 polymerised the shared app and broke three unrelated tests in the container
 (now run in a subprocess, as the container does).
 
-### 0.8.48
+---
+
+---
+
+## [0.8.49] - 2026-10-11
+
+**No tag.** `no entry - no surviving record`. One commit names this
+version, `686f9ca` (2026-10-11, *"serve the UI in the image; fix the build
+gate and a Windows 500"*); the work it describes is the Dockerfile and OCR
+pass recorded under 0.8.48. The numbering diverged from the metadata and
+nothing newer was written for it, so this entry stops here rather than
+inventing a second account of the same change.
+
+## [0.8.48] - 2026-10-11
 
 **No tag.** Local OCR is exercised for real, and that turned up a
 Dockerfile whose own gate made the image impossible to build.
@@ -1325,7 +1541,9 @@ via `mesh_silos.extractors.extract`, and asserts the text comes back and
 an email drawn into the image is redacted (`<redacted:email:...>`) before
 it is returned. Measured green with Tesseract 5.4.0.
 
-### 0.8.47
+---
+
+## [0.8.47] - 2026-10-11
 
 **No tag.** The local LLM is finally exercised for real — before this,
 everything about the reasoner was tested except running it.
@@ -1343,7 +1561,9 @@ evidence records and 43 MATCH** against 23 in rules-only mode.
 New `tools/_verify_llm_inference.py` makes all of that repeatable, and
 reports MISSING (not pass) when the model or the binding is absent.
 
-### 0.8.46
+---
+
+## [0.8.46] - 2026-10-11
 
 **No tag.** The SQL connectors are verified against real Postgres and
 MySQL servers, and that found a documented connection form that did not
@@ -1371,7 +1591,9 @@ real engines. Measured green on both.
 
 Previously only SQLite (stdlib) was exercised against a live database.
 
-### 0.8.45
+---
+
+## [0.8.45] - 2026-10-11
 
 **Tagged `v0.8.45`.** Release notes: [RELEASE_NOTES_0.8.45.md](RELEASE_NOTES_0.8.45.md).
 The Python support claimed in the classifiers is now swept
@@ -1397,7 +1619,9 @@ identical and the passes collapse to one. Measured on the same fixture:
 `signature_from_values` drop out of the hot list. No assertion changed;
 the full suite is green.
 
-### 0.8.44
+---
+
+## [0.8.44] - 2026-10-11
 
 **No tag.** Two verification defects of the same shape — a check that
 measured less than it claimed.
@@ -1424,7 +1648,9 @@ meant to prove it has never executed on this host. `tools/_verify_all_pythons.py
 closes that gap: one venv per interpreter, installed the way CI installs,
 the whole suite run, one summary line each.
 
-### 0.8.43
+---
+
+## [0.8.43] - 2026-10-11
 
 **No tag.** Adds a plugin/extras verification tool and records a measured
 fact about the heaviest extra.
@@ -1445,7 +1671,9 @@ because it is why `[all]` is the heavy extra, and it is why the matrix
 documents `[cloud]`/`[all]` instead of re-installing them on every run;
 the drivers are exercised directly by `tests/unit/test_cloud_connectors.py`.
 
-### 0.8.42
+---
+
+## [0.8.42] - 2026-10-11
 
 **No tag.** Completes the v0.8.41 identifier fix for the SQLAlchemy
 connector (Postgres / MySQL / MSSQL / Oracle).
@@ -1473,7 +1701,9 @@ quoting is per-dialect and cannot be verified without a warehouse, so it
 is not done blind. Filed in `docs/LOOSE_ENDS.md`. README test count
 1354 -> 1352.
 
-### 0.8.41
+---
+
+## [0.8.41] - 2026-10-11
 
 **No tag.** The SQLite connector now quotes untrusted identifiers
 instead of rejecting them, so a real-world table name it used to skip is
@@ -1509,7 +1739,9 @@ connector. Both are filed in `docs/LOOSE_ENDS.md`.
 The DPIA citation of `mode=ro` moved from `sqlite_connector.py:41` to
 `:42` (the new import), and the README test count to 1354.
 
-### 0.8.40
+---
+
+## [0.8.40] - 2026-10-11
 
 **No tag.** Two verification items closed: the release lifecycle gate now
 proves the whole download → install → accept → uninstall path, and the
@@ -1558,7 +1790,9 @@ that a table whose name contains a space is refused rather than quoted
 connectors and a security control, so it is filed in `docs/LOOSE_ENDS.md`
 with the repro and the plan.
 
-### 0.8.39
+---
+
+## [0.8.39] - 2026-10-11
 
 **No tag.** Three findings from an audit-and-development pass: one stale
 open item, one inconsistent 429 contract, and one silent per-process
@@ -1604,7 +1838,9 @@ the behaviour they exist for. Version metadata (`pyproject.toml`,
 `mesh_silos/__init__.py`, `CITATION.cff`, the README's CLI line) moved to
 0.8.39 together.
 
-### 0.8.38
+---
+
+## [0.8.38] - 2026-10-08
 
 **No tag.** Two of the three audit findings this round were defects of
 *verification* — checks that could not go red — and one was the honesty
@@ -1683,7 +1919,9 @@ worse than an unchecked one.
 1343 tests collected. Wheel `mesh_silos-0.8.38`, 1.36 MiB, 223 entries,
 112 UI files, 0 leaks; installs clean and runs seven commands exit 0.
 
-### 0.8.37
+---
+
+## [0.8.37] - 2026-10-08
 
 **No tag.** `tools/ci.py lint` also ran `ruff format --check`, red on 66
 files because `ruff format` had never been run here. Formatting them was
@@ -1701,7 +1939,9 @@ got `ValueError`. `tests/unit/test_documented_schemes_exist.py` now
 extracts every scheme from the connector docstrings and probes the
 registry.
 
-### 0.8.36
+---
+
+## [0.8.36] - 2026-10-08
 
 **No tag.** `EmbeddingWorker` hashed each string with sha256 into 64
 floats and its rationale promised "BGE-M3 ships in 0.2", in a repo at
@@ -1715,7 +1955,9 @@ Now inert and out of `DEFAULT_WORKERS`: `verify` 0.574 s → 0.203 s
 a real model, and the suite pins the inert behaviour so a relabel cannot
 creep back in.
 
-### 0.8.35
+---
+
+## [0.8.35] - 2026-10-08
 
 **No tag.**
 
@@ -1748,7 +1990,9 @@ the wheel; it looked for the UI one directory above `site-packages`; and
 it passed a flag `inspect` does not have. Each would have produced a
 confident, wrong answer.
 
-### 0.8.34
+---
+
+## [0.8.34] - 2026-10-08
 
 **No tag.**
 
@@ -1767,7 +2011,9 @@ Still unverified: no warehouse was connected to, so no
 `snowflake.connector.connect()`, `bigquery.Client` or
 `databricks.sql.connect` was called against a server.
 
-### 0.8.33
+---
+
+## [0.8.33] - 2026-10-08
 
 **No tag.** `uv python install 3.13` → 3.13.14; `pytest tests -q` → 1242
 passed, 3 skipped, 2 xfailed, exit 0, reproduced on a second run. Every
@@ -1775,7 +2021,9 @@ runtime dependency resolved a native cp313 wheel. The suite has now run
 on 3.11, 3.12, 3.13 and 3.14 — and the classifier list had omitted 3.14,
 the version it has run on longest.
 
-### 0.8.32
+---
+
+## [0.8.32] - 2026-10-07
 
 **No tag.** Twenty-two parameters across four dialects take local file
 paths (`sslrootcert`, `sslkey`, `wallet_location`, `Certificate`, …) and
@@ -1784,7 +2032,9 @@ the drivers read them. All four dialects forward `url.query` to
 demonstrably exhaustive — which is why the `sqlalchemy:` scheme fails
 closed against the union of all four.
 
-### 0.8.31
+---
+
+## [0.8.31] - 2026-10-07
 
 **No tag.** `signed_audit_log.py` appends, so `verify` twice into one
 directory gave 28 → 56 entries and the compliance document reported
@@ -1792,7 +2042,9 @@ directory gave 28 → 56 entries and the compliance document reported
 signed decisions, so the code was right and the reporting was not. Both
 numbers now ship with a scope and `promoted_this_run` beside them.
 
-### 0.8.30
+---
+
+## [0.8.30] - 2026-10-07
 
 **No tag.** It told them to open `/docs` — removed by the F7 fix because
 a browser-hosted docs page fetches the schema without a bearer token —
@@ -1812,7 +2064,9 @@ not an exact status.
 > bug was fixed in v0.7.3. Its sibling — `mesh_silos init` overwriting `mesh_silos.json`
 > and wiping every silo registration — was still open and is fixed in v0.8.9.
 
-### 0.8.29
+---
+
+## [0.8.29] - 2026-10-07
 
 **No tag.**
 
@@ -1839,7 +2093,9 @@ Before, both cloud vectors were refused by a **missing driver**. After,
 by the **boundary** — and the tests name the layer, because "the request
 failed" and "the control held" are not the same claim.
 
-### 0.8.28
+---
+
+## [0.8.28] - 2026-10-07
 
 **No tag.**
 
@@ -1856,7 +2112,29 @@ Also fixed: a caller-supplied `mode=...&uri=true` could not open the
 silo at all, and `:memory:` was exempt from the guard — a writable
 handle with a rationalisation.
 
-### 0.8.26
+---
+
+## [0.8.27] - 2026-10-07
+
+**No tag.** A security pass whose brief was "did the previous fixes introduce
+anything" earned its keep twice, reconstructed from the commit body:
+
+- **HIGH, exploitable.** `sqlalchemy:sqlite:///file:C:/.../victim.db?mode=rwc&uri=true`
+  was accepted by `POST /api/silos`, read rows from outside the data root and
+  created a file there: the DSN branch hands the remainder to the driver
+  verbatim, and `uri=true` makes SQLite resolve the embedded path.
+- **A hole in 0.8.23's own fix.** `rowid` is an alias only when no column of
+  that name exists, so `ORDER BY rowid` sorted by the *column* and the two read
+  paths diverged again. The clause is now omitted and the divergence logged.
+- **`ANALYZE` and `REINDEX` were missing from the read-only classifier.** Both
+  write; `ANALYZE` creates `sqlite_stat1`.
+- **`CITATION.cff` had read `0.1.0` for the whole 0.8.x line**, and nothing
+  caught it because the version check covered only two files. The aligner
+  covers it now. The `url` was still `example.invalid` at this point.
+
+---
+
+## [0.8.26] - 2026-10-07
 
 **No tag.**
 
@@ -1880,7 +2158,44 @@ the reasoning "reproducing licence text from memory is worse than
 pointing at the source". That reasoning was right; the gap was that
 nobody fetched the source.
 
-### 0.8.22
+---
+
+## [0.8.25] - 2026-10-07
+
+**No tag.** The numerical fix that 0.8.24 said belonged in the workers.
+`DistributionWorker._jensen_shannon` and `TemporalWorker._jensen_shannon`
+accumulated over `set(p) | set(q)`, whose iteration order changes with the
+per-process `str.__hash__` seed, and float addition is not associative. The
+vocabulary is now `sorted(...)`, so the result is bit-identical rather than
+merely close; the output rounding stays as a second line of defence. Measured
+across twelve `PYTHONHASHSEED` values in separate processes: two distinct values
+before, one after.
+
+---
+
+## [0.8.24] - 2026-10-07
+
+**No tag.** `artefacts.sha256` differed between two runs of the same fixtures
+while the pair set was identical (363 pairs). Two causes: pairs were consumed
+with `as_completed()` rather than in submission order, and floats carried noise
+from the randomised string hash. Floats are now written at 12 decimal places,
+labelled as the second line of defence; `promotion` is still computed from the
+**unrounded** value, so no decision can move because of the rounding.
+
+---
+
+## [0.8.23] - 2026-10-07
+
+**No tag.** The same table read two ways gave two different row orders:
+`iter_rows()` is a table scan, `values()` projects one column and SQLite can
+answer that from a covering index. Nothing crashed and nothing warned, so a
+caller zipping the two paths got silently misaligned data. `values()` now
+appends `ORDER BY rowid` when the table has a rowid; `WITHOUT ROWID` tables are
+detected from the DDL and left alone, because they have no rowid to order by.
+
+---
+
+## [0.8.22] - 2026-10-07
 
 **No tag.**
 
@@ -1892,7 +2207,9 @@ exception as `__cause__`. It deliberately does not inherit from
 `ReadOnlyError` — a corrupt file is not a refused write, and conflating
 them tells an operator their silo is protected when it is broken.
 
-### 0.8.21
+---
+
+## [0.8.21] - 2026-10-07
 
 **No tag.**
 
@@ -1914,7 +2231,9 @@ Two numbers were also wrong in the same way:
 
 Both are now derived rather than written down.
 
-### 0.8.20
+---
+
+## [0.8.20] - 2026-10-07
 
 **No tag.**
 
@@ -1969,7 +2288,9 @@ throughout; `not_null` stays `error` on a MATCH concept.
 
 1084 passed, 9 skipped, 2 xfailed. ruff clean.
 
-### 0.8.19
+---
+
+## [0.8.19] - 2026-10-07
 
 **No tag.**
 
@@ -1987,7 +2308,9 @@ drift from the statements again. It survived this long because every
 other execution test passed a `--source-map`, which is exactly the path
 that hides it.
 
-### 0.8.18
+---
+
+## [0.8.18] - 2026-10-07
 
 **No tag.**
 
@@ -2005,7 +2328,9 @@ arithmetic in C — `weave` 1285.8 → 440.2 ms, `mesh_silos verify` 2.018 →
 Also: `tests/unit/test_ui_packaging.py` used `Path.glob("**")`, which
 yields files only on Python 3.13+. It failed on 3.11 and 3.12.
 
-### 0.8.17
+---
+
+## [0.8.17] - 2026-10-07
 
 **No tag.**
 
@@ -2033,7 +2358,9 @@ no `audit.jsonl`, so 0.0% is honest rather than a rendering artefact.
 
 Scores did not move; the `scores` and `controls` dicts diff identically.
 
-### 0.8.16
+---
+
+## [0.8.16] - 2026-10-07
 
 **No tag.**
 
@@ -2059,7 +2386,9 @@ that claimed to cover them. Five things were still wrong.
 - Promoting a docstring in `cli.py` shifted every citation below it, and
   the symbol table caught all three at once.
 
-### 0.8.15
+---
+
+## [0.8.15] - 2026-10-07
 
 **No tag.**
 
@@ -2080,7 +2409,9 @@ staged, `--check` current, and served from a fake site-packages tree —
 which is the first proof that mounting the UI does not re-expose the
 OpenAPI shells.
 
-### 0.8.14
+---
+
+## [0.8.14] - 2026-10-07
 
 **No tag.**
 
@@ -2108,7 +2439,9 @@ order the suite runs in — pytest collects `tests/integration` before
 `tests/unit`, so a plain `pytest tests` never reproduced the ordering that
 exposed this.
 
-### 0.8.13
+---
+
+## [0.8.13] - 2026-10-07
 
 **No tag.**
 
@@ -2143,7 +2476,9 @@ being skipped.
 Honest limits, stated in the test: line ranges anchor on the start line only,
 and a token can be present while the claim is still false.
 
-### 0.8.12
+---
+
+## [0.8.12] - 2026-10-07
 
 **No tag.**
 
@@ -2157,7 +2492,9 @@ it does not perform is the same defect one layer down.
 Renamed to `sample_values` across 27 files. `from_dict` still accepts the
 old key so an existing profile cache keeps loading.
 
-### 0.8.11
+---
+
+## [0.8.11] - 2026-10-07
 
 **No tag.** Found by an independent release gate that ran the real pipeline and
 scanned the emitted files, rather than reading the claims about them.
@@ -2193,7 +2530,9 @@ self-pair-only, so a *cross*-pair of two Art. 9 columns still promotes normally
 and those column names still reach artefacts. That needs a column-level
 control, not a promotion filter.
 
-### 0.8.10
+---
+
+## [0.8.10] - 2026-10-07
 
 **No tag.**
 
@@ -2213,7 +2552,9 @@ one. A DPO reading "no connector raises `ReadOnlyError`" learns something they c
 verify; reading "the contract raises it" would have sent them looking for code
 that does not exist.
 
-### 0.8.9
+---
+
+## [0.8.9] - 2026-10-07
 
 **No tag.**
 
@@ -2225,7 +2566,9 @@ exists to prevent, one line up and still unguarded.
 
 Both files are now left alone and reported when they already exist.
 
-### 0.8.8
+---
+
+## [0.8.8] - 2026-10-07
 
 **No tag.**
 
@@ -2265,7 +2608,9 @@ Also in 0.8.8:
   anchors in `mesh_silos/cli.py` and reworking intake moved another. All 30 are
   re-verified against the file, and two tests now fail if one drifts again.
 
-### 0.8.7
+---
+
+## [0.8.7] - 2026-10-07
 
 **No tag.**
 
@@ -2282,7 +2627,9 @@ exists, so a project that never ran intake classifies exactly as before.
 Context, not a decision. Five tests assert the claim against the code rather
 than the prose, so unwiring the worker now breaks a test.
 
-### 0.8.6
+---
+
+## [0.8.6] - 2026-10-07
 
 **No tag.**
 
@@ -2293,7 +2640,9 @@ optional dependency in the package loaded lazily. The hint string is ASCII
 only: it reaches a Windows console through cp1252, which cannot encode a
 right-arrow and would raise instead of printing.
 
-### 0.8.5
+---
+
+## [0.8.5] - 2026-10-07
 
 **No tag.**
 
