@@ -519,6 +519,8 @@ Proved with `git status` and the pathspec of every commit:
 ## 14. `git log --oneline -12`
 
 ```
+0fb1eb9 docs(closure): the front band's final report, with the numbers this tree measures
+57abb0d feat(i18n): the whole interface speaks the reader's language, and the gate says so
 41c95e9 docs(audit): the gate list, and the report that failed its own subject
 98c31a2 fix(audit): a chain that cannot be read no longer reports verified
 9690d0e fix(journeys): every journey signs in by itself, so --only is not a lie
@@ -529,7 +531,6 @@ e2bb971 docs(closure): the BACK-B2 acta, with the commit it describes
 f7aba0f feat(api)!: /api/artifacts reports the groups a project did not produce
 9af6881 docs(closure): the BACK-B1 acta, with the numbers this tree actually collects
 27fb9d0 feat(connectors): a catalogue that admits what it could not read, and a native DuckDB
-80ae6e9 perf(ui): the map loads its engine and its second language on demand
 ```
 
 ---
