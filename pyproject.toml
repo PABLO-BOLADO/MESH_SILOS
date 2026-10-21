@@ -1,12 +1,12 @@
 [project]
 # Distribution name on PyPI. It is `mesh-silos` and not `silos` because
-# `silos` is taken on PyPI by an unrelated Selenium wrapper. The *import*
-# name and the console script stay `silos` -- renaming those would break
-# every documented invocation for no gain. Checked against PyPI's JSON
-# API on 2026-10-08: /pypi/mesh-silos/json returns 404, so the name is
-# free.
+# `silos` is taken on PyPI by an unrelated Selenium wrapper. The import
+# name is `mesh_silos` and the console script is `mesh_silos` since the
+# v0.8.62 rename; only the *distribution* keeps the hyphenated form.
+# Checked against PyPI's JSON API on 2026-10-08: /pypi/mesh-silos/json
+# returns 404, so the name is free.
 name = "mesh-silos"
-version = "0.8.67"
+version = "0.8.68"
 description = "Local-first, offline-only virtual mapping of reporting silos into crosswalks, golden records, code tables, and BI/SQL/dbt artefacts."
 readme = "README.md"
 license = { text = "EUPL-1.2" }
