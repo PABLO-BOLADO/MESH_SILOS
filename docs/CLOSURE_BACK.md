@@ -59,13 +59,24 @@ one layer up.
 | B3 — the three servers as a limitation | **DONE** — `docs/LOOSE_ENDS.md` with per-engine reason, remedy and the command; `EXIT=3` is a declared SKIP |
 | B4 — the acta | **DONE** — this section, plus `## FRONTERA` and the literal gate list |
 
-### Goal 4 — BACK-B2 (this goal)
+### Goal 4 — BACK-B2 (closed)
 
 | Phase | State |
 | --- | --- |
 | B6 — the absence made visible | **DONE** — `/api/artifacts` is an envelope with `items`, `produced_groups`, `missing_groups`; the health probe counts the same number it always did |
 | B7 — the sweep's comment made true | **DONE** — the `duckdb` branch in `tools/_live_engines_e2e.py` no longer claims there is no native connector, and `TestRouting` asserts the class each URI form produces |
 | B8 — the acta stops contradicting itself | **DONE** — one gate list, one frontier proof, STATUS ordering, and a contract section for the front band |
+
+### Goal 5 — BACK-B3 (this goal)
+
+| Phase | State |
+| --- | --- |
+| B9 — the fifth journey, `/artifacts` | **DONE** — `journey_artifacts_envelope` asserts zero console errors, at least one row, and `rows == len(items)`; it was **red on a real front-owned defect** and is green now that the front band fixed the consumer |
+| The contract guard | **DONE** — `tests/integration/test_artifact_consumer_contract.py` pins both directions; it began as `xfail` and became the guard that keeps the fix |
+| B10 — the sweep names both conditions | **DONE** — `[OK]` plus `[NOTE]` at the point of the check, and `declared but empty : 1 (translation_tables/)` in the summary |
+| B11 — `translation_tables/` | **DONE — option (b)**, on a measurement that overrode the goal's own cost criterion: 1.5 % of a weave, but 19 identifier concepts (NIFs, e-mails, IBANs) would have been written |
+| B12 — the prose-number gate | **DONE** — `tools/_verify_doc_numbers.py`, wired into `ci.py docs`; 1 verified quantity, 60 `[UNSOURCED]` listed and not failed, and its own limit stated in the docstring |
+| B13 — the two residues | **DONE** — `verify` reports (and only prunes on request) the run directories; `tests/integration/test_graph_contract.py` pins `/api/graph` for `/map` |
 
 **Recorded, non-blocking, and not magically closed:** B-02 (the three live
 servers are `[MISSING]` on this machine) stands; it is a limitation with a named
@@ -123,9 +134,12 @@ change to `app.py`. A flat file is never a `group` and never a
 
 **`missing_groups` is not "an error".** It is the answer to *"was there anything
 of this kind to show?"*, and an empty directory does **not** count as produced. A
-`verify` run on the bundled fixture leaves `translation_tables/` existing and
-empty, and reports `missing_groups: ["translation_tables"]` — which is true:
-there is no translation table to download. Measured, below.
+`verify` run on the bundled fixture leaves `translation_tables/` holding exactly
+one file — `README.txt`, the explanation BACK-B3 added — and reports
+`missing_groups: ["translation_tables"]`, which is true: there is no translation
+table to download. `GROUP_EXPLANATION_NAME` in the artefact-set module is that
+file's name, and **the route does not count it as an artefact of the group**.
+Measured, below.
 
 Literal response, from a real `verify` run (`out/` with 18 entries, 950 bytes,
 `/api/health/routes` detail `18 file(s) in verify`):
@@ -2137,10 +2151,10 @@ literal response.
 The obvious rule is "the group is produced when its directory exists". Measured
 against the product, it is wrong:
 
-* `write_translation_tables` calls `mkdir(parents=True, exist_ok=True)` **before**
+- `write_translation_tables` calls `mkdir(parents=True, exist_ok=True)` **before**
   it knows whether it has a value to write, so a run that samples nothing leaves
   an **empty** `translation_tables/` behind `[M]`.
-* No shipped entry point passes the `fetch_values` provider that fills it: the
+- No shipped entry point passes the `fetch_values` provider that fills it: the
   two `cli.py` call sites pass nothing, and the only caller in the tree is
   `tests/unit/test_real_artefacts.py` `[M]`. A real `verify` run prints
   `10 artefact(s)` and leaves the directory empty `[M]`.
@@ -2227,18 +2241,18 @@ the two classes are asserted equal.
 
 ### (b) Left undone, and why
 
-* **No reason is published with a missing group.** The API says *which* group was
+- **No reason is published with a missing group.** The API says *which* group was
   not produced, not *why*. Today the two possible reasons (no enum-shaped
   columns; the writer was never given values) are the same condition in the code,
   so a reason field would be a guess dressed as data. It becomes real the day
   something passes `fetch_values`; it is named in the contract section as the
   next change nobody has asked for.
-* **`write_translation_tables` still creates an empty directory.** Making the
+- **`write_translation_tables` still creates an empty directory.** Making the
   writer not `mkdir` until it has a table would be a product change with its own
   risk (a consumer may rely on the directory), and it is not needed for the
   absence to be visible. Carried as a lead.
-* **The three live servers stay `[MISSING]`** — unchanged, and not attempted.
-* **I did not write a reason field, a group-level `produced` boolean, or a
+- **The three live servers stay `[MISSING]`** — unchanged, and not attempted.
+- **I did not write a reason field, a group-level `produced` boolean, or a
   per-entry `group` for flat files.** The last one would break the invariant the
   front band already consumes on (`result` entries carry no `group`).
 
@@ -2310,7 +2324,364 @@ servers still cannot be reached from this machine.
 
 ---
 
-## DECISIONS
+## BACK-B3 — the gaps the product declares, and the gate that did not exist
+
+**Date:** 2026-10-21 · **Branch:** `main` · **HEAD when this goal started:**
+`e2bb971` · **The front band was editing `frontend/**` throughout**, which is why
+two of the findings below are theirs and are declared rather than fixed.
+
+### B9 — the fifth journey, and what it found on its first run
+
+`tools/_browser_journeys.py` had four journeys and **none visited `/artifacts`**,
+so the page could throw during hydration while all three UI gates stayed green:
+`_smoke_ui.py` renders anonymously and is redirected to sign-in,
+`build_ui.py --check` compares a staged copy to a fresh build (both equally
+broken), and `_verify_csp.py` reads the policy. A screen nothing opens is a screen
+nothing verifies.
+
+The journey asserts three things: zero unexpected console errors (with
+`TypeError` / `RuntimeError` / `Uncaught` / `is not a function` named), at least
+one rendered row when the project has artefacts, and **the rendered row count
+equals `len(items)`** from `/api/artifacts` asked inside the page's own session.
+The third is the check this project has used against six earlier defects — *does
+this number count the set it says it counts* — applied to this route for the
+first time.
+
+**It was red when first driven, and the reason was a real defect in a front-owned
+file.** Literal output at that moment (`--only artifacts_envelope`, which was added
+so one front-owned defect does not hide the journeys after it):
+
+```
+FAIL artifacts_envelope 0 step(s)
+       ! finding: /api/artifacts listed 19 artefact(s) and the page rendered none of
+         them. Page text tail: '… The artefact list could not be read | e.map is not a
+         function This is a failed read, not an empty output directory: nothing below
+         says what the project has produced. | Try again'. Zero console errors were
+         recorded, and that is correct rather than contradictory: the client's
+         `.then((raw) => raw.map(...))` rejects, `useResource` catches the rejection
+         and renders the error card, so the TypeError never reaches the console.
+         **This is why the row-count assertion exists** — the console check alone
+         would have passed.
+       x 0 of 19 artefact(s) reached the screen, so an operator sees 'no artefacts yet'
+         over a directory that has them. Page says: '… e.map is not a function …'
+```
+
+**It is green now, because the front band fixed the consumer while this goal was
+running.** Literal output after their change (`frontend/lib/verified-api.ts`
+declares `ArtifactListing`; `page.tsx` maps over `raw.items`):
+
+```
+  ok   artifacts_envelope 11 step(s)
+         - …
+         - /api/artifacts answered 200 with 20 item(s) and the envelope's three keys
+         - the page rendered past its splash
+         - rendered 20 row(s) for 20 item(s) from the endpoint
+         - 0 unexpected console errors, including no TypeError/RuntimeError/Uncaught
+[journeys] OK — every journey completed …
+```
+
+The row count matching `len(items)` is the assertion that would have caught the
+defect on its own; the console assertion passed **both** before and after the fix,
+which is exactly the lesson recorded in (a)1.
+
+**The measured correction to the premise.** The goal predicted
+`TypeError: raw.map is not a function` *in the console*. It is not there, and the
+console check alone would have passed on a completely broken screen: `useResource`
+catches the rejection and renders an error card, so the throw never escapes the
+promise. The row-count assertion is the one that catches it — which is exactly why
+the goal asked for it alongside the console check rather than instead of it.
+
+### The contract guard — it outlived its `xfail`
+
+`tests/integration/test_artifact_consumer_contract.py` reads
+`frontend/lib/verified-api.ts` and `frontend/app/artifacts/page.tsx` **as text**
+and fails when `getArtifactsVerified` promises `Promise<ArtifactEntry[]>` or the
+page maps over the body instead of `items`. It compiles nothing and imports nothing
+from the front: those files are not this band's to build, and a test that needed a
+TypeScript toolchain could not run on the appliance.
+
+It was written as a bridge with `xfail(strict=True)` on its two assertions, because
+the client was broken and a permanently red `pytest tests` is a suite people stop
+reading. The front band's fix landed mid-goal, so the `xfail` markers were removed
+and the module became what it should be: **the guard that the fix stays**. Both
+directions are asserted — the server still sends the envelope, the client still
+reads `items` — because a one-directional check cannot tell a correct pair from a
+pair that drifted back together. Three tests keep it from being vacuous: each regex
+is asserted against a synthetic string in the shape it exists to catch, and the
+correct shapes are asserted **not** to be flagged. That last one caught a real bug
+in the guard itself: the first positive pattern refused the page's actual form
+(`(raw) => ({ items: raw.items.map(...) })`), so a contract that rejected the
+correct implementation `[M]`.
+
+### B10 — the sweep names both conditions, at the point of the check
+
+D-07 recorded that `_live_engines_e2e.py` printed `[OK] … (12 entries)` over a
+`translation_tables/` the API calls missing. The reasoning was right and the
+report was misleading: a manual gate that says `[OK]` about a folder the product
+calls absent certifies the wrong thing in the moment somebody reads it.
+
+Literal output now:
+
+```
+  [OK ] export produced the full declared artefact set (12 entries)
+  [NOTE] 12 entries declared; translation_tables/ present but empty —
+/api/artifacts reports it as missing, and the API is the one a screen reads
+  ...
+  artefact entries   : 12
+  declared but empty : 1 (translation_tables/)
+```
+
+`_Report.note()` prints at the point of the check it qualifies, not in a document
+read separately. Two questions, two answers: `_artefact_present` (did the writer
+create the entry) and `_artefact_has_content` (is there anything in it).
+
+### B11 — `translation_tables/`: measured, then decided
+
+The four questions, answered by running:
+
+1. **The values are already in memory.** `signature_from_values` puts up to 256
+   verbatim column values in `DistSignature.sample_values`, and the weave holds
+   them in `metas` while it runs — no second read of the silo is needed.
+2. **They do not survive the weave.** `weave()` returns the `EvidenceGraph` and
+   discards `metas`; `graph` has no signature attribute, and `candidates.json`
+   contains **no** `sample_values` key and none of the fixture's values (`'premium'`
+   is absent from the serialised graph) `[M]`. So a provider can only be wired
+   *inside* the run, not from the artefact.
+3. **It is cheap.** 2 tables, 4 070 bytes, **2.2 ms** against a 0.15 s weave =
+   **1.5 %**, well under the 5 % threshold in the goal's criterion. `verify` on the
+   bundled fixture: **1.87 s** end to end, `_measure_weave_budget --statements 300`
+   unchanged at `1.50 per column` (weaving `1.13`, ceiling `1.8`), `PASS`.
+4. **What it would write is the problem.** `write_translation_tables` groups
+   **every** `MATCH` pair with no `CType` filter. On the synthetic bank that is
+   **19 concepts**, and every identifier worker rationale on those pairs names a
+   PII type: `nif_es`, `email`, `phone_e164`, `iban`, plus a person's name
+   (`nombre <-> nome`) `[M]`.
+
+**Decision: (b), the explanation — not (a), and the criterion is overridden by
+evidence, stated as such.** Cost said (a); content said no. A default provider
+would write NIFs, e-mail addresses, phone numbers and IBANs into an artefact that
+travels in the compliance bundle, and the goal's own ordering cannot be applied to
+a change whose measured effect is a PII leak. `export` — the documented path on
+the operator's own data — could not join in either, because `weave.json` carries
+no values and serialising them there is the same leak one file earlier; wiring
+`verify` alone would make the two commands write different contents, which is the
+drift `artefact_set.py` exists to prevent.
+
+So: `GROUP_EXPLANATION_NAME = "README.txt"` is written into the directory on every
+run, the file states what would populate it and why there is no flag, it carries no
+timestamp so it stays byte-reproducible, and `_artifact_payload` does **not** count
+it as an artefact of the group — an explanation is not a delivery. The rule lives in
+`mesh_silos/outputs/artefact_set.py` as one constant read by both the writer and the
+route, so the two cannot disagree about which file is the explanation.
+
+### B12 — the gate for numbers in prose
+
+`tools/_verify_doc_numbers.py`, wired into `ci.py docs` next to the citation gate.
+
+**What it does:** extracts quantities with an unambiguous unit from the living
+documents and compares each against a declared source it can execute.
+`N tests collected` → the pin in `README.md`, which
+`test_readme_truth.py` holds against `pytest --collect-only`; with `--with-collect`
+it runs the collection itself. `N entries declared` → `len(PRODUCED_BY_EVERY_PATH)`.
+
+**What it refuses to do:** attribute anything it cannot source. 59 quantities are
+listed as `[UNSOURCED]` with file and line and **do not fail the run** — the
+measurements in `PERFORMANCE.md`, the sizes in `ENGINE.md`, the counts in
+`README.md`'s benchmark table. A gate that goes red on legitimate prose is turned
+off within a week and then protects nothing, which is the failure mode the goal
+named. Output:
+
+```
+[doc-numbers] PASS: 1 quantity(ies) verified against 2 declared source(s),
+1 source declaration(s), 59 [UNSOURCED] (listed, not failed),
+20 point-in-time document(s) exempt with a reason.
+```
+
+**And the honest limit, which is in the tool's own docstring:** it does **not**
+catch the `2040` case as that case happened. That number was in this acta; an acta
+describes the tree of the day it was written, and re-requiring it to match today
+would make every acta wrong a week later. So actas are exempt, with the reason
+stated. What the gate protects is the class a user acts on: a number in `README.md`
+or `USER_GUIDE.md` that a reader believes about the version they are holding. The
+coverage is 1 verified quantity and 59 listed — small, stated, and not dressed up.
+
+### B13 — the two residues
+
+**1. `out/` is a scratch magnet — policy, not deletion.** `mesh_silos verify` now
+prints how many earlier run directories sit beside the new one and which is the
+oldest, and removes **nothing** unless `--keep-last N` is passed. Literal:
+
+```
+[verify] 2 earlier run directories beside this one under ...\b13-out;
+oldest is run-a (2026-10-21 11:04).
+[verify] nothing was deleted: pass --keep-last N to keep only the N most recent.
+Deleting a previous run is the operator's decision.
+```
+
+With `--keep-last 2`: `[verify] removed 1 previous run directory (keeping 2); the
+record of what was deleted is this line, so it is in the log.` Only a direct child
+of the out-dir's parent, only one containing a `weave.json`, never the current
+run — three limits, each of which keeps a governance product from deleting
+somebody's evidence.
+
+**2. A contract test for `/map`.** `tests/integration/test_graph_contract.py`
+pins `/api/graph` in both directions (every key `frontend/lib/types.ts` declares
+must be present; nothing undeclared may travel except the two declared optional
+ones), asserts every edge endpoint resolves to a node — `deriveDbLinks` silently
+`continue`s past a dangling one, so the map would drop a link without saying so —
+checks that the same invariant holds on a truncated payload, that `row_count` is
+an int with `-1` as the "not counted" sentinel, and that `summary.db_edges.direct +
+via_bridge` equals the rows in `db_edges`.
+
+### How the journey found a defect in *this* band, on its first run
+
+Adding `export` to `prepare_project` — so the journey would have artefacts to
+count — crashed immediately:
+
+```
+PermissionError: [Errno 13] Permission denied: '...\project\out\declared_keys.csv'
+```
+
+`cmd_weave` passed `out / "declared_keys.csv"` to `write_declared_keys_csv`, whose
+second parameter is an **out-dir**. It `mkdir`-ed the file path and wrote the CSV
+one level deeper, so the documented two-step (`weave`, then `export` into the same
+directory) died on the second command. Nothing saw it because
+`test_artefact_set_parity.py` exports into a *fresh* directory, the live sweep
+exports into the API job's directory that the CLI never wrote, and every unit test
+calls the function with a directory because that is what its signature says.
+`tests/integration/test_weave_export_workflow.py` now runs the documented pair into
+**one** directory and would have failed before the fix.
+
+### (a) Measured, and different from what I expected
+
+1. **The predicted `TypeError` never reaches the console.** `useResource` catches
+   the rejection and renders an error card, so the console assertion passes on a
+   broken screen. Caught by the row count, not by the error text.
+2. **The sweep costs 1.5 %, so cost was never the objection to (a); the content
+   was.** 19 concepts, all identifiers, on the bank. The goal's criterion said
+   "≤5 % → (a)", and the measurement that actually decided it is the one the
+   criterion did not mention.
+3. **`weave.json` cannot carry the values a provider would need**, measured rather
+   than assumed: no `sample_values` key, and no fixture value appears in the
+   serialised graph.
+4. **The map journey was failing for a reason the tool caused.** `/\d+ databases/`
+   matched `0 databases`, so the wait returned the instant the canvas mounted,
+   before `/api/graph` answered. Fixed to require a non-zero count. The later
+   failure — `aria-live` announcing nothing after arrows — is a **front-owned
+   regression** (`frontend/components/silo-map.tsx`, `announcement` stays empty),
+   declared as a finding, not silenced.
+5. **A `CdpError` used to lose its findings.** The runner builds a fresh `Journey`
+   for a failure, so findings appended before the raise never reached the report —
+   the tool found the defect and the reader never saw it. `_fail()` carries them.
+6. **`--only` needed the journey to sign in by itself.** On `about:blank`,
+   `localStorage` throws `SecurityError`, which reads as "no session" and is a lie
+   about the page. The precondition navigates first.
+7. **An empty graph made the contract test pass vacuously.** A hand-written
+   `weave.json` yields zero nodes; the probe now runs the CLI and lets
+   `hydrate_project_state()` (which runs at import, like the launcher) pick it up.
+
+### (b) Left undone, and why
+
+* **The one red on the final tree is a front-owned file, and I did not touch it.**
+  `frontend/scripts/i18n-scan.mjs:70` — added in their commit `388a427` — puts
+  `"MESH SILOS"` in the set of strings the UI may leave untranslated, and the bare
+  retired product name is what `test_no_retired_name` forbids anywhere in the tree.
+  Editing it is forbidden by §0; deciding whether that exception is needed at all is
+  theirs. Reported with file and line, which is the correct outcome of a gate that
+  works.
+* **The `/artifacts` journey and the contract guard are green, but not because I
+  fixed anything.** The consumer is `frontend/lib/verified-api.ts` +
+  `frontend/app/artifacts/page.tsx`, which §0 forbids me to touch; the front band
+  changed them while this goal was running. What this band contributed is the gate
+  that would have caught it and now holds it. Delivered red would have been the
+  honest outcome too — the difference is theirs, not mine.
+* **The `/map` `aria-live` finding is not mine, and it is still open.**
+  `frontend/components/silo-map.tsx` keeps `announcement` empty after arrow keys;
+  the region exists and says nothing. `tools/_browser_journeys.py` reports it as a
+  finding with the file name. I did not "fix" the assertion to make the run green,
+  and `--only map_keyboard` stays red until they look.
+* **No default `fetch_values` provider.** Decided against with numbers; the
+  criterion that would have chosen it is stated and overridden by the PII finding.
+  The cost of the alternative is recorded so the decision is reversible.
+* **`/review` and `/intake` still have no contract test.** The goal asked for one,
+  `/map`, and it is the one done. The other two stay on `docs/ROADMAP.md`.
+* **The number gate verifies one quantity.** Percentages, KB and MB are listed as
+  `[UNSOURCED]` because their sources are per-run measurements with no single
+  truth to compare against (`_measure_api_budget.py` prints a table per run, and
+  a document quoting one run's number is not a claim about today). Stated rather
+  than papered over.
+
+### (c) Earlier claims of mine that this goal proves false
+
+1. **"BACK-B2 documented the contract break and considered it covered; it did not
+   verify that the consumer supports it, and the consumer does not support it.
+   Documenting is not verifying."** That is the claim, and it is mine to make:
+   § CONTRATO PARA LA BANDA DEL FRONT was written, the shape changed, and every
+   gate stayed green because every gate tests code this band owns. The evidence is
+   the journey output above.
+2. **`README.md` said the CLI "creates the folder without values; wiring a
+   `--values` flag is a known gap"** — and that gap turned out to be a PII
+   decision, not a missing flag. The sentence implied a small unfinished feature;
+   the measurement says shipping it would leak identifiers. The README now says
+   that.
+3. **`ROADMAP.md` offered "either wire a default provider … or write a
+   `README.txt`. The second is smaller"** — as if smaller were the argument. The
+   argument is that the first is unsafe on this writer's own semantics, which
+   nobody had measured. Corrected in place.
+4. **`_artefact_present`'s docstring said "it only has to exist, not be
+   non-empty"**, and that single sentence is what produced the `[OK]` over an
+   empty folder that D-07 had to explain away. Both questions now have a function
+   and both are printed.
+5. **The journey tool claimed to find "a defect in a front-owned file" while
+   swallowing the findings it collected on the way** — see (a)5. A verification
+   tool that drops what it observed is the defect it exists to catch.
+
+---
+
+## GATE LIST (BACK-B3) — literal, measured on the final tree
+
+**Date:** 2026-10-21 · every line below is `[M]`, in a shell with **no `MESH_*`
+variable set** (checked with `Get-ChildItem Env:MESH_*` before measuring, per the
+rule this goal added from BACK-B2's thirty self-inflicted reds), and `app.py` had
+its last edit **before** the citation pass.
+
+| Gate | Literal result |
+| --- | --- |
+| `pytest tests -q` | `1 failed, 2269 passed, 22 skipped, 2 xfailed, 490 subtests passed in 443.04s`. The one failure is **not this band's**: `tests/unit/test_no_retired_name.py::test_no_tracked_file_names_the_retired_project` → `frontend/scripts/i18n-scan.mjs:70  [the bare product name]  "MESH SILOS",`, a file the front band added in their commit `388a427`. §0 forbids this band to edit `frontend/**`; the finding is recorded below |
+| `pytest tests --collect-only -q` | `2294 tests collected` |
+| `python -m ruff check .` | `All checks passed!` — exit 0 |
+| `tools/_verify_doc_citations.py` | `PASS: every citation in 6 living document(s) resolves; 20 point-in-time document(s) exempt with a reason` — exit 0, **after** the last `app.py` edit and after the last acta edit |
+| `tools/_verify_doc_numbers.py` | `PASS: 1 quantity(ies) verified against 2 declared source(s), 1 source declaration(s), 60 [UNSOURCED] (listed, not failed), 20 point-in-time document(s) exempt with a reason` — exit 0; `--with-collect` → `pin=2294 collected=2294 -> OK` |
+| `tools/_scan_secrets.py` | `clean — scanned 511 tracked file(s)` — exit 0 |
+| `tools/_audit_stubs.py` | `0 failure(s), 19 reviewable interface(s)` — exit 0 |
+| `scripts/build_ui.py --check` | `[build-ui] OK - staged UI is present, current and covered by the CSP (137 files, 2817.9 KB)` — exit 0 at **11:46:36**. It was **red at 11:33:00–11:33:41** (`staged UI is stale (5 file(s) differ from frontend/out…)`) while the front band was rebuilding; recorded with the hour and **not** "fixed" by this band, which may not write under `mesh_silos/frontend/out/**` |
+| `tools/_verify_csp.py` | `EVERY INLINE SCRIPT IS UNBLOCKED AND THE POLICY STAYS STRICT` — exit 0 |
+| `tools/_browser_journeys.py --only artifacts_envelope` | **5 journeys registered**; this one `ok`, 11 steps, `rendered 20 row(s) for 20 item(s)`, `0 unexpected console errors` |
+| `tests/integration/test_artifact_consumer_contract.py` | `7 passed` — the guard that the client still reads the envelope |
+| `tests/integration/test_graph_contract.py` | `12 passed` |
+| `tests/integration/test_weave_export_workflow.py` | `4 passed` — the documented `weave` → `export` into one directory |
+| `tests/unit/test_doc_numbers_gate.py` | `11 passed` |
+| `tools/_live_engines_e2e.py` | **exit 3 = SKIP**; `[OK] export produced the full declared artefact set (12 entries)` **plus** `[NOTE] 12 entries declared; translation_tables/ present but empty — /api/artifacts reports it as missing, and the API is the one a screen reads`; `partial catalogues: 0`; `residue after uninst: 0` |
+| `tools/_measure_weave_budget.py --statements 300` | `per column 1.50 (weaving 1.13, ceiling 1.8)` — `PASS`, unchanged by B11 |
+| `mesh_silos verify` on the bundled fixture | `1.87 s` wall, `10 artefact(s)`, `translation_tables/README.txt` (1060 bytes) and nothing else in that directory |
+| `mesh_silos verify --out-dir …` twice | second run prints `1 earlier run directory beside this one … nothing was deleted`; with `--keep-last 2` on a third: `removed 1 previous run directory (keeping 2)` |
+
+**The one red, named with its file and line, and it is the system working.**
+`frontend/scripts/i18n-scan.mjs` — added by the front band in `388a427` — lists
+`"MESH SILOS"` in its i18n exception set, and the bare retired product name as a
+standalone word is exactly what `tests/unit/test_no_retired_name.py` forbids
+anywhere in the tree. The gate is right: the string is a **product name** the
+project retired, appearing in the list of strings the UI is allowed to leave
+untranslated. Either the exception is unnecessary or it re-introduces the old name
+on screen; only the front band can decide which. Not silenced, not edited, reported
+with `file:line` — which is rule 6 of this goal.
+
+**Not run here, and named rather than implied:** `tools/ci.py coverage` (needs its
+own `COVERAGE_FILE` and a second full pass; the suite result above is the same run
+without instrumentation) and `tools/ci.py all` (its `budget` step is wall-clock and
+the front band was compiling throughout). Neither is claimed green.
+
+
 
 Beyond D-01 and D-02 above:
 

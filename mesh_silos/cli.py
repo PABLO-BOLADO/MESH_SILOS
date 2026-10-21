@@ -28,6 +28,7 @@ import json
 import os
 import shutil
 import sys
+from datetime import datetime
 from pathlib import Path
 
 # ---------------------------------------------------------------------------
@@ -440,6 +441,15 @@ def build_parser() -> argparse.ArgumentParser:
     vf = sub.add_parser("verify", help="End-to-end check (fixtures + weave + export + map).")
     vf.add_argument("--out-dir", type=Path, default=Path("out"))
     vf.add_argument("--expect-matches", type=int, default=6, help="Minimum MATCH pairs required to pass.")
+    vf.add_argument(
+        "--keep-last", type=int, default=None, metavar="N",
+        help=(
+            "Prune previous run directories under the out-dir's parent, keeping the "
+            "N most recent. Off by default: deleting by default in a governance "
+            "product is the wrong decision, and a `verify` that removes evidence "
+            "unasked is worse than a full disk."
+        ),
+    )
     _add_llm_flags(vf)
     _add_identity_flags(vf)
 
@@ -654,7 +664,18 @@ def cmd_weave(args: argparse.Namespace) -> int:
     write_declared_keys_json(
         assets, args.out.parent / "declared_keys.json"
     )
-    write_declared_keys_csv(assets, args.out.parent / "declared_keys.csv")
+    # ``args.out.parent``, not ``args.out.parent / "declared_keys.csv"``. The
+    # second argument is an **out-dir**: the writer appends the filename itself.
+    # Passing the file path made ``write_declared_key_rows`` ``mkdir`` a
+    # *directory* named ``declared_keys.csv`` and write the CSV inside it, so the
+    # documented two-step (`weave` then `export`) died on the next command with
+    # `PermissionError: [Errno 13] ... out\declared_keys.csv` — the file `export`
+    # wanted to create already existed as a folder `[M]`. It survived because
+    # `tests/integration/test_artefact_set_parity.py` exports into a *different*
+    # directory from the one `weave` wrote into, so the two never collided, and
+    # because `verify` does both steps in one process with the right argument.
+    # Found by `tools/_browser_journeys.py`, which runs the documented workflow.
+    write_declared_keys_csv(assets, args.out.parent)
     n_keys = sum(
         1 for a in assets if getattr(a, "primary_key", ()) or getattr(a, "foreign_keys", ())
     )
@@ -1261,6 +1282,67 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
     return 0
 
 
+def _report_run_directories(out_dir: Path, keep_last: int | None) -> list[Path]:
+    """Say how many earlier runs sit beside this one, and prune only if asked.
+
+    `out/` was a scratch magnet: every `verify --out-dir out/<something>` drops a
+    directory beside the last one and nothing ever removed it. It is gitignored,
+    so it cannot leak — which is why nobody noticed — but a directory that grows
+    forever is a disk that fills without a decision behind it.
+
+    Three deliberate limits, each of which makes the prune safe enough to ship in
+    a product whose output is evidence:
+
+    * only a **direct child of ``out_dir.parent``**;
+    * only one that contains a ``weave.json``, which is what makes it a run
+      directory rather than somebody's file;
+    * never the current run's own directory.
+
+    And it deletes **nothing** unless ``--keep-last`` was passed: a governance
+    tool that removes a previous run's compliance bundle without being asked has
+    made a decision that belongs to the operator. Without the flag it reports,
+    which is the part that was missing.
+    """
+    parent = Path(out_dir).parent
+    current = Path(out_dir).resolve()
+    if not parent.is_dir():
+        return []
+    runs = [
+        d for d in parent.iterdir()
+        if d.is_dir() and d.resolve() != current and (d / "weave.json").is_file()
+    ]
+    runs.sort(key=lambda d: d.stat().st_mtime, reverse=True)
+    if not runs:
+        return []
+    oldest = runs[-1]
+    stamp = datetime.fromtimestamp(oldest.stat().st_mtime).strftime("%Y-%m-%d %H:%M")
+    print(
+        f"[verify] {len(runs)} earlier run director{'y' if len(runs) == 1 else 'ies'} "
+        f"beside this one under {parent}; oldest is {oldest.name} ({stamp})."
+    )
+    if keep_last is None:
+        print("[verify] nothing was deleted: pass --keep-last N to keep only the N "
+              "most recent. Deleting a previous run is the operator's decision.")
+        return []
+    if keep_last < 0:
+        print("[verify] --keep-last must be >= 0; nothing was deleted.", file=sys.stderr)
+        return []
+    doomed = runs[keep_last:]
+    removed: list[Path] = []
+    for path in doomed:
+        try:
+            shutil.rmtree(path)
+        except OSError as exc:
+            print(f"[verify] could not remove {path}: {exc}", file=sys.stderr)
+            continue
+        removed.append(path)
+    if removed:
+        print(f"[verify] removed {len(removed)} previous run director"
+              f"{'y' if len(removed) == 1 else 'ies'} (keeping {keep_last}); "
+              f"the record of what was deleted is this line, so it is in the log.")
+    return removed
+
+
 def cmd_verify(args: argparse.Namespace) -> int:
     """The canonical 'is this release solid?' command.
 
@@ -1433,6 +1515,9 @@ def cmd_verify(args: argparse.Namespace) -> int:
         f"[verify] OK - {n_match} MATCH pair(s), "
         f"{len(manifest)} artefact(s) + sha256 written."
     )
+    # `out/` is a scratch magnet: every run drops a directory and nothing prunes
+    # it. Reported always, deleted only under `--keep-last`.
+    _report_run_directories(out_dir, getattr(args, "keep_last", None))
     return 0
 
 

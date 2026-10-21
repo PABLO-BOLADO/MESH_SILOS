@@ -1,0 +1,324 @@
+#!/usr/bin/env python3
+"""Every quantity in a *living* document must match a declared source (B12).
+
+## The hole this closes, and the hole it does not
+
+`tools/_verify_doc_citations.py` checks `file:line` anchors. It cannot check a
+number, and this session produced four numbers that were true when written and
+false when read:
+
+===================================  ====================================
+what the document said               what the tree said
+===================================  ====================================
+`2040 collected` in the acta         2241, then 2257
+`NOT TOUCHED` cited five files       four of them had been deleted
+the sweep's comment                  denied the connector registered under it
+`/api/artifacts 0.1 KB`              false after the change that produced it
+===================================  ====================================
+
+So this tool extracts quantities with an unambiguous unit from the living
+documents and compares each one against a source it names and can execute.
+
+**What it is honest about not doing.** It does *not* catch the `2040` case as
+that case actually happened. That number lived in `CLOSURE_BACK.md`, a goal acta,
+and an acta describes the tree of the day it was written — re-requiring it to
+match today would either freeze the document or make every acta wrong a week
+later. Actas are exempt, with the reason stated, exactly as the citation gate
+exempts them. The class this gate *does* protect is the one a user acts on: a
+number in `README.md` or `USER_GUIDE.md` that a reader will believe about the
+version they are holding.
+
+## No false positives, because a noisy gate is a disabled gate
+
+A gate that goes red on legitimate prose is turned off within a week, and then it
+protects nothing. So:
+
+* a quantity is only **attributed** when its unit and its subject are both
+  unambiguous — `N tests collected`, `the declared artefact set (N entries)`;
+* anything else that *looks* like a quantity is reported as ``[UNSOURCED]`` with
+  its file and line, and **does not fail the run**;
+* the summary always prints the count of each, so the reader can see how much of
+  the document set is actually covered instead of assuming all of it is.
+
+Run::
+
+    python tools/_verify_doc_numbers.py            # sources that need no test run
+    python tools/_verify_doc_numbers.py --list     # every quantity found, verbatim
+    python tools/_verify_doc_numbers.py --with-collect   # also verify the pin
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import subprocess
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+DOCS = REPO / "docs"
+
+#: Documents that describe the tree **as it is**. Same list as the citation gate,
+#: plus `README.md`, which lives at the root and is the most-read document in the
+#: repository.
+LIVE_DOCS: tuple[str, ...] = (
+    "README.md",
+    "docs/ARCHITECTURE.md",
+    "docs/ENGINE.md",
+    "docs/PERFORMANCE.md",
+    "docs/RUNBOOK.md",
+    "docs/SECURITY.md",
+    "docs/USER_GUIDE.md",
+)
+
+#: The same exemptions as the citation gate, for the same reason: a document
+#: pinned to a past revision states what was true then. Duplicated on purpose
+#: rather than imported — `tools/` has no package `__init__`, and the two lists
+#: answer different questions ("may this anchor move?" vs "may this number
+#: age?"), so they are allowed to diverge for a document that is one and not the
+#: other. A test asserts that every document in one set is classified in both.
+POINT_IN_TIME_DOCS: dict[str, str] = {
+    "ANTI_SLOP.md": "worked examples of past defects; numbers are illustrative",
+    "APPLIANCE_AUDIT.md": "audit of revision d959a81; numbers are true for that revision",
+    "AUDIT.md": "point-in-time defect register",
+    "CLOSURE_BACK.md": "this band's own report; each goal describes its own day",
+    "CLOSURE_FRONT.md": "the front band's own report; not this band's document",
+    "CONVERSATION_LOG.md": "verbatim log; quantities are quotes",
+    "DESIGN.md": "front band's design note; not this band's document",
+    "FAQ.md": "front band's document; not this band's document",
+    "FINE_TUNE.md": "training guide with example sizes",
+    "GOAL_PROMPT_FINAL.md": "a prompt, not a description of the tree",
+    "IMPROVEMENT_PLAN.md": "plan measured against a past revision",
+    "ITINERARY.md": "a work itinerary, not a description of the tree",
+    "LOOSE_ENDS.md": "a running note of loose ends, captured as found",
+    "MASTER_PROMPT.md": "a prompt, not a description of the tree",
+    "MASTER_PROMPT_PRODUCTION.md": "a prompt, not a description of the tree",
+    "PRODUCT_AUDIT.md": "scored audit of a past revision",
+    "ROADMAP.md": "historical roadmap; proposals and past measurements",
+    "UI_UX_AUDIT.md": "front band's audit; not this band's document",
+    "UPGRADE_AUDIT.md": "debt audit of a past revision",
+    "VERIFICATION_PLAN.md": "verification plan of a past revision",
+}
+
+
+@dataclass(frozen=True)
+class Source:
+    """A quantity the gate knows how to check, and where its truth comes from."""
+
+    key: str
+    #: What the number counts, in the words the report uses.
+    describes: str
+    #: The command that produces the value. Printed, so a reader can reproduce it.
+    command: str
+    #: Matched anywhere in a living document; group 1 is the number.
+    patterns: tuple[str, ...]
+
+
+#: The attributed quantities. Deliberately short: an entry here is a promise that
+#: the gate can tell a claim from a coincidence, and a false promise is worse than
+#: a missing one.
+SOURCES: tuple[Source, ...] = (
+    Source(
+        key="tests-collected",
+        describes="tests collected by `pytest tests`",
+        command="pytest tests --collect-only -q   (the pin in README.md is asserted "
+                "against it by tests/unit/test_readme_truth.py)",
+        patterns=(
+            r"(\d[\d,]*)\s+tests?\s+collected",
+            r"\((\d[\d,]*)\s+tests?\)",
+        ),
+    ),
+    Source(
+        key="artefacts-declared",
+        describes="entries in the declared artefact set",
+        command="len(mesh_silos.outputs.artefact_set.PRODUCED_BY_EVERY_PATH)",
+        patterns=(
+            r"declared artefact set \((\d+)\s+entries?\)",
+            r"(\d+)\s+entr(?:y|ies)\s+declared",
+        ),
+    ),
+)
+
+#: A quantity whose unit is unambiguous but which this gate has no source for.
+#: Listed, never failed: an unattributed number is a gap in the gate, not an
+#: error in the document.
+_OBSERVED = (
+    r"(\d[\d,]*)\s+artefacts?(?![\)\w])",
+    r"(\d[\d,]*)\s+engines?",
+    r"(\d[\d,]*)\s+silos?",
+    r"(\d[\d,]*)\s+files?",
+    r"(\d[\d,]*)\s*%",
+    r"(\d[\d,.]*)\s*KB",
+    r"(\d[\d,.]*)\s*MB",
+)
+
+
+def _number(text: str) -> int:
+    return int(text.replace(",", ""))
+
+
+def _pin() -> int | None:
+    """The pinned test count, read out of `README.md` — its own declaration.
+
+    `README.md` is where the pin lives, and `tests/unit/test_readme_truth.py`
+    asserts it against `pytest --collect-only`. So the pin is a *source*, not a
+    claim: the gate reports the line that declares it separately from the lines
+    that repeat it, and never compares it with itself.
+    """
+    path = REPO / "README.md"
+    for line in path.read_text(encoding="utf-8").splitlines():
+        match = re.search(r"#\s*(\d[\d,]*)\s+tests?\s+collected", line)
+        if match:
+            return _number(match.group(1))
+    return None
+
+
+def _value(key: str) -> int | None:
+    if key == "tests-collected":
+        return _pin()
+    if key == "artefacts-declared":
+        sys.path.insert(0, str(REPO))
+        from mesh_silos.outputs.artefact_set import PRODUCED_BY_EVERY_PATH
+
+        return len(PRODUCED_BY_EVERY_PATH)
+    raise KeyError(key)
+
+
+def _classify(rel: str) -> str:
+    """``live``, ``exempt`` or ``unclassified`` — the same three-way as citations."""
+    if rel in LIVE_DOCS:
+        return "live"
+    name = rel.split("/")[-1]
+    if name in POINT_IN_TIME_DOCS:
+        return "exempt"
+    return "unclassified"
+
+
+@dataclass
+class Finding:
+    source: str
+    path: str
+    line: int
+    claimed: int
+    actual: int | None
+    is_source_line: bool
+
+    @property
+    def ok(self) -> bool:
+        return self.is_source_line or self.actual is None or self.claimed == self.actual
+
+
+def _scan() -> tuple[list[Finding], list[tuple[str, int, str]], list[tuple[str, str]]]:
+    """Every attributable quantity, every unattributable one, and the exemptions."""
+    attributed: list[Finding] = []
+    unsourced: list[tuple[str, int, str]] = []
+    exempted: list[tuple[str, str]] = []
+    values = {source.key: _value(source.key) for source in SOURCES}
+
+    for rel in LIVE_DOCS:
+        path = REPO / rel
+        if not path.is_file():
+            unsourced.append((rel, 0, "declared live but missing from the tree"))
+            continue
+        text = path.read_text(encoding="utf-8", errors="replace")
+        lines = text.splitlines()
+        claimed_lines: set[int] = set()
+        for source in SOURCES:
+            for pattern in source.patterns:
+                for match in re.finditer(pattern, text):
+                    line_no = text.count("\n", 0, match.start()) + 1
+                    if line_no in claimed_lines:
+                        continue
+                    try:
+                        claimed = _number(match.group(1))
+                    except (ValueError, IndexError):
+                        continue
+                    raw = lines[line_no - 1] if line_no - 1 < len(lines) else ""
+                    is_source_line = (
+                        source.key == "tests-collected" and re.search(r"#\s*\d", raw) is not None
+                    )
+                    attributed.append(Finding(
+                        source=source.key,
+                        path=rel,
+                        line=line_no,
+                        claimed=claimed,
+                        actual=values[source.key],
+                        is_source_line=is_source_line,
+                    ))
+                    claimed_lines.add(line_no)
+        for pattern in _OBSERVED:
+            for match in re.finditer(pattern, text):
+                line_no = text.count("\n", 0, match.start()) + 1
+                if line_no in claimed_lines:
+                    continue
+                unsourced.append((rel, line_no, match.group(0).strip()))
+                claimed_lines.add(line_no)
+
+    for rel in sorted(p.name for p in DOCS.glob("*.md")):
+        verdict = _classify(f"docs/{rel}")
+        if verdict == "exempt":
+            exempted.append((rel, POINT_IN_TIME_DOCS[rel]))
+    return attributed, unsourced, exempted
+
+
+def _collect_only() -> int | None:
+    """`pytest tests --collect-only -q`, for `--with-collect`."""
+    proc = subprocess.run(
+        [sys.executable, "-m", "pytest", "tests", "--collect-only", "-q"],
+        cwd=str(REPO), capture_output=True, text=True, timeout=600,
+    )
+    match = re.search(r"(\d+)\s+tests?\s+collected", proc.stdout)
+    return int(match.group(1)) if match else None
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--list", action="store_true",
+                        help="print every quantity found, attributed or not")
+    parser.add_argument("--with-collect", action="store_true",
+                        help="also run `pytest tests --collect-only` and check the pin against it")
+    args = parser.parse_args(argv)
+
+    attributed, unsourced, exempted = _scan()
+    wrong = [f for f in attributed if not f.ok]
+
+    if args.list:
+        for finding in attributed:
+            kind = "SOURCE" if finding.is_source_line else ("OK" if finding.ok else "MISMATCH")
+            print(f"  [{kind:8}] {finding.path}:{finding.line}  "
+                  f"{finding.source} = {finding.claimed} (source {finding.actual})")
+        for rel, line_no, text in unsourced:
+            print(f"  [UNSOURCED] {rel}:{line_no}  {text!r}")
+
+    pin_ok: bool | None = None
+    if args.with_collect:
+        collected = _collect_only()
+        pin = _pin()
+        pin_ok = collected is not None and pin == collected
+        print(f"[doc-numbers] pin={pin} collected={collected} -> "
+              f"{'OK' if pin_ok else 'MISMATCH'}")
+
+    for finding in wrong:
+        print(f"[doc-numbers] MISMATCH {finding.path}:{finding.line} "
+              f"{finding.source}: document says {finding.claimed}, "
+              f"source says {finding.actual}", file=sys.stderr)
+
+    covered = sum(1 for f in attributed if not f.is_source_line)
+    print(
+        f"[doc-numbers] {'PASS' if not wrong and pin_ok is not False else 'FAIL'}: "
+        f"{covered} quantity(ies) verified against {len(SOURCES)} declared source(s), "
+        f"{sum(1 for f in attributed if f.is_source_line)} source declaration(s), "
+        f"{len(unsourced)} [UNSOURCED] (listed, not failed), "
+        f"{len(exempted)} point-in-time document(s) exempt with a reason."
+    )
+    for source in SOURCES:
+        print(f"[doc-numbers]   source {source.key}: {source.describes} — {source.command}")
+
+    if wrong or pin_ok is False:
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

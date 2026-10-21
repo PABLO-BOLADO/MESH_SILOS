@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Browser journeys: the four walk-throughs `_smoke_ui.py` explicitly cannot do.
+"""Browser journeys: the five walk-throughs `_smoke_ui.py` explicitly cannot do.
 
 ## Why this exists, in the smoke test's own words
 
@@ -14,7 +14,7 @@ cover:
 That is the gap this tool closes. It speaks the Chrome DevTools Protocol, so it
 can sign in, keep the token the page stored, and then *drive* the pages: press
 keys, type into the YAML editor, click a decision, and read what landed on disk.
-The four journeys are the ones a structural dump cannot express:
+The five journeys are the ones a structural dump cannot express:
 
 1. **sign in** and land on the shell, with **zero console errors**;
 2. **`/map` by keyboard**: open a database, open a table, `Escape` back, and the
@@ -23,7 +23,11 @@ The four journeys are the ones a structural dump cannot express:
    disk to the bytes typed — the acceptance the front band left open and that
    nothing had ever executed;
 4. **`/review`**: press Accept on a real pair and confirm the decision reached
-   the audit chain, recording where focus ends up.
+   the audit chain, recording where focus ends up;
+5. **`/artifacts`**: the route nothing opened, which is how a client that cannot
+   read its own endpoint stayed green through three UI gates. It asserts zero
+   console errors, at least one rendered row, and that the number of rows equals
+   `len(items)` from `/api/artifacts` asked in the page's own session `[M]`.
 
 ## The driver: `websockets`, not `playwright` — measured, not assumed
 
@@ -64,6 +68,12 @@ Run::
     python tools/_browser_journeys.py --json     # machine-readable report
     python tools/_browser_journeys.py --base http://127.0.0.1:8000   # reuse one
     python tools/_browser_journeys.py --keep     # leave the throwaway project
+    python tools/_browser_journeys.py --only artifacts_envelope   # one journey
+
+``--only`` exists because the runner stops at the first failure — a later journey
+would drive a page whose state the previous one left mid-flight. Without it, one
+defect in a front-owned page hides every journey after it, and the report says
+"1 journey failed" as if that were the whole picture.
 """
 
 from __future__ import annotations
@@ -83,7 +93,7 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -132,7 +142,25 @@ def find_chrome() -> str | None:
 
 
 class CdpError(RuntimeError):
-    """The browser said no, or stopped answering."""
+    """The browser said no, or stopped answering.
+
+    Also the carrier of whatever a journey had already observed: the runner
+    builds a fresh `Journey` for a failure, so a `journey.findings` entry
+    appended before the raise used to vanish from the report — the tool found
+    the defect and the reader never saw it. :func:`_fail` is what fills these
+    in; they have no behaviour of their own.
+    """
+
+    findings: list[str] = []
+    facts: dict[str, Any] = {}
+
+
+def _fail(journey: "Journey", message: str) -> NoReturn:
+    """Raise a :class:`CdpError` that remembers the journey's findings and facts."""
+    exc = CdpError(message)
+    exc.findings = list(journey.findings)
+    exc.facts = dict(journey.facts)
+    raise exc
 
 
 @dataclass
@@ -663,6 +691,19 @@ def prepare_project(root: Path) -> dict[str, Path]:
     if done.returncode != 0:
         raise CdpError(f"`weave` failed:\n{done.stdout}\n{done.stderr}")
 
+    # The documented second step, and the one that fills `out/` with the artefact
+    # set. Without it the `/artifacts` journey would be asserting "zero rows for
+    # zero items" — true, and worth nothing. `export` reads the weave this run
+    # just wrote, exactly as an operator would.
+    done = subprocess.run(
+        [sys.executable, "-m", "mesh_silos", "export",
+         "--from", str(project / "out" / "weave.json"),
+         "--out-dir", str(project / "out")],
+        cwd=str(REPO), env=env, capture_output=True, text=True, timeout=600,
+    )
+    if done.returncode != 0:
+        raise CdpError(f"`export` failed:\n{done.stdout}\n{done.stderr}")
+
     return {"data": data, "project": project, "out": project / "out"}
 
 
@@ -848,10 +889,18 @@ def journey_map_keyboard(browser: Browser, base: str) -> Journey:
     browser.wait_for(
         "document.querySelector('.cy-container[role=img]') !== null", what="the map canvas"
     )
+    # **A non-zero count, not "any count".** The first version matched
+    # `/\d+ databases/`, which "0 databases" satisfies — so the wait returned the
+    # instant the canvas mounted, before `/api/graph` had answered, and the
+    # journey reported the map as empty on a project with two databases `[M]`.
+    # The page paints `0 databases` for as long as the fetch is in flight, so
+    # the assertion has to wait for the data rather than for the component.
     browser.wait_for(
         "(() => { const m = document.querySelector('.cy-container');"
-        " return m && /\\d+ databases/.test(m.getAttribute('aria-label') || ''); })()",
-        what="the map to report a database count",
+        " const l = (m && m.getAttribute('aria-label')) || '';"
+        " const n = parseInt((l.match(/(\\d+) databases/) || [])[1] || '0', 10);"
+        " return n > 0; })()",
+        what="the map to report a non-zero database count",
     )
     journey.step("map rendered with its role=img, keyboard-focusable canvas")
 
@@ -889,13 +938,28 @@ def journey_map_keyboard(browser: Browser, base: str) -> Journey:
 
     # The aria-live region is the only thing a screen reader hears when the
     # cursor moves, so its text is the observable effect of the arrow keys.
-    announcement = browser.evaluate(
+    # Waited for, not read once: the region is re-rendered by React after the
+    # key handler runs, so a single read can land between the two and see the
+    # previous value. A bounded wait separates "slow" from "never", which is the
+    # difference between a flaky tool and a finding.
+    _LIVE = (
         "(() => { const p = document.querySelector('[aria-live=\"polite\"].sr-only');"
         " return p ? p.textContent.trim() : ''; })()"
     )
+    try:
+        announcement = browser.wait_for(
+            _LIVE, what="the live region to announce the cursor move", timeout=5.0
+        )
+    except CdpError:
+        announcement = browser.evaluate(_LIVE) or ""
     journey.facts["announcement_after_arrows"] = announcement
     if not announcement:
-        raise CdpError("the arrow keys moved the cursor but announced nothing (aria-live is empty)")
+        raise CdpError(
+            "the arrow keys moved the cursor but announced nothing after 5 s "
+            "(aria-live is empty). frontend/components/silo-map.tsx owns the "
+            "region; a cursor move with no announcement is silent for a screen "
+            "reader even though the canvas aria-label changed."
+        )
     journey.step("arrow keys moved the cursor and the live region announced it")
 
     browser.key("Enter", "Enter", 13, "\r")
@@ -1221,12 +1285,203 @@ def _audit_count(path: Path) -> int:
     return text.count('"kind"')
 
 
+#: The shapes of a client-side hydration crash, as the browser words them.
+#:
+#: Journey 1 already asserts "zero unexpected console errors" for the shell; the
+#: four strings below are the *specific* family this journey was added to catch,
+#: named so the finding can quote them rather than say "something was red". They
+#: are a `any()` over the collected entries, not a second detection mechanism —
+#: the detection stays `Browser.console_errors`, which reads
+#: `Runtime.exceptionThrown` as well as `console.error`.
+_CRASH_SHAPES = ("TypeError", "RuntimeError", "Uncaught", "is not a function")
+
+
+def journey_artifacts_envelope(browser: Browser, base: str, creds: dict) -> Journey:
+    """`/artifacts` renders one row per entry the endpoint listed — and no crash.
+
+    ## Why this is a journey and not another unit test
+
+    Four journeys covered sign-in, `/map`, `/intake` and `/review`. **None
+    visited `/artifacts`**, so the page could throw during hydration and all
+    three UI gates stayed green: `_smoke_ui.py` renders anonymously and is
+    redirected to sign-in, `build_ui.py --check` compares a staged copy to a
+    fresh build (both equally broken), and `_verify_csp.py` reads the policy.
+    A screen nothing opens is a screen nothing verifies.
+
+    ## The defect this journey is written to find
+
+    `GET /api/artifacts` returned a bare array until BACK-B2 changed it to an
+    envelope `{items, produced_groups, missing_groups}`. The client still
+    declares `Promise<ArtifactEntry[]>` and calls `raw.map(...)`, which throws
+    `TypeError: raw.map is not a function` on an object. The backend change is
+    this band's; the client is the front band's, and this tool does not edit it.
+    So the journey asserts the three things that would have caught it:
+
+    1. **zero console errors**, with the crash shapes named;
+    2. **at least one row** when the project has artefacts — an empty state over
+       a populated `out/` means the client could not read what it was given;
+    3. **the rendered row count equals `len(items)`** from the endpoint.
+
+    The third is the check this project has used against six earlier defects —
+    *does this number count the set it says it counts* — applied to this route
+    for the first time. It is deliberately not compared to a literal: the
+    endpoint is asked at run time, through the page's own session, so the two
+    numbers describe the same instant.
+    """
+    journey = Journey("artifacts_envelope")
+    # Signing in is a precondition, not a subject. `--only` exists so one journey
+    # can be run on its own precisely because the runner stops at the first
+    # failure; a journey that only works after another one has run is a journey
+    # that cannot be run alone, and the flag would be a lie.
+    #
+    # The origin has to exist before `localStorage` can be read at all: on
+    # `about:blank` the property throws `SecurityError: Access is denied for this
+    # document` `[M]`, which is a lie about the session and not about the page.
+    browser.navigate(f"{base}/login/")
+    if not browser.evaluate("!!window.localStorage.getItem('mesh_silos_token')"):
+        signin = journey_signin(browser, base, creds)
+        journey.steps.extend(f"precondition: {step}" for step in signin.steps)
+        journey.findings.extend(signin.findings)
+    errors_before = browser.mark()
+
+    browser.navigate(f"{base}/artifacts/")
+    journey.step("navigated to /artifacts/")
+
+    # The endpoint, asked from inside the page with the token the page stored:
+    # the same server, the same session, the same instant as the render.
+    payload = browser.evaluate(
+        """(async () => {
+             const token = window.localStorage.getItem('mesh_silos_token');
+             const r = await fetch('/api/artifacts', {
+               headers: token ? {Authorization: 'Bearer ' + token} : {},
+             });
+             return {status: r.status, body: await r.json()};
+           })()""",
+        await_promise=True,
+    )
+    if not isinstance(payload, dict) or payload.get("status") != 200:
+        raise CdpError(f"/api/artifacts did not answer 200 from the page: {payload!r}")
+    body = payload["body"]
+
+    # The shape gate runs before the render gate on purpose: if the body is not
+    # the documented envelope, "zero rows" is a client bug and saying so needs
+    # the shape, not the row count.
+    if not isinstance(body, dict) or "items" not in body:
+        journey.facts["endpoint_shape"] = type(body).__name__
+        raise CdpError(
+            f"/api/artifacts did not return the documented envelope; got "
+            f"{type(body).__name__}: {str(body)[:200]}"
+        )
+    items = body["items"]
+    journey.facts["items"] = len(items)
+    journey.facts["produced_groups"] = body.get("produced_groups")
+    journey.facts["missing_groups"] = body.get("missing_groups")
+    journey.step(f"/api/artifacts answered 200 with {len(items)} item(s) and the envelope's three keys")
+
+    names = [item.get("name") for item in items if isinstance(item, dict)]
+    if not names:
+        # Nothing to render means nothing is proven about rendering. The
+        # throwaway project is woven and exported, so this is a fixture defect
+        # and must be said instead of passing vacuously.
+        raise CdpError("the throwaway project has no artefacts, so nothing about rendering was proven")
+
+    # Wait for the page to stop loading. `Checking your session` is the splash;
+    # `…` shimmers are the skeleton. Both gone means the read settled.
+    browser.wait_for(
+        "!document.body.innerText.includes('Checking your session')",
+        what="the session splash to go",
+    )
+    browser.wait_for("document.body.innerText.length > 200", what="the page to render text")
+    journey.step("the page rendered past its splash")
+
+    # A row is a <code> whose text is exactly a name the endpoint listed. It
+    # cannot be satisfied by a heading, a toast or a skeleton: those do not
+    # carry the endpoint's names.
+    rendered = browser.evaluate(
+        """(() => {
+             const names = new Set(%s);
+             return Array.from(document.querySelectorAll('code'))
+               .map(c => (c.textContent || '').trim())
+               .filter(t => names.has(t)).length;
+           })()""" % json.dumps(names)
+    )
+    journey.facts["rows_rendered"] = rendered
+    journey.facts["first_names"] = names[:3]
+
+    unexpected, explained = browser.console_errors(errors_before)
+    journey.facts["console_errors"] = unexpected
+    journey.facts["console_errors_explained"] = explained
+
+    # Collected before any raise, so a report that says "it crashed" also says
+    # what it rendered and how many names it recognised.
+    crash = [e for e in unexpected if any(s in e.get("text", "") for s in _CRASH_SHAPES)]
+    if unexpected or crash:
+        detail = crash or unexpected
+        journey.findings.append(
+            "the /artifacts screen throws during hydration. Console, literally: "
+            f"{json.dumps(detail, ensure_ascii=False)}. The consumer is "
+            "`frontend/lib/verified-api.ts` (`getArtifactsVerified` promises an "
+            "array) and `frontend/app/artifacts/page.tsx` (`raw.map(toArtifact)`), "
+            "while `GET /api/artifacts` returns the envelope documented in "
+            "`docs/CLOSURE_BACK.md` § CONTRATO PARA LA BANDA DEL FRONT. **The fix "
+            "belongs to the front band**: this tool does not edit `frontend/**`. "
+            "The gate stays red until the client reads `items`."
+        )
+        _fail(
+            journey,
+            "the /artifacts page did not render without a client-side error "
+            f"(rows_rendered={rendered} of {len(items)}). Finding recorded; the "
+            "fix is the front band's, see the contract section of the closure doc.",
+        )
+
+    if rendered == 0:
+        # The page's own words, because the failure here is not always a console
+        # error: `useResource` catches the rejected promise, so a `.map` over an
+        # object on a response body becomes an **error card** and never reaches
+        # the console at all `[M]`. The row count is the assertion that catches
+        # it, and the page text is what makes the report actionable.
+        tail = (browser.evaluate("document.body.innerText") or "")[-300:].replace("\n", " | ")
+        journey.facts["page_text_tail"] = tail
+        journey.findings.append(
+            f"/api/artifacts listed {len(items)} artefact(s) and the page rendered "
+            f"none of them. Page text tail: {tail!r}. Zero console errors were "
+            "recorded, and that is correct rather than contradictory: the client's "
+            "`.then((raw) => raw.map(...))` rejects, `useResource` catches the "
+            "rejection and renders the error card, so the TypeError never reaches "
+            "the console. **This is why the row-count assertion exists** — the "
+            "console check alone would have passed. The consumer is "
+            "`frontend/lib/verified-api.ts` and `frontend/app/artifacts/page.tsx`; "
+            "the contract is `docs/CLOSURE_BACK.md` § CONTRATO PARA LA BANDA DEL "
+            "FRONT; the fix is the front band's."
+        )
+        _fail(
+            journey,
+            f"0 of {len(items)} artefact(s) reached the screen, so an operator sees "
+            f"'no artefacts yet' over a directory that has them. Page says: {tail[-160:]!r}",
+        )
+
+    journey.step(f"rendered {rendered} row(s) for {len(items)} item(s) from the endpoint")
+    if rendered != len(items):
+        journey.findings.append(
+            f"the page rendered {rendered} row(s) for the {len(items)} item(s) "
+            "/api/artifacts listed, so the number on screen does not count the set "
+            "it names. Same consumer files as above."
+        )
+        _fail(
+            journey,
+            f"row count mismatch: {rendered} rendered vs {len(items)} listed",
+        )
+
+    journey.step("0 unexpected console errors, including no TypeError/RuntimeError/Uncaught")
+    return journey
+
+
 # ---------------------------------------------------------------------------
 # Main.
 # ---------------------------------------------------------------------------
 
 
-def run(*, base: str | None, keep: bool, as_json: bool) -> int:
+def run(*, base: str | None, keep: bool, as_json: bool, only: tuple[str, ...] = ()) -> int:
     chrome = find_chrome()
     try:
         import websockets.sync.client  # noqa: F401
@@ -1273,12 +1528,23 @@ def run(*, base: str | None, keep: bool, as_json: bool) -> int:
         browser = Browser(exe=chrome, port=_free_port(), profile=root / "profile")
         browser.start()
 
-        for name, runner in (
+        all_journeys = (
             ("signin", lambda: journey_signin(browser, base, creds)),
             ("map_keyboard", lambda: journey_map_keyboard(browser, base)),
             ("intake_yaml", lambda: journey_intake_yaml(browser, base, intake_dir)),
             ("review_decision", lambda: journey_review_decision(browser, base, audit_path)),
-        ):
+            ("artifacts_envelope", lambda: journey_artifacts_envelope(browser, base, creds)),
+        )
+        selected = [
+            (name, runner) for name, runner in all_journeys
+            if not only or name in only
+        ]
+        unknown = set(only) - {name for name, _ in all_journeys}
+        if unknown:
+            raise CdpError(
+                f"no journey named {sorted(unknown)}; known: {[n for n, _ in all_journeys]}"
+            )
+        for name, runner in selected:
             try:
                 journeys.append(runner())
             except (CdpError, AssertionError) as exc:
@@ -1288,6 +1554,9 @@ def run(*, base: str | None, keep: bool, as_json: bool) -> int:
                 # page whose state the previous one left mid-flight.
                 failed = Journey(name)
                 failed.failure = str(exc)
+                # What the journey had already observed, carried out by `_fail`.
+                failed.findings = list(getattr(exc, "findings", []))
+                failed.facts = dict(getattr(exc, "facts", {}))
                 journeys.append(failed)
                 break
 
@@ -1381,13 +1650,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", action="store_true", help="machine-readable summary")
     parser.add_argument("--keep", action="store_true",
                         help="keep the throwaway project (its path is printed)")
+    parser.add_argument("--only", action="append", default=[], metavar="NAME",
+                        help="run only the named journey(s); repeatable. The runner "
+                             "stops at the first failure, so a single front-owned defect "
+                             "would otherwise hide every journey after it.")
     parser.add_argument("--print-yaml", action="store_true",
                         help="print the YAML the intake journey types, and exit")
     args = parser.parse_args(argv)
     if args.print_yaml:
         print(_yaml_literal())
         return PASS
-    return run(base=args.base, keep=args.keep, as_json=args.json)
+    return run(base=args.base, keep=args.keep, as_json=args.json, only=tuple(args.only))
 
 
 if __name__ == "__main__":

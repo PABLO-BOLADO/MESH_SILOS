@@ -47,6 +47,7 @@ from typing import Any, Sequence
 from ..compliance.identity import DocumentIdentity, named_project
 
 __all__ = [
+    "GROUP_EXPLANATION_NAME",
     "NOT_HASHED",
     "NOT_IN_MANIFEST",
     "PRODUCED_BY_EVERY_PATH",
@@ -65,6 +66,24 @@ MANIFEST_NAME = "artefacts.sha256"
 
 #: Filename of the signed decision trail, written by `verify`.
 AUDIT_LOG_NAME = "audit.jsonl"
+
+#: The file a produced directory may carry to explain itself, and which is
+#: **not an artefact of that group**.
+#:
+#: `translation_tables/` is created by every run and populated by none: the CSV
+#: writer needs a `fetch_values` provider, and no shipped entry point passes one
+#: (BACK-B3 §3 measured it — the two `cli.py` call sites pass nothing, and the
+#: only callers with a provider are tests). Rather than leave an empty directory
+#: with no explanation in it, the writer puts this file there.
+#:
+#: The distinction matters to more than cosmetics. `GET /api/artifacts` reports a
+#: group as produced when it **holds an artefact**, so that a project with no
+#: enum-shaped columns is distinguishable from one nobody looked at. If an
+#: explanation counted, the folder would report as delivered on exactly the runs
+#: that have nothing to deliver — the field would be decoration in the case it
+#: exists for. One constant, read by the writer that creates it and by the route
+#: that counts it, so the two cannot disagree.
+GROUP_EXPLANATION_NAME = "README.txt"
 
 #: The artefacts **every** entry point that writes a set must produce. A test
 #: asserts this against `export` and `verify`, which is what stops the two

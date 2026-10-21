@@ -114,12 +114,12 @@ VERIFIED_CONTROLS: dict[str, str] = {
         "printed in the record."
     ),
     "artefact_manifest": (
-        "`mesh_silos/cli.py:1428` writes `artefacts.sha256` over the artefact list "
-        "declared at `mesh_silos/cli.py:1398`. The compliance bundle itself is *not* "
+        "`mesh_silos/cli.py:1510` writes `artefacts.sha256` over the artefact list "
+        "declared at `mesh_silos/cli.py:1480`. The compliance bundle itself is *not* "
         "in that list: each document stamps its generation time and the DPIA hashes "
         "its own contents, so a manifest covering them would differ on every run "
         "and certify nothing. The rule is stated in the code, at "
-        "`mesh_silos/outputs/artefact_set.py:141` (`NOT_HASHED`), rather than left "
+        "`mesh_silos/outputs/artefact_set.py:160` (`NOT_HASHED`), rather than left "
         "in a comment."
     ),
     "signature_cache": (
@@ -164,7 +164,7 @@ VERIFIED_CONTROLS: dict[str, str] = {
         "`SPECIAL_PATTERNS` (`mesh_silos/core.py:116`) → `PII.SPECIAL` "
         "(`mesh_silos/profilers/pii.py:36`) → promotion `REDUCED` "
         "(`mesh_silos/core.py:431`). The artefact writers receive the promoted "
-        "subset (`mesh_silos/cli.py:975`), so a `REDUCED` pair's column *header* "
+        "subset (`mesh_silos/cli.py:996`), so a `REDUCED` pair's column *header* "
         "never reaches one. The compliance documents are the exception and are "
         "reasoned: `write_compliance_documents` hands them the full pair list, "
         "because the counts they print of withheld pairs would otherwise be "
@@ -631,7 +631,7 @@ What "virtual" means precisely, because the boundary matters:
 Scope limit: `write_translation_tables()`
 (`mesh_silos/outputs/real_artefacts.py:90`) **can** emit sampled source values
 into CSV when a caller supplies a `fetch_values` provider. No shipped CLI
-path does (`mesh_silos/cli.py:974`, `:1361` are the two call sites, and both
+path does (`mesh_silos/cli.py:995`, `:1443` are the two call sites, and both
 pass two arguments), so `mesh_silos verify` and `mesh_silos export`
 write metadata only. An integrator who passes a provider inherits the
 obligation to treat those CSVs as personal data.
@@ -684,8 +684,8 @@ its own when one algorithmic medium corroborates it
   re-profiled;
 * Ed25519-signed, hash-chained audit log written per promoted pair;
 * `artefacts.sha256` manifest over the artefact list declared in
-  `mesh_silos/cli.py:1398` — the compliance bundle is **not** in that list, and
-  `mesh_silos/outputs/artefact_set.py:141` gives the reason;
+  `mesh_silos/cli.py:1480` — the compliance bundle is **not** in that list, and
+  `mesh_silos/outputs/artefact_set.py:160` gives the reason;
 * role-based access control in the HTTP backend (not in the CLI);
 * the analyst's Knowledge Framework draft is consumed by
   `FrameworkWorker` as `FRAMEWORK_GUIDED` strong evidence — but only when
@@ -818,7 +818,7 @@ Implemented — evidence in `DPIA.md` §6:
   at generation time (result above);
 * Ed25519-signed, hash-chained audit log, one entry per promoted pair;
 * SHA-256 chain-of-custody manifest over the artefacts listed in
-  `mesh_silos/cli.py:1398`.
+  `mesh_silos/cli.py:1480`.
 
 **Required by Art. 32 / Art. 28 but NOT implemented** — the Processor
 makes no representation on these, and the Controller must cover them
@@ -1019,7 +1019,7 @@ def write_eu_ai_act_annex_iv(
                     {
                         "risk": "Art. 9 leakage into artefacts",
                         "mitigation": "SPECIAL evidence forces promotion REDUCED; the artefact "
-                                      "writers receive the promoted subset (mesh_silos/cli.py:975).",
+                                      "writers receive the promoted subset (mesh_silos/cli.py:996).",
                     },
                 ],
             },
@@ -1048,7 +1048,7 @@ def write_eu_ai_act_annex_iv(
                     "mesh_silos check-air-gap, mesh_silos/security/air_gap.py:612) — not "
                     "on every request, as this file previously claimed.",
                     "Chain-of-custody SHA-256 manifest per `mesh_silos verify` run "
-                    "(mesh_silos/cli.py:1428), not per release.",
+                    "(mesh_silos/cli.py:1510), not per release.",
                 ],
             },
         ],

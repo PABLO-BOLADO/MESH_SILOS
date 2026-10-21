@@ -2966,7 +2966,20 @@ def _artifact_payload(out_dir: Path | None) -> dict[str, Any]:
         else []
     )
     groups = _artifact_group_names()
-    present = {item["group"] for item in items if "group" in item}
+    # ``GROUP_EXPLANATION_NAME`` is a file *about* the group, not an artefact of
+    # it: `write_translation_tables` leaves a README.txt in a directory it has
+    # nothing to put in, so that an empty folder is not mute. Counting it would
+    # report the group as produced on exactly the runs that produced nothing —
+    # the field would be decoration in the case it exists for. One constant,
+    # imported from the module that defines the set, so the writer and this
+    # route cannot disagree about which file is the explanation.
+    from ..outputs.artefact_set import GROUP_EXPLANATION_NAME
+
+    present = {
+        item["group"]
+        for item in items
+        if "group" in item and PurePosixPath(item["name"]).name != GROUP_EXPLANATION_NAME
+    }
     return {
         "items": items,
         "produced_groups": [g for g in groups if g in present],

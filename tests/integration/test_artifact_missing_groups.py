@@ -241,13 +241,20 @@ class TestAProjectWithNoEnumValues:
     def test_the_group_is_listed_as_missing_while_its_directory_exists(self, report):
         """The assertion that pins the content rule against the directory rule.
 
-        `write_translation_tables` creates the directory unconditionally, so a
-        `is_dir()` implementation would report this group as produced on a run
-        with nothing in it. Both halves are asserted in one place so the
-        distinction cannot be lost by editing either side alone.
+        `write_translation_tables` creates the directory unconditionally, and
+        since BACK-B3 it also leaves a `README.txt` in it explaining what would
+        populate it. So the directory holds **one file** and still has no table:
+
+          * a `is_dir()` implementation would call the group produced;
+          * a "holds any file" implementation would too, now that the
+            explanation exists.
+
+        Both halves are asserted together, which is why the explanation file had
+        to be named in the product code (`GROUP_EXPLANATION_NAME`) rather than
+        special-cased in this test.
         """
         assert report["translation_dir_exists"] is True
-        assert report["translation_dir_files"] == []
+        assert report["translation_dir_files"] == ["README.txt"], report["translation_dir_files"]
         assert "translation_tables" in report["no_enum"]["body"]["missing_groups"]
 
     def test_the_items_are_what_the_listing_always_was(self, report):
@@ -259,8 +266,10 @@ class TestAProjectWithNoEnumValues:
         for item in items:
             assert set(item) >= {"name", "size"}
             assert isinstance(item["size"], int)
-        # The empty group contributes no entries, which is why it is missing.
-        assert not any(item.get("group") == "translation_tables" for item in items)
+        # The group's **only** entry is the explanation, and an explanation is
+        # not a delivery: that is why the group is missing.
+        grouped = [item for item in items if item.get("group") == "translation_tables"]
+        assert [item["name"] for item in grouped] == ["translation_tables/README.txt"], grouped
 
 
 class TestAProjectThatProducedEveryGroup:

@@ -140,6 +140,22 @@ def write_golden_records_csv(
     return out
 
 
+def _write_group_explanation(path: Path, *, group: str, reason: str) -> Path:
+    """Write the file that stops a produced-but-empty directory being mute.
+
+    Rewritten on every run, not only when absent: it states a fact about the
+    current version of the writer, and a stale explanation is the same defect as
+    a stale comment — the fourth kind of claim this project has had to
+    re-measure. It carries no timestamp, so it is byte-reproducible and the
+    checksum manifest stays stable.
+    """
+    path.write_text(
+        f"# {group}\n#\n# Written by mesh_silos. {reason}",
+        encoding="utf-8",
+    )
+    return path
+
+
 def write_translation_tables(
     pairs: Sequence[CandidatePair],
     out_dir: Path,
@@ -151,11 +167,62 @@ def write_translation_tables(
 
     If ``fetch_values`` is supplied (callable ``(silo, asset, column) -> Iterable``)
     we sample the values and emit a translation table. Otherwise we
-    skip — without sampling we can't enumerate the enum domain.
+    **explain the empty directory rather than leaving it mute**: a
+    ``README.txt`` is written saying what would populate it.
+
+    ### Why the explanation, and not a default provider
+
+    BACK-B3 measured the obvious fix — wire a provider from the value sets the
+    profile already holds (`DistSignature.sample_values`, ≤256 per column,
+    in-process) and fill the directory by default — and declined it, on numbers:
+
+    * it costs **1.5 %** of a 0.15 s weave (2 tables, 4 070 bytes, 2.2 ms), so
+      cost was not the objection;
+    * this writer has **no `CType` filter**: it groups every MATCH pair. On the
+      synthetic bank that is **19 concepts**, every one of them an identifier
+      (`nif_es`, `email`, `phone_e164`, `iban`, a person's name) — a default
+      provider would ship NIFs, e-mail addresses and IBANs as an artefact `[M]`;
+    * `export` — the documented path on the operator's *own* data — could not
+      join in: `weave.json` carries no values (`candidates.json` has no
+      `sample_values` key, measured), and serialising them there would be the
+      same leak one file earlier. Wiring `verify` alone would make the two
+      commands produce different contents, which is the drift
+      :mod:`mesh_silos.outputs.artefact_set` exists to prevent.
+
+    So the directory explains itself. `GROUP_EXPLANATION_NAME` is that file, and
+    `GET /api/artifacts` does not count it as an artefact of the group — an
+    explanation is not a delivery.
     """
+    from .artefact_set import GROUP_EXPLANATION_NAME
+
     out_dir = Path(out_dir)
     translation_dir = out_dir / "translation_tables"
     translation_dir.mkdir(parents=True, exist_ok=True)
+    _write_group_explanation(
+        translation_dir / GROUP_EXPLANATION_NAME,
+        group="translation_tables",
+        reason=(
+            "Per-concept code mappings (canonical,silo,observed).\n"
+            "\n"
+            "This directory is created by every run and is populated only when a\n"
+            "caller supplies a `fetch_values` provider to\n"
+            "`mesh_silos.outputs.real_artefacts.write_translation_tables`. No shipped\n"
+            "command passes one: the two `cli.py` call sites pass nothing, so `verify`\n"
+            "and `export` leave this directory empty on every project, and\n"
+            "`GET /api/artifacts` reports the group as missing rather than claiming\n"
+            "it produced something.\n"
+            "\n"
+            "There is no flag for it, and that is deliberate. Supplying a provider\n"
+            "writes raw column values into a CSV, and this writer groups every MATCH\n"
+            "pair without a type filter -- on the bundled bank that is 19 concepts,\n"
+            "all of them identifiers (NIFs, e-mails, phone numbers, IBANs). Turning\n"
+            "that on by default would put personal data in an artefact.\n"
+            "\n"
+            "WHY THIS FILE EXISTS: an empty directory cannot be told apart from a\n"
+            "directory nobody looked at. This is the explanation, and the API does not\n"
+            "count it as a translation table.\n"
+        ),
+    )
     written: list[Path] = []
     if fetch_values is None:
         return written

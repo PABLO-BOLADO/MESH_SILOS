@@ -87,7 +87,7 @@ description of the current build — the code is.
 | `compliance_readiness.html` | RGPD / LOPDGDD / EU AI Act / ENS scores |
 | `executive_summary.html` | One-page summary for a non-technical reader |
 | `artefacts.sha256` | Checksums of everything above |
-| `translation_tables/` | Per-concept code mappings (`canonical,silo,observed`). The CLI writes the directory; it is **populated only when a value provider is supplied** — see *From crosswalk to BI tools* below |
+| `translation_tables/` | Per-concept code mappings (`canonical,silo,observed`). The directory is always created and carries a `README.txt` explaining itself; it is **populated only when a value provider is supplied**, which no shipped command does — see *From crosswalk to BI tools* below. `GET /api/artifacts` reports it as a missing group rather than counting the explanation as a table |
 
 **Which command writes what.** `mesh_silos weave` produces `weave.json` and the
 declared-key sidecar; `mesh_silos export` renders the rest of the table from it;
@@ -180,8 +180,20 @@ write_translation_tables(promoted, out_dir,
                          fetch_values=lambda silo, asset, col: conns[silo].values(asset, col))
 ```
 
-Each file is `canonical,silo,observed`. (The CLI currently creates the folder
-without values; wiring a `--values` flag is a known gap, not a silent no-op.)
+Each file is `canonical,silo,observed`.
+
+**Why there is no `--values` flag, measured and decided.** Wiring a default
+provider from the sampled values the profiler already holds costs 1.5 % of a
+weave, so cost was never the objection: the writer groups **every** `MATCH` pair
+with no type filter, and on the bundled bank that is 19 concepts, all of them
+identifiers (NIFs, e-mails, phone numbers, IBANs). A default would put personal
+data in an artefact. `export` — the documented path on real data — could not join
+in either, because `weave.json` carries no values and serialising them there is
+the same leak one file earlier. So the directory explains itself in a
+`README.txt`, `GET /api/artifacts` reports it as a **missing group** rather than
+counting the explanation as a table, and `mesh_silos verify` prints how many
+earlier run directories sit beside the new one (pruning only with
+`--keep-last N`, never by default).
 
 ### Compliance scores are computed, not asserted
 
@@ -560,7 +572,7 @@ different questions:
 
 ```bash
 pip install -e .[dev]
-pytest tests               # 2257 tests collected (count it yourself: pytest tests --collect-only -q)
+pytest tests               # 2294 tests collected (count it yourself: pytest tests --collect-only -q)
 ruff check .
 cd frontend && npm install && npm run build
 ```

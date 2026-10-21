@@ -111,6 +111,16 @@ class _Report:
             self.failures.append(label)
         return ok
 
+    def note(self, text: str) -> None:
+        """Something true that neither passes nor fails the sweep.
+
+        Printed **at the point of the check it qualifies**, not in a document
+        read separately: a caveat that lives somewhere else is a caveat nobody
+        reads next to the green.
+        """
+        print(f"  [NOTE] {text}")
+        self.notes.append(text)
+
     def absent(self, name: str, reason: str) -> None:
         print(f"  [MISSING] {name}: {reason}")
         self.missing[name] = reason
@@ -469,6 +479,26 @@ def sweep(root: Path) -> tuple[int, _Report]:
         f"missing: {missing}",
     )
 
+    # --- the same set, measured the way the API measures it -----------------
+    #
+    # D-07 recorded a disagreement and left it in a document: this tool counts
+    # *the writer created the entry*, and `/api/artifacts` counts *the entry has
+    # an artefact in it*. Both were right for their own question, so neither was
+    # "fixed" — but a manual gate that prints `[OK]` about a folder the product's
+    # own API calls missing is a gate that certifies the wrong thing at the moment
+    # somebody reads it. Both conditions are now named, and the empty ones are
+    # printed as a `[NOTE]` **next to the `[OK]`** rather than in a document.
+    declared = [name for name in produced if name.endswith("/")]
+    hollow = [
+        name for name in declared
+        if _artefact_present(out_dir, name) and not _artefact_has_content(out_dir, name)
+    ]
+    for name in hollow:
+        report.note(
+            f"{len(produced)} entries declared; {name} present but empty — "
+            "/api/artifacts reports it as missing, and the API is the one a screen reads"
+        )
+
     # --- egress report ---
     egress = _egress_report(app)
     report.check("egress refused a non-allowlisted destination", egress["refused"], str(egress))
@@ -494,6 +524,7 @@ def sweep(root: Path) -> tuple[int, _Report]:
     print(f"  cross-engine edges : {cross}")
     print(f"  bridges            : {len(graph['bridges'])}")
     print(f"  artefact entries   : {len(produced)}")
+    print(f"  declared but empty : {len(hollow)} ({', '.join(hollow) or 'none'})")
     print(f"  residue after uninst: {residue}")
 
     if report.failures:
@@ -544,6 +575,23 @@ def _artefact_present(out_dir: Path, name: str) -> bool:
     if name.endswith("/"):
         return (out_dir / name.rstrip("/")).is_dir()
     return (out_dir / name).exists()
+
+
+def _artefact_has_content(out_dir: Path, name: str) -> bool:
+    """Whether a declared directory artefact holds at least one artefact.
+
+    The second half of D-07. ``_artefact_present`` answers *did the writer create
+    the entry*, which is what the declared-set check needs; this answers *is
+    there anything in it to show an operator*, which is the rule `/api/artifacts`
+    applies and the reason it reports an empty ``translation_tables/`` as a
+    missing group. Two questions, two answers, both printed.
+    """
+    if not name.endswith("/"):
+        return (out_dir / name).is_file()
+    directory = out_dir / name.rstrip("/")
+    if not directory.is_dir():
+        return False
+    return any(entry.is_file() for entry in directory.iterdir())
 
 
 def _egress_report(app) -> dict:

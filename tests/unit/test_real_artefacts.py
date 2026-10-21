@@ -74,6 +74,47 @@ class TestArtefacts(unittest.TestCase):
             out = write_translation_tables(pairs, Path(d))
             self.assertEqual(out, [])
 
+    def test_the_empty_group_explains_itself(self):
+        """The directory is not mute: it says what would populate it.
+
+        BACK-B3 §3 measured that no shipped command passes a `fetch_values`
+        provider, so every real run leaves this directory empty. An empty folder
+        that says nothing is indistinguishable from one nobody looked at.
+        """
+        from mesh_silos.outputs.artefact_set import GROUP_EXPLANATION_NAME
+
+        pairs = [_pair("MATCH", "a", "t", "segmento", "b", "t", "segment")]
+        with tempfile.TemporaryDirectory() as d:
+            write_translation_tables(pairs, Path(d))
+            readme = Path(d) / "translation_tables" / GROUP_EXPLANATION_NAME
+            self.assertTrue(readme.is_file(), sorted(p.name for p in (Path(d) / "translation_tables").iterdir()))
+            text = readme.read_text(encoding="utf-8")
+            flat = " ".join(text.split())
+            self.assertIn("fetch_values", flat)
+            self.assertIn("cli.py", flat)
+            # It must not read as an artefact of the group.
+            self.assertIn("not count it as a translation table", flat)
+
+    def test_the_explanation_is_not_returned_as_a_table(self):
+        """The return value is "tables written", and an explanation is not one."""
+        pairs = [_pair("MATCH", "a", "t", "segmento", "b", "t", "segment")]
+        with tempfile.TemporaryDirectory() as d:
+            with_provider = write_translation_tables(
+                pairs, Path(d), fetch_values=_values_provider)
+            names = [p.name for p in with_provider]
+            self.assertTrue(names, "no table was written")
+            self.assertNotIn("README.txt", names)
+
+    def test_the_explanation_is_byte_reproducible(self):
+        """No timestamp in it, so the checksum manifest stays stable."""
+        pairs = [_pair("MATCH", "a", "t", "segmento", "b", "t", "segment")]
+        with tempfile.TemporaryDirectory() as d1, tempfile.TemporaryDirectory() as d2:
+            write_translation_tables(pairs, Path(d1))
+            write_translation_tables(pairs, Path(d2))
+            one = (Path(d1) / "translation_tables" / "README.txt").read_bytes()
+            two = (Path(d2) / "translation_tables" / "README.txt").read_bytes()
+            self.assertEqual(one, two)
+
     def test_translation_tables_with_provider(self):
         pairs = [_pair("MATCH", "a", "t", "segmento", "b", "t", "segment")]
         with tempfile.TemporaryDirectory() as d:

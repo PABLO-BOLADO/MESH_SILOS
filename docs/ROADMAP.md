@@ -211,22 +211,28 @@ index covering every file, and the orphaning is called out in it.
 
 ## Next
 
-* **`out/` is a scratch magnet.** Every verification run drops a directory
-  there. It is gitignored, so it cannot leak, but nothing prunes it either.
+* **~~`out/` is a scratch magnet.~~** Closed in BACK-B3: `mesh_silos verify` now
+  reports how many earlier run directories sit beside the new one and which is
+  the oldest, and prunes only with `--keep-last N`. Deleting by default in a
+  product whose output is evidence was the decision to avoid, so the default
+  reports and removes nothing.
 * **Branch protection + required checks.** A repository setting, not a file:
   require `lint`, `unit`, `integration`, `security` and `engine` before merge to
   `main`, and require signed commits. This is the one VCS capability that cannot
   be expressed in a commit — it has to be configured on the host.
-* **`translation_tables/` from the CLI.** The folder is created and left empty
-  when the export runs from the CLI, because the CLI passes no `fetch_values`
-  provider. It works when a caller supplies one (verified: 19 CSVs). Either wire
-  a default provider from the already-profiled value sets, or write a
-  `translation_tables/README.txt` naming the flag that would populate it. The
-  second is smaller and does not touch the export path.
-* **The three frontend pages with no contract test.** `/map`, `/review` and
-  `/intake` consume responses that nothing pins the way
-  `test_audit_and_time_contract.py` pins `/api/audit`. The same drift is
-  available to them.
+* **~~`translation_tables/` from the CLI.~~** Closed in BACK-B3, by the second of
+  the two options and for a measured reason: wiring a default provider from the
+  profiled value sets costs 1.5 % of a weave but would ship NIFs, e-mails and
+  IBANs, because the writer groups every MATCH pair with no type filter (19
+  concepts on the bundled bank, all identifiers), and `export` could not join in
+  without serialising those values into `weave.json`. The directory now carries a
+  `README.txt` saying what would populate it, and `GET /api/artifacts` reports it
+  as a missing group rather than counting the explanation as a table.
+* **Two of the three frontend pages still have no contract test.** `/map` is done
+  (`tests/integration/test_graph_contract.py` pins the `/api/graph` payload in
+  both directions, plus the invariant that every edge endpoint resolves to a
+  node — `deriveDbLinks` skips one silently otherwise). `/review` and `/intake`
+  remain.
 * **`verify-auth.mjs` covers no component.** It exercises shipped TypeScript, but
   not React: effect wiring in `SessionGuard`, `SignOutButton` and the login form
   is unverified. `_smoke_ui.py` now covers the hydration half of that gap.

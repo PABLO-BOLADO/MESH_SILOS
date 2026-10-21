@@ -343,7 +343,7 @@ def step_dockerfile() -> int:
 
 
 def step_docs() -> int:
-    """Every ``file:line`` citation in a living document must resolve.
+    """Every ``file:line`` citation, and every quantity, in a living document.
 
     The claim register and the compliance package had their citations checked;
     ``docs/`` did not, so ``docs/RUNBOOK.md`` accumulated ~13 anchors pointing at
@@ -353,8 +353,17 @@ def step_docs() -> int:
     revision are exempt with a stated reason; a new document with citations that
     is in neither set fails, so the decision is forced. See
     ``tools/_verify_doc_citations.py``.
+
+    Since BACK-B3 the same step also runs ``tools/_verify_doc_numbers.py``.
+    Citations catch an anchor that moved; they cannot catch a number that stopped
+    being true, and four of those were written this session. The two are one
+    step because they are one property: *what this document says must be true of
+    this tree*.
     """
-    return run([sys.executable, str(ROOT / "tools" / "_verify_doc_citations.py")])
+    rc = run([sys.executable, str(ROOT / "tools" / "_verify_doc_citations.py")])
+    if rc != 0:
+        return rc
+    return run([sys.executable, str(ROOT / "tools" / "_verify_doc_numbers.py")])
 
 
 def step_coverage() -> int:
