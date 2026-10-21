@@ -2597,9 +2597,14 @@ calls the function with a directory because that is what its signature says.
   honest outcome too — the difference is theirs, not mine.
 * **The `/map` `aria-live` finding is not mine, and it is still open.**
   `frontend/components/silo-map.tsx` keeps `announcement` empty after arrow keys;
-  the region exists and says nothing. `tools/_browser_journeys.py` reports it as a
-  finding with the file name. I did not "fix" the assertion to make the run green,
-  and `--only map_keyboard` stays red until they look.
+  the region exists and says nothing. Literal: `the arrow keys moved the cursor but
+  announced nothing after 5 s (aria-live is empty)`. `tools/_browser_journeys.py`
+  reports it as a finding with the file name. I did not "fix" the assertion to make
+  the run green, and `--only map_keyboard` stays red until they look. Two of my own
+  guesses about it were wrong and are in (a): the first wait matched `0 databases`
+  (a tool bug, fixed), and the announcement is genuinely empty rather than
+  slow (the first read was a race, so the wait is now bounded at 5 s — the answer
+  did not change).
 * **No default `fetch_values` provider.** Decided against with numbers; the
   criterion that would have chosen it is stated and overridden by the PII finding.
   The cost of the alternative is recorded so the decision is reversible.
@@ -2682,7 +2687,7 @@ its last edit **before** the citation pass.
 | `tools/_audit_stubs.py` | `0 failure(s), 19 reviewable interface(s)` — exit 0 |
 | `scripts/build_ui.py --check` | `[build-ui] OK - staged UI is present, current and covered by the CSP (137 files, 2817.9 KB)` — exit 0 at **11:46:36**. It was **red at 11:33:00–11:33:41** (`staged UI is stale (5 file(s) differ from frontend/out…)`) while the front band was rebuilding; recorded with the hour and **not** "fixed" by this band, which may not write under `mesh_silos/frontend/out/**` |
 | `tools/_verify_csp.py` | `EVERY INLINE SCRIPT IS UNBLOCKED AND THE POLICY STAYS STRICT` — exit 0 |
-| `tools/_browser_journeys.py --only artifacts_envelope` | **5 journeys registered**; this one `ok`, 11 steps, `rendered 20 row(s) for 20 item(s)`, `0 unexpected console errors` |
+| `tools/_browser_journeys.py` | **5 journeys registered**. `signin` `ok` (6 steps); `intake_yaml` `ok` (12), `review_decision` `ok` (7), `artifacts_envelope` `ok` (`rendered 20 row(s) for 20 item(s)`, `0 unexpected console errors`) — `[journeys] 3 journey(s), 24 step(s), 0 console error(s), 1 finding(s)` and `[journeys] OK`. **`map_keyboard` is RED**, and it is a front-owned finding: `the arrow keys moved the cursor but announced nothing after 5 s (aria-live is empty). frontend/components/silo-map.tsx owns the region`. Run in one process the runner stops there, which is why the other three were driven with `--only` — and why each journey now signs in by itself (`_ensure_signed_in`), so `--only` is honest |
 | `tests/integration/test_artifact_consumer_contract.py` | `7 passed` — the guard that the client still reads the envelope |
 | `tests/integration/test_graph_contract.py` | `12 passed` |
 | `tests/integration/test_weave_export_workflow.py` | `4 passed` — the documented `weave` → `export` into one directory |

@@ -880,9 +880,31 @@ def journey_signin(browser: Browser, base: str, creds: dict) -> Journey:
     return journey
 
 
-def journey_map_keyboard(browser: Browser, base: str) -> Journey:
+def _ensure_signed_in(browser: Browser, base: str, creds: dict, journey: Journey) -> None:
+    """Make sure the page has a session, signing in if it does not.
+
+    Signing in is a **precondition**, not a subject. `--only` exists so one
+    journey can be run on its own — precisely because the runner stops at the
+    first failure — and a journey that only works after another one has run is a
+    journey that cannot be run alone, which would make the flag a lie `[M]`.
+
+    The origin has to exist before `localStorage` can be read at all: on
+    `about:blank` the property throws
+    `SecurityError: Access is denied for this document`, which reads as "no
+    session" and is a lie about the page.
+    """
+    browser.navigate(f"{base}/login/")
+    if browser.evaluate("!!window.localStorage.getItem('mesh_silos_token')"):
+        return
+    signin = journey_signin(browser, base, creds)
+    journey.steps.extend(f"precondition: {step}" for step in signin.steps)
+    journey.findings.extend(signin.findings)
+
+
+def journey_map_keyboard(browser: Browser, base: str, creds: dict) -> Journey:
     """Open a database, open a table, Escape back — and never lose the focus."""
     journey = Journey("map_keyboard")
+    _ensure_signed_in(browser, base, creds, journey)
     errors_before = browser.mark()
 
     browser.navigate(f"{base}/map/")
@@ -1079,9 +1101,10 @@ def _leading_int(label: str | None) -> int:
     return int(match.group(1)) if match else 0
 
 
-def journey_intake_yaml(browser: Browser, base: str, intake_dir: Path) -> Journey:
+def journey_intake_yaml(browser: Browser, base: str, intake_dir: Path, creds: dict) -> Journey:
     """Type YAML, press Save, and compare the file on disk to the bytes typed."""
     journey = Journey("intake_yaml")
+    _ensure_signed_in(browser, base, creds, journey)
     errors_before = browser.mark()
     marker = f"MESH-PROOF-{int(time.time() * 1000) % 10_000_000}"
     typed = YAML_TEMPLATE.format(marker=marker)
@@ -1184,9 +1207,10 @@ def journey_intake_yaml(browser: Browser, base: str, intake_dir: Path) -> Journe
     return journey
 
 
-def journey_review_decision(browser: Browser, base: str, audit_path: Path) -> Journey:
+def journey_review_decision(browser: Browser, base: str, audit_path: Path, creds: dict) -> Journey:
     """Decide a real pair, confirm it reached the audit chain, measure the focus."""
     journey = Journey("review_decision")
+    _ensure_signed_in(browser, base, creds, journey)
     errors_before = browser.mark()
 
     browser.navigate(f"{base}/review/")
@@ -1329,19 +1353,7 @@ def journey_artifacts_envelope(browser: Browser, base: str, creds: dict) -> Jour
     numbers describe the same instant.
     """
     journey = Journey("artifacts_envelope")
-    # Signing in is a precondition, not a subject. `--only` exists so one journey
-    # can be run on its own precisely because the runner stops at the first
-    # failure; a journey that only works after another one has run is a journey
-    # that cannot be run alone, and the flag would be a lie.
-    #
-    # The origin has to exist before `localStorage` can be read at all: on
-    # `about:blank` the property throws `SecurityError: Access is denied for this
-    # document` `[M]`, which is a lie about the session and not about the page.
-    browser.navigate(f"{base}/login/")
-    if not browser.evaluate("!!window.localStorage.getItem('mesh_silos_token')"):
-        signin = journey_signin(browser, base, creds)
-        journey.steps.extend(f"precondition: {step}" for step in signin.steps)
-        journey.findings.extend(signin.findings)
+    _ensure_signed_in(browser, base, creds, journey)
     errors_before = browser.mark()
 
     browser.navigate(f"{base}/artifacts/")
@@ -1530,9 +1542,9 @@ def run(*, base: str | None, keep: bool, as_json: bool, only: tuple[str, ...] = 
 
         all_journeys = (
             ("signin", lambda: journey_signin(browser, base, creds)),
-            ("map_keyboard", lambda: journey_map_keyboard(browser, base)),
-            ("intake_yaml", lambda: journey_intake_yaml(browser, base, intake_dir)),
-            ("review_decision", lambda: journey_review_decision(browser, base, audit_path)),
+            ("map_keyboard", lambda: journey_map_keyboard(browser, base, creds)),
+            ("intake_yaml", lambda: journey_intake_yaml(browser, base, intake_dir, creds)),
+            ("review_decision", lambda: journey_review_decision(browser, base, audit_path, creds)),
             ("artifacts_envelope", lambda: journey_artifacts_envelope(browser, base, creds)),
         )
         selected = [
