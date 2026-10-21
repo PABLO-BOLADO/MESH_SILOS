@@ -88,15 +88,15 @@ right and only the front page was wrong.
 | **Where** | the `NOT_HASHED` set in the artefact writer |
 | **Verdict** | **CORRECT.** 25 common files, 19 byte-identical, 6 different — and the 6 are exactly the artefacts the manifest declares unhashed (`audit.jsonl`, `compliance/DPA.md`, `compliance/DPIA.md`, `compliance/annex_iv.json`, `compliance/annex_iv.md`, `compliance/ens_readiness.md`). The rule the manifest states is the rule the tree follows. This is the audit's strongest *positive* result: it was measured, not read. |
 
-### A1-4 — The retired-name gate is red, in a file this band may not edit
+### A1-4 — The retired-name gate was red on one line, and the measurement is what closed it
 
 | | |
 | --- | --- |
-| **What** | `tests/unit/test_no_retired_name.py` fails. The only offender is `frontend/scripts/i18n-scan.mjs:70`, which spells the retired uppercase product name in its i18n exception set. |
-| **Repro** | `python -m pytest tests/unit/test_no_retired_name.py -q` → the assertion lists exactly that path and no other. |
-| **Why it matters** | The gate is not advisory: it is the reason the rename stayed complete. While it is red, every contributor sees a red suite and learns to ignore it, which is how a real offender later hides. |
+| **What** | `tests/unit/test_no_retired_name.py` failed. The only offender was `frontend/scripts/i18n-scan.mjs:70`, which spelled the retired uppercase product name in its i18n exception set. Measured at `41c95e9`: a `git grep` for the spaced form returned **exactly one line in the whole tracked tree**, and that line was the exception itself. |
+| **Repro** | `python -m pytest tests/unit/test_no_retired_name.py -q` — the assertion lists that path and no other; `git grep` for the spaced name at `41c95e9` returns one hit, at `57abb0d` returns none. |
+| **Why it matters** | The gate is not advisory: it is the reason the rename stayed complete. While it is red, every contributor sees a red suite and learns to ignore it, which is how a real offender later hides. And the *number* matters: "the front band's file" invites a reader to stop reading, while "one dead string in a file whose gate scans the whole tree, protecting a name that appears nowhere else" is a decision someone can make. |
 | **Where** | `tests/unit/test_no_retired_name.py::TestNoRetiredName::test_no_tracked_file_names_the_retired_project` |
-| **Verdict** | **OPEN — not this band's to fix.** §0 forbids editing `frontend/**`. The fix is one string in that file. Recorded in `docs/CLOSURE_BACK.md` as a blocker against the front band, with the exact path. |
+| **Verdict** | **CLOSED at `57abb0d`, by the front band, not by this one.** §0 forbids this band from editing `frontend/**` and it did not. What this band contributed is the measurement — one occurrence, protecting nothing — which is the difference between an attribution and a finding. |
 
 ### A1-5 — The coverage gate printed no percentage exactly when it was needed
 

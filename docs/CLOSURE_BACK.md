@@ -119,8 +119,9 @@ set, added because a route would not say what its number was made of.
 servers are `[MISSING]` on this machine) stands; it is a limitation with a named
 remedy in `docs/LOOSE_ENDS.md`, not a task someone forgot. **B-01 (DuckDB
 driver) is CLOSED** — closed in BACK-B1 by removing the emulation, not by
-installing a wheel. **B-03** — the retired-name gate — see `## BLOCKERS`, where it
-now carries a measurement rather than an attribution.
+installing a wheel. **B-03** — the retired-name gate — is **CLOSED**: the front band
+committed the one-word rename, and `## BLOCKERS` keeps the measurement that made it
+a decision rather than an attribution.
 
 *(Each table is rewritten at the end of its goal.)*
 
@@ -3105,7 +3106,7 @@ ran.
 | Gate | Literal result | Exit |
 | --- | --- | --- |
 | `python -m ruff check .` | `All checks passed!` | 0 |
-| `pytest tests/unit/test_no_retired_name.py -q` | **`9 passed, 3 subtests passed`** — B-03 is green in the working tree; see BLOCKERS for the measurement | 0 |
+| `pytest tests/unit/test_no_retired_name.py -q` | **`9 passed, 3 subtests passed`** — B-03 is closed at `HEAD`; see BLOCKERS for the measurement | 0 |
 | `tests/integration/test_csrf.py` | `7 passed` | 0 |
 | `tests/integration/test_csp_enforced.py` | `5 passed` — a real Chromium, a doctored copy of the export | 0 |
 | `tests/unit/test_no_secrets_committed.py` | `6 passed` | 0 |
@@ -3129,26 +3130,26 @@ B-02). None of the three is claimed green here.
 
 ## BLOCKERS
 
-### B-03 (BACK-B4, re-measured in BACK-B5) — **CLOSED in the working tree, by a one-word edit the front band made**
+### B-03 (BACK-B4, re-measured in BACK-B5) — **CLOSED**, by a one-word edit the front band committed
 
 The gate was red on exactly one line, and it always was exactly one line. Run in
 the tracked tree at `41c95e9`, a `git grep` for the retired uppercase product name
-in its **spaced** form returns:
+in its **spaced** form returned:
 
 ```
 HEAD:frontend/scripts/i18n-scan.mjs:70:  <the retired name, spaced>,
 ```
 
-**One occurrence in the whole tracked tree, and it is the i18n exception entry
-itself.** That measurement is what turns "it is the front band's" into something
+**One occurrence in the whole tracked tree, and it was the i18n exception entry
+itself.** That measurement is what turned "it is the front band's" into something
 checkable: the retired name appeared nowhere else, so the exception protected
 nothing — it was a dead entry whose only effect was to keep the suite red.
 
-**Re-measured in BACK-B5:**
+**Re-measured after the front band's `57abb0d`:**
 
 ```
-$ git grep -n "<retired name, spaced>" -- .
-(no output)                          # 0 occurrences in the working tree
+$ git grep -n "<retired name, spaced>" HEAD -- .
+(no output)                          # 0 occurrences, committed
 $ git grep -n "MESH_SILOS" -- frontend/scripts/i18n-scan.mjs
 frontend/scripts/i18n-scan.mjs:113:  "MESH_SILOS",
 frontend/scripts/i18n-scan.mjs:130:  "MESH_SILOS — Local-first silo mapping",
@@ -3156,14 +3157,18 @@ $ python -m pytest tests/unit/test_no_retired_name.py -q
 9 passed, 3 subtests passed
 ```
 
-The front band rewrote the entry from the spaced retired form to the current
-underscored name (which the gate's token pattern allows), and the test is green.
+The entry now uses the current underscored name, which the gate's token pattern
+allows, and the test is green **at HEAD** — not only in a working tree.
 
-**Stated precisely, because the difference matters:** the fix is **uncommitted**.
-At `HEAD` the line is still the retired form and the gate is still red. This band
-did not make the edit and does not claim it; what it contributes is the measurement
-that says the fix is one string and that the string protects nothing. When the
-front band commits, B-03 closes.
+**What the measurement contributed, since someone else made the edit.** This band
+did not change `frontend/**` and does not claim the fix. What it contributed is the
+number that converted an attribution into a decision: *one line, and that line
+protects nothing*. "It is the front band's" invites a reader to stop reading; "it
+is one dead string in a file whose gate scans the whole tree" does not.
+
+**This blocker is closed.** It is left in the document, with its measurement,
+because the measurement is the useful part — and because deleting a resolved
+blocker removes the evidence that it was ever one.
 
 ## METRICS — before / after
 
