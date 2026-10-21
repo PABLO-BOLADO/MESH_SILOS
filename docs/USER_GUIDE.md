@@ -57,9 +57,15 @@ A URI is `<scheme>:<target>`. The scheme picks the connector:
 | --- | --- |
 | `csv` `tsv` `json` `jsonl` `ndjson` `parquet` `xlsx` | files on this machine |
 | `sqlite` | a `.sqlite` / `.db` file |
+| `duckdb` | a DuckDB database file. Reads DuckDB's own catalogue, and takes no extra dependency: `duckdb:/D:/data/analitica.duckdb` |
 | `sqlalchemy+postgresql` `sqlalchemy+mysql` `sqlalchemy+mssql` `sqlalchemy+oracle` | a database server. Any `sqlalchemy+<dialect>[+<driver>]` works as long as the dialect's DBAPI driver is installed — e.g. `sqlalchemy+trino://`, `sqlalchemy+duckdb:///x.db` |
 | `mongodb` (`mongo`) | a MongoDB server. A collection is the asset; nested documents contribute dotted columns (`address.city`). Needs `pip install 'mesh-silos[mongo]'` |
 | `snowflake` `bigquery` `databricks` | a warehouse (see the caveat below) |
+
+**If a table cannot be read, the run says so.** The catalogue carries
+`unreadable` and `unreadable_count` for every silo, so `12 tables` is never
+ambiguous between *"there are 12"* and *"there are 13 and one would not open"*.
+`GET /api/silos/{name}/assets` prints the reason for each one.
 
 Local paths must sit inside `$MESH_DATA_ROOT` (or `$MESH_DATA_ROOTS`,
 `pathsep`-separated). That is a boundary, not a suggestion: a URI naming a file
@@ -146,8 +152,12 @@ verified*. A control that cannot report failure is not a control.
 ### 5. Know what the compliance screen is not
 
 `mesh_silos` generates DPIA, DPA, EU AI Act Annex IV and ENS-media material.
-It also **marks itself**, and on 0.8.59 it scores 67 % — with "material gaps; do
-not claim certification" written next to three of the four frameworks.
+It also **marks itself**, and it publishes the score **with the seven controls it
+summed**, so the number can be checked by arithmetic rather than taken on trust:
+`controls`, `controls_present`, `controls_total` and `out_dir_present` are in the
+same payload as the score. The score is a heuristic (`0.5 + 0.07 × present`), not
+a certification, and "material gaps; do not claim certification" is written next
+to three of the four frameworks.
 
 It is **designed for** the RGPD, LOPDGDD, EU AI Act and ENS-media. It is **not
 certified** against any of them, and the generated documents say so in the
@@ -186,14 +196,14 @@ Nothing below needs the network.
 | --- | --- |
 | `mesh_silos check-air-gap` | the process refuses an outbound call |
 | `mesh_silos verify` | fixtures → weave → export → map, end to end |
-| `pytest tests -q` | the Python suite (2341 tests collected) |
+| `pytest tests -q` | the Python suite (2348 tests collected) |
 | `python tools/_audit_stubs.py` | no dead-end function, phantom export or fill-me-in constant (also run by the suite) |
 | `ruff check .` | the lint policy |
 | `bandit -c .bandit -r mesh_silos -q -ll` | no medium+ static-analysis finding |
 | `python tools/_scan_secrets.py` | no credential-shaped text in the tree |
 | `pip-audit --strict` | no known CVE in the installed dependency set |
 | `python tools/_smoke_ui.py` | a real browser renders every route, it hydrates, no clock says 1970 |
-| `python tools/_browser_journeys.py` | four **signed-in** journeys in a real browser: sign in, `/map` by keyboard, `/intake` YAML written to disk and read back byte for byte, a decision on `/review`. Exits 3 = SKIP when there is no browser |
+| `python tools/_browser_journeys.py` | five **signed-in** journeys in a real browser: sign in, `/map` by keyboard, `/intake` YAML written to disk and read back byte for byte, a decision on `/review`, and the `/artifacts` envelope. Exits 3 = SKIP when there is no browser |
 | `pytest tests/unit/test_smoke_ui_render.py` | the smoke tool decodes the DOM as UTF-8 with a stated codec, so a Windows console's code page cannot turn a decode error into a phantom "no DOM" (it did `[M]`) |
 | `python tools/ci.py frontend` | lint + typecheck + build + the two frontend harnesses |
 
@@ -228,16 +238,25 @@ Three things it deliberately will not do, and they are the point:
 Stated because a governance tool that overstates itself is worse than one that
 does less.
 
-1. **It does not encrypt data at rest.** That is the volume's job, and the
-   generated compliance documents say so.
+1. **It does not encrypt your data at rest.** That is the volume's job, and the
+   generated compliance documents say so. One store is the exception, and it is
+   the exception because it is the product's own: the **profile cache** holds
+   verbatim column values, so it is encrypted with AES-256-GCM and a key from
+   `$MESH_AT_REST_KEY` (or generated once and restricted on disk).
+   `/healthz/deep` reports the state it is actually in.
 2. **The cloud connectors (Snowflake, BigQuery, Databricks) have never been run
    against a real warehouse.** They are written and covered by tests with fake
    cursors; the real read is unverified.
 3. **The BI-tool files have not been opened in their tools.** They are generated
    and parsed back in tests; no Power BI Desktop / Tableau / Looker confirmed
    they load without complaint.
-4. **`translation_tables/` comes out empty from the CLI** — the logic works, the
-   CLI does not pass a value provider. Known gap.
+4. **`translation_tables/` comes out empty from the CLI.** The writer works and
+   the directory is listed under `produced_groups`, so `/api/artifacts` reports
+   it as **declared but not produced** rather than counting an explanation as a
+   table. The CLI does not pass a value provider, and wiring one from the
+   profiled value sets would ship NIFs, e-mails and IBANs — 19 identifier
+   concepts on the bundled bank. Deliberate, with the number in
+   `docs/LOOSE_ENDS.md`.
 5. **The SLM is a 1.7 B model.** It arbitrates ambiguous cases only when
    algorithmic evidence corroborates it, and it makes mistakes.
 6. **The network guard is at the Python level, not the kernel.** A native binary

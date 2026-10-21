@@ -17,6 +17,64 @@ each one; §5 says which of them can be closed from here and which cannot.
 
 ---
 
+## Revisión posterior
+
+**Date:** 2026-10-21 · **Tree reviewed:** `0.8.68`, from `HEAD` `5824229` (the
+previous tag is `v0.8.67` = `d163da6`). **Method:** each point below is contrasted
+against `docs/CLOSURE_BACK.md` `## STATUS` (goals 2–7) and against what the tree
+measures today; the §1 battery was **not** re-run wholesale for this revision.
+
+**The 85/100 is the `0.8.67` score; it has not been re-scored.** A new number
+without the original's full method — eight weighted criteria, each with its margin
+argued — would be an invented figure, which is the defect this document denounces
+in §3. What follows is an **inventory of what changed**, not a new score.
+
+### The inventory, derived rather than estimated
+
+This document does not enumerate fifteen points: **§2 lists seven** bullets and
+**§4 ranks nine** by leverage, five of which overlap, which is **eleven distinct
+topics**. Its "fifteen" is the same defect §3 charges the compliance score with: a
+number that cannot be decomposed. It is left on the record as written, and the
+table below is built on the two lists that do exist.
+
+| # | The point, as this document states it | State in `0.8.68` | Evidence |
+| --- | --- | --- | --- |
+| 1 | The Docker image was never built (§2, §4.1) | **OPEN** | No daemon on this machine. `ci.py dockerfile` checks the file against the tree, not that it builds. K8 corrected the `Dockerfile`'s false claim; it did not build it. |
+| 2 | No real or cloud warehouse (§2, B-02) | **OPEN** | K7 left the three servers `[MISSING]` with a named remedy in `docs/LOOSE_ENDS.md`; `ci.py live` exits 3 = SKIP. |
+| 3 | The two GPU training stages (§2, §4.2) | **OPEN** | No `torch`, no CUDA here. `docs/FINE_TUNE.md` keeps its verified/unverified table. |
+| 4 | External security review (§2, §4.3) | **OPEN** | Not executable from inside. `docs/BACKEND_AUDIT.md` §A4 measures **8 of 8** controls one by one, which is the most the tree can claim about itself. |
+| 5 | No browser-driven end-to-end suite (§2, §4.4) | **CLOSED** | K4: `tools/_browser_journeys.py`, 5 journeys (sign-in, map keyboard path, intake YAML, review decision, `/artifacts`), 0 console errors. Commit `2d5ccfe`; fifth journey in `7376678`. |
+| 6 | No backup or restore path (§2, §4.7) | **CLOSED** | K3: `mesh_silos backup` / `restore`, with the at-rest key that never travels and an append-only chain `--overwrite` cannot truncate. Commit `0789231`. |
+| 7 | Single process; `state.py` in memory (§2) | **OPEN** | No multi-worker story. The registry hydration (`04d9298`) makes a restart keep the project, which is not the same claim. |
+| 8 | Trim the per-route JavaScript (§4.5) | **PARTIAL** | `80ae6e9` loads the graph engine on demand: `/map` 466.4 → **319.8 KB** gzipped. The ordinary routes still sit at 267–288 KB, and nothing is virtualised. Measured today with `_measure_ui_budget.py --json`. |
+| 9 | A documentation citation gate (§4.6) | **CLOSED** | K2: `tools/_verify_doc_citations.py`, wired into `ci.py docs`. It found ~13 dead anchors in the RUNBOOK and one false claim in `ARCHITECTURE.md`. Commits `e6b9ea3` (citations) and `7376678` (numbers). |
+| 10 | Incremental candidate generation (§4.8) | **DECLINED on measurement** | K5: candidate generation is **0.2 %** of a warm weave, so the optimisation bought nothing. Commit `402cfd1`. This is a decision with a number, not outstanding debt. |
+| 11 | The review workflow that needs a decision (§4.9) | **OPEN** | Blocked on semantics, not on work. It has no engineering owner until someone decides what approving a pair means. |
+
+Of the eleven: **three closed** (5, 6, 9), **one partial** (8), **one declined with
+a measurement** (10) and **six open** with an owner and a reason. The score does
+not move for this, and should not: §4 priced the citation gate at +2, backup and
+restore at +2 and browser tests at +2 — six of its nine leverage points are no
+longer work.
+
+### Where this document and `BACKEND_AUDIT.md` disagree
+
+Two audits in one tree that disagree about the same fact are the defect, not the
+wealth. Two found:
+
+1. **The test count.** §1 of this document says *"1929 passed, 21 skipped, 2
+   xfailed, 481 subtests (1951 collected)"*. `docs/BACKEND_AUDIT.md` §A1-2 measures
+   **2348 collected** today, and `README.md` pins the same number. It is not a
+   contradiction of method: this document described `0.8.67` and the suite grew
+   afterwards. But §1 presents itself as *"Run, not read. All of these passed on
+   this revision"*, so a reader takes 1 951 as the current size. The current
+   number is the one `README.md` pins; the one here is historical and stays
+   historical.
+2. **"Nothing checks docs"** (§3, criterion 1, and §4.6). It was true on
+   2026-10-16 and stopped being true with K2. The sentence stays and this note
+   sits beside it, because a scored document is not edited backwards: it is dated.
+
+
 ## 1. What was verified, by running it
 
 Run, not read. All of these passed on this revision:

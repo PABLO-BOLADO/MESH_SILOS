@@ -65,7 +65,9 @@ Bench fixture: 3 silos × 1,000,000 rows (CSV, 261 MB total).
 * Peak RSS delta of just **+3.6 MB** for the full 3 M rows — the
   streaming profiler + reservoir sampler keep memory bounded.
 
-Artefact committed: [`out/loadtest/bench-1000000.json`](out/loadtest/bench-1000000.json).
+Artefact: `out/loadtest/bench-1000000.json`, produced by that run. It is not in
+the tree — `out/` is a run directory, not a source directory — so the figures
+above are the record of it rather than a file you can open.
 
 ### Frontend polish
 

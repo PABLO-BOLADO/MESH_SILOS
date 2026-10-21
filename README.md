@@ -50,7 +50,10 @@ difference matters, the interface has to be down; see
 
 Every document below is linked from here, which is not decoration: five of them
 were written, committed and then linked from nowhere, so nothing pointed a
-reader at them and nothing noticed when they went stale.
+reader at them and nothing noticed when they went stale. That is now a gate
+rather than a promise — `tools/_verify_doc_index.py` fails if any document under
+`docs/` is reachable from nowhere, or if any document links to a file that does
+not exist.
 
 | Read this | For |
 | --- | --- |
@@ -69,9 +72,24 @@ reader at them and nothing noticed when they went stale.
 | [`docs/ANTI_SLOP.md`](docs/ANTI_SLOP.md) | The rules a PR has to satisfy, including "a user-visible defect gets a check at the layer that can see it" |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | Getting a checkout running and getting a change accepted |
 | [`CHANGELOG.md`](CHANGELOG.md) | What changed, release by release |
+| [`RELEASE_NOTES_0.8.68.md`](RELEASE_NOTES_0.8.68.md) | What this version closes, what it does not, and how to check it |
+
+### Audits, and the records of what was closed
+
+| Read this | For |
+| --- | --- |
+| [`docs/PRODUCT_AUDIT.md`](docs/PRODUCT_AUDIT.md) | The scored audit of `0.8.67` — eight weighted criteria, 85/100 — with a dated `0.8.68` revision note that inventories what moved instead of re-scoring |
+| [`docs/BACKEND_AUDIT.md`](docs/BACKEND_AUDIT.md) | Ten backend surfaces, a reproduction per claim, and the table of what was **not** looked at |
+| [`docs/APPLIANCE_AUDIT.md`](docs/APPLIANCE_AUDIT.md) | The appliance deployment: one binary, a local UI, no inbound path |
+| [`docs/UI_UX_AUDIT.md`](docs/UI_UX_AUDIT.md) | The interface audit that produced the current screens |
+| [`docs/UI_DESIGN.md`](docs/UI_DESIGN.md) | The design intent behind them |
+| [`docs/SECURITY.md`](docs/SECURITY.md) | The security model: what an attacker gets, and what the program refuses to do |
+| [`docs/IMPROVEMENT_PLAN.md`](docs/IMPROVEMENT_PLAN.md) | The measured performance and scale plan, including what it declined |
+| [`docs/CLOSURE_BACK.md`](docs/CLOSURE_BACK.md) | The backend band's acta: every goal, its gate list, and what it left open |
+| [`docs/CLOSURE_FRONT.md`](docs/CLOSURE_FRONT.md) | The same, from the front band |
 
 `docs/VERIFICATION_PLAN.md` and `docs/AUDIT.md` are the verification design and
-the audit record. `docs/MASTER_PROMPT.md` and
+the audit record. [`docs/MASTER_PROMPT.md`](docs/MASTER_PROMPT.md) and
 [`docs/MASTER_PROMPT_PRODUCTION.md`](docs/MASTER_PROMPT_PRODUCTION.md) are the
 original requirements, and
 [`docs/GOAL_PROMPT_FINAL.md`](docs/GOAL_PROMPT_FINAL.md),
@@ -583,7 +601,7 @@ different questions:
 
 ```bash
 pip install -e .[dev]
-pytest tests               # 2341 tests collected (count it yourself: pytest tests --collect-only -q)
+pytest tests               # 2348 tests collected (count it yourself: pytest tests --collect-only -q)
 ruff check .
 cd frontend && npm install && npm run build
 ```

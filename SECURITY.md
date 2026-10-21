@@ -1,4 +1,4 @@
-# Security — silos
+# Security — MESH_SILOS
 
 ## Local-first
 

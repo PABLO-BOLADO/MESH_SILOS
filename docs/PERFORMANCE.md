@@ -235,7 +235,7 @@ should be read as a consequence of the payload and not as interpreter overhead.
   reopen the concurrency question if the profile ever moved inside the
   connector's lock.
 
-### Measured, frontend weight (2026-10-16)
+### Measured, frontend weight (2026-10-21)
 
 `tools/_measure_ui_budget.py`: the initial JavaScript each exported route loads,
 summed over the unique chunks its HTML references, **gzipped** because that is
@@ -243,32 +243,36 @@ what crosses the wire. All 14 routes, worst first:
 
 | route | raw | gzipped | ceiling |
 | --- | --- | --- | --- |
-| `/map` | 1 458.2 KB | **454.4 KB** | 500 KB |
-| `/results` | 958.4 KB | **303.4 KB** | 320 KB |
-| `/compliance` | 886.8 KB | 279.5 KB | 320 KB |
-| `/intake` | 881.5 KB | 278.4 KB | 320 KB |
-| `/` | 874.2 KB | 275.1 KB | 320 KB |
-| `/model` | 872.9 KB | 274.6 KB | 320 KB |
-| `/review` | 870.2 KB | 273.8 KB | 320 KB |
-| `/silos` | 871.3 KB | 273.2 KB | 320 KB |
-| `/observability` | 861.3 KB | 270.6 KB | 320 KB |
-| `/audit` | 859.6 KB | 270.1 KB | 320 KB |
-| `/artifacts` | 855.5 KB | 269.2 KB | 320 KB |
-| `/login` | 844.8 KB | 265.8 KB | 320 KB |
-| `/404`, `/_not-found` | 835.9 KB | 262.5 KB | 320 KB |
+| `/map` | 1 010.1 KB | **319.8 KB** | 500 KB |
+| `/results` | 990.0 KB | **313.0 KB** | 320 KB |
+| `/compliance` | 917.6 KB | 288.8 KB | 320 KB |
+| `/intake` | 905.9 KB | 285.4 KB | 320 KB |
+| `/` | 902.0 KB | 284.1 KB | 320 KB |
+| `/model` | 900.8 KB | 283.0 KB | 320 KB |
+| `/review` | 897.8 KB | 282.4 KB | 320 KB |
+| `/silos` | 895.6 KB | 281.3 KB | 320 KB |
+| `/observability` | 887.3 KB | 279.1 KB | 320 KB |
+| `/artifacts` | 884.2 KB | 277.7 KB | 320 KB |
+| `/audit` | 885.0 KB | 277.6 KB | 320 KB |
+| `/login` | 863.9 KB | 271.6 KB | 320 KB |
+| `/404`, `/_not-found` | 852.7 KB | 267.6 KB | 320 KB |
 
-Two things this establishes, and one of them corrects the plan.
+The previous revision of this table read `/map` at 454.4 KB and `/results` at
+303.4 KB. `80ae6e9` moved the graph engine to a dynamic import, so `/map` pays
+for cytoscape only when the map is opened: **466.4 → 319.8 KB**, with the
+500 KB ceiling untouched. Every ordinary route fell too, because the shared
+chunk graph changed with it.
 
-**The graph engine is already route-split.** §2.9 item 3 assumed the 520 KB
-cytoscape chunk was "the largest single cost" and should be split so it is
-fetched only when the graph is shown. Measured: that chunk is referenced by
-exactly one HTML file, `out/map/index.html`. Next's per-route code splitting had
-already done what the item asked for, and the honest response is to correct the
-plan rather than "fix" a non-problem. The confinement is asserted by the tool
-now, so a future import that pulls cytoscape into the shared layout fails the
-build instead of quietly adding 180 KB to every screen.
+**What the table does not establish any more.** The tool also asserts that the
+cytoscape chunk is referenced only by `/map`. Since the engine is imported
+dynamically, no route's initial HTML references that chunk at all, so the check
+reports `carried by (none) ok` and proves nothing. The per-route byte numbers
+above are unaffected — they are measured from the HTML, which is what a browser
+loads — but the confinement assertion has to be re-expressed against `/map`'s
+dynamic imports, and that is recorded as open in `docs/LOOSE_ENDS.md` rather
+than papered over here.
 
-**And the number nobody had is 262–303 KB before the graph route.** The plan had
+**And the number nobody had is 267–313 KB before the graph route.** The plan had
 been quoting the size of *one chunk* as if it were the page's cost; the actual
 per-route weight is the sum of every chunk the route preloads, which is roughly
 twice that. It is not a defect — it is minified React 19 plus the app's own

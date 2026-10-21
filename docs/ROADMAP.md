@@ -228,14 +228,50 @@ index covering every file, and the orphaning is called out in it.
   without serialising those values into `weave.json`. The directory now carries a
   `README.txt` saying what would populate it, and `GET /api/artifacts` reports it
   as a missing group rather than counting the explanation as a table.
-* **Two of the three frontend pages still have no contract test.** `/map` is done
-  (`tests/integration/test_graph_contract.py` pins the `/api/graph` payload in
-  both directions, plus the invariant that every edge endpoint resolves to a
-  node — `deriveDbLinks` skips one silently otherwise). `/review` and `/intake`
-  remain.
+* **Two of the three frontend pages still have no contract test.** ~~`/map` is
+  done~~ (`tests/integration/test_graph_contract.py` pins the `/api/graph` payload
+  in both directions, plus the invariant that every edge endpoint resolves to a
+  node — `deriveDbLinks` skips one silently otherwise). ~~`/review` and `/intake`
+  remain.~~ **Closed in BACK-B4**: `tests/integration/test_review_and_intake_contract.py`
+  (20 tests) pins both write paths, and pinning them found the intake receipt
+  describing a file that was not on disk (fixed).
 * **`verify-auth.mjs` covers no component.** It exercises shipped TypeScript, but
   not React: effect wiring in `SessionGuard`, `SignOutButton` and the login form
-  is unverified. `_smoke_ui.py` now covers the hydration half of that gap.
+  is unverified. `_smoke_ui.py` now covers the hydration half of that gap, and
+  `tools/_browser_journeys.py` covers sign-in and the map's keyboard path
+  end-to-end — but neither loads `SessionGuard` as a component. Owner: FRONT.
+  Closes in `frontend/scripts/verify-auth.mjs`.
+* **`/api/pairs` has no contract test.** It is the read route that moved most in
+  this session (`matched` was added for `/results`, which reads it at four call
+  sites) and it is the only read route without a shape pin. `DECLARED` rather
+  than written, with the reason in `docs/BACKEND_AUDIT.md` §A8-5. Owner: BACK.
+  Closes in a new `tests/integration/test_pairs_contract.py`, with the key list
+  taken from `frontend/lib/api.ts`'s `PagedPairs`.
+* **`/results` sits at 97.8 % of its byte ceiling.** 313.0 KB gzipped against 320
+  KB, measured by `tools/_measure_ui_budget.py --json`; `/map` is at 319.8 against
+  500. Nothing needs fixing today, and that is the point: the next dependency
+  added to the shared layout fails the build instead of costing every screen.
+  Owner: FRONT. Closes in `frontend/app/results/page.tsx`.
+* **66 exception handlers are classified but unjudged.** `tools/_audit_silent_failures.py`
+  walks 216 by AST and flags 77 as `silent`/`empty-return`; 11 have been read by
+  hand and three were genuinely wrong (fixed). The tool makes each of the
+  remaining 66 cheap to argue; none has been argued. Owner: BACK. Closes in
+  `docs/BACKEND_AUDIT.md` §A2, which is the file the verdicts go into.
+* **`mesh_silos/backend/app.py` is 3 384 lines.** The split is `OPEN, P3` with the
+  remedy named in §A9: move the audit plumbing into `mesh_silos/backend/audit.py`
+  and the CSP loader into `mesh_silos/security/csp.py`. It is deliberately not done
+  in the same commits as defect fixes. Owner: BACK. Closes in `mesh_silos/backend/`.
+* **Dependencies carry lower bounds only.** A breaking major release would install
+  unprompted. The right trade for an air-gapped appliance, recorded rather than
+  left implicit. Owner: BACK. Closes in `pyproject.toml` §A10-3.
+* **The UI budget's confinement check now passes vacuously.** `_measure_ui_budget.py`
+  asserts that the cytoscape chunk is referenced only by `/map`, and since
+  `80ae6e9` loads the engine on demand the chunk is referenced by **no route's
+  initial HTML** — so the check reports `carried by (none) ok` and proves nothing.
+  The per-route byte numbers are unaffected, and the assertion it was written for
+  cannot fire. Owner: BACK. Closes in `tools/_measure_ui_budget.py`, by asserting
+  that the chunk *exists* in the export and is reachable from `/map`'s dynamic
+  imports rather than from its script tags.
 
 ## Later
 

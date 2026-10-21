@@ -1,6 +1,6 @@
 # MESH_SILOS - Open items
 
-> What is **not** done, as of v0.8.38. Every item below was checked
+> What is **not** done, as of **v0.8.68 (2026-10-21)**. Every item below was checked
 > against the code; nothing here is carried forward from a plan.
 > Sections titled "resolved in vX" are kept so the resolution and its
 > evidence stay on the record; they are not open items.
@@ -47,6 +47,24 @@ Everything here was verified in the working tree:
 > only union-find that could (`fabric/route_model.py`) is export-only. It also
 > records that the documented `sqlalchemy+<dialect>+<driver>` form is rejected
 > by `POST /api/silos` while the CLI accepts it.
+
+### The open items this release leaves, with an owner and a file
+
+Every entry names who owns it and the file where it would close. An item with
+neither is a wish, and a wish in this file is what made it untrustworthy once
+already.
+
+| item | state | owner | closes in |
+| --- | --- | --- | --- |
+| `/api/pairs` has no contract test | **DECLARED** — the audit gives the reason and the key list | BACK | a new `tests/integration/test_pairs_contract.py` |
+| 66 `except` handlers classified but unjudged | **DECLARED** — 216 walked, 11 read, 3 wrong and fixed | BACK | `docs/BACKEND_AUDIT.md` §A2 |
+| `mesh_silos/backend/app.py` at 3 384 lines | **OPEN, P3** — the remedy is named, the move is not made | BACK | `mesh_silos/backend/audit.py` + `mesh_silos/security/csp.py` |
+| Dependencies carry lower bounds only | **OPEN, P3** — the right trade, recorded | BACK | `pyproject.toml` (§A10-3) |
+| `verify()` raises for a missing file and a directory | **OPEN, P3** — every in-tree caller wraps it; the contract is the tuple | BACK | `mesh_silos/compliance/signed_audit_log.py` (§A5-4) |
+| CSRF skips a disallowed `Origin` | **P2** — the bearer token is unreadable cross-origin, which the same test measures | BACK | `mesh_silos/backend/app.py` (`CSRFMiddleware`) |
+| The UI budget's confinement check is vacuous | **OPEN** — cytoscape is in no route's initial HTML since `80ae6e9`, so `carried by (none) ok` proves nothing | BACK | `tools/_measure_ui_budget.py` |
+| `/results` at 313.0 KB against a 320 KB ceiling (97.8 %) | **MEASURED, not a defect** — the margin is the finding | FRONT | `frontend/app/results/page.tsx` |
+| The three live servers | **`[MISSING]`** — reachability and drivers, not code | BACK | `tools/_live_engines_e2e.py` |
 
 ### Live database servers — a **known limitation with a named remedy** (BACK-B1)
 
@@ -281,7 +299,7 @@ time is the signature itself, which is inherent.
 * The LLM tie-breaker costs 3–60 s per inference on CPU with the 1.7B
   GGUF. Fine for a handful of tie-breaks, useless as a matcher.
 * `llama-cpp-python` publishes no Windows wheel, so the `llm` extra
-  needs CMake and a C toolchain; `pip install silos[all]` excludes it
+  needs CMake and a C toolchain; `pip install mesh-silos[all]` excludes it
   for that reason.
 
 ### Process-shaped limits
@@ -295,8 +313,10 @@ time is the signature itself, which is inherent.
   `checks.auth.secret_pinned`), so the condition is no longer silent —
   but the default itself is unchanged, and a single process still cannot
   share sessions with a second one.
-* `backend/` is distributed as a top-level package — a namespace
-  collision hazard in `site-packages`.
+* ~~`backend/` is distributed as a top-level package — a namespace
+  collision hazard in `site-packages`.~~ **Resolved in v0.8.65**: it is
+  `mesh_silos/backend/`, inside the package, and
+  `tests/unit/test_no_retired_name.py` refuses the old form.
 
 ### The Art. 9 / payroll guard is a property of a *run*, not of the type
 
@@ -768,9 +788,11 @@ a confident, wrong answer.
 
 * **The dependency closure resolves against PyPI.** Resolved in
   v0.8.27, from the built wheel with `--dry-run --ignore-installed`:
-  **25 packages** for a bare install, **78** for `silos[all]`, **86** for
-  `silos[all,dev]` — no version conflict, and a wheel available for each
-  on this platform.
+  **25 packages** for a bare install, **78** for `mesh-silos[all]`, **86** for
+  `mesh-silos[all,dev]` — no version conflict, and a wheel available for each
+  on this platform. (The measurement predates the v0.8.62 distribution rename;
+  the counts are what the wheel resolved to then, and the names are the ones
+  you install today.)
 
   The `--ignore-installed` is load-bearing. Without it pip reports only
   what is *missing*, so a machine that already has pyarrow and PyYAML

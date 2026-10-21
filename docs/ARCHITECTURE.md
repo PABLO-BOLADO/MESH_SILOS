@@ -113,13 +113,55 @@ graph is persisted through `write_candidates_json`
 (`mesh_silos/outputs/json_export.py:11-21`). The audit log is JSON Lines with a
 per-record SHA-256 chain, which is what `tools/_verify_audit_chain.py` checks.
 
+### 3.1 The catalogue admits what it could not read
+
+The connector is the boundary where a silo can fail *partly* — a table whose
+`get_columns` raises, a view the account may not open, a schema the driver names
+but cannot enumerate. Until v0.8.68 those failures were three
+`except Exception: continue` blocks: the table left the catalogue without a
+trace, and the run reported itself clean, so `12 tables` could not be
+distinguished from *"there are 13 and I read 12"*.
+
+The contract now is a pair, and it is asserted rather than described:
+
+| field | where | says |
+| --- | --- | --- |
+| `unreadable` | connector diagnostics, `/api/silos/{name}/assets`, `/api/graph` | `[{schema, asset, kind, reason}]`, with `reason` as `Type: message` truncated to 200 characters |
+| `unreadable_count` | every asset's `extras`, `silo_summary`, the database projection | the count only — 3 000 copies of one silo-level fact is the payload regression `/api/silos` was split to avoid |
+| `enumerated` | connector diagnostics | how many the database *answered* with |
+
+**An empty `assets()` list is never ambiguous.** Either `unreadable` names what
+failed, or `enumerated > 0` proves the database was asked and answered "no
+tables". Both zero together is the silent-empty case, and
+`tests/unit/test_unreadable_catalogue.py` fails if it ever happens. The
+assertion that matters is the pair: the readable table is **still in**
+`assets()` *and* the unreadable one is in `unreadable` — a fix that reported
+everything as unreadable would pass the first half and lose the product.
+
+**DuckDB is a first-class connector, not an emulation.** `duckdb:` and
+`sqlalchemy+duckdb://` both route to
+`mesh_silos/connectors/duckdb_connector.py`, which reads DuckDB's own catalogue
+(`duckdb_columns` and friends) instead of going through a SQLAlchemy shim. The
+`duckdb-engine` dialect was removed in the same change: it qualifies schemas
+(`analitica.main`, `system.information_schema`), compares them against bare
+names, and emits a PostgreSQL catalogue query against `pg_catalog.pg_collation`
+— a table DuckDB no longer exposes. Reading the catalogue directly is both more
+accurate and one fewer dependency. `tools/_live_engines_e2e.py` reports DuckDB
+as a fourth engine, and it was added with **zero code change** beyond the
+connector itself.
+
 ---
 
-## 4. The nine workers
+## 4. The workers — eight in the pipeline, nine implemented
 
-`DEFAULT_WORKERS` is an explicit tuple (`mesh_silos/matching/workers/pipeline.py:55-65`),
+`DEFAULT_WORKERS` is an explicit tuple of **eight** classes
+(`mesh_silos/matching/workers/pipeline.py:51-82`),
 re-exported from `mesh_silos/matching/workers/__init__.py` and imported one way only by
 `mesh_silos/matching/orchestrator.py`.
+`EmbeddingWorker` is the ninth class in the package and is deliberately **not** in
+that tuple; §8.3 records why and what replaced it. A README reader counting the
+table below must get eight, which is what `tests/unit/test_readme_truth.py`
+asserts, so the heading counts the pipeline and not the package.
 A worker is a stateless object with two methods
 (`mesh_silos/matching/workers/base.py:32-49`): `candidates(metas)` decides which
 column pairs are even worth scoring, and `evidence(left, right)` emits 0..N
@@ -239,6 +281,28 @@ the schema is served from `/api/openapi.json` (`app.py:3605-3627`).
 So: infrastructure that must answer *before* login lives at the root; everything
 that touches business data lives under `/api` and behind `get_principal`. Only
 one path is exempt from the auth flow, `/api/auth/token` (`app.py:2189`).
+
+### 6.1 `/api/artifacts` is an envelope because a list cannot say what is missing
+
+The route used to return the files in `out/`. A list is the wrong shape for the
+question an operator actually asks — *"is my DPIA here?"* — because an artefact
+that was never produced and an artefact the route does not list are the same
+thing in a list. Since v0.8.68 the payload is:
+
+```
+{ "items": [{"name": ..., "path": ..., "group": ...}],
+  "produced_groups": [...], "missing_groups": [...] }
+```
+
+The groups come from `mesh_silos/outputs/artefact_set.py` — the same single
+definition `export` and `verify` are held to by
+`tests/integration/test_artefact_set_parity.py` — so the route cannot invent a
+fourth opinion about what the product produces. It serves the produced
+*directories* as well (`translation_tables/`, `compliance/`), one level deep
+(`_ARTIFACT_MAX_DEPTH = 1`) and with a path-parameter converter
+(`{name:path}`), which is what lets `compliance/DPIA.md` be downloaded by name.
+`tests/integration/test_artifact_consumer_contract.py` pins both directions: the
+payload's keys and the consumer's expectations.
 
 ---
 
