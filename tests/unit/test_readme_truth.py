@@ -114,19 +114,50 @@ class TestReadmeNumbers(unittest.TestCase):
             ),
         )
 
-    def test_version_is_coherent_across_the_three_places_it_lives(self):
+    def test_version_is_coherent_across_the_four_places_it_lives(self):
+        """Four places, and the name used to claim three while checking two.
+
+        RELEASE-1 found four and RELEASE-2 closed the gap rather than moving
+        the name: ``mesh_silos.__version__``, ``pyproject.toml``,
+        ``CITATION.cff`` and the CLI line the README publishes as **measured
+        output**. The fourth is the one a reader copies into a bug report, so a
+        drift there is visible from outside the repository.
+
+        A previous version of this method asserted only the first two under a
+        name that promised three — the defect A1-5 records one layer down, in a
+        gate whose name described coverage it did not have.
+        """
         import mesh_silos
 
         pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
         declared = re.search(r'^version\s*=\s*"([^"]+)"', pyproject, re.MULTILINE)
         self.assertIsNotNone(declared, msg="pyproject.toml declares no version")
 
-        self.assertEqual(
-            mesh_silos.__version__,
-            declared.group(1),
-            msg="pyproject.toml and mesh_silos.__version__ disagree; the installed "
-            "package would understate what it contains",
+        citation = (REPO / "CITATION.cff").read_text(encoding="utf-8")
+        cited = re.search(r"^version:\s*(\S+)\s*$", citation, re.MULTILINE)
+        self.assertIsNotNone(cited, msg="CITATION.cff declares no version")
+
+        cli_line = re.search(r"`mesh_silos (\d+\.\d+\.\d+)`", self.text)
+        self.assertIsNotNone(
+            cli_line,
+            msg="README no longer pins the CLI's --version output; if the claim "
+            "was removed, narrow this test rather than leaving it pretending",
         )
+
+        places = (
+            ("mesh_silos.__version__", mesh_silos.__version__),
+            ("pyproject.toml", declared.group(1)),
+            ("CITATION.cff", cited.group(1)),
+            ("README.md's CLI line", cli_line.group(1)),
+        )
+        for label, value in places:
+            self.assertEqual(
+                value,
+                mesh_silos.__version__,
+                msg=f"{label} says {value!r} but mesh_silos.__version__ is "
+                f"{mesh_silos.__version__!r}; the installed package, the "
+                f"citation and the documented output would disagree",
+            )
 
     def test_readme_does_not_deny_a_shipped_capability(self):
         """The specific denial that shipped for months and was pure fiction."""

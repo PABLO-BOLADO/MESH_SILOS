@@ -157,13 +157,18 @@ dockerfile:
 #: did not, so RUNBOOK.md accumulated ~13 anchors pointing at lines that had
 #: moved. Audits of a named past revision are exempt with a reason; a new
 #: document with citations that is in neither set fails, forcing the decision.
-#: The same three gates ``tools/ci.py docs`` runs — one entry point must not
-#: check less than the other.
+#:
+#: The last line is the version, across the four places it lives — and it is
+#: here because before RELEASE-2 it was nowhere: the tool existed, checked
+#: `CITATION.cff` as well as `pyproject.toml` and `__version__`, and no gate
+#: ran it. The same four gates ``tools/ci.py docs`` runs — one entry point must
+#: not check less than the other.
 .PHONY: docs
 docs:
 	@$(PY) tools/_verify_doc_citations.py
 	@$(PY) tools/_verify_doc_numbers.py
 	@$(PY) tools/_verify_doc_index.py
+	@$(PY) tools/_verify_publication.py
 
 #: Known vulnerabilities in the dependencies, with a reviewed allowlist that
 #: expires. Needs network on the first run (the advisory database); when it is

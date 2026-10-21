@@ -365,6 +365,13 @@ def step_docs() -> int:
     document nobody links is a document nobody reads, and therefore one nobody
     maintains — which is how three audits came to be committed and then left to
     rot while every citation inside them still resolved.
+
+    Since RELEASE-2 it also runs ``tools/_verify_publication.py``, and that is a
+    correctness fix rather than a convenience: the tool checks that the version
+    agrees across **four** places including ``CITATION.cff``, it did not appear in
+    any gate, and the test whose name claims to cover the version checked two of
+    the four. A verifier nobody runs is the same artefact as a gate that cannot
+    fail — it reads as coverage and provides none.
     """
     rc = run([sys.executable, str(ROOT / "tools" / "_verify_doc_citations.py")])
     if rc != 0:
@@ -372,7 +379,10 @@ def step_docs() -> int:
     rc = run([sys.executable, str(ROOT / "tools" / "_verify_doc_numbers.py")])
     if rc != 0:
         return rc
-    return run([sys.executable, str(ROOT / "tools" / "_verify_doc_index.py")])
+    rc = run([sys.executable, str(ROOT / "tools" / "_verify_doc_index.py")])
+    if rc != 0:
+        return rc
+    return run([sys.executable, str(ROOT / "tools" / "_verify_publication.py")])
 
 
 def step_coverage() -> int:
