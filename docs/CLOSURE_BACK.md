@@ -2263,6 +2263,26 @@ the two classes are asserted equal.
 
 ---
 
+## COMMITS (BACK-B2)
+
+```
+f7aba0f feat(api)!: /api/artifacts reports the groups a project did not produce
+        9 files changed, 906 insertions(+), 143 deletions(-)
+        frontier proof: `git show --name-only --format="" f7aba0f | grep -E '^frontend/|csp_hashes'`
+        returns 0 lines out of 9 files `[M]`
+```
+
+Pathspec, verbatim: `mesh_silos/backend/app.py tools/_live_engines_e2e.py
+tools/_measure_api_budget.py tests/integration/test_artifact_directories.py
+tests/integration/test_artifact_missing_groups.py
+tests/unit/test_duckdb_connector.py docs/CLOSURE_BACK.md docs/USER_GUIDE.md
+README.md`. The new test module was staged on its own (`git add -- <path>`)
+because `git commit -- <path>` cannot carry a file git does not know yet; nothing
+else was added, and `mesh_silos/backend/csp_hashes.json` — `M` in the working tree
+the whole time, rewritten by the front's gate — was never staged.
+
+---
+
 ## GATE LIST (BACK-B2) — literal, measured on the final tree
 
 **Date:** 2026-10-21 · every line below is `[M]`, and `app.py` had its last edit
