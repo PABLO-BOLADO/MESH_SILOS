@@ -72,11 +72,11 @@ right and only the front page was wrong.
 
 | | |
 | --- | --- |
-| **What** | `README.md` and `docs/USER_GUIDE.md` stated 2294 collected tests; the tree collected 2318 when BACK-B4 measured it, 2341 once BACK-B5's tests landed, and 2348 after RELEASE-1 added the documentation-index gate's seven. |
-| **Repro** | `python -m pytest tests --collect-only -q` → `2348 tests collected`. |
+| **What** | `README.md` and `docs/USER_GUIDE.md` stated 2294 collected tests; the tree collected 2318 when BACK-B4 measured it, 2341 once BACK-B5's tests landed, 2348 after RELEASE-1 added the documentation-index gate's seven, and 2365 after RELEASE-2 added the `/api/pairs` contract's seventeen. |
+| **Repro** | `python -m pytest tests --collect-only -q` → `2365 tests collected`. |
 | **Why it matters** | `tests/unit/test_readme_truth.py` exists precisely so a number in prose cannot drift. It fired — but only because this band ran the whole suite; the number had drifted when tests were added without the claim being updated. The number is small; the failure mode is not: the same drift applied to a coverage figure or a budget would be a claim nobody re-measured. |
-| **Where** | `README.md:586`, `docs/USER_GUIDE.md:199`, `tests/unit/test_readme_truth.py::TestReadmeNumbers::test_stated_test_count_matches_reality` |
-| **Verdict** | **FIXED, three times — and every repeat is the interesting one.** BACK-B4 corrected 2294 → 2318; adding 23 more tests in BACK-B5 moved it to 2341 and the gate caught it again, in the same goal that was writing up the gate; adding the seven documentation-index tests in RELEASE-1 moved it to 2348 and the gate caught it a third time. Each correction is recorded rather than folded together, because the recurrence is the evidence: a published count goes stale as a *side effect of doing the work*, and the only thing that makes that survivable is a check that fails. |
+| **Where** | `README.md:604`, `docs/USER_GUIDE.md:199`, `tests/unit/test_readme_truth.py::TestReadmeNumbers::test_stated_test_count_matches_reality` |
+| **Verdict** | **FIXED, four times — and the fourth is the finding.** BACK-B4 corrected 2294 → 2318; BACK-B5's 23 tests moved it to 2341 and the gate caught it in the same goal that was writing up the gate; RELEASE-1's seven moved it to 2348; RELEASE-2's seventeen moved it to 2365. **Every single goal that adds tests moves this number, so it is not a rare accident — it is a step in the cost of writing a test.** Recorded as a recurrence rather than folded together, because the count that matters is not the number but the four times it had to be corrected by a check that failed.
 
 ### A1-3 — The reproducibility claim holds, and the six exceptions are the declared ones
 

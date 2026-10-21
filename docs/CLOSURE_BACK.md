@@ -3739,3 +3739,422 @@ leaving them out would have made the count of stale claims look smaller than it 
    it denied a control the product ships. A conservative list that is wrong in the
    *safe* direction is still wrong, and this one was on the page a compliance
    officer reads.
+
+---
+
+# RELEASE-2 — the tag becomes a deliverable
+
+**Date:** 2026-10-21 · **Branch:** `main` · **HEAD when this goal started:**
+`bc04dbf` · **Tag `v0.8.68` untouched**, as the goal requires. Four things, none of
+them product: close the tree, unify the two security documents, finish the version
+gate, and write the contract for the one route that was `DECLARED`. Then build the
+deliverable **from** that tree, not next to it.
+
+## R1 — the tree, closed
+
+Five files were dirty; four were documentation and one was a leftover from the
+budget investigation. Committed alone, first (`cb846f9`), so that R2–R5 start from
+a state where every later diff is attributable.
+
+**Two of the four were not pure lint, and both are disclosed rather than folded
+in**, because a lint commit that changes meaning is how a content change gets in
+unreviewed:
+
+- `CHANGELOG.md`: markdownlint flagged a link definition `[Unreleased]: …`. It is
+  not a format problem, it is a **dead reference** — RELEASE-1 renamed the heading
+  to `[0.8.68]`, and the only surviving occurrence of the word is prose in the
+  provenance paragraph, which is not a link. Removed.
+- `RELEASE_NOTES_0.3.0.md`: markdownlint wanted a `+` continuation turned into
+  `*`. Doing that would have **split one list item into two** ("spring pill" and
+  "page transitions" as separate items) — a content change wearing a lint costume.
+  The two lines were joined instead, which renders identically and has no `+` at
+  line start. The autolink, the table pipes and the final newline are pure format.
+- `docs/CLOSURE_BACK.md`, `docs/PRODUCT_AUDIT.md`: a trailing and a doubled blank
+  line.
+
+**`_tmp_split_cost.py` was a one-off and is deleted** — and one piece of what it
+produced was kept, because A7-4 did not say it: the script split the fixture build
+from the weave, and the fact that survives is *structural*, not a timing. `wall`
+starts after the fixture is built and after the connectors are open
+(`tools/_measure_weave_budget.py:108-117`), so every figure in §A7 is
+**weave-only**. The script's own numbers are **not** in the document: a one-off
+script's measurement has no source a reader can run, and RELEASE-1's rule is that
+such a figure is written as a command, not as a quantity.
+
+## R2 — the two security documents
+
+| | |
+| --- | --- |
+| `SECURITY.md` | 12 023 B, 21/10 — current |
+| `docs/SECURITY.md` | 7 572 B, 16/10 — five goals behind |
+
+**Decision: (b), two documents with two jobs, declared on line 1 of each.** The
+content is genuinely different and deleting either loses something:
+
+- the root file is the **policy** — what the code enforces, which gates check it,
+  how to report. It is also the file GitHub offers when someone presses "Report a
+  vulnerability", and the one `_verify_publication.py` inspects for a real contact
+  address. **That is where a reporting channel has to be**, so it stays at the root.
+- `docs/SECURITY.md` is the **threat model** — what an attacker gets, why there is
+  no OIDC, how `MESH_EGRESS_ALLOW` decides which databases are in bounds. It
+  belongs in `docs/`, and it is not a policy.
+
+### The defect that made this urgent
+
+**`docs/SECURITY.md` said the guard "patches four CPython callables" and its table
+listed only the four rows it guards.** The probe says six patched and four
+**declared unpatched**:
+
+```
+python tools/_audit_air_gap_probe.py
+  patched: ['connect', 'connect_ex', 'create_connection', 'getaddrinfo', 'sendmsg', 'sendto']
+  declared unguarded: ['socket.gethostbyname', 'socket.gethostbyname_ex',
+                       'socket.gethostbyaddr', 'socket.getnameinfo']
+  refused by the guard: 6 patched vector(s)
+  went through:         4 declared-unguarded resolver(s)
+```
+
+So the old document **undercounted what is guarded by two** and, worse, had **no
+row for the four that are not**: `gethostbyname`, `gethostbyname_ex`,
+`gethostbyaddr`, `getnameinfo`, the four the probe prints as `[LEAK]`. A security
+table of what is protected, with no row for what is not, is the exact shape this
+repository keeps finding — and it was on the page a reader consults to decide how
+much to trust the air-gap claim.
+
+### The three controls checked against the tree
+
+| claim | verified with | old document |
+| --- | --- | --- |
+| air-gap: what is patched and what is not | `tools/_audit_air_gap_probe.py` | **wrong** — said four, listed only the guarded ones, and omitted the four unguarded resolvers entirely |
+| encryption at rest | `mesh_silos/security/at_rest.py` + `checks.encryption_at_rest` on `/healthz/deep` | **silent** — neither document mentioned it |
+| backup / restore | `mesh_silos backup` / `restore`, 48 collected tests | **silent** — neither document mentioned it |
+
+**Neither document *denied* the last two**, so this is a gap closed, not the P1 the
+goal was watching for. The denial existed and RELEASE-1 already fixed it: it was
+`docs/USER_GUIDE.md` saying "it does not encrypt data at rest" about a product
+whose profile cache has been AES-256-GCM since v0.8.67.
+
+Both controls are now sections in the policy, with the two facts that make them
+checkable rather than asserted: with no key configured **encryption is off and the
+cache refuses to store payloads at all** (off means no payload on disk, not
+payload on disk in the clear), and the backup **never carries the at-rest key**
+(a fingerprint does) and **never replaces a chain of custody** (`--overwrite`
+cannot truncate an append-only chain).
+
+**The anti-drift mechanism is a new §6 in the threat model**: a table naming, per
+control, the one document where its claim is maintained. A number duplicated in
+two files drifts in one of them, and this repository has paid for that lesson
+twice already.
+
+The README's two index rows now say policy and threat model, because they said one
+thing and neither of those was it.
+
+## R3 — the version gate, completed
+
+`tools/_verify_publication.py` checked the version across `pyproject.toml`,
+`mesh_silos.__version__` **and** `CITATION.cff` — and appeared in **no gate**, so
+nothing ran it. The test whose name claimed to cover the version checked **two of
+the four**. That is the same defect A1-5 records for the coverage gate, one layer
+down: an artefact that certifies a property nothing exercises.
+
+- **It runs now**: last line of `step_docs` in `tools/ci.py`, and the last line of
+  the `docs` target in the `Makefile` — both entry points, because one that checks
+  less than the other is the defect.
+- **The test is renamed to `..._across_the_four_places_it_lives` *because the
+  fourth check was added***, not the other way round. The four: `__version__`,
+  `pyproject.toml`, `CITATION.cff`, and **the CLI line the README publishes as
+  measured output** (`mesh_silos 0.8.68`). That last one is the one a reader copies
+  into a bug report, so a drift there is visible from outside the repository.
+  Renaming without adding the check would have been exactly the defect the name
+  exists to prevent.
+
+**Demonstrated that the new check fires**: `CITATION.cff` set to `0.8.67` →
+
+```
+E   AssertionError: '0.8.67' != '0.8.68'
+    : CITATION.cff says '0.8.67' but mesh_silos.__version__ is '0.8.68';
+      the installed package, the citation and the documented output would disagree
+```
+
+Restored, and `git diff` on the file is empty.
+
+## R4 — `/api/pairs` has a contract
+
+A8-5 left it `DECLARED` with a reason that was true when written — *"the front band
+is editing that page right now"* — and the front band closed in `4f3b161`. **The
+reason expired; the gap did not close by itself.** The remedy the audit had already
+named was written exactly as named: `tests/integration/test_pairs_contract.py`,
+17 tests, key list from `frontend/lib/api.ts`'s `PagedPairs`.
+
+It weaves **for real** through the CLI and lets `hydrate_project_state()` collect
+the result. A hand-written `weave.json` produced an empty payload on an earlier
+attempt `[M]`, and an empty payload lets every key assertion pass while proving
+nothing.
+
+| pinned | why that and not something else |
+| --- | --- |
+| the six `PagedPairs` keys, both directions, on all seven request shapes | a key the frontend reads and the server stopped sending is a broken screen; an undeclared seventh is drift waiting to be a defect |
+| item shape against `CandidatePair`; `ColumnRef`'s full key set | identity since v0.8.64 — a `ColumnRef` without `schema` silently merges `ventas.orders` and `staging.orders` |
+| `total` after every filter; `matched` before pagination | the distinction the route was introduced to make honest, one line apart on screen |
+| **`facets` do not narrow by `promotion` or `silo`**, only by `search` | the rule in the endpoint's own docstring, and the one a refactor breaks when it decides the counts should equal `total` |
+| `limit` capped at 1000, negative `offset` clamped to 0 | an unbounded limit is a one-request denial of service on a large crosswalk |
+| a never-woven project gets an empty envelope and a **200** | that is the state `/review` opens on; "nothing woven yet" is not an error |
+
+**Measured, so nothing passes vacuously.** The fixture produces **4 pairs**,
+`{'MATCH': 1, 'NO': 3}`, `silo` facets `{'clientes': 3, 'crm': 5}`, and the filters
+really narrow (1 and 3 of 4). Both facts are **asserted** in the test itself,
+because every narrowing assertion is of the form "this number went down" and would
+pass comparing equal numbers on a one-pair crosswalk.
+
+**Demonstrated that it can fail.** `facet_promotion` was temporarily narrowed by the
+`promotion` filter — the exact "fix" a refactor makes — and the facet test failed:
+
+```
+E  AssertionError: selecting promotion=MATCH changed the promotion facet
+   {'MATCH': 1, 'NO': 3} -> {'MATCH': 1}
+```
+
+Restored; `git diff --stat` on `app.py` empty.
+
+### The gate found a false positive in itself
+
+Writing "(17 tests)" about that module made `_verify_doc_numbers.py` **fail**:
+
+```
+[doc-numbers] MISMATCH docs/BACKEND_AUDIT.md:828 tests-collected:
+              document says 17, source says 2365
+```
+
+Its `tests-collected` source carried a second pattern, `\((\d[\d,]*)\s+tests?\)`,
+for the parenthesised spelling of the global count — and that spelling is
+ambiguous, because it is also how a document names **a module's own** count.
+Measured: the loose pattern had never attributed anything the strict
+`N tests collected` one did not already catch. Removed. A pattern whose only
+effect is a false positive is not coverage; it is the noise that gets a gate
+switched off.
+
+## R5 — the deliverable, from the tagged tree
+
+Built **after** R1–R4 were committed and `git status --short` was empty, which is
+rule 10 and not a formality: a bundle built on a dirty tree cannot say which tree
+it came from.
+
+```
+[standalone] MESH_SILOS 0.8.68 -> ...\dist\silos-standalone
+[standalone] runtime python 3.12, extras: pypdf>=5.0
+[standalone] building the wheel...
+[standalone] provisioning CPython 3.12...
+[standalone] copying the runtime...
+[standalone] installing the product and its dependencies...
+[standalone] stripped the installer: -10.0 MB
+[standalone] wrote Start.bat / start.sh / VERIFY.bat / README.txt
+[standalone] checking the bundle is minimal...
+[standalone] size: 183.6 MB (runtime 183.6 MB); heaviest: pyarrow 84MB,
+             sqlalchemy 13MB, cryptography 10MB, pydantic_core 6MB, mesh_silos 4MB
+[standalone] self-test...
+[standalone] self-test OK: version, air-gap, verify, UI over HTTP
+[standalone] zipping -> silos-standalone-0.8.68-windows-amd64.zip...
+[standalone] zip: ...\dist\silos-standalone-0.8.68-windows-amd64.zip (64.4 MB)
+[standalone] DONE. Ship the folder: ...\dist\silos-standalone
+```
+
+- **`dist/silos-standalone/VERSION` → `0.8.68`** (it said `0.8.67` before this
+  goal, which is the whole finding of R5).
+- `dist/silos-standalone/README.txt:1` → `MESH_SILOS 0.8.68 -- standalone`.
+- ZIP: **67 580 379 bytes** (64.4 MB), written from the same run.
+- Self-test: `version, air-gap, verify, UI over HTTP` — the four the script
+  asserts, and the **UI over HTTP** one is what makes this a product rather than a
+  library.
+
+### The three OneDrive failures, and what each one actually was
+
+The build failed **three times before it succeeded**, and the three are the same
+host defect wearing different hats. Recorded because the next person will hit it:
+
+1. `mkdir dist/silos-standalone` → `FileExistsError`. The script does
+   `shutil.rmtree(out, ignore_errors=True)` first, and the delete **failed
+   silently** because of OneDrive handles; the ignore hid it and the `mkdir` then
+   reported the consequence rather than the cause.
+2. `setuptools.build_meta.build_sdist` → `[WinError 5] … tmp… -> PKG-INFO`.
+   `mesh_silos.egg-info/PKG-INFO` had become a **OneDrive reparse point**
+   (`Attributes: Archive, ReparsePoint`), and setuptools writes egg-info with an
+   atomic rename — which a reparse point refuses. The directory is git-ignored and
+   regenerable, so it was deleted; `git status` stayed clean.
+3. `PyInstaller` → `PermissionError … build\mesh_silos\localpycs`, then
+   `PermissionError … dist\mesh_silos.exe`. The first was a stale work directory
+   (git-ignored, deleted). **The second is a live process** — see below.
+
+**None of the three is a defect in the tree.** They are the documented cost of a
+checkout inside OneDrive, and the fix for the first two is "delete the ignorable
+directory", which is safe precisely because it is ignorable.
+
+### The executables: built, verified — and not replaced
+
+`dist/mesh_silos.exe` and `dist/mesh_silos-cli.exe` are dated **16/10** and predate
+`0.8.68`. `mesh_silos.spec` **does** build on this machine at this revision, proven
+rather than assumed:
+
+```
+python -m PyInstaller mesh_silos.spec --clean --noconfirm --distpath %TEMP%\pyi-proof
+  → Build complete!
+  mesh_silos.exe      95 730 826 bytes
+  mesh_silos-cli.exe  95 734 410 bytes
+
+%TEMP%\pyi-proof\mesh_silos-cli.exe --version  →  mesh_silos 0.8.68   (exit 0)
+```
+
+So the spec is sound and the artefact it produces **is** 0.8.68. What blocks the
+replacement is four `mesh_silos.exe` processes **still serving since 16/10**, which
+hold an exclusive handle on the file:
+
+```
+Id     StartTime              CPU     Path
+8024   16/10/2026 12:52:05    123.86  …\dist\mesh_silos.exe
+25944  16/10/2026 12:52:27    128.48  …\dist\mesh_silos.exe
+27336  16/10/2026 11:55:50    130.56  …\dist\mesh_silos.exe
+28576  16/10/2026 11:56:01    131.09  …\dist\mesh_silos.exe
+```
+
+**They were not killed.** They are the user's running installation, not orphans,
+and ending someone's live processes to refresh a build output is a decision for
+their owner. **The verified deliverable of this goal is the Python bundle**, which
+is complete, self-tested and current; the executables are **proven buildable and
+proven current in a scratch directory**, and replacing them needs a machine where
+those four processes are not running — one command, once they exit:
+
+```
+Stop-Process -Name mesh_silos
+python -m PyInstaller mesh_silos.spec --clean --noconfirm
+```
+
+## GATE LIST (RELEASE-2) — literal, measured on the final tree
+
+**Date:** 2026-10-21 · every line is `[M]`, in a shell with no `MESH_*` set.
+`app.py` was edited **only** for the facet mutation that was reverted; its
+`git diff` is empty, so the documentation gates ran against the same file the
+release ships.
+
+| Gate | Command | Literal result |
+| --- | --- | --- |
+| clean tree, before | `git status --short` | empty after `cb846f9` |
+| clean tree, after R5 | `git status --short` | empty — the bundle lives under the git-ignored `dist/` |
+| tests | `pytest tests -q` | `2341 passed, 22 skipped, 2 xfailed, 494 subtests passed in 481.83s (0:08:01)` — **0 failed**, and `2341 + 22 + 2 = 2365` |
+| collection | `pytest tests --collect-only -q` | `2365 tests collected in 5.60s` — **== the number `README.md` pins** |
+| version, four places | `tests/unit/test_readme_truth.py -q` | `4 passed`, and the version test now covers all four (demonstrated red at `0.8.67`) |
+| publication | `tools/_verify_publication.py` | `[OK ] version agrees across pyproject, mesh_silos.__version__ and CITATION.cff` → `THE PUBLISHED METADATA IS COMPLETE AND COHERENT` |
+| `ci.py docs` (four gates) | `tools/ci.py docs` | `PASS  docs  (exit 0)` — citations, numbers, index **and** publication |
+| index | `tools/_verify_doc_index.py` | `PASS: 28 documents, every one reachable, 0 dead links` |
+| citations | `tools/_verify_doc_citations.py` | `PASS: every citation in 8 living document(s) resolves; 20 exempt with a reason` |
+| numbers | `tools/_verify_doc_numbers.py` | `PASS: 7 quantity(ies) verified against 6 declared source(s), 65 [UNSOURCED]` |
+| lint | `ruff check .` | `All checks passed!` |
+| bundle version | `Get-Content dist/silos-standalone/VERSION` | **`0.8.68`** |
+| bundle self-test | `tools/build_standalone.py --zip` | `self-test OK: version, air-gap, verify, UI over HTTP` |
+| bundle size | the same run | `183.6 MB`; `heaviest: pyarrow 84MB, sqlalchemy 13MB, cryptography 10MB` |
+| ZIP | the same run | `silos-standalone-0.8.68-windows-amd64.zip`, **67 580 379 bytes** |
+| executables | `PyInstaller … --distpath %TEMP%\pyi-proof` | built, `mesh_silos 0.8.68`, **not copied into `dist/`** — four live processes hold the file |
+| security documents | one canonical policy, or two with declared scope | **two, scopes declared on line 1 of each**, and the air-gap count corrected in the one that was wrong |
+
+## Estado de la documentación (RELEASE-2)
+
+Only what this goal touched; the RELEASE-1 table remains the full inventory and is
+not superseded.
+
+| Document | Reviewed? | Changed | **Not reviewed** |
+| --- | --- | --- | --- |
+| `SECURITY.md` | **yes**, in full, against the probe and the code | scope declared on line 1; the six-plus-four air-gap split with the probe output inline; new §Encryption at rest; new §Backup and restore | the compliance-posture, payroll and Art. 9 sections were read, not re-verified — they are v0.8.x claims and none of them changed |
+| `docs/SECURITY.md` | **yes**, §3 corrected, §6 added | scope declared on line 1; the "four callables" claim corrected to six patched + four declared; the four `[LEAK]` resolvers given a row; §6 table naming where each control is maintained | §§1, 2, 4, 5 read, not re-verified. §4's DNS-rebinding residual is the author's argument and was left as written |
+| `README.md` | **partially** — the two security rows and the test pin | the two rows now say policy and threat model; pin 2348 → **2365** | nothing else |
+| `docs/BACKEND_AUDIT.md` | **yes**, A8-5 and the A8 surfaces row | A8-5 closed with the commit and the demonstration; the A8 row says nothing is left; A1-2 records the fourth recurrence | the other nine sections were **not** re-read in this goal |
+| `docs/LOOSE_ENDS.md`, `docs/ROADMAP.md` | **yes**, the `/api/pairs` row only | both struck through with the commit | the rest of both lists |
+| `docs/USER_GUIDE.md`, `docs/PRODUCT_AUDIT.md` | **no** — the pin only | 2348 → 2365 | everything else |
+| `tools/_verify_doc_numbers.py` | **yes**, the `tests-collected` source | the ambiguous second pattern removed, with the measured reason | the other five sources |
+| `RELEASE_NOTES_0.8.68.md` | **no** | unchanged | **not touched by this goal.** It describes the version, and the version did not change |
+
+## Qué documento decía qué que ya no era cierto (RELEASE-2)
+
+| Document | Claim | Measured reality | Fixed in |
+| --- | --- | --- | --- |
+| `docs/SECURITY.md` | the guard "patches four CPython callables", with a table of the four it guards | `_audit_air_gap_probe.py`: **six** patched, **four** declared unpatched | `fdf8c2a` |
+| `docs/SECURITY.md` | (no row for what is not guarded) | `gethostbyname`, `gethostbyname_ex`, `gethostbyaddr`, `getnameinfo` go through, printed as `[LEAK]` | `fdf8c2a` |
+| `SECURITY.md` | (silent on encryption at rest) | `mesh_silos/security/at_rest.py`, AES-256-GCM, since v0.8.67; `checks.encryption_at_rest` on `/healthz/deep` | `fdf8c2a` |
+| `SECURITY.md` | (silent on backup/restore) | `mesh_silos backup` / `restore`, 48 collected tests, two security refusals | `fdf8c2a` |
+| `README.md` | two security rows, neither saying which document is which | policy vs threat model, now declared in both files | `fdf8c2a` |
+| `test_readme_truth.py` | `..._across_the_three_places_it_lives`, asserting **two** | the version lives in **four** places; the test asserted two of four | `aaf614c` |
+| `CITATION.cff` | checked by a tool no gate ran | `_verify_publication.py` was in no entry point; it is the last line of `ci.py docs` and `make docs` now | `aaf614c` |
+| `BACKEND_AUDIT.md` §A8-5 | `/api/pairs` "has no contract test" | `tests/integration/test_pairs_contract.py`, 17 tests | `f78437b` |
+| `BACKEND_AUDIT.md` §A8 (surfaces) | "`/api/pairs` has no contract test" as the gap left open | closed in this goal | `f78437b` |
+| `LOOSE_ENDS.md`, `ROADMAP.md` | `/api/pairs` DECLARED, closing file named | closed; the file named is the file written | `f78437b` |
+| `_verify_doc_numbers.py` | a `tests-collected` pattern matching `(N tests)` | ambiguous with a module's own count; it flagged "(17 tests)" as the suite size | `f78437b` |
+| `README.md`, `USER_GUIDE.md`, `PRODUCT_AUDIT.md`, `BACKEND_AUDIT.md` | 2348 collected | **2365** — the fourth time this pin has moved | `cb846f9`… this goal |
+| `dist/silos-standalone/VERSION` | `0.8.67` | the tree is `0.8.68`; the bundle now says so | R5 (build output, git-ignored) |
+| `dist/mesh_silos.exe`, `dist/mesh_silos-cli.exe` | dated 16/10, built from a pre-`0.8.68` tree | the spec builds and the binary reports `0.8.68`; **the files were not replaced** (four live processes) | **OPEN — not fixed**, see R5 |
+
+## (a) Measured, and different from what I expected
+
+1. **The security defect was the opposite of the one I was sent to look for.** The
+   goal warned that a stale document might *deny* a control, which would be a P1.
+   It did not deny anything — it **under-counted what is guarded and omitted the
+   four vectors that are not**, which is worse than a denial in one specific way:
+   a denial is visible as a claim and can be checked, and a missing row reads as
+   "there is nothing there".
+2. **`tools/_verify_doc_numbers.py` failed on the sentence I wrote about my own
+   test.** The false positive was inside the gate, not in the document, and the
+   pattern that produced it had never attributed anything the strict one did not.
+3. **The build failed three times on the host and zero times on the tree.** OneDrive
+   reparse points, `ignore_errors` swallowing a failed `rmtree`, and a stale work
+   directory — none of them a defect in the product, all of them the price of a
+   checkout under a synced folder.
+4. **The `.exe` refresh is blocked by four processes serving since 16/10, not by
+   the spec.** I had assumed from the notes that PyInstaller would be the obstacle;
+   it builds cleanly and produces a binary that reports the right version. The
+   obstacle is a live installation, which is a different kind of problem and not
+   mine to end.
+5. **The pin moved again — fourth time.** 2294 → 2318 → 2341 → 2348 → 2365. Every
+   goal that adds tests moves it, so it is not an accident; it is a step in the
+   cost of writing a test, and the only reason it is survivable is that a check
+   fails.
+
+## (b) Left undone, and why
+
+- **`dist/*.exe` were not replaced.** Four live processes hold them. Proven
+  buildable and proven current in a scratch directory; the two-line command is in
+  R5. **Not** forced.
+- **`ci.py all` was not run as one command**, same as RELEASE-1 and for the same
+  reason: `budget` is a wall-clock step inside a five-minute suite. Every step was
+  run individually in this goal except `budget`, `integration` and `coverage` as
+  steps — `pytest tests -q` covers both suites together, and `coverage` was run in
+  RELEASE-1 with the same tree except for this goal's additions.
+- **The two security documents still duplicate the escape-hatch paragraph.** The
+  §6 table names it as the policy's, and the threat model keeps a short version
+  because the design decision lives there. Reconciling them fully is a rewrite of
+  §3, not a clarification, and the two versions currently agree.
+- **`RELEASE_NOTES_0.8.68.md` was not touched.** It describes the version, the
+  version did not change, and adding this goal's material would make it a second
+  changelog.
+- **The tag was not moved.** The goal forbids it, and nothing needed it: the
+  bundle is built from the tree the tag points at.
+
+## (c) Earlier claims of mine that this goal proves false
+
+1. **"RELEASE-1 closed the tree clean and verified the tag."** Both true, and the
+   deliverable still said `0.8.67`. **A correct tag over a stale artefact is the
+   state that most looks finished without being finished** — the version was right
+   in four places inside the repository and wrong in the one directory a customer
+   unzips.
+2. **"The version lives in three places."** The test said three and checked two;
+   there are four. Renaming a test is not fixing a check, and I would have been
+   tempted to do exactly that if the goal had not required the fourth assertion.
+3. **"`_verify_publication.py` protects the published metadata."** It protected
+   nothing: it was in no gate, so it ran when somebody remembered. That is the same
+   claim-of-custody-without-custody shape as a chain that verifies a file it did
+   not read.
+4. **"`docs/SECURITY.md` describes the security model."** It described a model with
+   four guarded vectors and no unguarded ones, which is a model that cannot tell
+   you where it ends.
+5. **"The gate's `(N tests)` pattern adds coverage."** It added a false positive and
+   nothing else; measured, it had never caught a case the strict pattern missed.
+6. **"The deliverable can be rebuilt with one command."** It can, on a machine
+   where nobody is running the product. The `dist/*.exe` step needs the four
+   serving processes to stop first, and no amount of `--noconfirm` overrides a
+   Windows file lock.
+

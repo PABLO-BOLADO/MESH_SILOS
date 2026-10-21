@@ -64,7 +64,7 @@ wealth. Two found:
 
 1. **The test count.** §1 of this document says *"1929 passed, 21 skipped, 2
    xfailed, 481 subtests (1951 collected)"*. `docs/BACKEND_AUDIT.md` §A1-2 measures
-   **2348 collected** today, and `README.md` pins the same number. It is not a
+   **2365 collected** today, and `README.md` pins the same number. It is not a
    contradiction of method: this document described `0.8.67` and the suite grew
    afterwards. But §1 presents itself as *"Run, not read. All of these passed on
    this revision"*, so a reader takes 1 951 as the current size. The current
