@@ -276,7 +276,7 @@ python tools/_audit_security_controls.py
 
 | | |
 | --- | --- |
-| **What** | Measured, four browser cases and two client cases: | 
+| **What** | Measured, four browser cases and two client cases: |
 | **Result** | `allowed Origin, no X-CSRF-Token → 403` · `allowed Origin, matching token → 201` · `allowed Origin, mismatched token → 403` · **`DISALLOWED Origin, no token → 201`** · `no Origin at all → 201` |
 | **Repro** | `python -m pytest tests/integration/test_csrf.py -q` → `7 passed`; the same six cases are in `tools/_audit_security_controls.py`'s control 1 |
 | **Why it matters** | `CSRFMiddleware.__call__` computes `origin_ok` and then *requires it for the check to happen*: `if method not in SAFE_METHODS and origin_str and origin_ok:`. An `Origin` outside `$MESH_CORS_ORIGINS` — which is every cross-site request, by definition — does not fail the check, it **skips** it. CORS stops the attacker *reading* the answer; it does not undo the state change. |

@@ -171,11 +171,11 @@ in the table. Zero rows without a verdict.
 
 The answer has **three** shapes, and the third one is the finding:
 
-* **YES** — typed error or a separating field: `/api/artifacts` (the B6 envelope),
+- **YES** — typed error or a separating field: `/api/artifacts` (the B6 envelope),
   `/api/compliance/{doc}` (404), `/api/silos/{x}/assets` (404), `/api/jobs/{x}` (404).
-* **NO, and correct** — in-memory state: `/api/overview`, `/api/silos`, `/api/audit`,
+- **NO, and correct** — in-memory state: `/api/overview`, `/api/silos`, `/api/audit`,
   `/api/jobs`, `/api/auth/users`, `/healthz`, `/api/version`, `/air-gap`.
-* **YES, one route away** — `/api/pairs` and `/api/graph` answer empty, and
+- **YES, one route away** — `/api/pairs` and `/api/graph` answer empty, and
   `/api/health/routes` already says why (`weave.json is missing`, `unreadable
   crosswalk (JSONDecodeError)`, `no weave yet — the route answers empty, not an
   error`). This is the pattern B6 established, applied one level up. **Not a
@@ -3056,6 +3056,7 @@ Four more, each specific:
    measurement is not verification; finding what the load cannot touch is.
 
 ## GATE LIST (BACK-B4) — literal, measured on the final tree
+
 **Date:** 2026-10-21 · every line below is `[M]`, in a shell with **no `MESH_*`
 variable set**, and `app.py` had its last edit **before** the documentation gates
 ran.
