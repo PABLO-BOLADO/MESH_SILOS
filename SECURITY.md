@@ -1,5 +1,13 @@
 # Security — MESH_SILOS
 
+**This is the security *policy*: what the product enforces, what it checks, and
+how to report a vulnerability (last section).** The *threat model* — what an
+attacker gets by compromising the program, why there is no OIDC, and how
+`MESH_EGRESS_ALLOW` decides which databases are in bounds — is
+[`docs/SECURITY.md`](docs/SECURITY.md). Two documents with two jobs: this one
+says what is true of the code, that one says what the design assumes. Where they
+overlap they must agree, and a control described here is not re-described there.
+
 ## Local-first
 
 `mesh_silos` makes no outbound network connections. The canonical guard in
@@ -10,6 +18,23 @@ path), `socket.getaddrinfo`, and `socket.socket.sendmsg` where the
 platform defines it (Windows does not) — and raises
 `AirGapViolation` on any attempt. It is installed by importing
 `mesh_silos.cli`, before any module that could open a socket is loaded.
+
+**Six patched vectors, four declared unpatched resolvers.** Those are the two
+numbers the probe reports, and they are the whole claim:
+
+```
+python tools/_audit_air_gap_probe.py
+  patched: ['connect', 'connect_ex', 'create_connection', 'getaddrinfo', 'sendmsg', 'sendto']
+  declared unguarded: ['socket.gethostbyname', 'socket.gethostbyname_ex',
+                       'socket.gethostbyaddr', 'socket.getnameinfo']
+  refused by the guard: 6 patched vector(s)
+  went through:         4 declared-unguarded resolver(s)
+```
+
+The four that go through are DNS lookups: a name is data, so a lookup is a leak,
+and the tool prints them as `[LEAK]` rather than as a pass. That is why the split
+is published next to the guard instead of being summarised as "the network is
+blocked".
 
 To verify:
 
@@ -102,6 +127,60 @@ listed.
 `ReadOnlyError` is the *declared* contract every connector must honour.
 No connector currently raises it, because each one is closed by a
 stronger mechanism instead.
+
+## Encryption at rest — what it covers, and what it does not
+
+The split matters more than the word "encrypted", so it is stated first.
+
+- **The silos themselves are not encrypted by MESH_SILOS.** The product never
+  copies them: a connector reads a source in place and the source stays where it
+  is. Those bytes are the storage layer's job — BitLocker, LUKS, an encrypted
+  volume — and no application code can change that.
+- **The profile cache is encrypted**, with **AES-256-GCM** and per-purpose
+  subkeys derived with HKDF-SHA256. That file is the one place where the product
+  writes down verbatim column content: a profile carries `sample_values`, which
+  are real e-mails, NIFs, IBANs and phone numbers.
+
+The key comes from, in order: `$MESH_AT_REST_KEY`, then `$MESH_AT_REST_KEY_FILE`,
+then `$MESH_KEYS_DIR/at-rest.key` (32 bytes from `os.urandom`, generated on first
+use, restricted with the same measured treatment the bootstrap credential gets),
+and with none of the three configured **encryption is off**.
+
+**Off means no payload on disk, not payload on disk in the clear.** With no key
+the cache refuses to store payloads at all. That is the property worth checking,
+because the failure it replaces was silent: cleartext payloads written to disk
+with the exposure documented only in a docstring.
+
+Reported, not assumed: `GET /healthz/deep` returns `checks.encryption_at_rest`
+with the state the cipher is actually in, because *"the product encrypts profile
+payloads"* and *"this installation encrypts profile payloads"* are different
+claims. The module is `mesh_silos/security/at_rest.py`; the state is what
+`at_rest.status()` answers.
+
+**What this is not.** It is not a substitute for disk encryption: the key sits
+next to the data on the same host, so it protects a copied file, not a
+compromised machine.
+
+## Backup and restore — availability, and the two things it will not do
+
+RGPD Art. 32(1)(c)/(d) is availability and resilience, and it needs a way back
+from `mesh_silos uninstall`. `mesh_silos backup <dir>` and
+`mesh_silos restore <dir>` provide it, and both refusals are security controls
+rather than conveniences:
+
+- **The archive never contains the at-rest key.** An archive holding both the
+  ciphertext and its key is not encrypted. The manifest records the key's
+  fingerprint instead, and a restore under a different key is refused with
+  `key_mismatch` — or the operator passes `--skip-cache` and the next weave
+  re-profiles.
+- **A restore never replaces a chain of custody.** Two audit chains cannot be
+  merged, so an archive's chain is written only onto a host that has none;
+  otherwise it is kept and the restore is appended to the chain already there.
+  `--overwrite` cannot truncate an append-only chain.
+
+It also never archives the operator's source data (`data/`) or the model
+weights. `--list` and `--dry-run` print what would travel and what would not,
+with a reason per row, and write nothing.
 
 ## The escape hatch — and its spelling
 

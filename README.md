@@ -60,7 +60,7 @@ not exist.
 | [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md) | Doing the work: point it at data, run the weave, read the artefacts, answer the auditor |
 | [`docs/RUNBOOK.md`](docs/RUNBOOK.md) | Deploying it, the full environment-variable table, diagnosing it when it breaks |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | How it is built: connectors, evidence graph, workers, promotion rules |
-| [`SECURITY.md`](SECURITY.md) | The threat model, the data-root boundary, the air-gap guard, the automated gates, and the two known dependency gaps |
+| [`SECURITY.md`](SECURITY.md) | The security **policy**: the air-gap vectors and the four it does not patch, the data-root boundary, read-only layers, encryption at rest, backup and restore, the automated gates, and how to report a vulnerability |
 | [`docs/ENGINE.md`](docs/ENGINE.md) | The SLM that is carried inside the program on every platform |
 | [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md) | Measured throughput, and the machine those numbers came from |
 | [`docs/ROADMAP.md`](docs/ROADMAP.md) | What is next, ordered by what breaks the product, with a check named for each item |
@@ -83,7 +83,7 @@ not exist.
 | [`docs/APPLIANCE_AUDIT.md`](docs/APPLIANCE_AUDIT.md) | The appliance deployment: one binary, a local UI, no inbound path |
 | [`docs/UI_UX_AUDIT.md`](docs/UI_UX_AUDIT.md) | The interface audit that produced the current screens |
 | [`docs/UI_DESIGN.md`](docs/UI_DESIGN.md) | The design intent behind them |
-| [`docs/SECURITY.md`](docs/SECURITY.md) | The security model: what an attacker gets, and what the program refuses to do |
+| [`docs/SECURITY.md`](docs/SECURITY.md) | The security **threat model**: what an attacker gets, why there is no OIDC, and how `MESH_EGRESS_ALLOW` decides which databases are in bounds |
 | [`docs/IMPROVEMENT_PLAN.md`](docs/IMPROVEMENT_PLAN.md) | The measured performance and scale plan, including what it declined |
 | [`docs/CLOSURE_BACK.md`](docs/CLOSURE_BACK.md) | The backend band's acta: every goal, its gate list, and what it left open |
 | [`docs/CLOSURE_FRONT.md`](docs/CLOSURE_FRONT.md) | The same, from the front band |
