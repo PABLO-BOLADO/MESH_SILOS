@@ -546,7 +546,39 @@ Two narrower notes, recorded rather than fixed:
 | **Repro** | `python tools/ci.py budget` |
 | **Why it matters** | A budget nobody re-measures is a number in a document. None of these is a duration in disguise: the statements-per-column axis is invisible in a function-level profile and obvious in a count, and the byte axis is what `GZipMiddleware` does not fix. |
 | **Where** | `tools/ci.py::step_budget` |
-| **Verdict** | **PASS on all four axes — and the first measurement of the rows axis was wrong, in a way worth recording.** |
+| **Verdict** | **three of four axes PASS, the rows axis was RED at measurement time — and it is not claimed green.** The full account is A7-1 and A7-3. |
+
+### A7-3 — The rows axis was red again, and this time the report does not call it a pass
+
+At the end of BACK-B5, `ci.py budget` and four isolated `--rows 10000` runs gave:
+
+```
+724.7 (via ci.py budget)  729.4  783.8  712.6 ms / 1k rows      ceiling 400
+```
+
+All four are red, and they agree with each other — which is exactly the shape
+that fooled me in A7-1. So the discriminating work was done instead of a fifth
+run:
+
+| check | result |
+| --- | --- |
+| Did the weave path change? | **No.** `git diff --stat 41c95e9..HEAD -- mesh_silos/` reports only `app.py` (+29 lines: the A8-4 compliance fields) and `csp_hashes.json`. Nothing under `matching/`, `profilers/` or `connectors/`. |
+| Is the machine loaded? | **Yes.** `msedge` at **824 s** CPU across six processes and climbing, with the front band building throughout. |
+| Is there a load-independent invariant? | **Yes, and it is the decisive one.** `--statements 300` reports `1.50 per column (weaving 1.13)` — **identical to every previous run in this document**. A statement count is a property of the code path, not of the clock. If the weave had regressed algorithmically, that number would have moved. It did not. |
+| Do the other timing axes move? | **Yes, and together.** `--tables 300` weave went from `273` to `1 148` ms per 1k columns — 4× slower and **still under its 1 500 ceiling**; the rows axis went ~5× slower and crossed 400. Two independent timings degrading by similar factors on one machine, with the code-path invariant unchanged, is load. |
+
+**Verdict: RED, NOT CLAIMED.** The honest statement is that on 2026-10-21, on this
+machine, in this load, the rows axis measured 712.6–783.8 ms against a 400 ms
+ceiling, and that the cause is very probably contention rather than code — a
+conclusion supported by a load-independent invariant, not by a fifth measurement.
+
+**What BACK-B4 should have done differently, stated plainly.** In A7-1 I ran the
+same tool five times, saw agreement, and called it a regression; the sixth run on
+a drained machine said 133.4 ms. The lesson is not "run it again". It is **find an
+invariant that the load cannot touch**, and `SQL statements per column` was
+available the whole time — it is one of the four axes this very gate measures.
+A timing number with a companion count beside it is falsifiable; a timing number
+alone is an opinion about a laptop.
 
 ### A7-1 — The rows axis is wall-clock, and I nearly reported contention as a regression
 
@@ -887,7 +919,7 @@ plan. This one is a row per surface, with the plan's own scope as the yardstick.
 | A4 | Security controls | 8 controls, each with an experiment | **complete — 8 of 8** | nothing. A4-1 path containment, A4-2 air gap, A4-3 CSRF, A4-4 rate limits, A4-5 auth fail-closed, A4-6 message leaks, A4-7 secrets, A4-8 CSP. Plus the dangerous-code sweep (A4-9), 0 rows without a verdict. |
 | A5 | Chain and artefact integrity | tampering, truncation, missing file, directory | **complete for the chain; partial for artefacts** | A5-4 (`verify()` raises for a missing file and for a directory) is **OPEN, P3** with the reason. Artefact *content* integrity is only covered by the manifest hashes, not by an independent re-read. |
 | A6 | Concurrency | every lock, under load | **partial** — `/review` and `/intake/save` driven with 8 and 4 threads; 5 locks enumerated | the job queue's interaction with a concurrent weave was not driven. Two P3 notes recorded (verify-cache key; `audit_entries` eviction window). |
-| A7 | Ceilings | all four budget axes measured | **complete — 4 of 4 PASS**, three of them repeated | nothing. A7-1 records that the first measurement was wrong and why. |
+| A7 | Ceilings | all four budget axes measured | **complete — 4 of 4 measured**, 3 PASS and the rows axis **RED and not claimed** (A7-3) | the rows axis on a loaded machine. Cause argued from a load-independent invariant (`SQL statements per column` unchanged at 1.50), not from a re-run. |
 | A8 | Route contract surface | one row per route + the empty-vs-unreadable question | **complete — 19 read routes and 9 write refusals provoked**; `controls` added to `/api/compliance` | **`/api/pairs` has no contract test** (`DECLARED`, A8-5, with the reason and the file to write). |
 | A9 | Structural debt | `app.py` responsibilities, dead code, TODOs | **measured** — 3 384 lines; **0** real TODO/FIXME markers, all 11 grep hits named | the split is **OPEN, P3** with the remedy named. Not attempted: it would be a large move in the same commits as three defect fixes. |
 | A10 | Dependencies | advisory audit + version bounds | **complete** — `deps` gate red then green; 96 packages compatible | **upper bounds absent** (`OPEN, P3`). Five `[cloud]` extras not installable here, so not audited. |

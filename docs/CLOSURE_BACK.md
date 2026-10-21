@@ -115,6 +115,12 @@ set, added because a route would not say what its number was made of.
 | B19b — the five findings | **DONE** — ranked by surprise, not severity, with a reproduction each |
 | B19c — the acta | **DONE** — this section, `## GATE LIST (BACK-B5)`, and B-03 with a measurement |
 
+**One gate is red and it is reported as red.** The rows axis of `budget` measured
+712.6–783.8 ms against a 400 ceiling, on a machine with Edge at 824 s CPU and the
+front band building. The other three axes pass, `--statements` is byte-identical
+to every earlier run, and `git diff` shows nothing changed under `matching/`.
+Not claimed green; A7-3 records how the cause was argued.
+
 **Recorded, non-blocking, and not magically closed:** B-02 (the three live
 servers are `[MISSING]` on this machine) stands; it is a limitation with a named
 remedy in `docs/LOOSE_ENDS.md`, not a task someone forgot. **B-01 (DuckDB
@@ -3040,6 +3046,14 @@ Four more, each specific:
    the thirty most consequential. Counting the population is what made the
    difference visible; a findings list can never do that, because it has no
    denominator.
+5. **"A timing number measured five times is a measurement."** It is five
+   measurements of the same loaded machine. A7-3 records the rows axis red for the
+   second time this session, and the difference from A7-1 is the only thing that
+   matters: this time the cause was argued from **`SQL statements per column`,
+   which is a property of the code path and cannot be moved by a busy laptop**, and
+   which sat unchanged at `1.50` beside a timing that had degraded 5×. That
+   invariant was available in the *same gate* the first time. Repeating a
+   measurement is not verification; finding what the load cannot touch is.
 
 ## GATE LIST (BACK-B4) — literal, measured on the final tree
 **Date:** 2026-10-21 · every line below is `[M]`, in a shell with **no `MESH_*`
@@ -3121,12 +3135,28 @@ ran.
 | `tools/_verify_csp.py` | `EVERY INLINE SCRIPT IS UNBLOCKED AND THE POLICY STAYS STRICT` | 0 |
 | `scripts/build_ui.py --check` | `OK - staged UI is present, current and covered by the CSP (137 files, 2833.7 KB)` | 0 |
 | `tools/_verify_dockerfile.py` | `PASS: 34 instruction(s), 2 stage(s), 18 COPY` + its own `NOTE` that no daemon exists | 0 |
+| `tools/_measure_weave_budget.py --tables 300` | `register 959 ms / 1k tables (ceiling 1500)`, `weave 1 148 ms / 1k columns (ceiling 1500)` — **PASS**, and the weave figure is 4× the BACK-B4 measurement | 0 |
+| `tools/_measure_weave_budget.py --statements 300` | `per column 1.50 (weaving 1.13, ceiling 1.8)` — **PASS**, and **identical to every previous run**: this is the load-independent invariant A7-3 rests on | 0 |
+| `tools/_measure_api_budget.py --tables 300` | `PASS: within budget` on every route | 0 |
+| `tools/_measure_weave_budget.py --rows 10000` | **`712.6 / 724.7 / 729.4 / 783.8 ms / 1k rows` against a ceiling of 400 — RED, and NOT claimed green.** A7-3 argues the cause (contention) from the unchanged statement count rather than from a fifth run | **1** |
+| `pytest tests/unit -q` | `1667 passed, 14 skipped, 2 xfailed, 489 subtests passed in 198.37s` — **0 failed** | 0 |
+| `pytest tests/integration -q` | `650 passed, 8 skipped, 5 subtests passed in 282.36s` — **0 failed** | 0 |
 
-**Not run in this goal, and named rather than implied:** the full `pytest tests`
-and `ci.py all` (BACK-B4 ran them; this goal changed `app.py` once and the
-neighbours of that change were run instead), `tools/_browser_journeys.py` (needs a
-staged UI and a free port), and `tools/_live_engines_e2e.py` (the three servers,
-B-02). None of the three is claimed green here.
+**The one red, and it is a red this band chose to report rather than re-run away.**
+The rows axis of `budget` measured 712.6–783.8 ms against a 400 ceiling, on a
+machine with Edge at 824 s CPU and the front band building throughout. The other
+three axes pass, `--statements` is byte-identical to every earlier run, and
+`git diff` shows nothing changed under `matching/`. **Not claimed green**, and
+A7-3 in `docs/BACKEND_AUDIT.md` records how the cause was argued — from an
+invariant the load cannot touch, which is what BACK-B4 should have done the first
+time instead of running the same tool five times.
+
+**Not run in this goal, and named rather than implied:** `tools/_browser_journeys.py`
+(needs a staged UI and a free port), `tools/_live_engines_e2e.py` (the three
+servers, B-02), `tools/ci.py all` as one process (its `unit` and `integration`
+steps were run separately and are quoted above, and its `budget` step is the red
+one), and `ci.py coverage` (a second full pass; BACK-B4 measured `84 %` and
+nothing in this goal removes coverage — it adds 23 tests).
 
 ## BLOCKERS
 
