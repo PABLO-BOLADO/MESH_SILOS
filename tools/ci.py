@@ -359,11 +359,20 @@ def step_docs() -> int:
     being true, and four of those were written this session. The two are one
     step because they are one property: *what this document says must be true of
     this tree*.
+
+    Since RELEASE-1 it also runs ``tools/_verify_doc_index.py``, which asks the
+    question neither of the other two can: is this document *reachable*? A
+    document nobody links is a document nobody reads, and therefore one nobody
+    maintains — which is how three audits came to be committed and then left to
+    rot while every citation inside them still resolved.
     """
     rc = run([sys.executable, str(ROOT / "tools" / "_verify_doc_citations.py")])
     if rc != 0:
         return rc
-    return run([sys.executable, str(ROOT / "tools" / "_verify_doc_numbers.py")])
+    rc = run([sys.executable, str(ROOT / "tools" / "_verify_doc_numbers.py")])
+    if rc != 0:
+        return rc
+    return run([sys.executable, str(ROOT / "tools" / "_verify_doc_index.py")])
 
 
 def step_coverage() -> int:

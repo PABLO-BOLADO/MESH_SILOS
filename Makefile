@@ -70,9 +70,9 @@ help:
 	@echo "  air-gap  - verify the orchestrator refuses outbound sockets"
 	@echo "  budget   - run the written performance budgets (rows, tables, statements, API bytes)"
 	@echo "  coverage - run the suite under coverage, gated on COVERAGE_MIN"
-	@echo "  docs     - every file:line citation in a living document must resolve"
+  @echo "  docs     - citations, quantities and reachability of every living document"
 	@echo "  e2e-live - the product against live database engines (needs servers; SKIPs without)"
-	@echo "  e2e-browser - the four browser journeys (needs a browser; SKIPs without)"
+  @echo "  e2e-browser - the five browser journeys (needs a browser; SKIPs without)"
 	@echo "  venv     - create a local virtualenv"
 
 .PHONY: venv
@@ -151,14 +151,19 @@ verify: test air-gap demo budget deps dockerfile docs coverage
 dockerfile:
 	@$(PY) tools/_verify_dockerfile.py
 
-#: Every `file:line` citation in a living document must resolve. The claim
-#: register and the compliance package had their citations checked; docs/ did
-#: not, so RUNBOOK.md accumulated ~13 anchors pointing at lines that had moved.
-#: Audits of a named past revision are exempt with a reason; a new document
-#: with citations that is in neither set fails, forcing the decision.
+#: Every `file:line` citation in a living document must resolve, every quantity
+#: must match a source, and every document under docs/ must be reachable. The
+#: claim register and the compliance package had their citations checked; docs/
+#: did not, so RUNBOOK.md accumulated ~13 anchors pointing at lines that had
+#: moved. Audits of a named past revision are exempt with a reason; a new
+#: document with citations that is in neither set fails, forcing the decision.
+#: The same three gates ``tools/ci.py docs`` runs — one entry point must not
+#: check less than the other.
 .PHONY: docs
 docs:
 	@$(PY) tools/_verify_doc_citations.py
+	@$(PY) tools/_verify_doc_numbers.py
+	@$(PY) tools/_verify_doc_index.py
 
 #: Known vulnerabilities in the dependencies, with a reviewed allowlist that
 #: expires. Needs network on the first run (the advisory database); when it is

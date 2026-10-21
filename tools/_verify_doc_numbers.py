@@ -155,6 +155,26 @@ SOURCES: tuple[Source, ...] = (
             r"coverage floor of (\d+)\s*%",
         ),
     ),
+    Source(
+        key="ui-map-kb",
+        describes="gzipped initial JavaScript for `/map`",
+        command="python tools/_measure_ui_budget.py --json   "
+                "(routes_gzip_kb['/map']; SKIPs to unattributed when "
+                "frontend/out is not built)",
+        patterns=(
+            r"\|\s*`/map`\s*\|[^|]*\|\s*\*\*([\d.]+) KB\*\*",
+        ),
+    ),
+    Source(
+        key="ui-results-kb",
+        describes="gzipped initial JavaScript for `/results`",
+        command="python tools/_measure_ui_budget.py --json   "
+                "(routes_gzip_kb['/results']) — the tightest margin in the "
+                "product, 313.0 against a 320 KB ceiling",
+        patterns=(
+            r"\|\s*`/results`\s*\|[^|]*\|\s*\*\*([\d.]+) KB\*\*",
+        ),
+    ),
 )
 
 #: A quantity whose unit is unambiguous but which this gate has no source for.
@@ -171,8 +191,10 @@ _OBSERVED = (
 )
 
 
-def _number(text: str) -> int:
-    return int(text.replace(",", ""))
+def _number(text: str) -> int | float:
+    """A claimed quantity. Floats are kept as floats: a KB figure is not one."""
+    cleaned = text.replace(",", "").replace("\u00a0", "").replace(" ", "")
+    return float(cleaned) if "." in cleaned else int(cleaned)
 
 
 def _pin() -> int | None:
@@ -191,7 +213,28 @@ def _pin() -> int | None:
     return None
 
 
-def _value(key: str) -> int | None:
+def _ui_route_kb(route: str) -> float | None:
+    """The gzipped initial-JS figure the UI budget tool measures for a route.
+
+    Imported rather than copied, for the same reason the handler count is:
+    a document that states a number the tool can recount must be checked
+    against the tool. ``None`` when the export has not been built — the gate
+    then reports the quantity as unattributed instead of failing, because a
+    missing build directory is not a documentation error.
+    """
+    sys.path.insert(0, str(REPO / "tools"))
+    import _measure_ui_budget as ui
+
+    if not ui.EXPORT.is_dir():
+        return None
+    for name, html in ui._routes():
+        if name.strip("/") == route:
+            _raw, gzipped, _chunks = ui._chunk_bytes(html)
+            return round(gzipped / 1024.0, 1)
+    return None
+
+
+def _value(key: str) -> int | float | None:
     if key == "tests-collected":
         return _pin()
     if key == "artefacts-declared":
@@ -213,6 +256,10 @@ def _value(key: str) -> int | None:
         text = (REPO / "tools" / "ci.py").read_text(encoding="utf-8")
         match = re.search(r"^COVERAGE_MIN\s*=\s*(\d+)", text, re.MULTILINE)
         return int(match.group(1)) if match else None
+    if key == "ui-map-kb":
+        return _ui_route_kb("map")
+    if key == "ui-results-kb":
+        return _ui_route_kb("results")
     raise KeyError(key)
 
 
@@ -231,8 +278,8 @@ class Finding:
     source: str
     path: str
     line: int
-    claimed: int
-    actual: int | None
+    claimed: int | float
+    actual: int | float | None
     is_source_line: bool
 
     @property
