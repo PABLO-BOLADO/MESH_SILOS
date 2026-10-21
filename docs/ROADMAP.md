@@ -241,12 +241,15 @@ index covering every file, and the orphaning is called out in it.
   `tools/_browser_journeys.py` covers sign-in and the map's keyboard path
   end-to-end — but neither loads `SessionGuard` as a component. Owner: FRONT.
   Closes in `frontend/scripts/verify-auth.mjs`.
-* **`/api/pairs` has no contract test.** It is the read route that moved most in
-  this session (`matched` was added for `/results`, which reads it at four call
-  sites) and it is the only read route without a shape pin. `DECLARED` rather
-  than written, with the reason in `docs/BACKEND_AUDIT.md` §A8-5. Owner: BACK.
-  Closes in a new `tests/integration/test_pairs_contract.py`, with the key list
-  taken from `frontend/lib/api.ts`'s `PagedPairs`.
+* **~~`/api/pairs` has no contract test.~~** **Closed in RELEASE-2** —
+  `tests/integration/test_pairs_contract.py` (17 tests). It pins the six
+  `PagedPairs` keys, the `CandidatePair` item shape, `total`-after-filter against
+  `matched`-before-pagination, the rule that `facets` do not narrow by
+  `promotion` or `silo`, the `limit` cap, and the empty envelope a project that
+  has never been woven returns. The deferral reason ("the front band is editing
+  that consumer") expired when the front band closed (`4f3b161`), which is the
+  whole of what changed — the remedy the audit had already named was written as
+  named.
 * **`/results` sits at 97.8 % of its byte ceiling.** 313.0 KB gzipped against 320
   KB, measured by `tools/_measure_ui_budget.py --json`; `/map` is at 319.8 against
   500. Nothing needs fixing today, and that is the point: the next dependency

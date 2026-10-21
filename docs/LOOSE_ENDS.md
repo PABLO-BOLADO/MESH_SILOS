@@ -56,7 +56,7 @@ already.
 
 | item | state | owner | closes in |
 | --- | --- | --- | --- |
-| `/api/pairs` has no contract test | **DECLARED** — the audit gives the reason and the key list | BACK | a new `tests/integration/test_pairs_contract.py` |
+| ~~`/api/pairs` has no contract test~~ | **CLOSED in RELEASE-2** — `tests/integration/test_pairs_contract.py`, 17 tests, wove for real | BACK | done |
 | 66 `except` handlers classified but unjudged | **DECLARED** — 216 walked, 11 read, 3 wrong and fixed | BACK | `docs/BACKEND_AUDIT.md` §A2 |
 | `mesh_silos/backend/app.py` at 3 384 lines | **OPEN, P3** — the remedy is named, the move is not made | BACK | `mesh_silos/backend/audit.py` + `mesh_silos/security/csp.py` |
 | Dependencies carry lower bounds only | **OPEN, P3** — the right trade, recorded | BACK | `pyproject.toml` (§A10-3) |

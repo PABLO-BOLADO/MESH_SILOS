@@ -71,7 +71,7 @@ python tools/_audit_air_gap_probe.py
 ```
 
 | Vector | Effect |
-|---|---|
+| --- | --- |
 | `socket.create_connection` | always refused |
 | `socket.socket.connect` / `.connect_ex` | refused for any non-loopback destination |
 | `socket.getaddrinfo` | refused unless loopback or the name is allowlisted |

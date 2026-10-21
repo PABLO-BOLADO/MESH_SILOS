@@ -825,17 +825,33 @@ be audited by arithmetic instead of taken on trust.
 | `GET /api/artifacts` | `tests/integration/test_artifact_consumer_contract.py` | present, BACK-B3 |
 | `POST /api/review`, `POST /api/intake/save` | `tests/integration/test_review_and_intake_contract.py` | **added by this band**, BACK-B4 |
 | `GET /api/compliance` | `tests/integration/test_compliance_controls.py` | **added by this band**, BACK-B5 |
-| `GET /api/pairs` | **none** | **the gap this band leaves open, and it is `DECLARED`** |
+| `GET /api/pairs` | `tests/integration/test_pairs_contract.py` (17 tests) | **added by RELEASE-2**, once the reason for deferring it had expired |
 
 `/api/pairs` is the one read route with no shape pin, and it is the one that moved
 most this session (`matched` was added for the results page, and that page reads
-it at four call sites). It is `DECLARED` rather than written because the front
-band is editing that page right now: pinning the payload while the consumer is
+it at four call sites). It was `DECLARED` rather than written because the front
+band was editing that page right then: pinning the payload while the consumer is
 moving would produce a test that has to be rewritten in the same week, and a
-contract test rewritten whenever it fails is not a contract. The remedy is named
+contract test rewritten whenever it fails is not a contract. The remedy was named
 — a new contract module beside the other three, with the literal key list taken
-from `frontend/lib/api.ts`'s `PagedPairs` — and the reason it is not written today
-is on the record rather than implied.
+from `frontend/lib/api.ts`'s `PagedPairs`.
+
+**Closed in RELEASE-2, and the deferral is the part worth reading.** The front
+band closed (`4f3b161`), which made the stated reason expire; nothing else
+changed, and the test was then written exactly as the remedy described. What it
+pins: the six top-level keys against `PagedPairs`, the item shape against
+`CandidatePair` one level down, `total` after every filter against `matched`
+before pagination, that `facets` do **not** narrow by `promotion` or `silo`, the
+`limit` cap, and the empty-envelope-200 for a project that has never been woven.
+It wove for real through the CLI and let `hydrate_project_state()` pick it up,
+because a hand-written `weave.json` produced an empty payload on an earlier
+attempt `[M]`.
+
+**Demonstrated that it can fail**, rather than assumed: `facet_promotion` was
+temporarily narrowed by the `promotion` filter — the exact "fix" a refactor makes
+when it decides the counts should equal `total` — and the facet test failed with
+`{'MATCH': 1, 'NO': 3} -> {'MATCH': 1}`. Restored, `git diff --stat` on `app.py`
+empty.
 
 ---
 
@@ -970,7 +986,7 @@ plan. This one is a row per surface, with the plan's own scope as the yardstick.
 | A5 | Chain and artefact integrity | tampering, truncation, missing file, directory | **complete for the chain; partial for artefacts** | A5-4 (`verify()` raises for a missing file and for a directory) is **OPEN, P3** with the reason. Artefact *content* integrity is only covered by the manifest hashes, not by an independent re-read. |
 | A6 | Concurrency | every lock, under load | **partial** — `/review` and `/intake/save` driven with 8 and 4 threads; 5 locks enumerated | the job queue's interaction with a concurrent weave was not driven. Two P3 notes recorded (verify-cache key; `audit_entries` eviction window). |
 | A7 | Ceilings | all four budget axes measured | **complete — 4 of 4 PASS**, re-measured 2026-10-21 (A7-4: 196.2 and 197.4 ms per 1k rows, ceiling 400) | nothing, **on a quiet machine**. The same axis read 703–763 ms an hour earlier under load (§A7-3), so the surface carries a load caveat rather than a clean bill: identical code path, different box. |
-| A8 | Route contract surface | one row per route + the empty-vs-unreadable question | **complete — 19 read routes and 9 write refusals provoked**; `controls` added to `/api/compliance` | **`/api/pairs` has no contract test** (`DECLARED`, A8-5, with the reason and the file to write). |
+| A8 | Route contract surface | one row per route + the empty-vs-unreadable question | **complete — 19 read routes and 9 write refusals provoked**; `controls` added to `/api/compliance` | nothing. `GET /api/pairs` was the last route without a shape pin and it is **closed in RELEASE-2** (`tests/integration/test_pairs_contract.py`) |
 | A9 | Structural debt | `app.py` responsibilities, dead code, TODOs | **measured** — 3 384 lines; **0** real TODO/FIXME markers, all 11 grep hits named | the split is **OPEN, P3** with the remedy named. Not attempted: it would be a large move in the same commits as three defect fixes. |
 | A10 | Dependencies | advisory audit + version bounds | **complete** — `deps` gate red then green; 96 packages compatible | **upper bounds absent** (`OPEN, P3`). Five `[cloud]` extras not installable here, so not audited. |
 

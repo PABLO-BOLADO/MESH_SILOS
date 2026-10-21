@@ -125,9 +125,17 @@ SOURCES: tuple[Source, ...] = (
         describes="tests collected by `pytest tests`",
         command="pytest tests --collect-only -q   (the pin in README.md is asserted "
                 "against it by tests/unit/test_readme_truth.py)",
+        #: One pattern, and it requires the word `collected`. It used to have a
+        #: second one, ``\((\d[\d,]*)\s+tests?\)``, for the parenthesised form —
+        #: and that form is ambiguous: "`test_pairs_contract.py` (17 tests)" is a
+        #: claim about that module, not about the suite. Measured on 2026-10-21,
+        #: the loose pattern had never attributed anything the strict one did not
+        #: already catch, and the first time a document named a module's own test
+        #: count it failed the gate with `document says 17, source says 2348`.
+        #: Removed: a pattern whose only effect is a false positive is not
+        #: coverage, it is the noise that gets a gate switched off.
         patterns=(
             r"(\d[\d,]*)\s+tests?\s+collected",
-            r"\((\d[\d,]*)\s+tests?\)",
         ),
     ),
     Source(
