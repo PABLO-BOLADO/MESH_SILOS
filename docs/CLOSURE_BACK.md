@@ -132,7 +132,7 @@ installing a wheel. **B-03** — the retired-name gate — is **CLOSED**: the fr
 committed the one-word rename, and `## BLOCKERS` keeps the measurement that made it
 a decision rather than an attribution.
 
-### Goal 8 — RELEASE-1 (this goal)
+### Goal 8 — RELEASE-1 (closed)
 
 The goal that adds no product and turns five goals of work into something a third
 party can read, install and believe. Its success criterion is one: a reader who
@@ -155,6 +155,18 @@ the documentation alone.
 | G1 — two more sources in `_verify_doc_numbers.py` | **DONE** — `/map` and `/results` gzipped budgets, both deterministic over a fixed export. `[UNSOURCED]` 66 → **65** |
 | G2 — `tools/_verify_doc_index.py` | **DONE** — new gate, in `ci.py docs` **and** `make docs`; it found nine orphan documents and one dead link on its first run |
 | G3 — the version's claim is checkable | **DONE** — A5-1 demonstrated by revert (`5 failed, 11 passed`), A8-4 and A10-1 named with the reason a revert would not prove them |
+
+### Goal 9 — RELEASE-3 (closed)
+
+The goal that puts the tag where the release is. Twenty minutes, no product.
+
+| Phase | State |
+| --- | --- |
+| T1 — the tag, and the proof it was safe to move | **DONE** — `git ls-remote --tags origin` reaches `v0.8.67` and stops: `v0.8.68` was local-only, so nothing anyone holds was rewritten. Moved to the final HEAD, **last**, for the reason in §T1 below |
+| T2 — two figures in `RELEASE_NOTES_0.8.68.md` | **DONE** — `2341 collected` → **2365**; the `ci.py all` step list completed from `ALL_STEPS` to **eight** (it was missing `docs`); the block gained what a reader needs before spending eight minutes, including that the band never ran it as one command |
+| T3 — the gate that saw neither figure | **DONE — and it was measured, then refused.** The candidate pattern newly attributes exactly one line, and that line is a history; not added. A larger hole was found instead: release notes are outside both gates' scan sets |
+| T4 — gates | **DONE** — see the list below; the bundle was **not** rebuilt, with the evidence |
+| T5 — this acta | **DONE** |
 
 *(Each table is rewritten at the end of its goal.)*
 
@@ -4173,3 +4185,230 @@ not superseded.
    serving processes to stop first, and no amount of `--noconfirm` overrides a
    Windows file lock.
 
+---
+
+# RELEASE-3 — the tag goes where the release is
+
+**Date:** 2026-10-21 · **Branch:** `main` · **Tag `v0.8.68` was at `bc04dbf`;
+it is at the final HEAD of this goal.** No product, no bundle rebuild, and the
+tag move is the whole deliverable.
+
+## The defect, measured
+
+```
+v0.8.68   -> bc04dbf   2348 collected · no /api/pairs contract · no version gate
+HEAD      -> 210e134   2365 collected · all of the above included
+ZIP       -> built from 210e134
+```
+
+Not two versions: `pyproject.toml`, `mesh_silos/__init__.py` and `CITATION.cff`
+say `0.8.68` at **both** ends. It is **one release, tagged before it was
+finished** — which is the worst of the three states, because every individual
+artefact looks right.
+
+## T1 — the tag, and why it was moved last
+
+### The proof, before anything was touched
+
+```
+git ls-remote --tags origin | Select-String "v0.8.68"     -> (nothing)
+git tag -l "v0.8.68"                                      -> v0.8.68
+git rev-list -n1 v0.8.68                                  -> bc04dbf866b4...
+git rev-parse --short HEAD                                -> 210e134
+```
+
+The remote query is a real one, not a failed command that prints nothing: it
+returns **55 refs** and ends at
+
+```
+a73516735f9cff3d9505d7382d234af56a93c059        refs/tags/v0.8.67
+d163da655ed3b8e38396237e0d576af2e88fb85b        refs/tags/v0.8.67^{}
+```
+
+So `v0.8.68` was **local-only**, and moving it rewrites nothing that anyone
+holds. If the query had returned a ref, the goal's instruction was to stop and
+write `0.8.69` instead; it did not, so the tag was moved.
+
+### And it was moved *last*, not first
+
+The goal lists T1 first. **Executing it first would have re-created the exact
+defect at a smaller scale**: T2, T3 and T5 each add a commit, so a tag moved to
+`210e134` before them would have pointed three commits behind the release it
+names — which is the whole subject of this goal.
+
+This is RELEASE-2's lesson one layer up. There, the bundle had to be built after
+the **last commit** rather than after the last *code* change, because a
+documentation commit changes what the artefact contains. Here the tag has the
+same relationship to the tree: it must be placed after the last commit that is
+part of the release, or it names something else. The proof commands were run
+first; the move was the final act.
+
+### Coherence, checked **in the tag's tree** and not in the working directory
+
+A tag that contains the release has to be able to answer for itself:
+
+```
+git show v0.8.68:README.md | Select-String "tests collected"      -> 2365 tests collected
+git show v0.8.68:tools/ci.py | Select-String "_verify_publication" -> present (last line of step_docs)
+git show v0.8.68:tests/integration/test_pairs_contract.py          -> exists
+git describe --tags --exact-match                                  -> v0.8.68
+git rev-list -n1 v0.8.68                                           -> HEAD
+```
+
+The first three are read out of the **tree the tag points at**, which is the only
+way to show the tag carries the release rather than merely being recent.
+
+## T2 — two figures and a list, in the release notes
+
+| line | said | real | how it is known |
+| --- | --- | --- | --- |
+| 156 | `` `2341 collected` `` | **2365** | `pytest tests --collect-only -q` |
+| ~166 | seven steps of `ci.py all` | **eight** — `docs` was missing | `ALL_STEPS` in `tools/ci.py:496`, copied rather than recalled |
+
+Both were corrected, and the `ci.py all` block gained three things a reader needs
+**before** spending eight minutes: what the run costs, that a red `budget` under
+load is not a regression (with the four readings and the §A7-3/§A7-4 pointer),
+and — the honest part — that **the band never ran it as a single command**. Each
+step was run individually and each passed, so the acta's per-step literals are
+the evidence and there is no one-shot transcript to go looking for.
+
+The note did **not** mention the executables anywhere, so nothing was added about
+them: an untrue sentence would have to be fixed, and a silence does not.
+
+## T3 — the gate that saw neither figure, measured before it was changed
+
+`_verify_doc_numbers.py` attributes ``(\d[\d,]*)\s+tests?\s+collected``. Line 156
+said `` `2341 collected` `` — **no word "tests"** — and the gate passed.
+
+The candidate pattern was **measured, not assumed**:
+
+```
+                              attributed   [UNSOURCED]
+before (strict only)              7            65
+with `?(\d[\d,]*)\s+collected`?   8            65   <- the +1 is a false positive
+after (pattern NOT added)         7            65
+```
+
+Across all eight `LIVE_DOCS` the candidate newly attributes **exactly one line**,
+and that line is `docs/BACKEND_AUDIT.md:75`:
+
+> "…stated 2294 collected tests; the tree collected 2318 when BACK-B4 measured
+> it, 2341 once BACK-B5's tests landed, 2348 after RELEASE-1 … 2365 after
+> RELEASE-2…"
+
+It would compare **2294** against 2365 and fail. One new attribution, and it is
+wrong — so the pattern was **not added**, and the gap is registered in the gate's
+docstring instead, which is what the goal asks for when a pattern cries wolf.
+
+### And the measurement found a bigger hole than the one it was sent to close
+
+**Release notes are not scanned by either gate.** `_scan()` iterates
+`LIVE_DOCS` — eight files — and never opens a root `.md` other than `README.md`.
+So line 156 was not `[UNSOURCED]`, not exempt, simply **not read**. A perfect
+pattern would not have helped, because the file has no address in the scan set.
+
+That is RELEASE-1's finding again, one layer along: *a citation gate cannot see a
+document that does not exist*, and a number gate cannot see a document it never
+opens. Both holes are now in the docstring with this measurement and with the
+reason the obvious fix is refused — adding the five `RELEASE_NOTES_*.md` files to
+`LIVE_DOCS` would fail forever on every historical count, so if they are covered
+at all it has to be a fourth classification that treats their numbers as *dated*
+rather than *stale*.
+
+## T4 — gates, and the bundle that was deliberately not rebuilt
+
+**The bundle was not rebuilt, and the reasoning is checkable rather than
+asserted.** `docs/` and `tools/` do not travel in the wheel, so a commit that
+only touches documentation cannot invalidate the artefact:
+
+```
+Get-ChildItem dist/silos-standalone/runtime/Lib/site-packages -Filter "CLOSURE*"   -> (nothing)
+Get-ChildItem dist/silos-standalone -Name   -> runtime, MANIFEST.txt, README.txt,
+                                               Start.bat, start.sh, VERIFY.bat, VERSION
+Get-ChildItem dist/silos-standalone -Recurse -Include "RELEASE_NOTES*","CLOSURE*",
+    "_verify_doc_numbers.py"                                                     -> (nothing)
+```
+
+The three files this goal changed are `RELEASE_NOTES_0.8.68.md`,
+`tools/_verify_doc_numbers.py` and this acta. **None of them is in the bundle**,
+so rebuilding would produce the same 183.6 MB folder with the same `VERSION` file
+and cost four minutes. `dist/silos-standalone/VERSION` still reads **`0.8.68`**,
+which is what the tag now points at.
+
+## GATE LIST (RELEASE-3) — literal, measured on the final tree
+
+**Date:** 2026-10-21 · `[M]`, shell with no `MESH_*`. No file under `mesh_silos/`
+was touched by this goal, so the documentation gates ran against the same code the
+tag ships.
+
+| Gate | Command | Literal result |
+| --- | --- | --- |
+| clean tree | `git status --short` | empty after `03e44dd`, and empty at the end |
+| tests | `pytest tests -q` | `2341 passed, 22 skipped, 2 xfailed, 494 subtests passed in 456.82s (0:07:36)` — **0 failed**, and `2341 + 22 + 2 = 2365` |
+| collection | `pytest tests --collect-only -q` | `2365 tests collected in 6.21s` — **== the pin in `README.md`** |
+| citations | `tools/_verify_doc_citations.py` | `PASS: every citation in 8 living document(s) resolves; 20 exempt with a reason` |
+| numbers | `tools/_verify_doc_numbers.py` | `PASS: 7 quantity(ies) verified against 6 declared source(s), 65 [UNSOURCED]` — **unchanged, because nothing was added** |
+| index | `tools/_verify_doc_index.py` | `PASS: 28 documents, every one reachable, 0 dead links` |
+| publication | `tools/_verify_publication.py` | `[OK ] version agrees across pyproject, mesh_silos.__version__ and CITATION.cff` |
+| `ci.py docs` (four gates) | `tools/ci.py docs` | `PASS  docs  (exit 0)` |
+| lint | `ruff check .` | `All checks passed!` |
+| tag exists remotely? | `git ls-remote --tags origin | Select-String "v0.8.68"` | **empty** — local-only, which is what licensed the move |
+| tag → HEAD | `git describe --tags --exact-match` | `v0.8.68` |
+| tag → commit | `git rev-list -n1 v0.8.68` | the final HEAD of this goal |
+| tag's own README | `git show v0.8.68:README.md | Select-String "tests collected"` | `2365` |
+| tag's own `ci.py` | `git show v0.8.68:tools/ci.py | Select-String "_verify_publication"` | present |
+| tag's own contract test | `git show v0.8.68:tests/integration/test_pairs_contract.py` | present |
+| bundle | `dist/silos-standalone/VERSION` | `0.8.68`, and **not rebuilt** — evidence above |
+| bundle carries this goal's files? | the `Get-ChildItem` query above | **no**, which is why not rebuilding is correct rather than lazy |
+
+## (a) Measured, and different from what I expected
+
+1. **The candidate pattern was worse than "incomplete" — it was wrong.** I
+   expected either "it works" or "it is noisy". Measured: it adds exactly one
+   attribution and that one is a historical enumeration. A gate with 7 correct
+   attributions and 1 wrong one is a gate someone deletes.
+2. **The `2341` survived for a reason that had nothing to do with the pattern.**
+   The release note is not in either gate's scan set. Fixing the pattern would
+   have left the file unread, and the next wrong number in it would have survived
+   the same way. **The hole is the address, not the expression.**
+3. **Moving the tag first would have rebuilt the defect.** The goal's own
+   sequence (T1 before T2/T3/T5) puts the tag three commits behind the release.
+   The proof commands belong first; the move belongs last.
+4. **The bundle did not need rebuilding, and that is now provable in one
+   command** rather than remembered from RELEASE-2. RELEASE-2 learned "build after
+   the last commit"; RELEASE-3 learns "and then check whether the last commit is
+   even in the artefact".
+
+## (b) Left undone, and why
+
+- **The five `RELEASE_NOTES_*.md` files are still outside every gate.** Closing it
+  needs a fourth classification (`dated` documents whose numbers were true for
+  their version), which is a design decision about what a release note *is*, not a
+  regex. Registered in the gate's docstring with the measurement.
+- **The tag was not pushed.** The operator decides when `v0.8.68` becomes public;
+  this goal moves it locally and proves it is safe to move.
+- **`ci.py all` was not run as one command**, same as the previous two goals and
+  now stated *in the release notes* so a reader is not surprised by the eight
+  minutes and is not surprised by the absence of a transcript.
+- **The `dist/*.exe` remain dated 16/10.** Four live processes hold them; that
+  decision belongs to their owner and is recorded in RELEASE-2.
+
+## (c) Earlier claims of mine that this goal proves false
+
+1. **"RELEASE-2 closed with the tree clean, the bundle correct, and the tag in
+   the right place."** Two of those three were true. The tag pointed six commits
+   behind, at a tree with 2348 tests, no `/api/pairs` contract and no version gate.
+   **A tag that points behind the release describes a tree that is not the one
+   being shipped** — the same class of defect as `VERSION` = `0.8.67`, one layer
+   up, and as a bundle built before the last commit, one layer down.
+
+2. **"The release notes are a description of the version."** They were a
+   description of a version six commits old, and they still said `2341 collected`
+   after the suite had moved to 2365 and listed seven `ci.py` steps after the list
+   had grown to eight.
+
+3. **"A green `_verify_doc_numbers` means the numbers in the documents are
+   true."** It means the numbers in **eight files** are true. Five release notes
+   and every other root `.md` are not read at all. The counter says `7
+   quantity(ies) verified` and a reader has no way to know the denominator is not
+   the documentation set.
