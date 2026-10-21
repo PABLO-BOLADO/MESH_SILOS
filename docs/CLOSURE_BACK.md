@@ -2638,6 +2638,32 @@ calls the function with a directory because that is what its signature says.
 
 ---
 
+## COMMITS (BACK-B3)
+
+```
+7376678 feat(gates): a journey for /artifacts, a number gate, and two gaps closed
+        20 files changed, 2108 insertions(+), 67 deletions(-)
+        frontier proof: `git show --name-only --format="" 7376678 | grep -E '^frontend/|csp_hashes'`
+        returns 0 lines out of 20 files `[M]`
+```
+
+Pathspec, verbatim: `README.md docs/CLOSURE_BACK.md docs/ROADMAP.md
+docs/USER_GUIDE.md mesh_silos/backend/app.py mesh_silos/cli.py
+mesh_silos/compliance/generators.py mesh_silos/outputs/artefact_set.py
+mesh_silos/outputs/real_artefacts.py tests/integration/test_artifact_missing_groups.py
+tests/integration/test_artifact_consumer_contract.py
+tests/integration/test_graph_contract.py
+tests/integration/test_weave_export_workflow.py tests/unit/test_compliance_claims.py
+tests/unit/test_real_artefacts.py tests/unit/test_doc_numbers_gate.py
+tools/_browser_journeys.py tools/_live_engines_e2e.py tools/ci.py
+tools/_verify_doc_numbers.py`. The five new files were staged with
+`git add -- <path>` first, because `git commit -- <path>` cannot carry a file git
+does not know yet; `mesh_silos/backend/csp_hashes.json` — `M` in the working tree
+throughout, rewritten by the front's gate — was never staged. The acta itself went
+in a second commit once this hash existed.
+
+---
+
 ## GATE LIST (BACK-B3) — literal, measured on the final tree
 
 **Date:** 2026-10-21 · every line below is `[M]`, in a shell with **no `MESH_*`
