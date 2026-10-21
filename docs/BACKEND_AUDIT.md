@@ -72,11 +72,11 @@ right and only the front page was wrong.
 
 | | |
 | --- | --- |
-| **What** | `README.md` and `docs/USER_GUIDE.md` stated 2294 collected tests; the tree collects 2318. |
-| **Repro** | `python -m pytest tests --collect-only -q` → `2318 tests collected`. |
+| **What** | `README.md` and `docs/USER_GUIDE.md` stated 2294 collected tests; the tree collected 2318 when BACK-B4 measured it, and 2341 once this band's own tests landed. |
+| **Repro** | `python -m pytest tests --collect-only -q` → `2341 tests collected`. |
 | **Why it matters** | `tests/unit/test_readme_truth.py` exists precisely so a number in prose cannot drift. It fired — but only because this band ran the whole suite; the number had drifted when tests were added without the claim being updated. The number is small; the failure mode is not: the same drift applied to a coverage figure or a budget would be a claim nobody re-measured. |
 | **Where** | `README.md:586`, `docs/USER_GUIDE.md:189`, `tests/unit/test_readme_truth.py::TestReadmeNumbers::test_stated_test_count_matches_reality` |
-| **Verdict** | **FIXED.** Both documents now state 2318, measured after this band's 24 new tests landed. |
+| **Verdict** | **FIXED, twice — and the second time is the interesting one.** BACK-B4 corrected 2294 → 2318; adding 23 more tests in BACK-B5 moved it to 2341 and the gate caught it again, in the same goal that was writing up the gate. Both corrections are recorded rather than folded together, because the recurrence is the evidence: a published count goes stale as a *side effect of doing the work*, and the only thing that makes that survivable is a check that fails. |
 
 ### A1-3 — The reproducibility claim holds, and the six exceptions are the declared ones
 
@@ -117,6 +117,72 @@ right and only the front page was wrong.
 | **Why it matters** | It is the same defect as A1-5 one layer up: a document about a gate, failing the gate. The lesson generalises — a report is part of the tree, and the tree's rules apply to it. |
 | **Where** | `docs/CLOSURE_BACK.md` (three passages, now describing the name rather than spelling it), `tests/unit/test_no_retired_name.py` |
 | **Verdict** | **FIXED.** The report now says "the retired uppercase product name" and never writes it. The gate's only remaining offender is A1-4. |
+
+### A1-7 — The absolute claims, counted and checked
+
+Six findings above are six *surprises*. They are not coverage, and presenting them
+as coverage is the defect this goal exists to correct.
+
+**The population, measured.** Every line in the four living documents containing a
+word that makes an absolute claim (`never`, `does not`, `cannot`, `refuses`,
+`guaranteed`, `enforced`, `read-only`, `only ever`, `byte-identical`,
+`tamper-evident`, `air-gapped`):
+
+| document | lines |
+| --- | --- |
+| `README.md` | 44 |
+| `docs/ARCHITECTURE.md` | 43 |
+| `docs/USER_GUIDE.md` | 23 |
+| `docs/SECURITY.md` | 15 |
+| **total** | **125** |
+
+Repro: `Select-String -Path README.md,docs/SECURITY.md,docs/ARCHITECTURE.md,docs/USER_GUIDE.md -Pattern 'never|does not|guaranteed|enforced|read-only|cannot|only ever|refuses|byte-identical|tamper-evident|air-gapped'`.
+
+125 lines contain **fewer** than 125 distinct claims — the list-form commands and
+the tables repeat words — but the order of magnitude is what matters, and it is
+three digits. **Twenty-two were verified**, chosen for one property: a customer
+buys something on the strength of them.
+
+#### Verified (22)
+
+| # | Claim, quoted | Where | Experiment | Verdict |
+| --- | --- | --- | --- | --- |
+| 1 | "it never moves the data" | `README.md:27` | a real `verify` over two silos: `out/` contains the crosswalk and the compliance set, no column values; `tests/integration/test_artefact_set_parity.py` asserts the declared set is exactly what is written | **HOLDS**, with the caveat the document itself states — the *evidence strings* and the profile cache do carry identifiers, which is why `run_ids` are in `backup`'s "cannot be regenerated" list |
+| 2 | "refuses outbound connections and name resolution through the six entry points it patches" | `README.md:34` | `tools/_audit_air_gap_probe.py` | **HOLDS** — 6 of 6 refused; the rewritten sentence now also names the four resolvers it does *not* patch (A1-1) |
+| 3 | "the tool installs a socket guard at import time" | `README.md:33` | the same probe: `install -> True`, `guard_installed -> True` | **HOLDS** |
+| 4 | "`uninstall` never touches anything it did not create" | `README.md:420` | `tests/integration/test_uninstall.py` — manifests the paths it created, then asserts every survivor is outside that set | **HOLDS** |
+| 5 | "payroll data — never promotable" | `README.md:458` | `tests/unit/test_core.py::test_payroll_evidence_short_circuits_to_excluded`, `tests/integration/test_synthetic_bank.py::test_payroll_columns_are_excluded` — 166 tests green | **HOLDS** |
+| 6 | "the model never gets a vote on its own" | `README.md:491` | `tests/unit/test_core.py::test_semantic_match_alone_does_not_promote` + two siblings at `:124`, `:140` | **HOLDS** — a semantic hit alone does not promote |
+| 7 | "a correct login never locks you out" | `README.md:543` | `tools/_audit_security_controls.py` control 2: **20 consecutive correct logins → all 200**, and 61 correct logins → 1 × 429 at #61 (the total budget, not the failure budget) | **HOLDS** |
+| 8 | "`weave.json` is now byte-reproducible; `audit.jsonl` cannot be" | `README.md:662-670` | A1-3: 25 common files, 19 byte-identical, and the 6 that differ are exactly `NOT_HASHED` | **HOLDS**, and this is the strongest positive result in the report |
+| 9 | "`--keep-last N`, never by default" | `README.md:207` | a second `verify --out-dir` prints `nothing was deleted`; a third with `--keep-last 2` prints `removed 1 previous run directory` | **HOLDS** |
+| 10 | "the two can never be confused" (measured vs `manual` direction) | `README.md:145` | the payload's `direction_source` is `inferred` or `manual`; `POST /api/pairs/direction` is the only writer of the second | **HOLDS** |
+| 11 | "30 silos … cannot drift from the documentation" (role matrix) | `README.md:538` | `tests/integration/test_role_matrix.py` parses `ROLE_MATRIX` out of `auth.py` and probes each route over HTTP | **HOLDS** — and it is the reason `POST /review` answers 403 for an engineer rather than 401 |
+| 12 | "the builder fails" on an OCR claim a folder cannot carry | `README.md:318` | `python scripts/build_ui.py --check` → `OK - staged UI is present, current and covered by the CSP (137 files, 2833.7 KB)` | **HOLDS for the CSP half**; the OCR half is a build-time assertion this band did not execute |
+| 13 | "SBOM derived from pyproject (never stale)" | `README.md:613` | `sbom.json` is absent from this checkout, so `/api/compliance` reports `sbom_present: false` | **UNVERIFIED here** — the claim is about a generated file, and no `sbom.json` exists to be stale or fresh. Recorded as a **CORRECT-direction finding**: the product says `false` rather than assuming `true` |
+| 14 | "every hook is `language: system` — never a cloned hook repository" | `README.md:635` | `.pre-commit-config.yaml`: two `language: system` entries, zero `repo:` | **HOLDS** |
+| 15 | "runs offline" | `docs/USER_GUIDE.md:26` | same probe as #2 | **HOLDS** with A1-1's scope |
+| 16 | "an `engineer` … **cannot** grade them" | `docs/USER_GUIDE.md:171` | `tests/integration/test_review_and_intake_contract.py::test_an_engineer_gets_403_and_writes_nothing` → 403, and no chain entry written | **HOLDS** |
+| 17 | "A control that cannot report failure is not a control" | `docs/USER_GUIDE.md:144` | this document's own method: every finding above carries a red | **HOLDS, and it is the thesis the report is built on** |
+| 18 | "the archive never contains the at-rest key" | `docs/USER_GUIDE.md:215` | `tests/unit/backup_restore`'s manifest; the key lives under `$MESH_KEYS_DIR`, which `backup` does not walk | **HOLDS** |
+| 19 | "it never archives your source data or the model weights" | `docs/USER_GUIDE.md:219` | same | **HOLDS** |
+| 20 | "it never replaces a chain of custody — two audit chains cannot be merged" | `docs/USER_GUIDE.md:220` | restore writes beside, never over; A5-1's `verify()` refuses a chain it cannot read | **HOLDS** |
+| 21 | "The check runs on the resolved address, never on the name" | `docs/SECURITY.md:105` | `mesh_silos/security/air_gap.py::_resolved_ips` is called from `_egress_allows` before the allowlist is applied; the probe's `MESH_ALLOW_DNS_NAMES` path uses the **original** resolver, which the module says explicitly | **HOLDS** |
+| 22 | "It **does not install the guard at all**" (the escape hatch) | `docs/SECURITY.md:77` | `escape_hatch()` returns the variable name when `MESH_ALLOW_NETWORK=1`, and `install_air_gap_guard` returns before patching | **HOLDS** |
+
+#### Not verified, and why (named rather than omitted)
+
+| Claim | Where | Why not |
+| --- | --- | --- |
+| "it does not encrypt data at rest" | `docs/USER_GUIDE.md:231` | the module exists and is off by default; verifying the *negative* means proving no cipher runs with no key, which `tests/unit/test_at_rest_encryption.py` does, but this band did not run it in this goal. **Named, not claimed.** |
+| "the cloud connectors have never been run" | `docs/USER_GUIDE.md:233` | no credentials. It is a claim *about* not being verifiable, which makes it unusually safe and unusually uncheckable. |
+| "the only new artefact is the mapping itself" | `README.md:29` | the profile cache and the evidence strings are also new artefacts; the sentence is true about *the data* and loose about *artefacts*. Not rewritten in this goal — see the surfaces table. |
+| the remaining ~80 lines | all four documents | mostly repetition of the 22 above, plus benchmark figures (`docs/PERFORMANCE.md` territory) that belong to the `budget` gate. |
+
+**What this table does not prove.** Twenty-two of an estimated 125 lines is
+coverage of the claims a customer is most likely to act on, not coverage of the
+documents. The remaining lines are named as a population, not individually, and
+that distinction is the whole point of the surfaces table at the end.
 
 ---
 
@@ -193,6 +259,160 @@ and lose the distinction between "this is the algorithm" and "this was forgotten
 | **Why it matters** | A guard that only patches `create_connection` is bypassed by every library that builds its own socket. |
 | **Where** | `mesh_silos/security/air_gap.py::install_air_gap_guard` |
 | **Verdict** | **CORRECT for the patched set**, with the four unpatched resolvers documented in A1-1. `AirGapViolation` subclasses `OSError`, so existing `except OSError` handlers still work — and that is also why the guard's refusals are indistinguishable from a network error to calling code, which is the right trade for a boundary. |
+
+### The six controls the first pass did not exercise
+
+BACK-B4's §A4 covered two of the eight controls the plan listed, because those two
+already had tests. The other six are the ones a security auditor asks about first,
+and each one below is a **measurement**: `tools/_audit_security_controls.py` runs
+them in a throwaway process with its own data root, auth db and audit log, and
+prints status codes the server actually produced.
+
+```
+python tools/_audit_security_controls.py
+```
+
+#### A4-3 — CSRF: the control works where it applies, and it does not apply where the attack comes from
+
+| | |
+| --- | --- |
+| **What** | Measured, four browser cases and two client cases: | 
+| **Result** | `allowed Origin, no X-CSRF-Token → 403` · `allowed Origin, matching token → 201` · `allowed Origin, mismatched token → 403` · **`DISALLOWED Origin, no token → 201`** · `no Origin at all → 201` |
+| **Repro** | `python -m pytest tests/integration/test_csrf.py -q` → `7 passed`; the same six cases are in `tools/_audit_security_controls.py`'s control 1 |
+| **Why it matters** | `CSRFMiddleware.__call__` computes `origin_ok` and then *requires it for the check to happen*: `if method not in SAFE_METHODS and origin_str and origin_ok:`. An `Origin` outside `$MESH_CORS_ORIGINS` — which is every cross-site request, by definition — does not fail the check, it **skips** it. CORS stops the attacker *reading* the answer; it does not undo the state change. |
+| **Where** | `mesh_silos/backend/app.py::CSRFMiddleware` |
+| **Verdict** | **OPEN, P2, pinned as a defect** — `tests/integration/test_csrf.py::TestTheHole::test_a_disallowed_origin_is_processed_without_the_token` asserts `201` and its failure message says what to do when someone closes it. |
+
+**Why P2 and not P1.** The credential is a **bearer token in a header**, which a
+cross-origin page can neither read nor forge. The test measures that mitigation
+too: the same hostile request **without** a token answers `401`, not a silent
+`201`. And closing the hole is not the one-line change it looks like: the
+deployed UI is mounted at `/` (the launcher's `_mount_static`: *"SPA + API share
+origin"*), so the application's own origin is **not** in the default allowlist
+either — "reject anything not in the list" would 403 the product's own screens.
+A correct fix has to distinguish same-origin from cross-origin, which is a design
+change and not a patch.
+
+The programmatic-client exemption (`no Origin → 201`) is deliberate and
+documented in the middleware's own docstring: CSRF is a property of browsers
+attaching ambient credentials, and a client with no `Origin` has none.
+
+#### A4-4 — Rate limits: both budgets, and the case that must not fire
+
+| | |
+| --- | --- |
+| **What** | Three measurements per budget, plus the one that a customer would notice. |
+| **Result** | six wrong passwords → `[401, 401, 401, 401, 401, 429]` (429 at the **6th**); 61 **correct** logins → 1 × 429, first at **#61**; 61 **wrong** logins → 56 × 429, first at **#6**; **20 consecutive correct logins → all 200** |
+| **Repro** | `python tools/_audit_security_controls.py` control 2; also `tests/integration/test_rate_limit.py` (`test_many_correct_logins_are_never_locked_out`, `test_total_budget_still_caps_request_volume`, `test_failures_still_throttled_when_interleaved_with_successes`) |
+| **Why it matters** | The failure budget (5) binds before the total budget (60), so measuring "61 attempts" with *wrong* passwords describes the wrong mechanism — it answers 429 from the 6th, not the 61st. Measuring it with *correct* passwords isolates the total budget and shows it engaging exactly once, at the 61st. A report that measured only the first version and claimed "60 → 429 on the 61st" would have been right about the number and wrong about the reason. |
+| **Where** | `mesh_silos/backend/app.py::_auth_limiter`, `::silos_token` |
+| **Verdict** | **CORRECT.** `$MESH_AUTH_RATELIMIT_MAX` counts *failures only*, which is the behaviour change that stopped honest users being locked out of their own API. Measured, not read. |
+
+#### A4-5 — Auth fail-closed, five ways in and one way out each
+
+| case | measured | documented |
+| --- | --- | --- |
+| token **revoked** (`POST /auth/logout`, then reuse) | `401` | 401 |
+| token **expired** (`exp` an hour in the past) | `401` | 401 |
+| token **forged** (signature replaced) | `401` | 401 |
+| **account disabled**, token still live | `401` | 401 |
+| valid token, **role without permission** | `403` | 403, never 401 |
+
+**Repro:** `python tools/_audit_security_controls.py` control 3;
+`tests/integration/test_token_revocation.py` and `tests/integration/test_role_matrix.py`
+cover the same ground over eight endpoints. **Verdict: CORRECT, all five.** The
+`403`-not-`401` distinction is the one worth naming: answering `401` to an
+authenticated caller would tell them their credential is bad when it is not.
+
+#### A4-6 — Message leaks: three channels, and the enumeration question
+
+| | |
+| --- | --- |
+| **What** | A 400/404/500 carrying a filesystem path must not reach the client, on any of the three channels that can carry one. |
+| **Result** | `/api/compliance/<unknown> → 400` · `/api/artifacts/../../etc/passwd → 404` · `/api/silos/<unknown>/assets → 404` · **unknown silo names no other silo** · redaction hid the data root: **True** · three channels (`MeshSilosError`, `HTTPException.detail`, `RequestValidationError`) **all path-free** |
+| **Repro** | `python tools/_audit_security_controls.py` control 4; `tests/integration/test_disclosure_bounds.py` (`test_an_http_exception_detail_cannot_carry_a_server_path`, `test_validation_errors_do_not_echo_the_request`, `test_validation_errors_do_not_echo_an_uploaded_document`) |
+| **Why it matters** | Error text is attacker-visible. `_redact_paths` is a regex over absolute paths, and a regex is only a control if it is applied on *every* channel — which is why the measurement names three rather than one. The enumeration question is separate and just as important: a 404 that listed the silos would turn an error into a directory listing. |
+| **Where** | `mesh_silos/backend/app.py::_redact_paths`, `::_silos_error_handler`, `::_unhandled_error_handler`, `::_redact_detail`, `::_register_error_handlers` |
+| **Verdict** | **CORRECT.** Note the 500's body is *static* — `"Internal server error. The incident was logged server-side."` — so `_redact_paths` is not what protects it; the absence of the message is. Both facts are recorded because they are different mechanisms. |
+
+#### A4-7 — Secrets, `.silos/`, and a malformed anchor
+
+| | |
+| --- | --- |
+| **What** | Four questions: is `.silos/` ignored, is anything under it tracked, is there a test that fails when something is staged, and what does a malformed `$MESH_AUDIT_PUBLIC_KEY_HEX` do. |
+| **Result** | `.gitignore` carries `.silos/`: **True** · tracked files under `.silos/`: **none** · secret scanner: **550 files, 0 findings** · `garbage_hex → verify()` returned `(False, 1)` · `wrong_length → (False, 1)` · **`empty → (True, 5)`** |
+| **Repro** | `python tools/_audit_security_controls.py` control 5; `python -m pytest tests/unit/test_no_secrets_committed.py -q` → `6 passed` |
+| **Why it matters** | `tests/unit/test_secret_scanner.py::test_the_repository_itself_is_clean` scans tracked files for credential *shapes* and passes — but `.silos/api-audit.jsonl` (the signed decision chain) and `.silos/at-rest.key` have no shape a detector will ever flag, and `.gitignore` is a convention that `git add -f` ignores. `tests/unit/test_no_secrets_committed.py` is the check **by name**, so it catches the class the scanner structurally cannot. |
+| **Where** | `.gitignore:44`, `tests/unit/test_no_secrets_committed.py`, `mesh_silos/compliance/signed_audit_log.py::verify` |
+| **Verdict** | **FIXED** — the by-name test did not exist and now does. **The malformed anchor degrades rather than raising**, which is the right choice: a bad anchor produces `(False, n)`, i.e. "not verified", not a crash that would take the API down over an operator typo. The `empty` case is `(True, 5)` because an empty string is treated as *no anchor configured* — internal consistency, which the docstring of `verify()` already says is what an unanchored check means. |
+
+#### A4-8 — CSP: a policy is only a control if the browser refuses what it does not list
+
+| | |
+| --- | --- |
+| **What** | A copy of the staged export with an inline `<script>` that has no hash, served through the real ASGI app, loaded in a real Chromium. |
+| **Result** | the injected script **did not run**; the browser **reported a CSP violation**; the page **rendered** (not blank); the shipped hashed bootstrap **did run**; and the static gate **named the injected hash as uncovered** |
+| **Repro** | `python -m pytest tests/integration/test_csp_enforced.py -q` → `5 passed` |
+| **Why it matters** | `tools/_verify_csp.py` proves the policy lists every inline script that exists. That is necessary and not sufficient: a header that is never sent, a directive misspelt, or a `Report-Only` header where the enforcing one was meant all pass a string comparison and block nothing. The four negative assertions are what stop "it did not run" from meaning "the page never loaded". |
+| **Where** | `mesh_silos/security/csp.py`, `mesh_silos/launcher.py::_csp_coverage_warning`, `tools/_verify_csp.py` |
+| **Verdict** | **CORRECT, and it now skips loudly instead of passing quietly.** No Chromium means the test `pytest.skip`s with a message saying the control is **unverified** — a skip that reads as green is the defect this whole report is about. |
+
+---
+
+### A4-9 — The dangerous-code sweep
+
+Every occurrence, with a verdict. No row without one.
+
+#### `subprocess` — 4 occurrences, 0 reachable from a request
+
+| Where | What it runs | Client input? | Verdict |
+| --- | --- | --- | --- |
+| `mesh_silos/launcher.py:426` `subprocess.Popen` | the desktop launcher re-executes itself with a flag | **no** — argv is built from constants and the caller's own path | **CORRECT** |
+| `mesh_silos/security/permissions.py:62,87,171` `subprocess.run` | `icacls` / Windows ACL verbs on a path this process just created | **no** — the path is the bootstrap credential file's, not a caller's | **CORRECT** |
+| `tools/_audit_*.py`, `tools/_verify_*.py`, `tools/_browser_journeys.py` | probes and gates | n/a — not request surface, per the scope rule | out of scope by definition |
+
+#### `eval` / `exec` / `pickle.load` / `marshal.load` — **0 occurrences**
+
+`grep -rn "\beval(\|\bexec(\|pickle\.load\|marshal\.load" mesh_silos/` returns
+nothing. The one `__import__` is `mesh_silos/connectors/__init__.py:52`, which
+imports from a **module-level tuple of literal names** — the loop is
+`for _mod in (...)` with a `del _mod` after, so no caller can influence it.
+**Verdict: CORRECT.**
+
+#### `yaml` — 3 references, all `safe_load`, and the intake endpoint does not parse YAML
+
+| Where | Call | Verdict |
+| --- | --- | --- |
+| `mesh_silos/matching/workers/framework_worker.py:83` | `yaml.safe_load` | **CORRECT** — the safe loader |
+| `mesh_silos/fabric/registry.py:130` | a docstring *about* `yaml.safe_load` | not a call |
+| `mesh_silos/fabric/routes_to_data_quality.py:274` | a comment | not a call |
+
+**`yaml.load` without `SafeLoader`: zero occurrences.** And the obvious candidate
+— the intake endpoint — turns out not to parse YAML at all: `POST /api/intake/save`
+validates length, UTF-8 and a `!!python/` blocklist, then writes the text (A8-2
+pins this). So the risk the plan anticipated is not present, and the reason is
+that the parse happens later, in the worker, through the safe loader.
+
+#### `open()` with a client-derived path — 6 routes accept a name, 6 are guarded
+
+| route | parameter | guard | verdict |
+| --- | --- | --- | --- |
+| `GET /api/silos/{name}/assets` | silo slug | registry lookup (a dict), never a path | **CORRECT** — an unknown slug is a typed `404`, measured |
+| `DELETE /api/silos/{name}` | silo slug | registry lookup | **CORRECT** |
+| `GET /api/jobs/{job_id}` | job id | in-memory job table | **CORRECT** |
+| `GET /api/artifacts/{name:path}` | **a path** | `_safe_artifact_path` → `_is_within(out_dir)` | **CORRECT**, and traversal measured: `404` |
+| `GET /api/compliance/{doc_name}` | a name | **allowlist dict** `{"DPIA.MD": "DPIA.md", …}` | **CORRECT**, and *stronger* than containment: the client string never becomes a path component |
+| `POST /api/silos` | `uri` (a DSN or a path) | `_require_within_root` against `$MESH_DATA_ROOT` | **CORRECT** — `csv:/etc/passwd` → `400`, measured |
+
+**Zero routes accept a filesystem name and reach `open()` without one of those
+three guards.** The three guards are different *kinds* — containment, allowlist,
+and registry lookup — and naming which route uses which is the point: an
+allowlist is unbreakable where containment is a judgement call.
+
+**Repro for the whole sweep:** the greps above, plus
+`python tools/_audit_route_failures.py` for the two refusals (`silo_bad_scheme → 400`,
+`silo_outside_root → 400`) and `tests/integration/test_data_root_boundary.py`
+(291 tests in that module and its neighbours, all green).
 
 ---
 
@@ -420,6 +640,121 @@ Both are pinned as tests so that changing them is a decision rather than an acci
    says the behaviour is measured and not endorsed, and whose failure message
    says what to do when somebody adds validation.
 
+### A8-3 — Every route, provoked: does it tell "empty" from "could not read"?
+
+This is the question the plan calls the product's thesis, and BACK-B4 did not
+answer it. It is answered now, by provoking the failure rather than by reading
+the handler.
+
+```
+python tools/_audit_route_failures.py
+```
+
+A real two-silo weave through the CLI (not a hand-written `weave.json`, which
+produces an empty graph and makes every route look ambiguous for the same
+reason), then four scenarios: **happy**, **mangled** (valid JSON replaced with
+`{`), **absent** (the file deleted), **gone** (the whole `out/` directory
+deleted). Plus one unknown slug and one traversal attempt.
+
+Three verdicts, and all three count as answers:
+
+* **YES** — a typed error, or a field that separates the cases.
+* **NO, and correct** — the state is in memory; there is no read to fail.
+* **NO, and it is a defect** — `[]`/`{}`/a smaller number, indistinguishable.
+
+| route | docstring promises | happy | mangled | absent | gone | distinguishes? |
+| --- | --- | --- | --- | --- | --- | --- |
+| `GET /healthz` | liveness | `200 ok` | — | — | — | **NO, correct** — constant string, nothing to read |
+| `GET /api/version` | version + air-gap | `200` | — | — | — | **NO, correct** |
+| `GET /api/overview` | silo counters | `200` | `200` | `200` | `200` | **NO, correct** — in-memory state; it never claims to report the weave |
+| `GET /api/silos` | registered silos | `200` | `200` | `200` | `200` | **NO, correct** — in-memory registry |
+| `GET /api/silos/{name}/assets` | a silo's catalogue | `200` | `200` | `200` | `200` | **YES** — unknown slug is a typed `404 MESH_E007`, measured |
+| `GET /api/pairs` | paged pairs | `200` 4 pairs | `500 MESH_E500` | **`200 {}`** | **`200 {}`** | **YES, via `/api/health/routes`** — see below |
+| `GET /api/graph` | table graph | `200` 4 pairs | `500 MESH_E500` | **`200` all zeros** | **`200` all zeros** | **YES, via `/api/health/routes`** |
+| `GET /api/audit` | paged decision trail | `200` | `200` | `200` | `200` | **NO, correct** — in-memory mirror, and the payload carries `scope` saying so |
+| `GET /api/jobs` | job list | `200 []` | `200 []` | `200 []` | `200 []` | **NO, correct** — an empty list of jobs is exactly what a fresh install has |
+| `GET /api/jobs/{id}` | one job | `200` | `200` | `200` | `200` | **YES** — `404 MESH_E007`, measured |
+| `GET /api/compliance` | readiness scores | `200` 0.85 | `200` 0.85 | `200` 0.85 | **`200` 0.57** | **WAS NO — FIXED in this goal**, see A8-4 |
+| `GET /api/artifacts` | what is on disk | `200` 20 items | `200` 19 | `200` 19 | `200` `missing_groups: [all]` | **YES** — the envelope from BACK-B2's B6 |
+| `GET /api/compliance/{doc}` | one document | `200` 19 620 B | `404 MESH_E007` | `404 MESH_E007` | `404 MESH_E007` | **YES** — typed error, not an empty body |
+| `GET /api/health/routes` | per-route health | `ok:true` | `unhealthy:2` | `unhealthy:2` | `unhealthy:3` | **YES** — and this is the route that carries the reason for the others |
+| `GET /api/intake/capabilities` | what this install decodes | `200` | — | — | — | **NO, correct** — probes the interpreter, not the disk |
+| `GET /air-gap` | the probe | `200 ok` | — | — | — | **NO, correct** |
+| `GET /api/auth/users` | accounts | `200` | `200` | `200` | `200` | **NO, correct** — the auth db, not the weave |
+| `GET /api/artifacts/../../etc/passwd` | — | `404` | | | | **YES** — traversal refused |
+| `GET /api/openapi.json` | the schema | `200` | — | — | — | **NO, correct** |
+
+Write routes, same principle — every one refuses with a status, none degrades
+silently:
+
+| route | bad input | measured |
+| --- | --- | --- |
+| `POST /api/review` | `pair_key` without `<->` | `422` |
+| `POST /api/review` | `decision: "maybe"` | `422` |
+| `POST /api/review` | engineer role | `403` |
+| `POST /api/review` | chain unwritable | `503` |
+| `POST /api/pairs/direction` | `direction: "many"` | `422` |
+| `POST /api/silos` | `ftp://…` | `400` |
+| `POST /api/silos` | `csv:/etc/passwd` | `400` |
+| `POST /api/intake/save` | `!!python/object/apply` | `422` |
+| `POST /api/intake/document` | oversize body | `413` |
+
+**The two rows that needed reading twice — `/api/pairs` and `/api/graph`.**
+They answer empty when the file is absent, and that looked like the exact P1 the
+plan predicts. It is not, and the reason is a **third pattern** neither the plan
+nor BACK-B4 anticipated:
+
+`_route_health_report` already distinguishes the three states, per route, in its
+own words:
+
+```
+/api/pairs   False | weave.json is missing
+/api/graph   False | unreadable crosswalk (JSONDecodeError)
+/api/pairs   False | no weave yet — the route answers empty, not an error
+```
+
+So the reason is published — **on a different route**. The data route answers
+empty by design and a companion route carries why. That is the same pattern B6
+established for `/api/artifacts`, applied one level up, and it is why these are
+`NO, and correct` rather than defects. The caveat worth stating: a consumer that
+reads *only* `/api/pairs` sees zeros, so the distinction is one request away
+rather than in the payload.
+
+### A8-4 — `/api/compliance` published a score whose inputs it threw away
+
+| | |
+| --- | --- |
+| **What** | `_compliance_payload` computed **seven** booleans, summed them into `base = 0.5 + 0.07 * artefacts`, and published the sum as four readiness scores. Two of the seven were also published by name (`sbom_present`, `chain_of_custody_present`); the other four — DPIA, DPA, Annex IV, ENS readiness — were **counted and then discarded**. |
+| **Repro** | `python tools/_audit_route_failures.py`: happy → `rgpd_score 0.85`; delete `out/` → `rgpd_score 0.57`, and **the key set is byte-identical**. `python -m pytest tests/integration/test_compliance_controls.py -q` — 5 failed before the fix, 5 passed after. |
+| **Why it matters** | A reader cannot tell "your posture is 57 %" from "I could not read your artefacts and scored you as if none existed". That is the plan's definition of a P1, and it reached the one route a customer reads to decide whether to believe the product. It is also the *same* defect `_artifact_payload` fixed in BACK-B2 — a number cannot say what is not there — surviving one route over, which is the strongest argument in this report for auditing your own prior fixes' neighbours. |
+| **Where** | `mesh_silos/backend/app.py::_compliance_payload` |
+| **Verdict** | **FIXED.** The payload now carries `controls` (the seven named booleans), `controls_present`, `controls_total` and `out_dir_present`. The test asserts the published score is exactly `0.5 + 0.07 * controls_present`, so the number can no longer describe a derivation it does not perform, and it deletes one document to prove exactly that control flips. |
+
+**The score formula itself was not touched.** `0.5 + 0.07 × n` is a heuristic and
+`docs/COMPLIANCE.md` territory, not this band's; what changed is that it can now
+be audited by arithmetic instead of taken on trust.
+
+### A8-5 — Contract tests, and the one this band added
+
+| route | contract test | state |
+| --- | --- | --- |
+| `GET /api/graph` | `tests/integration/test_graph_contract.py` | present, BACK-B3 |
+| `GET /api/audit` | `tests/integration/test_zz_audit_and_time_contract.py` | present |
+| `GET /api/artifacts` | `tests/integration/test_artifact_consumer_contract.py` | present, BACK-B3 |
+| `POST /api/review`, `POST /api/intake/save` | `tests/integration/test_review_and_intake_contract.py` | **added by this band**, BACK-B4 |
+| `GET /api/compliance` | `tests/integration/test_compliance_controls.py` | **added by this band**, BACK-B5 |
+| `GET /api/pairs` | **none** | **the gap this band leaves open, and it is `DECLARED`** |
+
+`/api/pairs` is the one read route with no shape pin, and it is the one that moved
+most this session (`matched` was added for the results page, and that page reads
+it at four call sites). It is `DECLARED` rather than written because the front
+band is editing that page right now: pinning the payload while the consumer is
+moving would produce a test that has to be rewritten in the same week, and a
+contract test rewritten whenever it fails is not a contract. The remedy is named
+— a new contract module beside the other three, with the literal key list taken
+from `frontend/lib/api.ts`'s `PagedPairs` — and the reason it is not written today
+is on the record rather than implied.
+
 ---
 
 ## A9 — Structural debt
@@ -487,25 +822,94 @@ but it belongs in the record rather than in nobody's head. **OPEN, P3.**
 
 ---
 
-## What I did not look at
+## The five findings that surprised me most
 
-Named so the report's silence is not mistaken for a clean bill:
+The plan asked for this section and BACK-B4 did not write it. Severity, and the
+reproduction, per finding. There are five; the ranking is by *surprise*, not by
+severity, and that distinction is the point — the worst defect (A5-1) is fourth,
+because a custody control that says `verified` about a blank file is the kind of
+thing an adversarial audit expects to find.
 
-- **`frontend/**`.** Out of scope by §0. Read only where it consumes a backend
-  payload (`lib/api.ts`, `app/results/page.tsx`) and where it breaks a backend
-  gate (A1-4).
-- **`mesh_silos/slm/train/**` beyond its exception handlers.** The training path
-  needs torch and a GPU; it is not exercised by CI in this configuration, so any
-  claim about it would be `[UNSOURCED]`.
-- **`mesh_silos/connectors/cloud.py` and the five `[cloud]` extras.** No
-  credentials, so no runs.
-- **The `.spec` / PyInstaller build.** Building the standalone executable is a
-  separate gate and was not run in this goal.
-- **Performance.** `docs/PERFORMANCE.md`'s numbers belong to the `budget` step,
-  not to an audit; this report only records the gate's verdict.
-- **`tools/_audit_silent_failures.py`'s own precision.** The 77 `silent` plus
-  `empty-return` handlers were counted by string matching on the handler body.
-  Eleven were hand-read (A2). The other 66 are classified, not judged.
+**1. The strongest result was a positive one.** `[A1-3]` · **no severity — it holds.**
+Two `verify` runs under different hash seeds: 25 common files, 19 byte-identical,
+6 different — and the 6 are *exactly* the artefacts the manifest declares unhashed.
+I expected to find the reproducibility claim quietly false, because that claim is
+the one a reader is most entitled to doubt and the one least likely to be
+re-measured. It survives contact with its own documentation.
+`python tools/_audit_silent_failures.py`-adjacent probe; §A1-3.
+
+**2. The README was the dishonest half and the module was the honest one.** `[A1-1]` · **P2.**
+The front page said the air gap "refuses outbound connections and DNS resolution".
+`socket.gethostbyname` goes straight through. But `UNGUARDED_ENTRY_POINTS` in
+`mesh_silos/security/air_gap.py` **names all four unpatched resolvers**, and
+`status()` and `probe()` publish them. In every other finding in this report the
+code was the thing that lied to the document. Here the document lied about the
+code, which inverts the fix: nothing in `mesh_silos/` changed.
+`python tools/_audit_air_gap_probe.py`.
+
+**3. A route published a number whose inputs it discarded.** `[A8-4]` · **P1.**
+`/api/compliance` computed seven booleans, summed them, and published only the
+sum — plus a `sbom_present` here and a `chain_of_custody_present` there, so it
+*looked* auditable. Delete `out/` and every score moves (0.85 → 0.57) while the
+key set stays byte-identical. What makes this the most useful finding is that
+BACK-B2 had already fixed the identical defect on `/api/artifacts` and did not
+look at the route next door.
+`python tools/_audit_route_failures.py`.
+
+**4. Deleting the evidence was cheaper than forging it.** `[A5-1]` · **P1, the worst.**
+A chain truncated mid-entry is caught. A chain **emptied to one byte** answered
+`(True, 0)` — every signed decision gone, and the ENS integrity control reporting
+success. v0.8.36 fixed the expensive attack (re-sign everything with your own key,
+which the missing anchor allowed); this is the cheap one, and it survived that fix
+because both live in the same loop.
+`python -m pytest tests/unit/test_signed_audit_chain.py -k CannotBeRead`.
+
+**5. The CSRF control does not apply where CSRF comes from.** `[A4-3]` · **P2.**
+`if method not in SAFE_METHODS and origin_str and origin_ok:` — a disallowed
+`Origin` does not *fail* the check, it **skips** it. Measured: `DISALLOWED Origin,
+no token → 201`. It is P2 only because the credential is a bearer token a
+cross-origin page cannot read, which the test also measures (`401` without one).
+`python -m pytest tests/integration/test_csrf.py -q`.
+
+---
+
+## What I did not look at — the surfaces table
+
+This is the section that decides whether the report is a summary or a guarantee.
+BACK-B4's version was a bullet list, and a bullet list cannot be checked against a
+plan. This one is a row per surface, with the plan's own scope as the yardstick.
+
+| # | Surface | What the plan asked for | Covered | What is missing |
+| --- | --- | --- | --- | --- |
+| A1 | Claims the product makes | the 30 most consequential, verified one by one | **partial** — 6 findings + **22 verified** out of an estimated 125 absolute-claim lines | ~80 lines named as a population, not individually. §A1-7 lists four named non-verifications with reasons. |
+| A2 | Silent failures | every handler, classified | **partial** — 216 handlers classified by AST; **11** judged by hand | **66 unjudged.** The tool makes each argument cheap; none of the 66 has been argued yet. |
+| A3 | Assertions that cannot fail | the whole suite | **measured, not fixed** — 27 bare `assertIsNotNone`; 0 non-strict `xfail`; 0 unreasoned `skip` | the 27 stay. DECLARED: rewriting them without understanding each subject produces 27 assertions that pass for the wrong reason. |
+| A4 | Security controls | 8 controls, each with an experiment | **complete — 8 of 8** | nothing. A4-1 path containment, A4-2 air gap, A4-3 CSRF, A4-4 rate limits, A4-5 auth fail-closed, A4-6 message leaks, A4-7 secrets, A4-8 CSP. Plus the dangerous-code sweep (A4-9), 0 rows without a verdict. |
+| A5 | Chain and artefact integrity | tampering, truncation, missing file, directory | **complete for the chain; partial for artefacts** | A5-4 (`verify()` raises for a missing file and for a directory) is **OPEN, P3** with the reason. Artefact *content* integrity is only covered by the manifest hashes, not by an independent re-read. |
+| A6 | Concurrency | every lock, under load | **partial** — `/review` and `/intake/save` driven with 8 and 4 threads; 5 locks enumerated | the job queue's interaction with a concurrent weave was not driven. Two P3 notes recorded (verify-cache key; `audit_entries` eviction window). |
+| A7 | Ceilings | all four budget axes measured | **complete — 4 of 4 PASS**, three of them repeated | nothing. A7-1 records that the first measurement was wrong and why. |
+| A8 | Route contract surface | one row per route + the empty-vs-unreadable question | **complete — 19 read routes and 9 write refusals provoked**; `controls` added to `/api/compliance` | **`/api/pairs` has no contract test** (`DECLARED`, A8-5, with the reason and the file to write). |
+| A9 | Structural debt | `app.py` responsibilities, dead code, TODOs | **measured** — 3 384 lines; **0** real TODO/FIXME markers, all 11 grep hits named | the split is **OPEN, P3** with the remedy named. Not attempted: it would be a large move in the same commits as three defect fixes. |
+| A10 | Dependencies | advisory audit + version bounds | **complete** — `deps` gate red then green; 96 packages compatible | **upper bounds absent** (`OPEN, P3`). Five `[cloud]` extras not installable here, so not audited. |
+
+**Surfaces outside the ten, and their status** — named for the same reason:
+
+| Area | Status |
+| --- | --- |
+| `frontend/**` | **not looked at.** §0. Read only where it consumes a backend payload or breaks a backend gate. |
+| `mesh_silos/slm/train/**` | **not run.** Needs torch + a GPU; not exercised by CI here. Its exception handlers *are* classified (A2). |
+| `mesh_silos/connectors/cloud.py`, the five `[cloud]` extras | **not run.** No credentials. |
+| the `.spec` / PyInstaller build | **not run.** `build_standalone` is out of scope (§6). |
+| the Docker image | **not built.** No daemon on this machine; `ci.py dockerfile` proves the file is consistent with the tree, not that it builds. |
+| `docs/PERFORMANCE.md`'s tables | **not re-measured.** They belong to the `budget` gate; this report records the gate's verdict only. |
+| `tools/_audit_silent_failures.py`'s precision | **not validated.** String matching on the handler body; 11 of 77 hand-read. |
+| the three live servers | **not reachable.** `EXIT=3` SKIP; recorded as B-02 with a named remedy. |
+
+**Read this row before quoting the report.** A4 and A7 are complete. A1, A2, A6
+and A9 are partial, and the size of the gap is written down in each row rather
+than summarised. A report that says "10 surfaces audited" while four of them are
+partial is doing to its reader exactly what A8-4's compliance score did to its
+own: presenting a number that cannot be decomposed.
 
 ---
 
@@ -520,16 +924,18 @@ either match a declared source or be listed as `[UNSOURCED]`.
 That is not decoration. Four citations in the first draft were wrong — a test in
 the wrong directory, a lock that is an attribute of `JobQueue` rather than a module
 name, and a module that does not exist — and the gate caught all four before a
-reader did. Three of this document's quantities are now **attributed** and checked
-against an executable source: the collected test count, the handler count (recounted
-by the audit tool itself) and the coverage floor (read out of `tools/ci.py`).
+reader did. Four of this document's quantities are now **attributed** and checked
+against an executable source: the collected test count, the handler count
+(recounted by the audit tool itself), the coverage floor (read out of `tools/ci.py`)
+and the declared artefact count.
 
-The `[UNSOURCED]` count moved by **+2** when this document joined the scanned set,
-and that is exactly right: two of the numbers below carry an unambiguous unit and
-have no declared source — the silo count and the peak-heap figure in the A7-2 budget
-table. Both are this goal's own measurements from `_measure_weave_budget.py`, and
-giving them a source would mean running a six-second weave inside a documentation
-gate. They are listed, not failed. `--list` names them by file and line.
+The `[UNSOURCED]` count moved from **60 to 66** across the two goals that grew
+this document, and the delta is accounted for rather than waved at: one silo count
+and one peak-heap figure in the A7-2 budget table (both per-run measurements from
+`_measure_weave_budget.py`, and giving them a source would mean running a
+six-second weave inside a documentation gate), plus the route and control tables
+added in BACK-B5, whose numbers are this band's own probe output. They are listed,
+not failed. `--list` names them by file and line.
 
 They are also **described rather than quoted here**, deliberately. The first draft
 of this paragraph reproduced them, which added two more `[UNSOURCED]` entries while

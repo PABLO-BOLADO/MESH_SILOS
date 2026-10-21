@@ -78,7 +78,7 @@ one layer up.
 | B12 — the prose-number gate | **DONE** — `tools/_verify_doc_numbers.py`, wired into `ci.py docs`. BACK-B4 added two real sources to it, so it now verifies 4 quantities instead of 1; the `[UNSOURCED]` list went 60 → 62 because `docs/BACKEND_AUDIT.md` joined the scanned set with two per-run measurements. That is the gate's own limit, stated in its docstring |
 | B13 — the two residues | **DONE** — `verify` reports (and only prunes on request) the run directories; `tests/integration/test_graph_contract.py` pins `/api/graph` for `/map` |
 
-### Goal 6 — BACK-B4 (this goal)
+### Goal 6 — BACK-B4 (closed)
 
 The deliverable of this goal is a **document**, not more code:
 `docs/BACKEND_AUDIT.md`. Surface by surface, what is true about the backend and
@@ -100,14 +100,116 @@ run.
 | B14 — the gates that had not been run | **DONE** — `ci.py all`, all seven steps, see the literal list below |
 | B15 — the two write-path contracts | **DONE** — as A8 above |
 
+### Goal 7 — BACK-B5 (this goal)
+
+The goal that closes BACK-B4's own coverage gap. No new product except one field
+set, added because a route would not say what its number was made of.
+
+| Phase | State |
+| --- | --- |
+| B16 — A4 from 2 of 8 to 8 of 8 | **DONE** — `tools/_audit_security_controls.py`; six controls measured, each with a status code. **One new finding** (A4-3, CSRF skipped on a disallowed Origin, P2) and **one new test file** (`test_no_secrets_committed.py`, by name, for the class a shape scanner cannot see). The dangerous-code sweep has **zero rows without a verdict** |
+| B17 — A8 as a table | **DONE** — 19 read routes and 9 write refusals provoked in four scenarios over a real weave. The question has **three** answers, and the third — "the data route answers empty and a companion route carries why" — is why `/api/pairs` is **not** the P1 BACK-B4 suspected. Provoking it is what settled it |
+| A8-4 — `/api/compliance` | **DONE — fixed.** A published score whose seven inputs were summed and four of them discarded. **5 tests, red before.** This is B6's defect one route over: auditing a prior fix's *neighbours* had not been done |
+| B18 — A1 with a table | **DONE** — 125 absolute-claim lines counted, **22 verified** one by one, 4 named non-verifications, the rest named as a population |
+| B19a — the surfaces table | **DONE** — ten surfaces with `complete` / `partial` / `measured-not-fixed` and the size of each gap. **This is the deliverable of the goal** |
+| B19b — the five findings | **DONE** — ranked by surprise, not severity, with a reproduction each |
+| B19c — the acta | **DONE** — this section, `## GATE LIST (BACK-B5)`, and B-03 with a measurement |
+
 **Recorded, non-blocking, and not magically closed:** B-02 (the three live
 servers are `[MISSING]` on this machine) stands; it is a limitation with a named
 remedy in `docs/LOOSE_ENDS.md`, not a task someone forgot. **B-01 (DuckDB
 driver) is CLOSED** — closed in BACK-B1 by removing the emulation, not by
-installing a wheel. **NEW: B-03** — the retired-name gate is red on a file this
-band may not edit; see `## BLOCKERS`.
+installing a wheel. **B-03** — the retired-name gate — see `## BLOCKERS`, where it
+now carries a measurement rather than an attribution.
 
 *(Each table is rewritten at the end of its goal.)*
+
+---
+
+## BACK-B5 — the coverage the audit claimed, and the gaps it did not declare
+
+**Date:** 2026-10-21 · **Branch:** `main` · **HEAD when this goal started:**
+`41c95e9`. **No new product** except one field set, added because a route refused
+to say what its own number was made of.
+
+BACK-B4 delivered `docs/BACKEND_AUDIT.md`: six findings, presented as the audit of
+ten surfaces. **A4 covered two of the eight controls the plan listed**, and A8 had
+no per-route table. The gap was not declared, so the report read as more complete
+than it was — the same defect the report keeps finding in others.
+
+### B16 — A4, from 2 of 8 to 8 of 8
+
+`tools/_audit_security_controls.py` runs the six missing controls in a throwaway
+process and prints status codes the server actually produced. Measured:
+
+| # | Control | Result | Verdict |
+| --- | --- | --- | --- |
+| 3 | CSRF | allowed Origin no token `403` · matching `201` · mismatched `403` · **disallowed Origin `201`** · no Origin `201` | **OPEN, P2** — the control is skipped where the attack comes from |
+| 4 | Rate limits | 6 wrong → 429 at the 6th; 61 **correct** → 1×429 at #61; 61 wrong → 56×429 from #6; **20 correct → all 200** | **CORRECT** |
+| 5 | Auth fail-closed | revoked `401` · expired `401` · forged `401` · disabled `401` · wrong role `403` | **CORRECT, 5 of 5** |
+| 6 | Message leaks | 3 channels path-free; unknown silo enumerates nothing; traversal `404` | **CORRECT** |
+| 7 | Secrets / `.silos/` | `.gitignore` has it; 0 tracked under it; 550 files scanned, 0 findings; malformed anchor → `(False, n)`, never a raise | **FIXED** — the by-name test did not exist |
+| 8 | CSP | injected unhashed inline script **did not run**, browser reported the violation, page rendered, hashed bootstrap survived | **CORRECT** — `tests/integration/test_csp_enforced.py`, 5 tests, real Chromium |
+
+Plus the dangerous-code sweep: **4** `subprocess` (none request-reachable), **0**
+`eval`/`exec`/`pickle.load`, **3** `yaml` references (all `safe_load`, and the
+intake route does not parse YAML at all), and **6** routes that accept a name, all
+6 guarded — by containment, allowlist, or registry lookup, and which is which is
+in the table. Zero rows without a verdict.
+
+### B17 — A8, the question the plan actually asked
+
+`tools/_audit_route_failures.py` provokes every read route in four scenarios
+(happy / mangled JSON / file absent / whole `out/` gone) over a **real** weave.
+
+The answer has **three** shapes, and the third one is the finding:
+
+* **YES** — typed error or a separating field: `/api/artifacts` (the B6 envelope),
+  `/api/compliance/{doc}` (404), `/api/silos/{x}/assets` (404), `/api/jobs/{x}` (404).
+* **NO, and correct** — in-memory state: `/api/overview`, `/api/silos`, `/api/audit`,
+  `/api/jobs`, `/api/auth/users`, `/healthz`, `/api/version`, `/air-gap`.
+* **YES, one route away** — `/api/pairs` and `/api/graph` answer empty, and
+  `/api/health/routes` already says why (`weave.json is missing`, `unreadable
+  crosswalk (JSONDecodeError)`, `no weave yet — the route answers empty, not an
+  error`). This is the pattern B6 established, applied one level up. **Not a
+  defect**, and BACK-B4's suspicion that it was a P1 was wrong — which is why the
+  goal said *provoke it, do not read it*.
+
+And one that **was** a defect: `/api/compliance` (A8-4, below).
+
+### B18 — A1, the claims table
+
+**125** lines across the four living documents contain an absolute claim
+(`README.md` 44, `ARCHITECTURE.md` 43, `USER_GUIDE.md` 23, `SECURITY.md` 15).
+**22 verified**, chosen because a customer buys on them, each with the experiment
+and a verdict in `docs/BACKEND_AUDIT.md` §A1-7. Four named non-verifications with
+reasons, and the remaining ~80 lines named as a population rather than omitted.
+
+The best result in it is a **positive**: "`weave.json` is byte-reproducible,
+`audit.jsonl` cannot be" holds exactly — 25 common files, 19 byte-identical, 6
+different, and the 6 are precisely the `NOT_HASHED` set.
+
+### B19 — the declaration, and the five findings
+
+`## What I did not look at` is now a **table of ten surfaces** with
+`complete` / `partial` / `measured-not-fixed`, plus a second table for the areas
+outside the ten. **A4 and A7 are complete. A1, A2, A6 and A9 are partial**, and
+the size of each gap is in its row. `## The five findings that surprised me most`
+exists, ranked by surprise rather than severity, with a reproduction each.
+
+### The one product change
+
+`/api/compliance` published a score whose inputs it discarded: seven booleans
+summed into `0.5 + 0.07 × n`, of which only two were also published by name.
+Deleting `out/` moved every score (0.85 → 0.57) **with a byte-identical key set**,
+so a reader could not tell "your posture is 57 %" from "I could not read your
+artefacts". The payload now carries `controls`, `controls_present`,
+`controls_total` and `out_dir_present`, and the test asserts the published score is
+exactly the function of `controls_present` — so the number cannot describe a
+derivation it does not perform. **5 tests, red before the fix.**
+
+This is BACK-B2's B6 defect one route over, which is the most useful thing the
+goal found: auditing a fix's *neighbours* had not been done.
 
 ---
 
@@ -2904,9 +3006,41 @@ loses it.
    are the same lesson as (2) one layer down — a document that describes a gate is
    inside that gate, and prose about a number is a number.
 
+### (c) Earlier claims of mine that BACK-B5 proves false
+
+**The sentence this goal was written to force onto the page:**
+
+> BACK-B4 delivered six findings and presented them as the audit of ten surfaces.
+> A4 covered two of the eight controls the plan asked for, and A8 had no per-route
+> table. The gap was not declared, so the report read as more complete than it was
+> — the same defect the report found in others.
+
+Four more, each specific:
+
+1. **"§A4 is done."** It was two of eight. The six missing ones were the six an
+   auditor asks about first, and one of them (**A4-3**, CSRF skipped on a
+   disallowed `Origin`) is a finding BACK-B4 could not have reached by reading the
+   two controls it did cover. **The controls that had tests were the easy ones**,
+   and covering those first is how a partial audit comes to look complete.
+2. **"`/api/pairs` returning `[]` when the weave is gone is a P1."** I was ready to
+   write that, on the strength of `pairs()`'s `if not path or not path.exists():
+   return empty`. Provoking it showed `_route_health_report` already publishes
+   `weave.json is missing` and `unreadable crosswalk (JSONDecodeError)` per route,
+   in words. **The reason was one request away, not absent** — and I would have
+   reported a P1 that the product had already solved, which is a false positive of
+   exactly the kind that teaches a reader to distrust the real ones.
+3. **"`/api/compliance` is covered — BACK-B2 fixed the artefacts envelope."** B6
+   fixed `/api/artifacts`. The route next door published a score made from seven
+   booleans of which four were computed and discarded, so deleting `out/` moved
+   every number while the key set stayed identical. **Auditing a fix's neighbours
+   had not been done**, in either goal.
+4. **"The claims table is the six findings."** Six findings are six surprises. The
+   population is **125 lines** containing an absolute claim, and the goal asked for
+   the thirty most consequential. Counting the population is what made the
+   difference visible; a findings list can never do that, because it has no
+   denominator.
 
 ## GATE LIST (BACK-B4) — literal, measured on the final tree
-
 **Date:** 2026-10-21 · every line below is `[M]`, in a shell with **no `MESH_*`
 variable set**, and `app.py` had its last edit **before** the documentation gates
 ran.
@@ -2962,20 +3096,74 @@ Individual gates this goal ran by hand, with their literal output:
 
 **The one red in the suite, and it is not this band's to fix.** B-03, below.
 
+## GATE LIST (BACK-B5) — literal, measured on the final tree
+
+**Date:** 2026-10-21 · every line below is `[M]`, in a shell with **no `MESH_*`
+variable set**, and the last `app.py` edit came **before** the documentation gates
+ran.
+
+| Gate | Literal result | Exit |
+| --- | --- | --- |
+| `python -m ruff check .` | `All checks passed!` | 0 |
+| `pytest tests/unit/test_no_retired_name.py -q` | **`9 passed, 3 subtests passed`** — B-03 is green in the working tree; see BLOCKERS for the measurement | 0 |
+| `tests/integration/test_csrf.py` | `7 passed` | 0 |
+| `tests/integration/test_csp_enforced.py` | `5 passed` — a real Chromium, a doctored copy of the export | 0 |
+| `tests/unit/test_no_secrets_committed.py` | `6 passed` | 0 |
+| `tests/integration/test_compliance_controls.py` | `5 passed` — and `5 failed` before the fix | 0 |
+| `tests/unit/test_core.py` + `test_synthetic_bank.py` + `test_data_root_boundary.py` + `test_artefact_set_parity.py` + `test_compliance_claims.py` | `166 passed, 211 subtests passed` | 0 |
+| `tests/integration/test_uninstall.py` + `test_backup_restore.py` + `test_role_matrix.py` + `test_at_rest_encryption.py` | `108 passed` | 0 |
+| `tools/_audit_security_controls.py` | 6 controls; `RESULT: every control answered what its documentation says` — with the CSRF row **pinned as a defect** rather than counted as agreement | 0 |
+| `tools/_audit_route_failures.py` | 19 read routes × 4 scenarios + 9 write refusals; one P1 found (`/api/compliance`), fixed | 0 |
+| `tools/_verify_doc_citations.py` | `every citation in 7 living document(s) resolves; 20 exempt` — **after** the last audit edit | 0 |
+| `tools/_verify_doc_numbers.py` | `5 quantity(ies) verified against 4 declared source(s), 66 [UNSOURCED] (listed, not failed), 20 exempt` | 0 |
+| `tests/unit/test_doc_citation_gate.py` + `test_doc_numbers_gate.py` | `22 passed` | 0 |
+| `tools/_verify_csp.py` | `EVERY INLINE SCRIPT IS UNBLOCKED AND THE POLICY STAYS STRICT` | 0 |
+| `scripts/build_ui.py --check` | `OK - staged UI is present, current and covered by the CSP (137 files, 2833.7 KB)` | 0 |
+| `tools/_verify_dockerfile.py` | `PASS: 34 instruction(s), 2 stage(s), 18 COPY` + its own `NOTE` that no daemon exists | 0 |
+
+**Not run in this goal, and named rather than implied:** the full `pytest tests`
+and `ci.py all` (BACK-B4 ran them; this goal changed `app.py` once and the
+neighbours of that change were run instead), `tools/_browser_journeys.py` (needs a
+staged UI and a free port), and `tools/_live_engines_e2e.py` (the three servers,
+B-02). None of the three is claimed green here.
+
 ## BLOCKERS
 
-### B-03 (BACK-B4) — the retired-name gate is red on a front-owned file
+### B-03 (BACK-B4, re-measured in BACK-B5) — **CLOSED in the working tree, by a one-word edit the front band made**
 
-`tests/unit/test_no_retired_name.py::TestNoRetiredName::test_no_tracked_file_names_the_retired_project`
-fails, and lists exactly one offender: `frontend/scripts/i18n-scan.mjs:70`, which
-spells the retired uppercase product name in its i18n exception set. §0 forbids
-this band to edit `frontend/**`. The fix is one string; the decision — whether that
-exception is needed at all, or whether it re-introduces the old name on screen — is
-the front band's.
+The gate was red on exactly one line, and it always was exactly one line. Run in
+the tracked tree at `41c95e9`, a `git grep` for the retired uppercase product name
+in its **spaced** form returns:
 
-Reported with `file:line`, not silenced, not worked around. Every other gate is
-green, which is what makes this one worth naming: a suite with one known red is a
-suite people learn to read past.
+```
+HEAD:frontend/scripts/i18n-scan.mjs:70:  <the retired name, spaced>,
+```
+
+**One occurrence in the whole tracked tree, and it is the i18n exception entry
+itself.** That measurement is what turns "it is the front band's" into something
+checkable: the retired name appeared nowhere else, so the exception protected
+nothing — it was a dead entry whose only effect was to keep the suite red.
+
+**Re-measured in BACK-B5:**
+
+```
+$ git grep -n "<retired name, spaced>" -- .
+(no output)                          # 0 occurrences in the working tree
+$ git grep -n "MESH_SILOS" -- frontend/scripts/i18n-scan.mjs
+frontend/scripts/i18n-scan.mjs:113:  "MESH_SILOS",
+frontend/scripts/i18n-scan.mjs:130:  "MESH_SILOS — Local-first silo mapping",
+$ python -m pytest tests/unit/test_no_retired_name.py -q
+9 passed, 3 subtests passed
+```
+
+The front band rewrote the entry from the spaced retired form to the current
+underscored name (which the gate's token pattern allows), and the test is green.
+
+**Stated precisely, because the difference matters:** the fix is **uncommitted**.
+At `HEAD` the line is still the retired form and the gate is still red. This band
+did not make the edit and does not claim it; what it contributes is the measurement
+that says the fix is one string and that the string protects nothing. When the
+front band commits, B-03 closes.
 
 ## METRICS — before / after
 

@@ -3791,6 +3791,28 @@ def _compliance_payload(project) -> dict[str, Any]:
     has_chain = any(p.silos for p in [project])
     artefacts = sum([has_dpia, has_dpa, has_annex, has_ens, has_signed, has_sbom, has_chain])
     base = 0.5 + 0.07 * artefacts  # 50 % baseline + 7 % per artefact, cap 99 %
+    # The seven inputs, published (BACK-B5, audit finding A8-1).
+    #
+    # ``artefacts`` above is a bare ``sum``, so four of the seven booleans were
+    # computed, counted and then **thrown away**: the payload carried
+    # ``sbom_present`` and ``chain_of_custody_present`` but never said whether the
+    # DPIA, the DPA, Annex IV or the ENS report were on disk. Measured before this
+    # change: deleting ``out/`` moved every score (rgpd 0.85 -> 0.57) while the
+    # key set stayed identical, so a reader could not tell "your posture is 57 %"
+    # from "I could not read your artefacts and scored you as if nothing were
+    # there". That is the same defect ``_artifact_payload`` fixed for
+    # ``/api/artifacts`` in BACK-B2 -- a number cannot say what is not there --
+    # and it reached the one route a customer reads to decide whether to believe
+    # the product.
+    controls = {
+        "dpia": has_dpia,
+        "dpa": has_dpa,
+        "annex_iv": has_annex,
+        "ens_readiness": has_ens,
+        "signed_chain": has_signed,
+        "sbom": has_sbom,
+        "chain_of_custody": has_chain,
+    }
     return {
         "rgpd_score": min(base, 0.99),
         "lopdgdd_score": min(base * 0.97, 0.99),
@@ -3806,6 +3828,13 @@ def _compliance_payload(project) -> dict[str, Any]:
         "air_gap_enforced": air_gap_guard.air_gap_enforced(),
         "sbom_present": has_sbom,
         "chain_of_custody_present": has_chain,
+        # What the score is made of, so the number is auditable: `present` of
+        # `of` is exactly the count ``base`` was derived from, and a reader can
+        # see which control is the one missing.
+        "controls": controls,
+        "controls_present": artefacts,
+        "controls_total": 7,
+        "out_dir_present": out_dir.is_dir(),
     }
 
 
