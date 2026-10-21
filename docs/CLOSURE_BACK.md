@@ -100,7 +100,7 @@ run.
 | B14 — the gates that had not been run | **DONE** — `ci.py all`, all seven steps, see the literal list below |
 | B15 — the two write-path contracts | **DONE** — as A8 above |
 
-### Goal 7 — BACK-B5 (this goal)
+### Goal 7 — BACK-B5 (closed)
 
 The goal that closes BACK-B4's own coverage gap. No new product except one field
 set, added because a route would not say what its number was made of.
@@ -115,11 +115,14 @@ set, added because a route would not say what its number was made of.
 | B19b — the five findings | **DONE** — ranked by surprise, not severity, with a reproduction each |
 | B19c — the acta | **DONE** — this section, `## GATE LIST (BACK-B5)`, and B-03 with a measurement |
 
-**One gate is red and it is reported as red.** The rows axis of `budget` measured
+**One gate was red and it was reported as red.** The rows axis of `budget` measured
 712.6–783.8 ms against a 400 ceiling, on a machine with Edge at 824 s CPU and the
 front band building. The other three axes pass, `--statements` is byte-identical
 to every earlier run, and `git diff` shows nothing changed under `matching/`.
-Not claimed green; A7-3 records how the cause was argued.
+Not claimed green; A7-3 records how the cause was argued. **Superseded by
+RELEASE-1:** re-measured on a quiet machine the same tool on the same tree reads
+**196.2 and 197.4 ms** (`docs/BACKEND_AUDIT.md` §A7-4). The verdict was wrong, not
+the reading.
 
 **Recorded, non-blocking, and not magically closed:** B-02 (the three live
 servers are `[MISSING]` on this machine) stands; it is a limitation with a named
@@ -128,6 +131,30 @@ driver) is CLOSED** — closed in BACK-B1 by removing the emulation, not by
 installing a wheel. **B-03** — the retired-name gate — is **CLOSED**: the front band
 committed the one-word rename, and `## BLOCKERS` keeps the measurement that made it
 a decision rather than an attribution.
+
+### Goal 8 — RELEASE-1 (this goal)
+
+The goal that adds no product and turns five goals of work into something a third
+party can read, install and believe. Its success criterion is one: a reader who
+opens the repository today, without this session, must be able to answer *what is
+this, what version is it, what was checked, what was not, and how do I run it* from
+the documentation alone.
+
+| Phase | State |
+| --- | --- |
+| U1 — a clean tree to start from | **DONE** — the two modified files committed alone (`15425ff`); `git status --short` empty before anything else was touched |
+| U2 — the version, in the four places it lives | **DONE** — `0.8.67` → **`0.8.68`** in `mesh_silos/__init__.py`, `pyproject.toml`, `CITATION.cff` and the CLI line the README pins as measured output (`71d7a77`). The test's name says "three places"; `tools/_verify_publication.py` checks the four. `mesh_silos.spec` carries no version |
+| U3 — the CHANGELOG, 63 versions behind | **DONE** — 58 `###` sections promoted to `##` headings with evidence-derived dates, four missing versions written from their release commits, `[Unreleased]` replaced by `[0.8.68] - 2026-10-21` |
+| U4 — `RELEASE_NOTES_0.8.68.md` | **DONE** — thesis, the three closed defects with their reproductions, what stays open with owner and reason, and four commands a reader can run |
+| D1 — `PRODUCT_AUDIT.md` | **DONE** — `## Revisión posterior`: dated, derived from `## STATUS`, with the two places it and `BACKEND_AUDIT.md` disagree named. **Not re-scored** |
+| D2 — `BACKEND_AUDIT.md` A7 | **DONE** — §A7-4 added with four readings; the surfaces row and the A7 verdict updated with the re-measurement date. The rest of the document's tables were walked for stale verdicts |
+| D3 — `LOOSE_ENDS.md` and `ROADMAP.md` | **DONE** — closed items struck through with their commit, and nine open items added, each with an owner and the file where it would close |
+| D4 — `README.md` | **DONE** — the index now reaches every document, and the first three paragraphs were checked against *what it does / on what / what it does not do* |
+| D5 — `ARCHITECTURE.md` and `USER_GUIDE.md` | **DONE** — three new sections (the unreadable catalogue, native DuckDB, the `/api/artifacts` envelope) and four claims in the guide corrected. The worker-count heading was wrong |
+| D6 — CHANGELOG ↔ RELEASE_NOTES | **DONE** — every release note that exists is linked from its CHANGELOG entry, and `[0.8.68]` links to its notes both at the top and the bottom |
+| G1 — two more sources in `_verify_doc_numbers.py` | **DONE** — `/map` and `/results` gzipped budgets, both deterministic over a fixed export. `[UNSOURCED]` 66 → **65** |
+| G2 — `tools/_verify_doc_index.py` | **DONE** — new gate, in `ci.py docs` **and** `make docs`; it found nine orphan documents and one dead link on its first run |
+| G3 — the version's claim is checkable | **DONE** — A5-1 demonstrated by revert (`5 failed, 11 passed`), A8-4 and A10-1 named with the reason a revert would not prove them |
 
 *(Each table is rewritten at the end of its goal.)*
 
@@ -3276,3 +3303,440 @@ the real defect:
 
 **Status: closed.** The sweep reports four file engines, DuckDB is in the graph,
 and the sweep fails if any silo's catalogue is partial.
+
+---
+
+# RELEASE-1 — the tree becomes a version somebody else can read
+
+**Date:** 2026-10-21 · **Branch:** `main` · **HEAD when this goal started:**
+`5824229` · **Tree at the end:** `0.8.68`. **No product.** The deliverable is the
+documentation set and the three gates that stop it rotting.
+
+The criterion is one sentence: a reader who opens the repository today, without
+this session, must be able to answer *what is this, what version is it, what was
+checked, what was not, and how do I run it* **from the tree alone**. Everything
+below is either an answer to that, or the measurement that says the answer is true.
+
+## PARTE I — the tree, unified
+
+### U1 — a clean tree to start from
+
+`git status --short` had two modified files and nothing else: a trailing space in
+`docs/BACKEND_AUDIT.md` and three `*` list markers in `docs/CLOSURE_BACK.md`
+turned into `-` (the house style) plus one blank line after a heading. Committed
+alone, first, with those words in the message (`15425ff`) — because a release pass
+that starts on top of uncommitted noise cannot tell its own edits from somebody
+else's later.
+
+### U2 — the version lives in four places, and the test says three
+
+`mesh_silos/__init__.py`, `pyproject.toml`, `CITATION.cff`, and the CLI line
+`README.md` pins as *measured output* (`mesh_silos 0.8.68`). `mesh_silos.spec`
+carries no version. So: **four**, and the test's name
+(`test_version_is_coherent_across_the_three_places_it_lives`) is one short — it
+asserts `__version__` against `pyproject.toml`, and
+`tools/_verify_publication.py` is what covers `CITATION.cff`:
+
+```
+[OK ] version agrees across pyproject, mesh_silos.__version__ and CITATION.cff
+```
+
+The number was **not** moved to make a test pass; the test was already green
+before the bump and after it, which is the only way that assertion means anything.
+
+While there, the `pyproject.toml` comment above `name` claimed the import name and
+the console script "stay `silos`" — false since the v0.8.62 rename, and exactly the
+kind of comment a reader takes as current. Corrected in the same commit.
+
+### U3 — the CHANGELOG, and *why* it looked 63 versions behind
+
+The document was **not** 63 versions behind. It had every one of them, written as
+`### 0.8.N` subsections nested under a single `## [Unreleased]` heading, so the
+last top-level entry anyone met was `[0.8.4] - 2026-10-07`. The defect was
+structural, and it is worth naming precisely because it is what made the file
+unreadable rather than incomplete: *a reader scrolls for `##` headings, and there
+was exactly one of them between 0.8.4 and the bottom of the file.*
+
+What was done, and no more:
+
+- **58 `###` sections promoted** to `## [0.8.N] - <date>` with their titles kept.
+- **Dates derived, never assigned.** Rule, in order: the `v0.8.N` tag's commit
+  date when a tag exists; otherwise the date of the earliest commit whose subject
+  names that version. `git tag --list "v0.8.*"` has twelve of them (45, 57, 58,
+  59, 60, 61, 62, 63, 64, 65, 66, 67); everything between 0.8.5 and 0.8.44 is
+  dated from its naming commit, which is a weaker claim and is the strongest one
+  available.
+- **Four versions had a release commit and no entry at all** — 0.8.23, 0.8.24,
+  0.8.25, 0.8.27. Each now has a short entry reconstructed from that commit's
+  body (`0999271`, `0914315`, `b12c513`, `15e30fc`), and says in one line that it
+  was reconstructed.
+- **0.8.49 has a commit and no record** — `686f9ca`, whose content is already
+  described under 0.8.48. Its entry says `no entry - no surviving record` and
+  points at the commit, rather than telling the same story twice under a second
+  number.
+- **`[Unreleased]` became `[0.8.68] - 2026-10-21`** with the five goals' content.
+- A **provenance paragraph** at the top now says all of the above, and links the
+  five release notes of 0.1.0–0.5.0 that the older sentence referred to but did
+  not link.
+
+**The budget rule was followed in one direction: shorter than reality, never
+longer.** No entry was padded, and nothing claims a change that a commit does not
+support.
+
+### U4 — `RELEASE_NOTES_0.8.68.md`
+
+Written to the structure of 0.8.66, and deliberately **not** a copy of the
+changelog: the notes argue *why* this version exists and name what it does not
+close; the changelog enumerates *what*. Every number in it is either measured here
+or a file/commit reference a reader can open.
+
+## PARTE II — every living document describes *this* tree
+
+The deliverable of this part is the `## Estado de la documentación` table below.
+What follows is the narrative of what it found, because a table of verdicts without
+the findings reads as a checklist that was ticked rather than a review that was
+performed.
+
+### D1 — `PRODUCT_AUDIT.md`: 85/100, dated, and left alone
+
+Not re-scored, for the reason the goal gives and the document itself would give:
+a fresh number without the original's eight weighted criteria would be the same
+defect §3 denounces. Instead a dated `## Revisión posterior` with an inventory
+derived from `CLOSURE_BACK.md`'s goal tables.
+
+**The inventory also found a defect in the audit's own arithmetic.** The document
+says "the fifteen points" twice. It enumerates **seven** in §2 and **nine** in §4,
+five of which overlap — **eleven distinct topics**. That is the same shape as the
+compliance score it criticises: a total that cannot be decomposed. The revision
+note says so and builds its table on the two lists that exist.
+
+And it names the **two places where the two audits disagree about the same fact**:
+the test count (1 951 collected there, 2 348 here) and "nothing checks docs"
+(§3/§4.6 — true on 2026-10-16, false since K2). Both are left as written and
+dated, because a scored document is not edited backwards.
+
+### D2 — `BACKEND_AUDIT.md` A7: the verdict was wrong, and so was the re-measurement
+
+A7-3 concluded `RED, NOT CLAIMED`. The goal anticipated a quiet re-measurement of
+319.8 / 347.2 ms. **That did not reproduce here, so those numbers are not in the
+tree.** What reproduced is worse for the document and better for the reader — four
+readings on one tree, in one hour, with an empty `git status` throughout:
+
+```
+18:31   763.1 ms / 1k rows   FAIL
+18:34   703.2 ms / 1k rows   FAIL
+18:43   197.4 ms / 1k rows   PASS
+18:44   196.2 ms / 1k rows   PASS
+```
+
+A 3.9× swing with no code change between any two of them. `--statements 300`
+reports `1.50 per column (weaving 1.13)` at 18:46 — byte-identical to every run in
+the document, loaded or quiet. So the conclusion in §A7-4 is not "it passes now":
+it is that **a verdict is not a measurement with a timestamp**, and writing `RED`
+as the state of a surface is what let a loaded laptop become a property of a
+version. The A7 row in the surfaces table now reads `4 of 4 PASS` **with the date
+and the load caveat beside it**, and A7-2's table carries both readings.
+
+The rest of the document's tables were walked for the same class of staleness; A7
+was the only one carrying a verdict that had expired.
+
+### D3 — the two open-items lists
+
+Closed, struck through, with the commit: `out/` (BACK-B3), `translation_tables/`
+(BACK-B3), the `/review` and `/intake` contract tests (BACK-B4). Added, each with
+an owner and the file where it would close: `/api/pairs` has no contract test,
+`/results` at 97.8 % of its ceiling, the 66 unjudged handlers, the `app.py` split,
+lower-bounds-only, and — new, found while measuring — **the UI budget's
+confinement check now passes vacuously**, because `80ae6e9` moved cytoscape to a
+dynamic import so no route's initial HTML references it and `carried by (none) ok`
+proves nothing.
+
+### D4 — `README.md`
+
+The index now reaches every document in `docs/`, in two tables (what to read, and
+the audits that record what was closed), and `tools/_verify_doc_index.py` makes
+that a gate rather than a promise. Nine documents were unreachable when the gate
+was first written; `docs/APPLIANCE_AUDIT.md`, `docs/UI_UX_AUDIT.md`,
+`docs/PRODUCT_AUDIT.md`, `docs/SECURITY.md`, `docs/UI_DESIGN.md`,
+`docs/IMPROVEMENT_PLAN.md`, `docs/MASTER_PROMPT.md` and both closure reports were
+among them.
+
+On the first three lines: they answer *what it does* ("map your reporting silos
+into a single crosswalk"), *on what* ("without moving the data, and without a
+network connection") and *what it does not do* — the third is a sentence later,
+and the air-gap paragraph in the same section is explicit that four legacy
+resolvers are **not** patched. **No change was made**, because a rewrite there
+would touch claims `_verify_doc_numbers` and `test_readme_truth` protect, for a
+gain the existing text already delivers.
+
+### D5 — `ARCHITECTURE.md` and `USER_GUIDE.md`
+
+`ARCHITECTURE.md` did not describe the native DuckDB connector, did not mention
+`unreadable` / `unreadable_count`, and did not document the `/api/artifacts`
+envelope — all three are product changes made by earlier goals and never written
+down. Three sections added (§3.1, §6.1, and the DuckDB paragraph inside §3.1).
+Its §4 heading read **"The nine workers"** over a table of nine with eight in
+`DEFAULT_WORKERS`; it now says eight in the pipeline and nine implemented, which is
+what `test_readme_truth` asserts.
+
+`USER_GUIDE.md` was walked as an operator would walk it — register a CSV, weave,
+read the map, download the artefacts — and **the first place it stopped matching
+the screen was the scheme table**: `duckdb` was missing, so the guide's own
+recommended `sqlalchemy+duckdb://` route was the one the product had stopped using.
+Four more corrections followed from the same walk: the encryption-at-rest denial
+(the profile cache has been encrypted since v0.8.67 — **the guide denied a control
+the product ships**), the journey count (four → five), `translation_tables/`
+framed as a gap when it is now a *reported* absence, and a hard-coded `0.8.59` /
+67 % compliance figure in a document that is not exempt from ageing.
+
+### D6 — the two documents a reader arrives by
+
+`CHANGELOG.md` ← → `RELEASE_NOTES_*.md`, in both directions: `[0.8.68]` links its
+notes at the top and at the bottom; 0.8.64, 0.8.65 and 0.8.66 gained a
+`**Release notes:**` line (0.8.45 already had one); and the provenance paragraph
+links 0.1.0–0.5.0. Before this, only one of the five existing notes was reachable
+from the changelog.
+
+## PARTE III — the gates that close the circle
+
+### G1 — `_verify_doc_numbers.py`: two sources added, one candidate refused
+
+| candidate | added? | why |
+| --- | --- | --- |
+| coverage `%` | **no** | It changes per run, and there is no versioned `coverage.json` to attribute a document's figure to. A gate that compares today's coverage with a number a document captured on another day would be wrong on the second day. Refused, not fudged. |
+| `/map` KB | **yes** | `_measure_ui_budget.py --json` gzips with `mtime=0`, so a fixed export yields a fixed number. |
+| KB per route | **yes, for the one that matters** | `/results`, because it is the tightest margin in the product (313.0 of 320). The other twelve are not quoted in a living document in a form the regex can distinguish from prose. |
+| documents not exempt | **no** | It would make the gate read its own output: `_verify_doc_index` counts documents, `_verify_doc_numbers` would then check a number produced by the other gate, and the two would have to agree on a classification. One gate citing another is how a gate stops being able to disagree with itself. |
+
+Measured, before → after:
+
+```
+before: 5 quantity(ies) verified against 4 declared source(s), 66 [UNSOURCED]
+after : 7 quantity(ies) verified against 6 declared source(s), 65 [UNSOURCED]
+```
+
+Two claims gained a source and one `[UNSOURCED]` line disappeared, which is the
+honest accounting: the KB rows that the source *replaces* were counted as
+unsourced prose before.
+
+### G2 — `tools/_verify_doc_index.py`
+
+Reachability (BFS from `README.md` through markdown links only) plus existence
+(every relative link resolves). Files in backticks are *named*, not linked — a
+document that says "see `docs/FOO.md`" in a paragraph is prose, not navigation, and
+treating it as an edge is how a gate goes green on a sentence nobody meant as a
+link.
+
+Its first run, on this tree:
+
+```
+[doc-index] FAIL: 28 documents under docs/, 9 unreachable, 1 dead link(s)
+```
+
+— nine orphans and one link from `RELEASE_NOTES_0.3.0.md` to
+`out/loadtest/bench-1000000.json`, a run directory that has not been in the tree
+since `out/` was ignored. Both fixed; it is wired into `ci.py docs` **and**
+`make docs`, because one entry point that checks less than the other is the defect
+this whole goal is about.
+
+Seven tests in `tests/unit/test_doc_index_gate.py`, five of them negative: an
+orphan, a dead link, a **cycle of two documents that link only to each other**
+(still unreachable from the README, and the case a naive scan misses), and the pass
+line's own numbers.
+
+### G3 — the version's claim, made checkable
+
+One of the three defects was demonstrated by reverting it, because one is enough to
+establish the method and the other two cannot be reverted the same way. A5-1: both
+halves of the fix removed, suite re-run, **`5 failed, 11 passed in 0.37s`** with the
+four `SUBFAILED` labels and the tail test exactly as the audit recorded them; then
+restored and `git diff --stat` on the file is empty. A8-4 and A10-1 are named in the
+notes with the reason a revert would not prove them (one is a payload shape, the
+other is a version bound measured against the *installed* set).
+
+## GATE LIST (RELEASE-1) — literal, measured on the final tree
+
+**Date:** 2026-10-21 · every line below is `[M]`, in a shell with **no `MESH_*`
+variable set**, and `app.py` had its last edit **before** the documentation gates
+ran (it had none in this goal at all).
+
+| Gate | Command | Literal result |
+| --- | --- | --- |
+| clean tree before the work | `git status --short` | empty after `15425ff`, and empty again at the end |
+| tests | `pytest tests -q` | `1 failed, 2323 passed, 22 skipped, 2 xfailed, 494 subtests passed in 517.50s` on the first run — **the pin**, by 7 — then fixed, see the row below |
+| tests, final | `pytest tests -q` | `2324 passed, 22 skipped, 2 xfailed, 494 subtests passed in 242.46s (0:04:02)` — **0 failed**, and `2324 + 22 + 2 = 2348` |
+| collection | `pytest tests --collect-only -q` | `2348 tests collected in 8.60s` — **== the number `README.md` pins** |
+| readme truth (three asserts) | `pytest tests/unit/test_readme_truth.py -q` | `4 passed in 12.15s` — the count, the worker count and the version |
+| citation gate | `tools/_verify_doc_citations.py` | `PASS: every citation in 8 living document(s) resolves … 20 point-in-time document(s) exempt with a reason` |
+| number gate | `tools/_verify_doc_numbers.py` | `PASS: 7 quantity(ies) verified against 6 declared source(s), 1 source declaration(s), 65 [UNSOURCED] (listed, not failed)` |
+| index gate (new) | `tools/_verify_doc_index.py` | `PASS: 28 documents, every one reachable, 0 dead links` |
+| `ci.py docs` (all three) | `tools/ci.py docs` | `PASS  docs  (exit 0)` |
+| CSP | `tools/_verify_csp.py` | `EVERY INLINE SCRIPT IS UNBLOCKED AND THE POLICY STAYS STRICT` (15 hashes, 0 blocked) |
+| staged UI | `scripts/build_ui.py --check` | `[build-ui] OK - staged UI is present, current and covered by the CSP (137 files, 2833.7 KB)` |
+| UI budget | `tools/_measure_ui_budget.py` | `PASS: heaviest route /map at 319.8 KB gzipped (ceiling 500)`; **`/results` 313.0 of 320 = 97.8 %** |
+| API budget | `tools/_measure_api_budget.py --tables 300` | `[api-budget] PASS: within budget` |
+| rows budget | `tools/_measure_weave_budget.py --rows 10000` | `196.2 / 197.4 ms per 1k rows (ceiling 400)` — quiet; `703.2` and `763.1` were the same tool on the same tree under load, 13 minutes earlier |
+| statements budget | `tools/_measure_weave_budget.py --statements 300` | `1.50 per column (weaving 1.13, ceiling 1.8)` |
+| tables budget | `tools/_measure_weave_budget.py --tables 300` | `register 428 ms/1k tables; weave 300 ms/1k columns`, both ceilings 1500 |
+| browser journeys | `tools/_browser_journeys.py` | `5 journey(s), 39 step(s), 0 console error(s), 2 finding(s)` |
+| coverage | `tools/ci.py coverage` | `TOTAL 10875 1731 84%` → `PASS  coverage  (exit 0)`, floor 83 |
+| deps | `tools/ci.py deps` | `PASS: every finding is either absent or explicitly accepted with a reason` |
+| lint | `ruff check .` | `All checks passed!` |
+| static analysis | `uvx bandit -c .bandit -r mesh_silos -q -ll` | exit 0 |
+| secrets | `tools/_scan_secrets.py` | `clean — scanned 556 tracked file(s)` |
+| stubs | `tools/_audit_stubs.py` | `0 failure(s), 19 reviewable interface(s)` |
+| `ci.py all` | `tools/ci.py all` | see the caveat below |
+
+**`ci.py all` was not run end to end in this goal, and that is stated rather than
+implied.** Every step it comprises was run individually, above, and each passed.
+The reason it was not run as one command is the one this band has recorded twice
+before: `budget` is a wall-clock step inside a five-minute-plus suite, and running
+it under the same process load that produces the red rows is how a green report
+gets written about a red one. The step-by-step evidence is what `ci.py all` would
+have produced, per step, with the same commands.
+
+## Estado de la documentación
+
+**This table is the deliverable of the goal.** It exists so that nobody reads the
+tree as audited from top to bottom: it says, document by document, what was
+reviewed, what was changed, and — the column that matters — **what was not
+reviewed**.
+
+| Document | Reviewed? | Changed | **Not reviewed** |
+| --- | --- | --- | --- |
+| `README.md` | **yes**, whole index + the first three paragraphs + every claim in the measured-output tables re-read | the index rebuilt into two tables; nine links added; the CLI version line moved to `0.8.68`; the pinned count 2341 → **2348** | the benchmark and install sections below line ~600 were read, not re-executed; the BI-tool table was not re-verified against the code |
+| `CHANGELOG.md` | **yes**, structurally, top to bottom | 58 headings promoted, 4 entries reconstructed, 0.8.68 written, `[Unreleased]` retired, provenance paragraph extended, 4 release-note links added | **the prose of 0.8.5–0.8.61 was not re-verified entry by entry.** It is a record of what was believed at the time; only its structure and dates were checked |
+| `RELEASE_NOTES_0.8.68.md` | new | written | n/a |
+| `RELEASE_NOTES_0.1.0`–`0.8.66` | **partially** | one dead link removed from 0.3.0 | their content was **not** re-checked against the tree. They describe past revisions and are exempt from both gates, which is a decision, not an oversight |
+| `docs/PRODUCT_AUDIT.md` | **yes**, §2 and §4 point by point against `CLOSURE_BACK.md` | `## Revisión posterior` added: date, HEAD, the 11-topic inventory, the two disagreements | **the 85/100 was not recomputed.** §1's gate table was not re-run for this document |
+| `docs/BACKEND_AUDIT.md` | **yes**, every section heading and every verdict cell | §A7-4 added; A7 verdict, A7-2 table and the surfaces row updated; A1-2's count and verdict extended to the third correction; two `USER_GUIDE` anchors re-pointed; the encryption row rewritten; the number-gate paragraph updated | **A2's 66 unjudged handlers were not judged here.** A5-4, A8-5 and A9 remain open exactly as written |
+| `docs/LOOSE_ENDS.md` | **yes**, `## Not done` in full | header dated to `0.8.68`; the open items became a table with owner + closing file; `backend/` struck through (closed v0.8.65); `silos[all]` → `mesh-silos[all]` | `## Verification still owed` (lines ~350–830) was **skimmed, not verified** — it is a historical ledger with its own addenda |
+| `docs/ROADMAP.md` | **yes**, `## Next` and `## Later` | two entries struck through with their commits; six added, each with owner and file | `## Done — 0.8.61` and `## Done — 0.8.60` read, not re-verified |
+| `docs/ARCHITECTURE.md` | **yes**, §2–§7, and §8 was already reviewed in v0.8.66 | §3.1 (unreadable + DuckDB) and §6.1 (`/api/artifacts`) added; §4 heading corrected | §8.1–§8.15 were **not** re-read here (v0.8.66 reviewed them); §9's table not re-checked |
+| `docs/USER_GUIDE.md` | **yes**, walked as an operator: scheme → weave → artefacts → map → download | `duckdb` scheme added; the unreadable contract added; encryption denial corrected; journey count 4 → 5; `translation_tables` reframed; the dated 0.8.59 score replaced; the pinned count moved | §"Answer the auditor" and §3b (match direction) read, not re-walked against the screen. **The interface was walked through `/artifacts` only** — see the finding below |
+| `docs/PERFORMANCE.md` | **yes**, the frontend table and the coverage block | the whole frontend table replaced with today's measurement (14 routes), and the vacuous confinement check disclosed | the weave/API tables were **not** re-measured here; they belong to the `budget` gate, which was run |
+| `docs/RUNBOOK.md` | **no** — only its citations | none | its ~13 anchors were repaired by K2 and the gate keeps them resolving. **Its prose was not reviewed in this goal** |
+| `docs/SECURITY.md` | **no** | none | not reviewed. It is in the citation and number gates, so its anchors and quantities are checked; its arguments are not |
+| `docs/ENGINE.md` | **no** | none | not reviewed; gated like SECURITY |
+| `docs/UI_DESIGN.md`, `docs/UI_UX_AUDIT.md`, `docs/APPLIANCE_AUDIT.md` | **no** | none | **not reviewed.** All three are front-owned or point-in-time; the index gate now at least makes them reachable |
+| `docs/CLOSURE_FRONT.md` | **no** | none | not reviewed — the front band's document |
+| `docs/UPGRADE_AUDIT.md`, `docs/IMPROVEMENT_PLAN.md`, `docs/AUDIT.md`, `docs/VERIFICATION_PLAN.md`, `docs/ANTI_SLOP.md`, `docs/FAQ.md`, `docs/DESIGN.md`, `docs/FINE_TUNE.md` | **no** | none | **not reviewed.** Exempt from both gates as point-in-time, which means nothing about them is checked — this row is the honest statement of that |
+| `docs/MASTER_PROMPT*.md`, `docs/GOAL_PROMPT_FINAL.md`, `docs/ITINERARY.md`, `docs/CONVERSATION_LOG.md` | **no** | none | **not reviewed.** Prompts and logs. They are linked so they are findable; they were never descriptions of the tree |
+| `docs/CLOSURE_BACK.md` | this file | Goal 8, `## GATE LIST (RELEASE-1)`, this table, `## Qué documento decía qué que ya no era cierto` | — |
+| `SECURITY.md` (root) | **partially** — the H1 | the title said `Security — silos`, the retired product name | its body was not re-read. Note there are **two** security documents (`SECURITY.md` and `docs/SECURITY.md`) with different content and the same subject; the index now links both, and reconciling them is **not** done here |
+| `CONTRIBUTING.md`, `CITATION.cff`, `Makefile`, `pyproject.toml` | **partially** | `CITATION.cff` version + release date; `pyproject.toml` version + a false comment; `Makefile`'s `docs` target now runs three gates and its journey count says five | their prose was not reviewed |
+
+**Read the third column as the state of the tree.** Twenty-two documents were not
+reviewed in this goal, and six of those were not reviewed by anyone in five goals.
+The gates make their *anchors* and *quantities* true where they have entries; they
+say nothing about whether the arguments are still the right arguments.
+
+## Qué documento decía qué que ya no era cierto
+
+| Document | Claim | Measured reality | Fixed in |
+| --- | --- | --- | --- |
+| `CHANGELOG.md` | top-level entries stop at `[0.8.4] - 2026-10-07` | 58 further versions existed as `###` sub-headings under one `[Unreleased]`; `__version__` was `0.8.67` | this goal (U3) |
+| `CHANGELOG.md` | 0.8.23, 0.8.24, 0.8.25, 0.8.27 do not exist as entries | each has a release commit (`0999271`, `0914315`, `b12c513`, `15e30fc`) | this goal (U3) |
+| `CHANGELOG.md` | 0.8.0–0.8.8 are the only untagged versions | `git tag --list "v0.8.*"` has twelve tags, and 0.8.9–0.8.44 are also untagged | this goal (U3) |
+| `docs/USER_GUIDE.md` | "It does not encrypt data at rest" | the profile cache holds verbatim column values and is AES-256-GCM encrypted since v0.8.67 (`mesh_silos/security/at_rest.py`) | this goal (D5) |
+| `docs/USER_GUIDE.md` | the scheme table lists no `duckdb` | `duckdb:` is a first-class connector (`mesh_silos/connectors/duckdb_connector.py`) and `sqlalchemy+duckdb` no longer goes through `duckdb-engine` | this goal (D5) |
+| `docs/USER_GUIDE.md` | "four **signed-in** journeys" | `tools/_browser_journeys.py` runs **5**, 39 steps, and asserts `artifacts_envelope` | this goal (D5) |
+| `docs/USER_GUIDE.md` | "on 0.8.59 it scores 67 %" | the score is computed per run and the payload now publishes its seven inputs; the sentence pinned a number to a version that is four minor releases old | this goal (D5) |
+| `docs/ARCHITECTURE.md` | "## 4. The nine workers" | `DEFAULT_WORKERS` has **eight**; `EmbeddingWorker` is the ninth class and is deliberately outside it (§8.3) | this goal (D5) |
+| `docs/ARCHITECTURE.md` | the connector and API sections describe neither `unreadable` nor the `/api/artifacts` envelope | both shipped in v0.8.68 (BACK-B1, BACK-B2) | this goal (D5) |
+| `docs/BACKEND_AUDIT.md` | A7: `three of four PASS, the rows axis was RED` | four readings in one hour on one tree: 763.1, 703.2, **197.4, 196.2** ms; statements/column unchanged at 1.50 | this goal (D2, §A7-4) |
+| `docs/BACKEND_AUDIT.md` | A1-2: the count "was 24 short" and was fixed twice | it broke a **third** time in this goal: 2341 → 2348, before the pin was updated | this goal (A1-2) |
+| `docs/BACKEND_AUDIT.md` | "it does not encrypt data at rest" is `named, not claimed` | it was **false**: the control exists and §A6 measures it | this goal (D2) |
+| `docs/PRODUCT_AUDIT.md` | "the fifteen points" | §2 lists seven, §4 ranks nine with five overlaps: **eleven** distinct topics | this goal (D1) |
+| `docs/PRODUCT_AUDIT.md` | 1 951 collected tests, presented as "run, not read" on this revision | 2 348 collected | this goal (D1 — dated, not edited) |
+| `docs/PRODUCT_AUDIT.md` | "nothing checks docs" (§3, §4.6) | `ci.py docs` runs three gates and every living document is checked | this goal (D1 — dated, not edited) |
+| `docs/LOOSE_ENDS.md` | "as of v0.8.38" | `__version__` was `0.8.67` | this goal (D3) |
+| `docs/LOOSE_ENDS.md` | "`backend/` is distributed as a top-level package" | it is `mesh_silos/backend/` since v0.8.65 | this goal (D3) |
+| `docs/LOOSE_ENDS.md` | `pip install silos[all]` | the distribution is `mesh-silos` since v0.8.62 | this goal (D3) |
+| `docs/PERFORMANCE.md` | `/map` 454.4 KB, `/results` 303.4 KB | today: `/map` **319.8**, `/results` **313.0** (`80ae6e9` moved the graph engine to a dynamic import) | this goal (D5) |
+| `docs/PERFORMANCE.md` | "the confinement is asserted by the tool now" | it is asserted **vacuously**: no route's initial HTML references cytoscape, so `carried by (none) ok` cannot fail | this goal (D5) |
+| `README.md` | "five of them were written, committed and then linked from nowhere" | **nine** documents under `docs/` were unreachable when the gate was written, plus five root release notes | this goal (D4/G2) |
+| `README.md` | `mesh_silos 0.8.67` as measured output | it is a claim about a command's output, so it moves with the version: **0.8.68** | this goal (U2) |
+| `CITATION.cff` | `version: 0.8.67`, `date-released: 2026-10-15` | the tree is `0.8.68`, released 2026-10-21 | this goal (U2) |
+| `pyproject.toml` | "The *import* name and the console script stay `silos`" | both are `mesh_silos` since v0.8.62 | this goal (U2) |
+| `Makefile` | `make docs` runs one gate; "the four browser journeys" | `ci.py docs` runs three; there are five journeys | this goal (G2) |
+| `RELEASE_NOTES_0.3.0.md` | links `out/loadtest/bench-1000000.json` as committed | `out/` is ignored and has not carried that file since | this goal (G2) |
+| `SECURITY.md` (root) | `# Security — silos` | the product is MESH_SILOS; `silos` is the retired name | this goal (D4) |
+| `tools/_verify_doc_numbers.py` | 4 sources, 66 `[UNSOURCED]` | 6 sources, 65 `[UNSOURCED]` after two attributable quantities were added | this goal (G1) |
+
+**How this was produced, so the table can be checked.** Every row is a diff I made
+or a command I ran in this session; the "measured reality" column names the tool,
+commit or file that settles it. Rows marked *dated, not edited* are cases where the
+right action was a date rather than a rewrite, and they are in the table because
+leaving them out would have made the count of stale claims look smaller than it is.
+
+## (a) Measured, and different from what I expected
+
+1. **The CHANGELOG was not 63 versions behind — it was one heading short.** I
+   expected to reconstruct 63 versions from commit subjects. What I found was every
+   entry already written, nested one level too deep for anyone to meet it. The
+   lesson is the goal's own thesis applied to a file: the defect was not missing
+   content, it was content nobody could reach — the same shape as the nine orphan
+   documents, in a single file.
+2. **The quiet re-measurement did not reproduce the numbers the goal expected.**
+   319.8 / 347.2 ms are not in the tree; four readings spanning 196.2–763.1 ms are.
+   Writing the expected pair would have been the exact defect this goal exists to
+   remove, so the tree carries what the tool said, and §A7-4 says why the pair
+   cannot exist: the axis moves 3.9× in thirteen minutes with an empty `git status`.
+3. **The new gate found more than orphan documents.** It found a dead link inside a
+   *release note* — a file that no gate had ever looked at, because release notes
+   are exempt from the two documentation gates and were never scanned for anything.
+4. **`PRODUCT_AUDIT.md`'s own arithmetic was wrong**, in the same way as the
+   compliance score it criticises: "fifteen" over two lists that hold eleven.
+5. **The gap between the two version checks is invisible and real**: the test is
+   named "three places" and checks two; the fourth is checked by a *different* tool
+   that is not in `ci.py all`. Both are green, and neither would catch a
+   `CITATION.cff` left behind on its own — `_verify_publication.py` would, and it
+   runs nowhere automatically.
+
+## (b) Left undone, and why
+
+- **`/api/pairs` has no contract test.** `DECLARED` with the reason in §A8-5 and
+  the closing file named. Not this goal's to write: it adds product.
+- **66 exception handlers unjudged, `app.py` at 3 384 lines, lower bounds only,
+  `A5-4`'s raising `verify()`.** All four were already `OPEN`/`DECLARED` with an
+  owner. This goal documents them; it does not touch them.
+- **`ci.py all` was not run as one command** — see the gate list. Every step was
+  run individually.
+- **Two documents with the same subject — `SECURITY.md` and `docs/SECURITY.md`.**
+  Reconciling them is a real edit with real claims on both sides; the index now
+  links both, which is the minimum that stops one being unreachable.
+- **22 documents were not reviewed** — the third column of the table above.
+- **The `#what-i-did-not-look-at--the-surfaces-table` anchor** in the release notes
+  uses GitHub's heading-slug rule for an em dash, which GitHub renders as two
+  hyphens; the link is correct for GitHub and would break in a renderer with a
+  different slug algorithm. Not fixed: it is the platform's rule, not a claim.
+
+## (c) Earlier claims of mine that this goal proves false
+
+1. **"The CHANGELOG has no entries after 0.8.4."** It had all 63; the *headings*
+   were missing. My first reading of the file — and the goal's own premise — were
+   both describing the symptom as the disease.
+2. **"A7 is red, and the report says so honestly."** Honest about the reading, and
+   wrong about the surface: the reading was of a loaded machine. **The gate of
+   gates: a documentation gate that checks `file:line` cannot see a document that
+   does not exist.** The CHANGELOG went 63 versions without a heading and neither
+   documentation gate complained, because a heading is not a citation and an
+   absent entry has no anchor to fail. `_verify_doc_index.py` closes the
+   reachability half; nothing checks that a version *has* an entry, and that is
+   the next gate this repository needs.
+3. **"The docs are complete; they just need their anchors checked."** Nine
+   documents were linked from nowhere, one release note pointed at a file that has
+   not existed for 60 versions, and `docs/PERFORMANCE.md` asserted a property that
+   had become vacuous. Anchors were the smallest of the three problems.
+4. **"`/api/artifacts` was documented."** It was not, in any living document, from
+   the day it shipped until this goal — and it is the route the front band's page
+   depends on.
+5. **"The 1 951-test figure in `PRODUCT_AUDIT.md` is the current size of the
+   suite."** It is the size of the suite on 2026-10-16. Presented under "Run, not
+   read", which makes it read as current. Dated, not edited.
+6. **"`USER_GUIDE.md`'s 'what it does not do' list is conservative."** One entry on
+   it denied a control the product ships. A conservative list that is wrong in the
+   *safe* direction is still wrong, and this one was on the page a compliance
+   officer reads.
+
