@@ -72,11 +72,11 @@ right and only the front page was wrong.
 
 | | |
 | --- | --- |
-| **What** | `README.md` and `docs/USER_GUIDE.md` stated 2294 collected tests; the tree collected 2318 when BACK-B4 measured it, and 2341 once this band's own tests landed. |
-| **Repro** | `python -m pytest tests --collect-only -q` → `2341 tests collected`. |
+| **What** | `README.md` and `docs/USER_GUIDE.md` stated 2294 collected tests; the tree collected 2318 when BACK-B4 measured it, 2341 once BACK-B5's tests landed, and 2348 after RELEASE-1 added the documentation-index gate's seven. |
+| **Repro** | `python -m pytest tests --collect-only -q` → `2348 tests collected`. |
 | **Why it matters** | `tests/unit/test_readme_truth.py` exists precisely so a number in prose cannot drift. It fired — but only because this band ran the whole suite; the number had drifted when tests were added without the claim being updated. The number is small; the failure mode is not: the same drift applied to a coverage figure or a budget would be a claim nobody re-measured. |
-| **Where** | `README.md:586`, `docs/USER_GUIDE.md:189`, `tests/unit/test_readme_truth.py::TestReadmeNumbers::test_stated_test_count_matches_reality` |
-| **Verdict** | **FIXED, twice — and the second time is the interesting one.** BACK-B4 corrected 2294 → 2318; adding 23 more tests in BACK-B5 moved it to 2341 and the gate caught it again, in the same goal that was writing up the gate. Both corrections are recorded rather than folded together, because the recurrence is the evidence: a published count goes stale as a *side effect of doing the work*, and the only thing that makes that survivable is a check that fails. |
+| **Where** | `README.md:586`, `docs/USER_GUIDE.md:199`, `tests/unit/test_readme_truth.py::TestReadmeNumbers::test_stated_test_count_matches_reality` |
+| **Verdict** | **FIXED, three times — and every repeat is the interesting one.** BACK-B4 corrected 2294 → 2318; adding 23 more tests in BACK-B5 moved it to 2341 and the gate caught it again, in the same goal that was writing up the gate; adding the seven documentation-index tests in RELEASE-1 moved it to 2348 and the gate caught it a third time. Each correction is recorded rather than folded together, because the recurrence is the evidence: a published count goes stale as a *side effect of doing the work*, and the only thing that makes that survivable is a check that fails. |
 
 ### A1-3 — The reproducibility claim holds, and the six exceptions are the declared ones
 
@@ -162,11 +162,11 @@ buys something on the strength of them.
 | 13 | "SBOM derived from pyproject (never stale)" | `README.md:613` | `sbom.json` is absent from this checkout, so `/api/compliance` reports `sbom_present: false` | **UNVERIFIED here** — the claim is about a generated file, and no `sbom.json` exists to be stale or fresh. Recorded as a **CORRECT-direction finding**: the product says `false` rather than assuming `true` |
 | 14 | "every hook is `language: system` — never a cloned hook repository" | `README.md:635` | `.pre-commit-config.yaml`: two `language: system` entries, zero `repo:` | **HOLDS** |
 | 15 | "runs offline" | `docs/USER_GUIDE.md:26` | same probe as #2 | **HOLDS** with A1-1's scope |
-| 16 | "an `engineer` … **cannot** grade them" | `docs/USER_GUIDE.md:171` | `tests/integration/test_review_and_intake_contract.py::test_an_engineer_gets_403_and_writes_nothing` → 403, and no chain entry written | **HOLDS** |
-| 17 | "A control that cannot report failure is not a control" | `docs/USER_GUIDE.md:144` | this document's own method: every finding above carries a red | **HOLDS, and it is the thesis the report is built on** |
-| 18 | "the archive never contains the at-rest key" | `docs/USER_GUIDE.md:215` | `tests/unit/backup_restore`'s manifest; the key lives under `$MESH_KEYS_DIR`, which `backup` does not walk | **HOLDS** |
-| 19 | "it never archives your source data or the model weights" | `docs/USER_GUIDE.md:219` | same | **HOLDS** |
-| 20 | "it never replaces a chain of custody — two audit chains cannot be merged" | `docs/USER_GUIDE.md:220` | restore writes beside, never over; A5-1's `verify()` refuses a chain it cannot read | **HOLDS** |
+| 16 | "an `engineer` … **cannot** grade them" | `docs/USER_GUIDE.md:181` | `tests/integration/test_review_and_intake_contract.py::test_an_engineer_gets_403_and_writes_nothing` → 403, and no chain entry written | **HOLDS** |
+| 17 | "A control that cannot report failure is not a control" | `docs/USER_GUIDE.md:150` | this document's own method: every finding above carries a red | **HOLDS, and it is the thesis the report is built on** |
+| 18 | "the archive never contains the at-rest key" | `docs/USER_GUIDE.md:225` | `tests/unit/backup_restore`'s manifest; the key lives under `$MESH_KEYS_DIR`, which `backup` does not walk | **HOLDS** |
+| 19 | "it never archives your source data or the model weights" | `docs/USER_GUIDE.md:229` | same | **HOLDS** |
+| 20 | "it never replaces a chain of custody — two audit chains cannot be merged" | `docs/USER_GUIDE.md:230` | restore writes beside, never over; A5-1's `verify()` refuses a chain it cannot read | **HOLDS** |
 | 21 | "The check runs on the resolved address, never on the name" | `docs/SECURITY.md:105` | `mesh_silos/security/air_gap.py::_resolved_ips` is called from `_egress_allows` before the allowlist is applied; the probe's `MESH_ALLOW_DNS_NAMES` path uses the **original** resolver, which the module says explicitly | **HOLDS** |
 | 22 | "It **does not install the guard at all**" (the escape hatch) | `docs/SECURITY.md:77` | `escape_hatch()` returns the variable name when `MESH_ALLOW_NETWORK=1`, and `install_air_gap_guard` returns before patching | **HOLDS** |
 
@@ -174,8 +174,8 @@ buys something on the strength of them.
 
 | Claim | Where | Why not |
 | --- | --- | --- |
-| "it does not encrypt data at rest" | `docs/USER_GUIDE.md:231` | the module exists and is off by default; verifying the *negative* means proving no cipher runs with no key, which `tests/unit/test_at_rest_encryption.py` does, but this band did not run it in this goal. **Named, not claimed.** |
-| "the cloud connectors have never been run" | `docs/USER_GUIDE.md:233` | no credentials. It is a claim *about* not being verifiable, which makes it unusually safe and unusually uncheckable. |
+| "it does not encrypt data at rest" | `docs/USER_GUIDE.md:241` | **This one was false when it was checked, and RELEASE-1 rewrote the claim instead of verifying it.** The profile cache stores verbatim column values and has been encrypted with AES-256-GCM since v0.8.67 (`mesh_silos/security/at_rest.py`), so the guide denied a control the product ships. The sentence now says which store is the exception and why, which is checkable: `/healthz/deep` reports the state the cipher is actually in. |
+| "the cloud connectors have never been run" | `docs/USER_GUIDE.md:247` | no credentials. It is a claim *about* not being verifiable, which makes it unusually safe and unusually uncheckable. |
 | "the only new artefact is the mapping itself" | `README.md:29` | the profile cache and the evidence strings are also new artefacts; the sentence is true about *the data* and loose about *artefacts*. Not rewritten in this goal — see the surfaces table. |
 | the remaining ~80 lines | all four documents | mostly repetition of the 22 above, plus benchmark figures (`docs/PERFORMANCE.md` territory) that belong to the `budget` gate. |
 
@@ -546,7 +546,7 @@ Two narrower notes, recorded rather than fixed:
 | **Repro** | `python tools/ci.py budget` |
 | **Why it matters** | A budget nobody re-measures is a number in a document. None of these is a duration in disguise: the statements-per-column axis is invisible in a function-level profile and obvious in a count, and the byte axis is what `GZipMiddleware` does not fix. |
 | **Where** | `tools/ci.py::step_budget` |
-| **Verdict** | **three of four axes PASS, the rows axis was RED at measurement time — and it is not claimed green.** The full account is A7-1 and A7-3. |
+| **Verdict** | **all four axes PASS on a quiet machine — re-measured 2026-10-21, see A7-4.** At measurement time the rows axis was RED under load and it was reported red rather than claimed green; the same tool on the same tree thirteen minutes later read 196–197 ms. The full account is A7-1, A7-3 and A7-4. |
 
 ### A7-3 — The rows axis was red again, and this time the report does not call it a pass
 
@@ -579,6 +579,47 @@ invariant that the load cannot touch**, and `SQL statements per column` was
 available the whole time — it is one of the four axes this very gate measures.
 A timing number with a companion count beside it is falsifiable; a timing number
 alone is an opinion about a laptop.
+
+### A7-4 — Re-measured on a quiet machine
+
+At the end of RELEASE-1 the same tool was run four more times on the same tree, on
+the same host, with nothing else compiling. The first two were still red, the last
+two were not, and **the only variable between them was the machine**:
+
+```
+18:31   763.1 ms / 1k rows   (ceiling 400)   FAIL
+18:34   703.2 ms / 1k rows   (ceiling 400)   FAIL
+18:43   197.4 ms / 1k rows   (ceiling 400)   PASS
+18:44   196.2 ms / 1k rows   (ceiling 400)   PASS
+```
+
+The two passing runs: `wall 7.894 s` and `wall 7.849 s`, peak heap `270` and
+`258` KB per 1k rows against a 4 000 ceiling. Thirteen minutes separate the 763 ms
+and the 196 ms reading, and **no commit separates them**: `git status --short` was
+empty across all four, and nothing under `matching/`, `profilers/` or `connectors/`
+changed.
+
+**The cause A7-3 argued was correct; what was wrong was the verdict.** A7-3
+concluded from an invariant that the code path had not regressed — and it was
+right. But it then wrote `RED, NOT CLAIMED` as the state of the surface, and a
+verdict is not a measurement with a timestamp: it is a claim about the tree that
+outlives the load it was taken in. The verdict described *the moment of the
+measurement*, and this document presented it as the property of a version.
+
+**And the invariant still holds, which is the part worth keeping.** `--statements
+300` reports `1.50 per column (weaving 1.13)` at 18:46 — byte-identical to every
+earlier run in this document, including the ones taken under load and the ones
+taken quiet. That is why the four readings above can coexist without any of them
+being a lie: a statement count is a property of the code, and a duration is a
+property of the code **plus the box**. The number to gate on is the first one; the
+second is what a customer will experience on their own hardware, and it is why the
+ceiling has 2× headroom over the quiet reading rather than 4×.
+
+**What this does not license.** It does not license calling the rows axis green in
+general — 703 ms was a real 703 ms, and an operator whose appliance is also
+running a virus scan will see it. It licenses saying something narrower, which is
+what the surfaces table now says: on a quiet machine the axis passes, on a loaded
+one it does not, and the code path is identical either way.
 
 ### A7-1 — The rows axis is wall-clock, and I nearly reported contention as a regression
 
@@ -617,13 +658,16 @@ recorded baseline* (109.4 ms in the tool's header comment), and then noticing th
 **Where** | `tools/_measure_weave_budget.py::BUDGET_MS_PER_1K_ROWS`
 **Verdict** | **CORRECT — the gate and the tree are fine; my measurement was not.** Recorded here rather than deleted, because a report that only shows the corrected number is hiding the method that produced the wrong one.
 
-### A7-2 — Three of the four axes, measured
+### A7-2 — All four axes, measured
+
+Figures below from the 2026-10-21 re-measurement (A7-4), except where a cell
+says otherwise.
 
 | axis | measured | ceiling | verdict |
 | --- | --- | --- | --- |
-| `--rows 10000` (4 silos, 40 000 rows, 307 pairs) | 133.4 / 142.6 / 162.0 ms per 1k rows | 400 | **PASS** |
-| peak heap, same run | 303 KB per 1k rows | 4000 | **PASS** |
-| `--tables 300` (600 tables, 4 800 columns) | register 393 ms/1k tables; weave 273 ms/1k columns | 1500 / 1500 | **PASS** |
+| `--rows 10000` (4 silos, 40 000 rows, 307 pairs) | 196.2 / 197.4 ms per 1k rows (2026-10-21, quiet; 703–763 ms under load) | 400 | **PASS on a quiet machine** |
+| peak heap, same run | 258–270 KB per 1k rows | 4000 | **PASS** |
+| `--tables 300` (600 tables, 4 800 columns) | register 428 ms/1k tables; weave 300 ms/1k columns | 1500 / 1500 | **PASS** |
 | `--statements 300` | 1.50 per column (weaving 1.13) | 1.8 | **PASS** |
 | `_measure_api_budget.py --tables 300` | within budget on every route | per-route | **PASS** |
 
@@ -919,7 +963,7 @@ plan. This one is a row per surface, with the plan's own scope as the yardstick.
 | A4 | Security controls | 8 controls, each with an experiment | **complete — 8 of 8** | nothing. A4-1 path containment, A4-2 air gap, A4-3 CSRF, A4-4 rate limits, A4-5 auth fail-closed, A4-6 message leaks, A4-7 secrets, A4-8 CSP. Plus the dangerous-code sweep (A4-9), 0 rows without a verdict. |
 | A5 | Chain and artefact integrity | tampering, truncation, missing file, directory | **complete for the chain; partial for artefacts** | A5-4 (`verify()` raises for a missing file and for a directory) is **OPEN, P3** with the reason. Artefact *content* integrity is only covered by the manifest hashes, not by an independent re-read. |
 | A6 | Concurrency | every lock, under load | **partial** — `/review` and `/intake/save` driven with 8 and 4 threads; 5 locks enumerated | the job queue's interaction with a concurrent weave was not driven. Two P3 notes recorded (verify-cache key; `audit_entries` eviction window). |
-| A7 | Ceilings | all four budget axes measured | **complete — 4 of 4 measured**, 3 PASS and the rows axis **RED and not claimed** (A7-3) | the rows axis on a loaded machine. Cause argued from a load-independent invariant (`SQL statements per column` unchanged at 1.50), not from a re-run. |
+| A7 | Ceilings | all four budget axes measured | **complete — 4 of 4 PASS**, re-measured 2026-10-21 (A7-4: 196.2 and 197.4 ms per 1k rows, ceiling 400) | nothing, **on a quiet machine**. The same axis read 703–763 ms an hour earlier under load (§A7-3), so the surface carries a load caveat rather than a clean bill: identical code path, different box. |
 | A8 | Route contract surface | one row per route + the empty-vs-unreadable question | **complete — 19 read routes and 9 write refusals provoked**; `controls` added to `/api/compliance` | **`/api/pairs` has no contract test** (`DECLARED`, A8-5, with the reason and the file to write). |
 | A9 | Structural debt | `app.py` responsibilities, dead code, TODOs | **measured** — 3 384 lines; **0** real TODO/FIXME markers, all 11 grep hits named | the split is **OPEN, P3** with the remedy named. Not attempted: it would be a large move in the same commits as three defect fixes. |
 | A10 | Dependencies | advisory audit + version bounds | **complete** — `deps` gate red then green; 96 packages compatible | **upper bounds absent** (`OPEN, P3`). Five `[cloud]` extras not installable here, so not audited. |
@@ -937,9 +981,11 @@ plan. This one is a row per surface, with the plan's own scope as the yardstick.
 | `tools/_audit_silent_failures.py`'s precision | **not validated.** String matching on the handler body; 11 of 77 hand-read. |
 | the three live servers | **not reachable.** `EXIT=3` SKIP; recorded as B-02 with a named remedy. |
 
-**Read this row before quoting the report.** A4 and A7 are complete. A1, A2, A6
-and A9 are partial, and the size of the gap is written down in each row rather
-than summarised. A report that says "10 surfaces audited" while four of them are
+**Read this row before quoting the report.** A4 and A7 are complete, and A7 is
+complete *only on a quiet machine* — §A7-4 records the four readings that make
+that qualification load-bearing rather than cautious. A1, A2, A6 and A9 are
+partial, and the size of the gap is written down in each row rather than
+summarised. A report that says "10 surfaces audited" while four of them are
 partial is doing to its reader exactly what A8-4's compliance score did to its
 own: presenting a number that cannot be decomposed.
 
@@ -956,14 +1002,17 @@ either match a declared source or be listed as `[UNSOURCED]`.
 That is not decoration. Four citations in the first draft were wrong — a test in
 the wrong directory, a lock that is an attribute of `JobQueue` rather than a module
 name, and a module that does not exist — and the gate caught all four before a
-reader did. Four of this document's quantities are now **attributed** and checked
-against an executable source: the collected test count, the handler count
-(recounted by the audit tool itself), the coverage floor (read out of `tools/ci.py`)
-and the declared artefact count.
+reader did. Six of this document's quantities now have **executable sources**:
+the collected test count, the handler count (recounted by the audit tool itself),
+the coverage floor (read out of `tools/ci.py`), the declared artefact count, and
+— added in RELEASE-1 — the gzipped `/map` and `/results` budgets, which
+`_measure_ui_budget.py` reports for a fixed export and computes with `mtime=0`,
+so the same export always produces the same number.
 
 The `[UNSOURCED]` count moved from **60 to 66** across the two goals that grew
-this document, and the delta is accounted for rather than waved at: one silo count
-and one peak-heap figure in the A7-2 budget table (both per-run measurements from
+this document, and from 66 to **65** when RELEASE-1 attributed two of them. The
+delta is accounted for rather than waved at: one silo count and one peak-heap
+figure in the A7-2 budget table (both per-run measurements from
 `_measure_weave_budget.py`, and giving them a source would mean running a
 six-second weave inside a documentation gate), plus the route and control tables
 added in BACK-B5, whose numbers are this band's own probe output. They are listed,
