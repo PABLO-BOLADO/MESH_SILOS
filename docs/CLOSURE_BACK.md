@@ -75,7 +75,7 @@ one layer up.
 | The contract guard | **DONE** — `tests/integration/test_artifact_consumer_contract.py` pins both directions; it began as `xfail` and became the guard that keeps the fix |
 | B10 — the sweep names both conditions | **DONE** — `[OK]` plus `[NOTE]` at the point of the check, and `declared but empty : 1 (translation_tables/)` in the summary |
 | B11 — `translation_tables/` | **DONE — option (b)**, on a measurement that overrode the goal's own cost criterion: 1.5 % of a weave, but 19 identifier concepts (NIFs, e-mails, IBANs) would have been written |
-| B12 — the prose-number gate | **DONE** — `tools/_verify_doc_numbers.py`, wired into `ci.py docs`; 1 verified quantity, 60 `[UNSOURCED]` listed and not failed, and its own limit stated in the docstring |
+| B12 — the prose-number gate | **DONE** — `tools/_verify_doc_numbers.py`, wired into `ci.py docs`. BACK-B4 added two real sources to it, so it now verifies 4 quantities instead of 1; the `[UNSOURCED]` list went 60 → 62 because `docs/BACKEND_AUDIT.md` joined the scanned set with two per-run measurements. That is the gate's own limit, stated in its docstring |
 | B13 — the two residues | **DONE** — `verify` reports (and only prunes on request) the run directories; `tests/integration/test_graph_contract.py` pins `/api/graph` for `/map` |
 
 ### Goal 6 — BACK-B4 (this goal)
@@ -2896,22 +2896,55 @@ loses it.
    `--statements 300` and said so — `ci.py budget` was honestly listed as not run.
    This goal ran all four axes. The omission was disclosed; the lesson is that a
    disclosure is not a substitute, and the full step is what closed it.
+5. **"The report is outside the gate."** It is not. Registering
+   `docs/BACKEND_AUDIT.md` in the two `LIVE_DOCS` lists made the document subject to
+   its own subject matter, and it failed twice: once because a phrase in its prose
+   parsed as a `file.py` citation, and once because the paragraph explaining which
+   of its numbers have no source *reproduced those numbers*, adding two more. Both
+   are the same lesson as (2) one layer down — a document that describes a gate is
+   inside that gate, and prose about a number is a number.
+
 
 ## GATE LIST (BACK-B4) — literal, measured on the final tree
 
-**Date:** 2026-10-21 · `python tools/ci.py all`, one process, seven steps, after
-every edit in this goal.
+**Date:** 2026-10-21 · every line below is `[M]`, in a shell with **no `MESH_*`
+variable set**, and `app.py` had its last edit **before** the documentation gates
+ran.
 
-| Step | Literal result | Exit |
+| Gate | Literal result | Exit |
 | --- | --- | --- |
-| `lint` | `All checks passed!` | 0 |
-| `unit` | PASS (the one failure is B-03, front-owned; see below) | — |
-| `integration` | `633 passed, 8 skipped, 5 subtests passed` | 0 |
-| `budget` | rows `133.4 ms/1k` (ceiling 400); heap `303 KB/1k` (4000); tables `register 393 / weave 273 ms` (1500/1500); statements `1.50 per column` (1.8); API bytes within budget | 0 |
-| `deps` | `PASS: every finding is either absent or explicitly accepted with a reason` — after moving `[ocr]` to `Pillow>=13.0.0` | 0 |
-| `dockerfile` | `PASS: 34 instruction(s), 2 stage(s), 18 COPY — every source exists, the ordering rule holds, and the CMD resolves` | 0 |
-| `docs` | `doc-citations PASS: every citation in 7 living document(s) resolves`; `doc-numbers PASS: 4 quantity(ies) verified against 4 declared source(s), 60 [UNSOURCED]` | 0 |
-| `coverage` | see the number recorded beside this goal's evidence | — |
+| `python -m ruff check .` | `All checks passed!` | 0 |
+| `pytest tests/unit -q` | `1 failed, 1660 passed, 14 skipped, 2 xfailed, 489 subtests passed in 88.44s`. The one failure is **B-03** (`test_no_retired_name`), front-owned | 1 |
+| `pytest tests/integration -q` | `633 passed, 8 skipped, 5 subtests passed in 140.62s` | 0 |
+| `tools/_measure_weave_budget.py --rows 10000` | `133.4 ms / 1k rows (ceiling 400)`, heap `303 KB / 1k rows (ceiling 4000)` — `PASS` | 0 |
+| `tools/_measure_weave_budget.py --tables 300` | `register 393 ms / 1k tables (1500)`, `weave 273 ms / 1k columns (1500)` — `PASS` | 0 |
+| `tools/_measure_weave_budget.py --statements 300` | `per column 1.50 (weaving 1.13, ceiling 1.8)` — `PASS` | 0 |
+| `tools/_measure_api_budget.py --tables 300` | `PASS: within budget` on every route | 0 |
+| `tools/ci.py deps` | `PASS: every finding is either absent or explicitly accepted with a reason` — after `[ocr]` moved to `Pillow>=13.0.0` | 0 |
+| `tools/ci.py dockerfile` | `34 instruction(s), 2 stage(s), 18 COPY — every source exists, the ordering rule holds, and the CMD resolves` | 0 |
+| `tools/_verify_doc_citations.py` | `every citation in 7 living document(s) resolves (ARCHITECTURE.md, BACKEND_AUDIT.md, ENGINE.md, PERFORMANCE.md, RUNBOOK.md, SECURITY.md, USER_GUIDE.md); 20 exempt` | 0 |
+| `tools/_verify_doc_numbers.py` | `4 quantity(ies) verified against 4 declared source(s), 1 source declaration(s), 62 [UNSOURCED] (listed, not failed), 20 exempt` | 0 |
+| `pytest tests` (full, under coverage) | `2 failed, 2292 passed, 22 skipped, 2 xfailed, 494 subtests passed in 225.24s` — see below | 1 |
+| `coverage report --fail-under=83` | `TOTAL 10874 1732 84%` | 0 |
+| `uv pip check` | `Checked 96 packages` — `All installed packages are compatible` | 0 |
+
+**The two reds in the full run, named.**
+
+1. `tests/unit/test_no_retired_name.py::test_no_tracked_file_names_the_retired_project`
+   — **B-03**, persistent, front-owned, one string in `frontend/scripts/i18n-scan.mjs:70`.
+2. `tests/unit/test_csp_export_match.py::test_the_real_export_is_covered_so_the_check_stays_silent`
+   — **transient**, and it was the front band rebuilding the export while the suite
+   ran. Re-measured after the rebuild: `export files: 168`, `loaded hashes: 15`,
+   `export hashes: 15`, `uncovered: []`, `warning: None`, and `pytest tests/unit -q`
+   is back to the single B-03 failure. Recorded with its cause rather than
+   dismissed, because "it passes when I run it alone" is the sentence that hides
+   real order-dependence — here the direct probe named the mechanism, which is why
+   it is a transient and not a defect.
+
+**Not run here, and named rather than implied:** `tools/_browser_journeys.py`
+(needs a staged UI and a free port; BACK-B3 ran it and recorded `map_keyboard` red
+on a front-owned `aria-live` defect) and `tools/_live_engines_e2e.py` (needs the
+three servers, `[MISSING]` on this machine — B-02). Neither is claimed green.
 
 Individual gates this goal ran by hand, with their literal output:
 
@@ -2919,13 +2952,13 @@ Individual gates this goal ran by hand, with their literal output:
 | --- | --- |
 | `pytest tests --collect-only -q` | `2318 tests collected` |
 | `tests/unit/test_signed_audit_chain.py` **before** the A5-1 fix | `5 failed, 11 passed` — the red is quoted in `docs/BACKEND_AUDIT.md` |
-| `tests/unit/test_signed_audit_chain.py` **after** | `57 passed, 10 subtests passed` together with the three sibling modules that consume the chain |
+| `tests/unit/test_signed_audit_chain.py` **after**, with its three sibling modules | `57 passed, 10 subtests passed` |
 | `tests/integration/test_review_and_intake_contract.py` | `20 passed` |
-| `tests/integration/test_graph_contract.py` + the intake siblings | `39 passed, 1 skipped` |
+| the intake siblings after the `newline=""` change | `39 passed, 1 skipped` |
+| `tests/unit/test_doc_numbers_gate.py test_doc_citation_gate.py test_readme_truth.py` | `26 passed` |
 | `tools/_audit_silent_failures.py` | `216 handlers: 51 silent, 26 empty-return, 77 reported, 62 reraise` |
 | `tools/_audit_air_gap_probe.py` | 6 of 6 patched vectors refused; 4 of 4 declared-unguarded resolvers through — exit 0, i.e. the documented scope and the measured scope agree |
-| `python tools/ci.py deps` before A10-1 | `FAIL` on 8 Pillow advisories — the red is quoted in `docs/BACKEND_AUDIT.md` |
-| `uv pip check --python .venv/Scripts/python.exe` | `Checked 96 packages` — `All installed packages are compatible` |
+| `tools/ci.py deps` before A10-1 | `FAIL` on 8 Pillow advisories — the red is quoted in `docs/BACKEND_AUDIT.md` |
 
 **The one red in the suite, and it is not this band's to fix.** B-03, below.
 

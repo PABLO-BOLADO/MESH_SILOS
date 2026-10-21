@@ -375,7 +375,12 @@ recorded baseline* (109.4 ms in the tool's header comment), and then noticing th
 | `--statements 300` | 1.50 per column (weaving 1.13) | 1.8 | **PASS** |
 | `_measure_api_budget.py --tables 300` | within budget on every route | per-route | **PASS** |
 
-**The coverage floor has no headroom.** Measured `TOTAL 10874 statements, 1802 missed, 83%` against a coverage floor of 83%, declared as `COVERAGE_MIN` in `tools/ci.py:275`. The step passes at exactly the floor. That is not a defect, but it means the next hundred uncovered lines fail the gate — which is the intended behaviour and worth stating so it is not mistaken for flakiness when it happens.
+**The coverage floor has no headroom, and this goal bought a little.** Before this
+goal's tests the report was `10874 statements, 1802 missed`: exactly the
+coverage floor of 83%, declared as `COVERAGE_MIN` in `tools/ci.py:275`. With the 24
+new tests from A5-1 and A8 it is `10874 statements, 1732 missed`, one point above
+the floor. The floor was **not** moved: the number went up because the tests came
+with the fix, which is the only reason a coverage figure should ever move.
 
 ---
 
@@ -519,9 +524,15 @@ reader did. Three of this document's quantities are now **attributed** and check
 against an executable source: the collected test count, the handler count (recounted
 by the audit tool itself) and the coverage floor (read out of `tools/ci.py`).
 
-The `[UNSOURCED]` count moved from **60 to 62** because this document was added to
-the scanned set, and exactly two of its numbers have no declared source:
-`4 silos` and `303 KB` in the A7-2 table. Both are this goal's own measurements
-from `_measure_weave_budget.py`; giving them a source would mean running a
-six-second weave inside a documentation gate. They are listed, not failed, and
-they are named here so the delta is a fact rather than a surprise.
+The `[UNSOURCED]` count moved by **+2** when this document joined the scanned set,
+and that is exactly right: two of the numbers below carry an unambiguous unit and
+have no declared source — the silo count and the peak-heap figure in the A7-2 budget
+table. Both are this goal's own measurements from `_measure_weave_budget.py`, and
+giving them a source would mean running a six-second weave inside a documentation
+gate. They are listed, not failed. `--list` names them by file and line.
+
+They are also **described rather than quoted here**, deliberately. The first draft
+of this paragraph reproduced them, which added two more `[UNSOURCED]` entries while
+explaining the existing ones — the same self-reference that made this document fail
+`test_doc_citation_gate.py` earlier, when a phrase in its prose parsed as a
+citation. A document inside a gate is inside the gate.
