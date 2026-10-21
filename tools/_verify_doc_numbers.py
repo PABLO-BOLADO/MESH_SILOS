@@ -40,6 +40,44 @@ protects nothing. So:
 * the summary always prints the count of each, so the reader can see how much of
   the document set is actually covered instead of assuming all of it is.
 
+## Two gaps this gate knows about, and why neither is closed by a pattern
+
+Both were found by a wrong number surviving a green run. Recorded here rather
+than half-fixed, because the fix each one invites is a false positive.
+
+**Gap 1 — the bare `N collected` form.** ``RELEASE_NOTES_0.8.68.md`` line 156
+said `` `2341 collected` `` while the tree collected 2365, and this gate passed.
+The attributed pattern is ``(\\d[\\d,]*)\\s+tests?\\s+collected``, which requires
+the word *tests* between the number and the verb, and the file did not have it.
+
+Adding `` `?(\\d[\\d,]*)\\s+collected`? `` was **measured, not assumed**
+(2026-10-21): across all eight `LIVE_DOCS` it newly attributes exactly **one**
+line, ``docs/BACKEND_AUDIT.md:75``, and that line is a *history* — "stated 2294
+collected tests; the tree collected 2318 … 2341 … 2348 … 2365". It would compare
+2294 against 2365 and fail. One new attribution, and it is wrong. Not added.
+
+The narrow fix that would be safe: attribute only when the number is followed by
+`collected` **and the line contains no other number followed by a historical
+verb** — which is a heuristic with no clean boundary, so it is not proposed. The
+honest position is that a document should say `N tests collected`, which is what
+the strict pattern rewards, and that the release-note form is a hole.
+
+**Gap 2, and it is the larger one — release notes are not scanned at all.**
+``_scan`` iterates :data:`LIVE_DOCS`, which is eight files under the root and
+`docs/`, and **never opens a root `.md` other than `README.md`**. So even a
+perfect pattern would not have seen line 156, because the file is outside the
+scan set entirely — it is not `[UNSOURCED]`, not exempt, simply not read. That is
+the same shape as RELEASE-1's finding that a citation gate cannot see a document
+that does not exist: coverage that reads as complete because the gap has no
+address.
+
+Closing Gap 2 means deciding whether five `RELEASE_NOTES_*.md` files are living
+documents or historical records. They are neither: they describe one version and
+are never revised, which makes their numbers *dated* rather than *stale* — the
+argument `POINT_IN_TIME_DOCS` already makes for actas. If they are added, it
+should be to a fourth classification with that reason stated, not to `LIVE_DOCS`
+where every `2341` in an old note would fail forever.
+
 Run::
 
     python tools/_verify_doc_numbers.py            # sources that need no test run

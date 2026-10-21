@@ -153,8 +153,8 @@ python -m pytest tests -q
 ```
 
 Expect **0 failed**, and a final line of the shape
-`2341 collected` → `2 2xx passed, NN skipped, 2 xfailed`. The exact pinned count
-is in `README.md` and is asserted against `pytest tests --collect-only -q` by
+`2365 tests collected` → `2341 passed, 22 skipped, 2 xfailed`. The exact pinned
+count is in `README.md` and is asserted against `pytest tests --collect-only -q` by
 `tests/unit/test_readme_truth.py`, so a drifting number fails a test rather than
 this paragraph.
 
@@ -163,10 +163,26 @@ python tools/ci.py all
 ```
 
 Expect every step named and every step PASS: `lint`, `unit`, `integration`,
-`budget`, `deps`, `dockerfile`, `coverage`. Two notes that matter: **exit 3 means
-SKIP, not PASS** (a step that could not run says so), and `budget` is a wall-clock
-step — on a loaded machine it can be red for reasons the code did not cause, which
-is why A7-4 records both the loaded measurement and the quiet one.
+`budget`, `deps`, `dockerfile`, `docs`, `coverage` — eight steps, and `docs` is the
+one this file used to leave out. Three notes that matter:
+
+- **It takes about eight minutes**, most of it in `integration` and `coverage`
+  (which re-runs the whole suite under the tracer). Know that before you start it.
+- **Exit 3 means SKIP, not PASS.** A step that could not run says so instead of
+  pretending, and a SKIP is not a green tick.
+- **`budget` is a wall-clock step**, and a red one under load is not a regression.
+  Measured on one tree in one hour: 763.1, 703.2, 197.4 and 196.2 ms per 1k rows
+  against a 400 ms ceiling, with an empty `git status` throughout. The account is
+  `docs/BACKEND_AUDIT.md` §A7-3 and §A7-4; the short version is that if `budget` is
+  the only red step, re-run it on a quiet machine before believing it.
+
+**What the release's own evidence actually is, stated so you can weigh it.** The
+band did **not** run `ci.py all` as a single command on the final tree. Every step
+it comprises was run **individually** — and each passed — because the wall-clock
+`budget` step inside an eight-minute suite is the reliable way to write a green
+report about a red one. So treat the command above as something for *you* to run
+in one go, not as a transcript you will find reproduced in the acta. The per-step
+literals are in `docs/CLOSURE_BACK.md`'s gate lists.
 
 ```
 python scripts/build_ui.py --check
