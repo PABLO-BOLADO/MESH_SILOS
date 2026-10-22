@@ -5247,12 +5247,12 @@ error: failed to remove directory
   `.venv\Lib\site-packages\pypdf-6.20.0.dist-info\licenses`: Acceso denegado. (os error 5)
 ```
 
-`Get-Item -Force` showed `Attributes` = **`525361`** — `Pinned` + **`ReparsePoint`**
-+ `Directory` + `Archive` + `ReadOnly`. That is not a permission problem: it is a
-**OneDrive Files-On-Demand placeholder** standing in for the real directory, so
-`uv` cannot delete what is not physically there. The same mechanism that broke
-`setuptools` on `mesh_silos.egg-info/PKG-INFO` in RELEASE-1. The fix was to clear
-the attributes and hydrate the tree:
+`Get-Item -Force` showed `Attributes` = **`525361`**, the sum of `Pinned`,
+`ReparsePoint`, `Directory`, `Archive` and `ReadOnly`. That is not a permission
+problem: it is a **OneDrive Files-On-Demand placeholder** standing in for the real
+directory, so `uv` cannot delete what is not physically there. The same mechanism
+that broke `setuptools` on `mesh_silos.egg-info/PKG-INFO` in RELEASE-1. The fix was
+to clear the attributes and hydrate the tree:
 
 ```powershell
 attrib -R -P -U ".venv\Lib\site-packages\pypdf-6.20.0.dist-info" /S /D
