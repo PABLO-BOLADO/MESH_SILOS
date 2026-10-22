@@ -4609,23 +4609,34 @@ So: every commit of the release is on `origin/main`, and the version is not. A
 clone answers `v0.8.67-<n>-g<sha>`, which names a release three defects out of
 date. **No push was made** — that is the one decision this goal cannot take.
 
-**Then this acta made the situation slightly worse, and the fix is a second
-command.** Writing the section above added a commit, so `origin/main` is now one
-commit behind the tag: `e01e1e5` against `86b1717`. A reader who runs the single
-command this goal originally planned to document — `git push origin v0.8.68` —
-would upload the commit as a reachable object and still leave `refs/heads/main` at
-`e01e1e5`; and because the tag now points at a **descendant** of `main`,
-`git describe` in that clone would still answer `v0.8.67-<n>-g<sha>`. The closing
-sequence is therefore two commands, in this order:
+**Then this acta made the situation worse, and the fix is a second command.**
+Writing the section above added a commit, so `origin/main` stopped being the
+release: it is now behind the tag. A reader who runs the single command this goal
+originally planned to document — `git push origin v0.8.68` — would upload the
+commit as a reachable object and still leave `refs/heads/main` where it is; and
+because the tag points at a **descendant** of `main`, `git describe` in that clone
+would still answer `v0.8.67-<n>-g<sha>`. The closing sequence is therefore two
+commands, in this order:
 
 ```
 git push origin main
 git push origin v0.8.68
 ```
 
-Recording this is the whole point of the paragraph: a goal that ends by claiming
-"the tree is published" and then commits is claiming something about a tree it has
-just made untrue. The same shape as `VERSION` = 0.8.67, one layer out.
+**Why this paragraph names no commit pair, and the first version of it did.** The
+first draft read "`origin/main` is now one commit behind the tag: `e01e1e5` against
+`86b1717`" — and committing that sentence made it wrong, because the sentence was
+itself the second commit. Correcting it made it wrong again. The number of commits
+`main` is behind is **a function of this document's own corrections**, so any
+value written here is stale on arrival. What is stable is the relationship: while
+there is any unpushed commit, publishing is two pushes and never one. The same
+lesson RELEASE-4's U1 applied to the release note, where a commit hash was
+replaced by "`git describe` answers `v0.8.68`", and RELEASE-3 applied to the tag:
+describe the invariant, not the snapshot.
+
+Recording the first push is the whole point of the paragraph: a goal that ends by
+claiming "the tree is published" and then commits is claiming something about a
+tree it has just made untrue. The same shape as `VERSION` = 0.8.67, one layer out.
 
 `RELEASE_NOTES_0.8.68.md` carries the status in a paragraph of its own, including
 the command, and deliberately **without a commit SHA**: a document cannot contain
@@ -4770,7 +4781,7 @@ measured. The arithmetic a reader can check from the row below is
 | lint | `ruff check .` | `All checks passed!` |
 | the ten notes' shape | `tests/unit/test_release_notes_shape.py` | `11 passed in 0.14s` |
 | tag published? | `git ls-remote --tags origin \| Select-String "v0.8.68"` | **0 matches** out of **55** remote tag refs — still local, which is the one item this goal may not close |
-| `main` published? | `git rev-parse --short origin/main` vs `HEAD` | `e01e1e5` vs `86b1717` — **one commit behind**, because this acta is the commit that is missing |
+| `main` published? | `git rev-list --count origin/main..HEAD` | **non-zero by construction** — every commit this acta adds is one more. Before its first commit the gap was `0` (`origin/main` = `e01e1e5` = HEAD then). The stable charge is the relationship, not the number: two pushes, `main` before the tag |
 | tag → HEAD | `git describe --tags --exact-match` | `v0.8.68` |
 | tag → commit | `git rev-list -n1 v0.8.68` | the final HEAD of this goal |
 | `dist/` is outside the release | `git check-ignore -v dist/` · `git ls-files dist` | `.gitignore:3:dist/` · **`0` files tracked** |
