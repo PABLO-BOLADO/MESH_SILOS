@@ -18,20 +18,21 @@ changed, version by version; this file argues why `0.8.68` is the version to rea
 first, and names what it does **not** close.
 
 **Where this version lives.** The tag `v0.8.68` points at the last commit of this
-release — the one that standardised these notes — and `git describe --tags
---exact-match` answers `v0.8.68` in that tree. Publishing it is two commands, and
-the order matters:
+release, and `git describe --tags --exact-match` answers `v0.8.68` in that tree.
+Announcing the version is:
 
 ```
-git push origin main
-git push origin v0.8.68
+git push origin main          # no-op if main is already current
+git push origin v0.8.68       # the version announcement
 ```
 
-Until those run, a clone of `main` has the release without the standardised notes
-and without a version: `git describe` answers `v0.8.67-<n>-g<sha>`, which names a
-release three defects out of date. Pushing only the tag is not enough — it would
-leave `main` behind a tag that points past it. The version exists; it is not yet
-announced.
+Both are safe to run in that order at any time: the first is idempotent, and the
+second cannot leave `main` behind a tag that points past it. **Whether it has
+happened is a measurement, not a sentence** — `git ls-remote --tags origin | grep
+v0.8.68` returns a ref once announced and nothing until then, and while it returns
+nothing, `git describe` in a clone answers `v0.8.67-<n>-g<sha>`, which does not
+name this version. This paragraph deliberately does not tell you which case you
+are in.
 
 ---
 

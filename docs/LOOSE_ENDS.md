@@ -909,17 +909,35 @@ Closed, each pinned by something that fails without it:
 
 ## Still open after RELEASE-4
 
-* **The tag `v0.8.68` is local, and `origin/main` is now one commit behind it.**
-  At the start of RELEASE-4 every commit of the release was on `origin/main` and
-  only the tag was missing. Writing the acta added a commit (`86b1717`) that is on
-  neither — so a clone of `main` today gets `e01e1e5`, which is the tree without
-  the standardised notes. Two commands, in this order, and the order matters:
-  `git push origin main` then `git push origin v0.8.68`. Pushing **only** the tag
-  would upload the commit as a reachable object but leave `refs/heads/main` at
-  `e01e1e5`, and because the tag points at a *descendant* of `main`, `git describe`
-  in that clone would still answer `v0.8.67-<n>-g<sha>`. **Owner:** the operator
-  (nothing in the repository can push on their behalf). **Where it closes:**
-  `docs/CLOSURE_BACK.md`, in the RELEASE-4 gate list rows for `git ls-remote`.
+* **Three published CVEs against the installed `pypdf`, found by the first
+  `ci.py all` this band ever ran.** `pypdf 6.20.0` is affected by
+  CVE-2026-113792 and CVE-2026-113793 (fixed in `6.20.1`) and CVE-2026-113786
+  (fixed in `6.21.1`). The gate prints the exact remedy for each: upgrade, **or**
+  add a reviewed `DEPENDENCY_ALLOWLIST` entry stating the reason it cannot reach
+  this product. `pypdf>=5.0` is declared at `pyproject.toml:179`, `:207` and
+  `:282`, so the floor is permissive enough that the upgrade is a version bump,
+  not a rewrite. **Repro:** `python tools/_audit_deps.py`. **Why it was not fixed
+  in RELEASE-5:** `pyproject.toml` is outside that goal's routes and a dependency
+  bump is a product change. **Owner:** whoever cuts the next version. **Where it
+  closes:** `tools/_audit_deps.py` going green, which makes `ci.py all` green.
+* **The version is not announced until the tag is on the remote.** This is a rule
+  about the tag, not a statement about today: `git ls-remote --tags origin | grep
+  v0.8.68` returns a ref once announced and nothing until then, and while it
+  returns nothing `git describe` in a fresh clone answers `v0.8.67-<n>-g<sha>`,
+  which does not name this version. Announcing it is:
+
+  ```
+  git push origin main          # no-op if main is already current
+  git push origin v0.8.68       # the version announcement
+  ```
+
+  Both are safe to run in that order at any time: the first is idempotent, and the
+  second cannot leave `main` behind a tag that points past it. **Measure before
+  acting:** `git rev-list --count origin/main..HEAD` and
+  `git ls-remote --tags origin | grep v0.8.68`. **Criterion for closing:** the
+  grep returns a ref. **Owner:** the operator (nothing in the repository can push
+  on their behalf). **Where it closes:** this bullet, deleted — no other document
+  needs editing, because none of them states whether it has happened.
 * **`RELEASE_NOTES_0.8.69.md` will not exist until someone writes it**, and the
   number gate's tests assert that the note for the current `mesh_silos.__version__`
   is both present and compared. That is deliberate — a version should not be

@@ -181,6 +181,23 @@ can find it. One session, no product.
 | U4 — publication | **DONE up to the decision that is not mine** — the tag is proven local-only (`55` refs, ending at `v0.8.67`), the push command is in the acta and in the release note, and **no push was made** |
 | U5 — this acta, `LOOSE_ENDS`, gates | **DONE** — `ROADMAP.md` needed no edit: nothing in it is a documentation-shape or publication item, and saying that is the honest update |
 
+### Goal 11 — RELEASE-5 (closed)
+
+The goal that stopped writing the state down and started measuring it. One session,
+no product.
+
+**The defect, measured before anything was edited `[M]` (2026-10-22):**
+`origin/main` = `2a4482e` = `HEAD`, `git rev-list --count origin/main..HEAD` = `0`,
+`git ls-remote --tags origin` = `55` refs ending at `v0.8.67`. So `main` **was
+already pushed** — and seven sentences in three documents said it was not.
+
+| Phase | State |
+| --- | --- |
+| F1 — the state is measured, not written | **DONE** — all seven replaced by the rule and the command, never by a corrected snapshot. The acta's dated U4 table is kept and marked *measured 2026-10-21*, because it is history. `Select-String "one commit behind\|two pushes\|two commands"` → **0** in the living documents |
+| F2 — `ci.py all`, in one piece | **DONE, AND IT FOUND TWO REAL DEFECTS.** `lint`, `unit`, `integration`, `budget` passed; `deps` **failed** on three new `pypdf` CVEs; `dockerfile`, `docs`, `coverage` verified separately (the aggregate stops at the first failure). The first run failed earlier still, on the README pin, because this goal added eighteen tests |
+| F3 — decide the tag, and stop writing it | **DONE** — the gap was measured immediately before writing the command (`0`), and the closing criterion in `LOOSE_ENDS.md` is an invariant: *the version is not announced until `git ls-remote --tags origin` returns `v0.8.68`*. Still no push |
+| F4 — this acta, and the gate that was missing | **DONE — option (a), delivered and measured.** `tools/_verify_doc_claims.py` + 18 tests, wired into `ci.py docs` **and** into `make docs` (which had listed the gates individually and would have missed it). Its teeth were proved by injecting a stale sentence into a live document and watching it exit `1` |
+
 *(Each table is rewritten at the end of its goal.)*
 
 ---
@@ -4598,45 +4615,58 @@ Get-Process mesh_silos -ErrorAction SilentlyContinue | Stop-Process
 
 ## U4 — publication: proof taken, push not made
 
-| measurement | literal |
+**All four readings below were taken on 2026-10-21 and are history, not status.**
+They are kept because an acta records what was measured and when, and because
+their removal would hide the mistake that RELEASE-5 had to fix: three documents
+turned this dated table into a present-tense claim about the remote.
+
+| measurement (2026-10-21) | literal |
 | --- | --- |
 | `git ls-remote --tags origin \| Select-String "v0.8.68"` | **empty** |
 | total remote tag refs | `55`, ending at `refs/tags/v0.8.67^{}` |
 | `git describe --tags --exact-match` | `v0.8.68` |
-| `git rev-parse --short origin/main` | `e01e1e5` — the tree **is** published |
+| `git rev-parse --short origin/main` | `e01e1e5` — the tree **was** published, at that commit |
 
-So: every commit of the release is on `origin/main`, and the version is not. A
-clone answers `v0.8.67-<n>-g<sha>`, which names a release three defects out of
-date. **No push was made** — that is the one decision this goal cannot take.
+So, as measured on 2026-10-21: every commit of the release was on `origin/main`,
+and the version was not. A clone answered `v0.8.67-<n>-g<sha>`, which names a
+release three defects out of date. **No push was made** — that is the one decision
+this goal cannot take.
 
-**Then this acta made the situation worse, and the fix is a second command.**
-Writing the section above added a commit, so `origin/main` stopped being the
-release: it is now behind the tag. A reader who runs the single command this goal
-originally planned to document — `git push origin v0.8.68` — would upload the
-commit as a reachable object and still leave `refs/heads/main` where it is; and
-because the tag points at a **descendant** of `main`, `git describe` in that clone
-would still answer `v0.8.67-<n>-g<sha>`. The closing sequence is therefore two
-commands, in this order:
+**Then this acta added commits, and that is why publishing is a pair, not a line.**
+At the moment the table above was measured, `origin/main` was level with the
+release and only the tag was missing. Writing the acta added commits, so
+`refs/heads/main` stopped being the release — and a reader who ran only
+`git push origin v0.8.68` would upload those commits as reachable objects while
+leaving `main` behind a tag that points past it, so `git describe` in that clone
+would still answer `v0.8.67-<n>-g<sha>`. Publishing is therefore a pair, and both
+commands are safe to run in that order at any time:
 
 ```
-git push origin main
-git push origin v0.8.68
+git push origin main          # no-op if main is already current
+git push origin v0.8.68       # the version announcement
 ```
 
-**Why this paragraph names no commit pair, and the first version of it did.** The
-first draft read "`origin/main` is now one commit behind the tag: `e01e1e5` against
-`86b1717`" — and committing that sentence made it wrong, because the sentence was
-itself the second commit. Correcting it made it wrong again. The number of commits
-`main` is behind is **a function of this document's own corrections**, so any
-value written here is stale on arrival. What is stable is the relationship: while
-there is any unpushed commit, publishing is two pushes and never one. The same
+The first is idempotent; the second cannot leave `main` behind. **Measure before
+quoting any of this** — RELEASE-5 exists because three documents stated the state
+instead of this rule, and the state moved underneath them:
+
+```
+git rev-list --count origin/main..HEAD        # unpushed commits on main
+git ls-remote --tags origin | grep v0.8.68    # empty until announced
+```
+
+**Why this paragraph states a rule and not a gap, and its first three drafts did
+the opposite.** The first draft named a commit pair — "`origin/main` is now one
+commit behind the tag: `e01e1e5` against `86b1717`" — and committing that sentence
+made it wrong, because the sentence *was* itself the second commit. Correcting it
+made it wrong again. Then the operator pushed `main`, which made every version of
+it wrong in the other direction while leaving the tag exactly where it was. The
+number of commits `main` is behind is a function of **this document's own
+corrections and of whether anyone has pushed since** — two things no reader can
+recover from the number. What survives is the order and the idempotence. The same
 lesson RELEASE-4's U1 applied to the release note, where a commit hash was
-replaced by "`git describe` answers `v0.8.68`", and RELEASE-3 applied to the tag:
-describe the invariant, not the snapshot.
-
-Recording the first push is the whole point of the paragraph: a goal that ends by
-claiming "the tree is published" and then commits is claiming something about a
-tree it has just made untrue. The same shape as `VERSION` = 0.8.67, one layer out.
+replaced by "`git describe` answers `v0.8.68`", and RELEASE-3 applied to the tag
+itself.
 
 `RELEASE_NOTES_0.8.68.md` carries the status in a paragraph of its own, including
 the command, and deliberately **without a commit SHA**: a document cannot contain
@@ -4706,12 +4736,13 @@ product claim.
 
 ## (b) Left undone, and why
 
-- **The tag was not pushed.** Every commit of the release was on `origin/main`
-  when this goal measured it; the version was not announced then and is not now.
-  The command, its proof and the consequence for a clone are in the acta and in the
-  release note — and so is the second command, because this acta's own commit made
-  `main` one behind the tag. This is the only item in this goal that is a decision
-  rather than a task.
+- **The tag was not pushed.** Announcing it is `git push origin v0.8.68`, preceded
+  by `git push origin main` when `main` has unpushed commits (a no-op otherwise).
+  Whether either has happened is a **measurement**, not a sentence:
+  `git ls-remote --tags origin | grep v0.8.68`, empty until announced — and the
+  release note and `LOOSE_ENDS.md` both state that as a rule rather than as
+  today's status. This is the only item in this goal that is a decision rather
+  than a task.
 - **The executables were not rebuilt.** Four processes from 16/10 hold them and
   they are not mine to kill; rebuilding them would change nothing a clone can see,
   because `dist/` is ignored and untracked. Declared in `README.md` instead, with
@@ -4781,8 +4812,354 @@ measured. The arithmetic a reader can check from the row below is
 | lint | `ruff check .` | `All checks passed!` |
 | the ten notes' shape | `tests/unit/test_release_notes_shape.py` | `11 passed in 0.14s` |
 | tag published? | `git ls-remote --tags origin \| Select-String "v0.8.68"` | **0 matches** out of **55** remote tag refs — still local, which is the one item this goal may not close |
-| `main` published? | `git rev-list --count origin/main..HEAD` | **non-zero by construction** — every commit this acta adds is one more. Before its first commit the gap was `0` (`origin/main` = `e01e1e5` = HEAD then). The stable charge is the relationship, not the number: two pushes, `main` before the tag |
+| `main` published? | `git rev-list --count origin/main..HEAD` | **not a stable number, and not quoted as one.** Measured `0` at the start of this goal (`origin/main` = `e01e1e5` = HEAD then, 2026-10-21); every commit this acta adds makes it one larger, and any push makes it `0` again. What is stable is the order: `main` before the tag |
 | tag → HEAD | `git describe --tags --exact-match` | `v0.8.68` |
 | tag → commit | `git rev-list -n1 v0.8.68` | the final HEAD of this goal |
 | `dist/` is outside the release | `git check-ignore -v dist/` · `git ls-files dist` | `.gitignore:3:dist/` · **`0` files tracked** |
 | executables on disk | `Get-ChildItem dist\*.exe` | `mesh_silos-cli.exe` 81 898 279 B · `mesh_silos.exe` 81 894 695 B, both `16/10/2026 11:54` |
+
+---
+
+# RELEASE-5 — the state is measured, not written
+
+**Date:** 2026-10-22 · **Branch:** `main` · **HEAD when this goal started:**
+`2a4482e`, with `v0.8.68` on it. **No product code touched**: nothing under
+`mesh_silos/` or `frontend/` was edited, and no test changed meaning.
+
+## The defect, measured before anything was written
+
+`[M]`, 2026-10-22, first commands of the session:
+
+```
+git rev-parse --short origin/main          -> 2a4482e
+git rev-parse --short HEAD                 -> 2a4482e
+git rev-list --count origin/main..HEAD     -> 0
+git ls-remote --tags origin | grep v0.8.68 -> (nothing; 55 refs, ends at v0.8.67)
+```
+
+**`main` was pushed.** And seven sentences in three documents said otherwise.
+This is not a documentation-precision complaint: a reader following them would run
+a `git push origin main` that is a no-op, conclude from it that a clone was on an
+older tree than it is, and never learn that **only one command was actually
+missing**.
+
+*Line numbers below are those of the tree as it stood when each was read; the F1
+replacements and the new `pypdf` bullet this goal added to `LOOSE_ENDS.md` shifted
+them afterwards, which is why the same bullet is `:912` in the table and `:923` in
+the file today. A snapshot of an offset decays for exactly the reason this goal
+exists.*
+
+| document:line | said | says now | why it changed |
+| --- | --- | --- | --- |
+| `docs/CLOSURE_BACK.md:4606` | `` `git rev-parse --short origin/main` \| `e01e1e5` — the tree **is** published `` | the same table, marked **"All four readings below were taken on 2026-10-21 and are history, not status"**, and the row reads `— the tree **was** published, at that commit` | the reading was true when taken. An acta's job is to record a measurement **with its date**; the defect was turning that table into a present-tense claim, not keeping it |
+| `docs/CLOSURE_BACK.md:4608` | "So: every commit of the release is on `origin/main`, and the version is not. A clone answers `v0.8.67-<n>-g<sha>`" | "So, **as measured on 2026-10-21**: every commit of the release was on `origin/main`, and the version was not" | same measurement, wrong tense. Past tense is a fact; present tense is a promise this document cannot keep |
+| `docs/CLOSURE_BACK.md:4612` | "Then this acta made the situation worse, and the fix is a second command. Writing the section above added a commit, so `origin/main` stopped being the release: **it is now behind the tag**" | "Then this acta added commits, and **that is why publishing is a pair, not a line**" — followed by both commands, each with its guarantee (`no-op if already current`; `cannot leave main behind`) | "it is now behind the tag" was false when written (the push had happened). Replaced by why the pair exists, which does not expire |
+| `docs/CLOSURE_BACK.md:4626` | "**Why this paragraph names no commit pair**, and the first version of it did. The first draft read '`origin/main` is now one commit behind the tag: `e01e1e5` against `86b1717`'" | the same history, extended with the **third** way it went wrong: "Then the operator pushed `main`, which made every version of it wrong in the other direction while leaving the tag exactly where it was" | this paragraph was *already* about not writing snapshots. It needed one more cause, because it had only counted the ones this document caused |
+| `docs/CLOSURE_BACK.md:4709` | "**The tag was not pushed.** Every commit of the release was on `origin/main` when this goal measured it; the version was not announced then and is not now. […] because this acta's own commit made `main` one behind the tag" | "**The tag was not pushed.** Announcing it is `git push origin v0.8.68`, preceded by `git push origin main` when `main` has unpushed commits (a no-op otherwise). **Whether either has happened is a measurement, not a sentence**" | list (b) is a status report, which is exactly the genre that decays. It now reports the command and the measurement, not the state |
+| `docs/LOOSE_ENDS.md:912` | "**The tag `v0.8.68` is local, and `origin/main` is now one commit behind it.** […] a clone of `main` today gets `e01e1e5` […] Two commands, in this order, and the order matters" | "**The version is not announced until the tag is on the remote.** This is a rule about the tag, not a statement about today: `git ls-remote --tags origin \| grep v0.8.68` returns a ref once announced and nothing until then" + both commands + **criterion for closing** | `LOOSE_ENDS.md` is a list of what is still open. This bullet's subject was not open-ness but a snapshot of the remote, which is not what the document is for |
+| `RELEASE_NOTES_0.8.68.md:21` | "Publishing it is two commands, and the order matters […] **Until those run**, a clone of `main` has the release without the standardised notes and without a version […] The version exists; it is not yet announced." | both commands with their guarantees, then: "**Whether it has happened is a measurement, not a sentence** […] This paragraph deliberately does not tell you which case you are in." | this is the document a reader opens **first**, and it is the worst place in the repository for a state claim: a note is published once and read for years |
+
+## F1 — the actual change: a no-op command is self-verifying; a sentence is not
+
+The replacement is not "one commit" → "zero commits". That is another snapshot.
+The replacement is a **command that is safe to run in either state**:
+
+```
+git push origin main          # no-op if main is already current
+git push origin v0.8.68       # the version announcement
+```
+
+The first is idempotent. The second cannot leave `main` behind a tag that points
+past it. So the instruction is **correct whether or not someone has already run
+it** — which is the property no sentence about a remote can have. Every one of the
+seven was replaced with this plus the two measuring commands, and the acta's dated
+table was kept with its date, because an acta without its date is the same defect
+in a different document.
+
+## F2 — `ci.py all`, in one piece: four goals declared they had never run it, and it found two defects
+
+Run as one command, `python tools/ci.py all`, machine cleared first (32 `msedge`
+processes stopped, 44.5 GB free). **Twice**, because the first run failed.
+
+### The first run failed on the README pin — because this goal added eighteen tests
+
+```
+FAILED tests/unit/test_readme_truth.py::TestReadmeNumbers::test_stated_test_count_matches_reality
+AssertionError: 2385 != 2403 : README claims 2385 tests; `pytest tests --collect-only -q` collects 2403.
+1 failed, 1711 passed, 14 skipped, 2 xfailed, 489 subtests passed in 94.18s (0:01:34)
+[ci] FAILED at step 'unit' (exit 1).
+```
+
+`2385 + 18 = 2403` exactly: the eighteen tests in `test_doc_claims_gate.py` moved
+the pin, and the pin is stated in three living documents. Corrected in
+`README.md:613`, `docs/USER_GUIDE.md:199`, and `docs/BACKEND_AUDIT.md` §A1-2 —
+whose subject is precisely this number's recurrences, and which now records the
+**sixth**, not the fifth.
+
+**The part worth writing down:** the step run **in isolation** had been green.
+`pytest tests/unit` was run before the new module existed, so it measured a tree
+that no longer existed. The aggregate is what caught it, and that is the entire
+argument for running the aggregate — the four previous goals ran the steps
+separately, each against a tree that was current when it was measured.
+
+### The second run passed five steps and failed `deps` on three new CVEs
+
+```
+PASS  lint  (exit 0)
+PASS  unit  (exit 0)
+PASS  integration  (exit 0)
+PASS  budget  (exit 0)
+FAIL  deps  (exit 1)
+{"steps": {"lint": 0, "unit": 0, "integration": 0, "budget": 0, "deps": 1}, "failed": ["deps"], "skipped": []}
+```
+
+Reproduced in isolation, `[M]`:
+
+```
+[deps] audited with pip-audit: 5 known finding(s) in 2 package(s), 1 accepted with a reason, 1 skipped.
+[deps] FAIL:
+  - pypdf 6.20.0 is affected by CVE-2026-113792 (fix: 6.20.1).
+  - pypdf 6.20.0 is affected by CVE-2026-113793 (fix: 6.20.1).
+  - pypdf 6.20.0 is affected by CVE-2026-113786 (fix: 6.21.1).
+```
+
+`pypdf>=5.0` is declared in `pyproject.toml` at three places and the environment
+has `6.20.0`. This is **not** a documentation defect and **not** wall-clock noise
+from a busy laptop: it is three published advisories against an installed package,
+and the gate says plainly what to do about each — upgrade, or add a reviewed
+`DEPENDENCY_ALLOWLIST` entry with the reason it cannot reach us.
+
+**It was not fixed here, and the reason is a rule of this goal, not a preference.**
+`pyproject.toml` and the lockfile are outside this goal's routes, and bumping a
+dependency is a product change — the one thing four consecutive goals were told
+not to make. Adding the three CVEs to the allowlist without evidence that they
+cannot reach this product would be worse than leaving the gate red: it would
+convert a finding into a signature, which is how an allowlist stops meaning
+anything. **This is the highest-severity item the band has produced and it is
+handed over as one**, with a one-line reproduction.
+
+**The three steps the aggregate never reached were run separately, and all pass:**
+
+```
+[dockerfile] PASS: 34 instruction(s), 2 stage(s), 18 COPY ... every source exists
+PASS  dockerfile  (exit 0)
+PASS  docs  (exit 0)
+```
+
+`budget` passed **without** needing the three-number isolation method A7-3
+established, so that method is recorded here as unused rather than exercised:
+`/map` came in at `319.8 KB` against a `500` ceiling and `/results` at `313.0`
+against `320` — the tightest margin in the product, unchanged from its last
+measurement.
+
+## F3 — the tag: gap measured immediately before the command was written
+
+`git rev-list --count origin/main..HEAD` was **`0`** at the moment the closing
+command was written, so with the gap at zero `git push origin v0.8.68` alone would
+suffice **today** — and the documents say so as a conditional, not as a fact:
+`git push origin main` is listed first precisely because it is a no-op when the gap
+is zero and necessary when it is not. **No push was made.** The closing criterion in
+`LOOSE_ENDS.md` is an invariant, not a snapshot: *the version is not announced
+until `git ls-remote --tags origin` returns `v0.8.68`; while it returns nothing,
+`git describe` in a clone answers `v0.8.67-<n>-g<sha>`, which does not name this
+version.*
+
+## F4 — the gate that was missing, and why it is not decoration
+
+`_verify_doc_numbers` counts quantities, `_verify_doc_citations` resolves anchors,
+`_verify_doc_index` follows links. **None of them read a sentence about the
+repository.** `tools/_verify_doc_claims.py` does, and it was delivered only after
+being measured.
+
+**The measurement that shaped the design.** The first version scanned line by line.
+The sentence this gate was written for is wrapped at 80 columns, so the words "one"
+and "commit behind" fell on different lines — `Select-String "one commit behind"`
+does not match it. A line-based gate would have reported **zero findings on a
+document that says the wrong thing**, which is the failure mode the other three
+gates' docstrings warn about in identical words. So the gate works on prose blocks,
+skips fenced code (a command is the fix, not the defect), and requires a relation
+word next to `origin/main` so that a bare SHA in an audit is not misread as a claim.
+
+**Its teeth were proved, not asserted.** A sentence claiming `origin/main` was *two
+commits behind* was inserted into the live `docs/LOOSE_ENDS.md`:
+
+```
+[doc-claims] FAIL docs/LOOSE_ENDS.md:912 behind [2]
+[doc-claims]      says 2 behind, git says 0
+[doc-claims] FAIL: 1 of 1 state claim(s) disagree with git (ahead=0, behind=0)
+exit = 1
+```
+
+The sentence was removed and the gate returned to `PASS`. `18 passed` in
+`tests/unit/test_doc_claims_gate.py`, including the wrapped-sentence case, the
+fenced-command case, an end-to-end exit-1 case, and a dated-document exemption
+case. Wired into `ci.py docs` (tolerating exit `3`, "no remote configured", because
+a checkout with no remote cannot lie about one).
+
+**The honest number.** On this tree the gate checks **0** state claims:
+
+```
+[doc-claims] PASS: 0 state claim(s) checked against git, 0 disagree; 2 in dated document(s) exempt with a reason (ahead=0, behind=0)
+```
+
+That zero is the result of F1 — the seven were fixed — and it is also why the tests
+above exist. *A gate reporting zero findings is indistinguishable from a gate that
+finds nothing*, so every extraction and comparison path is pinned against synthetic
+documents, and only two paths run against the real tree.
+
+The exempt count in that line is worth one sentence, because it moved while this
+section was being written: it read `2` when the gate first ran (the RELEASE-4
+summary table), then `6`, then `7` — **this acta's own prose is the cause**, since
+every paragraph about `origin/main` is another exempt mention. It is the goal's own
+lesson at small scale: the number was correct each time it was pasted and stale by
+the next edit. The GATE LIST above quotes `7`, measured on the finished text.
+
+One thing the gate's own test caught while being written: my first `LIVE_DOCS` left
+out `docs/UI_DESIGN.md`, which the citation gate treats as living. The
+completeness test failed with its name and was right to — a document in neither
+list would have been silently unread, which is the original defect of
+`_verify_doc_index` repeating in a gate written to catch a different one.
+
+**`make docs` had to be edited too, and it cannot be tested on this machine.**
+`Makefile:167` listed the gates individually instead of delegating to
+`tools/ci.py docs`, so the new gate would have been missing from one of the two
+entry points — the exact "one entry point must not check less than the other"
+property the recipe's own comment asserts. Added with the `deps` convention (`-@`)
+because the gate exits `3` when there is no `origin/main`. **`make` is not
+installed on this machine** (`make: El término "make" no se reconoce`), so the
+edited recipe was inspected rather than executed; what *was* executed is
+`tools/ci.py docs`, which is what CI runs and which passes with all four gates.
+
+## (a) Measured, and different from what I expected
+
+1. **The premise of the goal was exactly right and I still got the mechanism
+   wrong.** `main` was pushed, the seven sentences were stale, and the fix is the
+   rule rather than the corrected number. What I did not expect: **the aggregate
+   would find two defects that four goals' worth of separate steps had missed.**
+   That is the whole return on the one command nobody had run.
+2. **The first failure was mine, and it was the sixth recurrence of a defect this
+   band has a row for.** Adding eighteen tests moved the pin. `BACKEND_AUDIT.md`
+   §A1-2 exists to record exactly this, and the honest update was to move it from
+   "five times" to "six times" — including the new detail that the sixth was caught
+   by the aggregate while the isolated step was green.
+3. **The `deps` failure is not mine to fix, and saying so is the harder answer.**
+   Three CVEs against an installed package is the most serious finding in this
+   goal. It sits in `pyproject.toml`, outside the goal's routes; fixing it is a
+   product change; allowlisting it without evidence is worse than red. So the goal
+   reports a red aggregate rather than a green one — which is what the goal asked
+   for and not what a release band is tempted to do.
+4. **The gate design was changed by a measurement, not by taste.** Line-based
+   scanning would have found nothing on the exact sentence that motivated the gate.
+   Blocks, fenced-code exclusion, and the relation-word requirement all came from
+   looking at the real text before writing the parser.
+5. **Zero findings is the least convincing possible output for a new gate**, so the
+   teeth test (inject a stale sentence, watch it exit 1) is part of the delivery
+   rather than an extra.
+
+## (b) Left undone, and why
+
+- **The `pypdf` CVEs were not fixed.** They are in `pyproject.toml`, outside this
+  goal's routes, and a dependency bump is a product change. Reported with a
+  reproduction line. **Owner:** whoever cuts the next version. **Where it closes:**
+  `tools/_audit_deps.py` going green, either by `pypdf>=6.21.1` or by reviewed
+  `DEPENDENCY_ALLOWLIST` entries.
+- **The tag was not pushed.** Announcing it is the pair of commands above. Whether
+  it has happened is a measurement: `git ls-remote --tags origin | grep v0.8.68`.
+- **`budget` needed no re-measurement.** It passed on the first attempt, so the
+  A7-3 three-number method was recorded as unused rather than run for show.
+- **Nothing under `mesh_silos/` or `frontend/` changed.** Where a defect would have
+  belonged there, it was left: this goal had none, and inventing one to justify the
+  session is how a release picks up a bug it did not need.
+
+## (c) Earlier claims of mine that this goal proves false
+
+> *"RELEASE-4 escribió el invariante correcto y dejó el estado al lado. El
+> invariante sobrevive; el estado decae en cuanto alguien hace push. Cinco capas
+> del mismo error: `VERSION`, el bundle, el tag, el alcance de los gates, y el
+> estado del remoto — cada una un objeto que afirma describir otro y dejó de
+> hacerlo sin que nadie edite nada."*
+
+RELEASE-4 wrote the right invariant and left the state beside it. The invariant
+survives; the state decays the moment somebody pushes. **Five layers of the same
+error**: `VERSION`, the bundle, the tag, the scope of the gates, and the state of
+the remote — each one an object that claims to describe another and stopped doing
+so without anybody editing anything.
+
+Three further claims of mine:
+
+1. **"RELEASE-4 recorded the invariant, so the publication story is closed."** It
+   recorded the invariant **and a snapshot next to it**, and the snapshot was wrong
+   before the next session started. Writing the rule in the same paragraph as the
+   state does not protect the state; it gives the state authority.
+2. **"Running the steps separately is equivalent to running `ci.py all`."** Four
+   goals said the difference was only wall-clock cost. The fifth goal ran it and it
+   found **two** defects on the first afternoon — one of which was created by the
+   act of adding tests to that same goal. The steps were not equivalent: each ran
+   against a tree that was current when it was measured, and the release was glued
+   together from readings taken at different times.
+3. **"The gate list in a release acta is evidence the release is sound."** The
+   RELEASE-4 gate list was green and complete, and the tree it described had three
+   vulnerabilities in an installed dependency that no gate in that list could see,
+   because `deps` was one of the steps that had never been run as part of the whole.
+
+## GATE LIST (RELEASE-5) — literal, measured on the final tree
+
+**Date:** 2026-10-22 · `[M]`, shell with no `MESH_*`. No file under `mesh_silos/` or
+`frontend/` was touched, so every gate ran against the same code the tag ships.
+
+### `ci.py all`, in one piece — the fifth goal, and the first to run it
+
+| Step | Literal |
+| --- | --- |
+| `lint` | `All checks passed!` — `PASS  lint  (exit 0)` |
+| `unit` | `1712 passed, 14 skipped, 2 xfailed, 489 subtests passed in 86.93s (0:01:26)` — `PASS  unit  (exit 0)` |
+| `integration` | `667 passed, 8 skipped, 5 subtests passed in 146.56s (0:02:26)` — `PASS  integration  (exit 0)` |
+| `budget` | `[api-budget] PASS: within budget` · `[ui-budget] PASS: heaviest route /map at 319.8 KB gzipped (ceiling 500)` — `PASS  budget  (exit 0)`. `/results` at `313.0` against `320` remains the tightest margin. **A7-3's three-number isolation method was not needed**, because the step passed on the first attempt |
+| `deps` | **`FAIL  deps  (exit 1)`** — three CVEs against `pypdf 6.20.0`. Literal in §F2. Reported, not allowlisted, not fixed: `pyproject.toml` is outside this goal's routes |
+| `dockerfile` | `PASS  dockerfile  (exit 0)` — `[dockerfile] PASS: 34 instruction(s), 2 stage(s), 18 COPY ... every source exists` |
+| `docs` | `PASS  docs  (exit 0)` — four gates, literals below |
+| `coverage` | `2379 passed, 22 skipped, 2 xfailed, 494 subtests passed in 247.39s (0:04:07)` · `TOTAL 10875 1731 84%` — `PASS  coverage  (exit 0)` against the `83` floor |
+
+**The aggregate stops at the first failure**, so `dockerfile`, `docs` and `coverage`
+were run separately after `deps` failed. That is why the table above has both a
+`ci.py all` verdict and per-step verdicts: five steps came from one invocation and
+three from individual invocations, and **saying which is which is the difference
+between a green report and an accurate one.**
+
+**A cross-check that the numbers are the same tree:** `unit` (`1712 passed`) plus
+`integration` (`667 passed`) equals `2379 passed`, which is what `pytest tests -q`
+reports in one invocation — `2379 passed, 22 skipped, 2 xfailed, 494 subtests
+passed`, and `2379 + 22 + 2 = 2403`, the pin. The aggregate is not measuring a
+different set, and the nineteen minutes the whole run costs are twelve of suite
+plus seven of budget and coverage.
+
+The same figure from `coverage` — `2379 passed, 22 skipped, 2 xfailed, 494 subtests
+passed in 247.39s` — is **the same suite read twice**, which is why the two lines
+agree to the test. It is not a second, faster suite.
+
+| Gate | Command | Literal result |
+| --- | --- | --- |
+| clean tree | `git status --short` | empty at the end |
+| **tests** | `pytest tests -q` | `2379 passed, 22 skipped, 2 xfailed, 494 subtests passed in 682.13s (0:11:22)` — **0 failed**, and `2379 + 22 + 2 = 2403` |
+| collection | `pytest tests --collect-only -q` | `2403 tests collected` — **== the pin in `README.md:613`** |
+| citations | `tools/_verify_doc_citations.py` | `[doc-citations] PASS: every citation in 8 living document(s) resolves (...UI_DESIGN.md, USER_GUIDE.md); 20 point-in-time document(s) exempt with a reason.` |
+| numbers | `tools/_verify_doc_numbers.py` | `[doc-numbers] PASS: 7 quantity(ies) verified against 6 declared source(s), 1 source declaration(s), 66 [UNSOURCED] (listed, not failed), 20 point-in-time document(s) exempt with a reason, 9 dated release note(s) (22 quantity(ies) not compared).` |
+| index | `tools/_verify_doc_index.py` | `[doc-index] PASS: 38 documents, every one reachable, 0 dead links, 10 dated release note(s) declared` |
+| **claims (new)** | `tools/_verify_doc_claims.py` | `[doc-claims] PASS: 0 state claim(s) checked against git, 0 disagree; 7 in dated document(s) exempt with a reason (ahead=0, behind=0)` |
+| claims gate's teeth | stale sentence injected into `docs/LOOSE_ENDS.md` | `[doc-claims] FAIL docs/LOOSE_ENDS.md:912 behind [2]` · `says 2 behind, git says 0` · `exit = 1` — then removed, back to `PASS` |
+| publication | `tools/_verify_publication.py` | `[OK ] version agrees across pyproject, mesh_silos.__version__ and CITATION.cff` |
+| `ci.py docs` | `tools/ci.py docs` | `PASS  docs  (exit 0)` — `{"steps": {"docs": 0}, "failed": [], "skipped": []}` |
+| lint | `ruff check .` | `All checks passed!` |
+| format | `ruff format --check` | `2 files already formatted` |
+| shape of the ten notes | `tests/unit/test_release_notes_shape.py` | `11 passed` |
+| the claims gate's own tests | `tests/unit/test_doc_claims_gate.py` | `18 passed` |
+| **zero stale state phrases** | `Select-String "one commit behind\|two pushes\|two commands"` | `README.md` **0** · `docs/LOOSE_ENDS.md` **0** · `docs/USER_GUIDE.md` **0** · `RELEASE_NOTES_0.8.68.md` **0** |
+| gap, measured at 10:07:09 before writing the command | `git rev-list --count origin/main..HEAD` | **`0`** (`origin/main` = `2a4482e` = HEAD at that moment) |
+| tag published? | `git ls-remote --tags origin \| Select-String "v0.8.68"` | **0 of 55** refs — still local, still the operator's decision |
+| tag → HEAD | `git describe --tags --exact-match` | `v0.8.68` |
+
+**`make docs` was edited and could not be executed here:** `make` is not installed on
+this machine (`make: El término "make" no se reconoce`). The recipe was inspected
+(2 occurrences of the new gate: the comment and the command; 1 `docs` target) and
+the entry point CI actually runs, `tools/ci.py docs`, was executed and passes.
+

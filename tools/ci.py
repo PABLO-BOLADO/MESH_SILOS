@@ -372,6 +372,16 @@ def step_docs() -> int:
     any gate, and the test whose name claims to cover the version checked two of
     the four. A verifier nobody runs is the same artefact as a gate that cannot
     fail — it reads as coverage and provides none.
+
+    Since RELEASE-5 it also runs ``tools/_verify_doc_claims.py``, for the hole the
+    other three leave. Citations, numbers and links are all claims **about a
+    document**; none of them reads a sentence about **the repository**. Three
+    documents ended RELEASE-4 saying ``origin/main`` was one commit behind the tag,
+    that a clone got a particular commit, and that publishing took two commands —
+    all true when measured, all false the next day because somebody pushed, and no
+    gate noticed, because nothing was edited to make them wrong. The claims gate
+    compares those sentences with ``git`` and exempts dated documents with a
+    reason, exactly as the other two do.
     """
     rc = run([sys.executable, str(ROOT / "tools" / "_verify_doc_citations.py")])
     if rc != 0:
@@ -381,6 +391,9 @@ def step_docs() -> int:
         return rc
     rc = run([sys.executable, str(ROOT / "tools" / "_verify_doc_index.py")])
     if rc != 0:
+        return rc
+    rc = run([sys.executable, str(ROOT / "tools" / "_verify_doc_claims.py")])
+    if rc not in (0, 3):  # 3 = no remote configured; nothing to lie about
         return rc
     return run([sys.executable, str(ROOT / "tools" / "_verify_publication.py")])
 

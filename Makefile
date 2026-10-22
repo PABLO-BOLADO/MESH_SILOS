@@ -163,11 +163,19 @@ dockerfile:
 #: `CITATION.cff` as well as `pyproject.toml` and `__version__`, and no gate
 #: ran it. The same four gates ``tools/ci.py docs`` runs — one entry point must
 #: not check less than the other.
+#:
+#: RELEASE-5 added ``_verify_doc_claims.py``, which reads what a document says
+#: about the *repository* — the one kind of claim the other three cannot see. Its
+#: leading `-` follows the `deps` convention for the same reason: it exits 3 when
+#: there is no ``origin/main`` to compare against, and a checkout with no remote
+#: cannot lie about one. ``tools/ci.py docs`` (what CI runs) distinguishes 0 from
+#: 3; make's `-` cannot, and the tool prints which of its answers it gave.
 .PHONY: docs
 docs:
 	@$(PY) tools/_verify_doc_citations.py
 	@$(PY) tools/_verify_doc_numbers.py
 	@$(PY) tools/_verify_doc_index.py
+	-@$(PY) tools/_verify_doc_claims.py
 	@$(PY) tools/_verify_publication.py
 
 #: Known vulnerabilities in the dependencies, with a reviewed allowlist that
