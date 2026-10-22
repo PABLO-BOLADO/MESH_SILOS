@@ -305,6 +305,15 @@ still the one path this repository cannot execute: `tools/_verify_dockerfile.py`
 checks every `COPY` source, stage reference, the install ordering rule and the
 `CMD` against the tree, and says so rather than implying the image was built.
 
+**The executables are built, not shipped.** `dist/` is ignored by `.gitignore`,
+nothing under it is tracked, and neither binary is attached to a release — so a
+clone contains neither, and the commands above are the whole story of how they
+come to exist. The deliverable a release actually stands behind is the standalone
+folder below, which is rebuilt and self-tested as one of the gates. A `dist/*.exe`
+older than the tree beside it is therefore a local build rather than a stale
+artefact in the repository; `mesh_silos-cli --version` is what says which version
+any given binary is, and it is the only thing that should be believed about it.
+
 ### Standalone folder (nothing installed on the machine)
 
 To run MESH_SILOS where **no Python, no pip and no Docker exist**, build the
@@ -601,7 +610,7 @@ different questions:
 
 ```bash
 pip install -e .[dev]
-pytest tests               # 2365 tests collected (count it yourself: pytest tests --collect-only -q)
+pytest tests               # 2385 tests collected (count it yourself: pytest tests --collect-only -q)
 ruff check .
 cd frontend && npm install && npm run build
 ```

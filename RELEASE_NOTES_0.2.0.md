@@ -1,5 +1,7 @@
 # MESH_SILOS 0.2.0 — security, UX, multi-vertical fixture, European LLM
 
+Released: 2026-09-16 · EUPL-1.2 · <https://github.com/PABLO-BOLADO/MESH_SILOS>
+
 > **EUPL-1.2** · `pip install silos` · zero outbound network calls
 > · 213 tests · 89% coverage · all sprints 0.1.x shipped.
 
@@ -11,6 +13,7 @@ prompt §2 preserved.
 ## What's in 0.2.0
 
 ### Security (Sprint 0.1.1)
+
 - **Real auth** — `/auth/token` requires username + password.
   Argon2id-hashed multi-user store (SQLite at `$MESH_AUTH_DB`),
   HMAC-SHA256 JWT-shaped tokens with `iat`/`nbf`/`exp`/`aud`/`iss`
@@ -30,6 +33,7 @@ prompt §2 preserved.
   hard-coded 0.92 / 0.88 / 0.81 / 0.74.
 
 ### UI / UX (Sprint 0.1.2) — Framer Motion
+
 - `framer-motion@11` installed. `<MotionConfig reducedMotion="user">`
   at the layout root so every animation respects the OS-level
   preference.
@@ -50,17 +54,18 @@ prompt §2 preserved.
   `disableTransitionOnChange`.
 
 ### Multi-vertical fixture (Sprint 0.2)
+
 - **6 silos across banca / seguros / salud**: ES bank (SQLite),
   PT bank (SQLite), insurance policies (CSV), insured persons
   (JSON), public-health (SQLite), hospital episodes (Parquet).
 - **Hard crosswalk** — no shared key column. The same 60 people
   appear under different ID formats:
-    * DNI ES `"12345678A"` (Real Decreto 557/2011 checksum)
-    * NIF PT `"123456789"` (Decreto-Lei 14/2013 mod-11 checksum)
-    * `"12.345.678-A"` in polizas
-    * raw DNI in asegurados JSON
-    * DNI + SIP in salud_publica
-    * SIP in hospital episodios (Parquet)
+  - DNI ES `"12345678A"` (Real Decreto 557/2011 checksum)
+  - NIF PT `"123456789"` (Decreto-Lei 14/2013 mod-11 checksum)
+  - `"12.345.678-A"` in polizas
+  - raw DNI in asegurados JSON
+  - DNI + SIP in salud_publica
+  - SIP in hospital episodios (Parquet)
 - Spanish IBAN with real check digits (ISO 13616 + ECBS TR201).
 - 100 ICD-10-CM codes sampled from the WHO list.
 - SIP format with checksum letter.
@@ -73,6 +78,7 @@ prompt §2 preserved.
   fixture is deterministic across runs.
 
 ### Semantic reasoner layer (Sprint 0.3) — European LLM
+
 - **`mesh_silos/slm/reasoner.py`** — HTTP client to a local llama.cpp
   server (`/v1/chat/completions`). Strict, deterministic output
   parser for `VERDICT` / `CONFIDENCE` / `RATIONALE` in Spanish.
@@ -90,6 +96,7 @@ prompt §2 preserved.
   (EuroHPC, Apache-2.0).
 
 ### QLoRA training pipeline (Sprint 0.4) — slim European LLM
+
 - **`mesh_silos train dataset`** — turn a weave.json into a balanced
   SFT dataset (chat-format examples, round-robin oversampling).
 - **`mesh_silos train qlora`** — QLoRA fine-tune loop with lazy
@@ -104,6 +111,7 @@ prompt §2 preserved.
   slimming options, wire-up, guarantees.
 
 ### Bench + integration (Sprint 0.5)
+
 - **`tools/bench_slm.py`** — measure promotion accuracy on the
   multi-vertical fixture with and without the reasoner. Reports
   precision / recall / F1 on MATCH, plus a per-class confusion
@@ -117,7 +125,7 @@ prompt §2 preserved.
 ## Hard compliance guarantees (master prompt §2)
 
 | Requirement | How we guarantee it |
-|-------------|---------------------|
+| ------------- | --------------------- |
 | No outbound network | `socket.create_connection` patched by default; `mesh_silos check-air-gap` proves it; llama.cpp only listens on 127.0.0.1. |
 | No writes back to user data | Every connector inherits `ReadOnlyError`; URI validator blocks traversal outside `$MESH_DATA_ROOT`. |
 | Payroll refusal | `EXCLUDED_PATTERNS` hard-excludes matches; orchestrator's promotion rule gives `EXCLUSION` the highest precedence. |

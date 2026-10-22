@@ -1,4 +1,6 @@
-# MESH_SILOS 0.8.65
+# MESH_SILOS 0.8.65 — the declared evidence became real, and the benchmark stopped grading itself
+
+Released: 2026-10-16 · EUPL-1.2 · <https://github.com/PABLO-BOLADO/MESH_SILOS>
 
 A debt-closing release. Everything here comes from the "Honest technical debt"
 section of `docs/ARCHITECTURE.md` — and the first thing done was to check that

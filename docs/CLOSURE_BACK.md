@@ -168,6 +168,19 @@ The goal that puts the tag where the release is. Twenty minutes, no product.
 | T4 — gates | **DONE** — see the list below; the bundle was **not** rebuilt, with the evidence |
 | T5 — this acta | **DONE** |
 
+### Goal 10 — RELEASE-4 (closed)
+
+The goal that makes ten documents look like siblings and puts the tag where people
+can find it. One session, no product.
+
+| Phase | State |
+| --- | --- |
+| U1 — ten release notes, one shape | **DONE** — four titles given a thesis taken from their own body, six `Released:` lines taken from `git log`, two bare URLs turned into autolinks. No date was invented: `0.8.64` `2026-10-15`, `0.8.65` and `0.8.66` `2026-10-16`, `0.8.68` `2026-10-21` from their release commits; `0.1.0` and `0.2.0` `2026-09-16` from their tags, which agree with the first commit naming each version |
+| U2 — the gate that did not see the notes | **DONE — option (a), measured before it was chosen.** A fourth classification, `DATED_DOCS`, in both gates. The numbers gate's cost was measured on the real tree: **1** quantity newly compared, **0** failures, **23** lines that would have been noise. The scope change closes the exact hole RELEASE-3 found, demonstrated by putting `2341` back and watching the gate fail |
+| U3 — the executables in `dist/` | **DONE — option (b), declared out of the release.** `dist/` is ignored at `.gitignore:3`, **0** files under it are tracked, the four holders are still alive and not mine to kill. `README.md` now says so where a reader looks for the build |
+| U4 — publication | **DONE up to the decision that is not mine** — the tag is proven local-only (`55` refs, ending at `v0.8.67`), the push command is in the acta and in the release note, and **no push was made** |
+| U5 — this acta, `LOOSE_ENDS`, gates | **DONE** — `ROADMAP.md` needed no edit: nothing in it is a documentation-shape or publication item, and saying that is the honest update |
+
 *(Each table is rewritten at the end of its goal.)*
 
 ---
@@ -4412,3 +4425,332 @@ tag ships.
    and every other root `.md` are not read at all. The counter says `7
    quantity(ies) verified` and a reader has no way to know the denominator is not
    the documentation set.
+
+---
+
+# RELEASE-4 — uniformar, publicar, y cerrar el release
+
+**Date:** 2026-10-21 · **Branch:** `main` · **HEAD when this goal started:**
+`e01e1e5`, with `v0.8.68` on it. **No product code touched**: nothing under
+`mesh_silos/` or `frontend/` was edited, and no test changed meaning — three test
+call sites were updated because a gate's return value grew by one element.
+
+The previous goal put the tag where the release is. This one closes three things
+that were left uneven and one that was never announced: ten release notes with six
+shapes between them, two gates that did not read those notes, two executables older
+than the tree beside them, and a tag nobody outside this machine can see.
+
+## U1 — ten notes, one shape
+
+Measured before anything was written (`[M]`, first line of each file plus
+`Select-String "^Released:"`): four titles carried no thesis, six files had no
+`Released:` line, two carried a bare URL. The **newest note was the least
+uniform** — `0.8.68` had neither a thesis nor a date, and it is the one a reader
+opens first.
+
+| note | title | `Released:` | autolink | before → after |
+| --- | --- | --- | --- | --- |
+| 0.1.0 | `— first public alpha` | `2026-09-16` ✓ | ✓ | `Released:` **added**; title and link were already right |
+| 0.2.0 | `— security, UX, multi-vertical fixture, European LLM` | `2026-09-16` ✓ | ✓ | `Released:` **added** |
+| 0.3.0 | `— Production-ready release` | `2026-09-16` ✓ | ✓ | **unchanged** — this was the reference shape |
+| 0.4.0 | `— Self-contained, no external model server` | `2026-09-16` ✓ | **✓ (was ✗)** | bare URL → autolink |
+| 0.5.0 | `— Hardening + observability + bench harness` | `2026-09-16` ✓ | **✓ (was ✗)** | bare URL → autolink |
+| 0.8.45 | `— production hardening: lifecycle, identifiers, SBOM, profiling` | `2026-10-11` ✓ | ✓ | **unchanged** |
+| 0.8.64 | `— tables, not only columns, now connect the silos` | `2026-10-15` ✓ | ✓ | thesis **and** `Released:` added |
+| 0.8.65 | `— the declared evidence became real, and the benchmark stopped grading itself` | `2026-10-16` ✓ | ✓ | thesis **and** `Released:` added |
+| 0.8.66 | `— export and verify now write the same sixteen artefacts` | `2026-10-16` ✓ | ✓ | thesis **and** `Released:` added |
+| 0.8.68 | `— the product stopped being able to lie about what it could not read` | `2026-10-21` ✓ | ✓ | thesis, `Released:`, and a tag-status paragraph |
+
+**No cell above is a placeholder**, and no row had to be left blank: each of the
+ten had a thesis identifiable in its own body and a date recoverable from git. The
+two files the goal's own table marked as having no `Released:` line and no autolink
+until now (`0.4.0`, `0.5.0`) are the only ones whose *shape* changed without a
+title change.
+
+**Where each of the four new theses came from** — quoted, not composed:
+
+| note | the sentence in its own body | the title |
+| --- | --- | --- |
+| 0.8.64 | "The product could say which *columns* look alike. It could not say which *tables* join which systems" | *tables, not only columns, now connect the silos* |
+| 0.8.65 | "The fix makes the path real instead of deleting it" + "The golden set measured itself" | *the declared evidence became real, and the benchmark stopped grading itself* |
+| 0.8.66 | the table `verify` 16 / `export` 10, and "one definition of the artefact set that every entry point uses" | *export and verify now write the same sixteen artefacts* |
+| 0.8.68 | "The product stopped being able to lie about what it could not read" | the same sentence, minus its second clause |
+
+**Dates, and where they came from.** `git log -1 --format=%ad --date=short` on the
+release tag: `v0.8.64` → `2026-10-15`, `v0.8.65` and `v0.8.66` → `2026-10-16`,
+`v0.8.68` → `2026-10-21`. For the two 0.1.0/0.2.0 notes the goal prescribed the
+first commit that mentions the version — `73f238c` and `62f475c`, both
+`2026-09-16` — and the tags `v0.1.0` and `v0.2.0` agree with them independently.
+**No date in this goal was estimated, and no `Released:` line was left out**, so
+the exception list in the new test is empty and says so.
+
+**The 20-character threshold I wrote first, and deleted.** The shape test's first
+version asserted `len(thesis) >= 20`. It failed `first public alpha` — 18
+characters, and a perfectly good thesis — which is a gate measuring its own
+convenience rather than the document. Replaced with "contains words", which is all
+a test can honestly say about a phrase's quality.
+
+## U2 — the gate that did not see the notes, and the measurement that licensed the fix
+
+Two facts, both measured, neither assumed:
+
+- `tools/_verify_doc_index.py` **did** scan the notes (`REPO.glob("*.md")`) but
+  did not **require** them: its contract was "every `*.md` under `docs/` must be
+  reachable". Their reachability was a fact about today's tree, not a promise.
+- `tools/_verify_doc_numbers.py` **never opened them**: `_scan` iterated
+  `LIVE_DOCS`, eight files. This is the hole RELEASE-3 found and declared.
+
+**The cost, measured before the decision** — one throwaway script applying the
+gate's own `SOURCES` and `_OBSERVED` patterns to the ten notes, with the sources
+resolved from this tree (`2365`, `12`, `216`, `83`, `319.8`, `313.0`):
+
+| what | count |
+| --- | --- |
+| quantities that would be **compared** | **1** (the `2365` quoted in the current note; see below — it no longer exists) |
+| quantities that would **FAIL** | **0** at the moment of measuring |
+| lines that would be listed `[UNSOURCED]` | **23** (per file: 8, 5, 4, 2, 1, 1, 0, 1, 0, 1) |
+
+23 new `[UNSOURCED]` lines would take the report from 65 to 88, where the new third
+is `164 tests` in a note about 0.1.0 — **noise by construction**. So the
+classification does not merely skip the comparison, it does not list those lines
+either. What it does instead:
+
+- **`DATED_DOCS`** in both gates — a fourth classification, after `LIVE`,
+  `POINT_IN_TIME` and `UNCLASSIFIED`. The argument is the one
+  `POINT_IN_TIME_DOCS` already makes for actas: a note describes the version that
+  wrote it, so its numbers are **dated**, not stale.
+- **The exception is the whole point.** The note whose version equals
+  `mesh_silos.__version__` is **not** dated: it describes the tree being shipped,
+  so its quantities are compared exactly as a living document's are. That is the
+  `2341` line. Without this rule the classification would be tidiness; with it, it
+  closes the defect.
+- **In the index gate** the ten are now `required`, not merely scanned. Measured:
+  every one is linked from `CHANGELOG.md`, which `README.md` links, so it passes
+  today — and fails the day somebody adds a note nobody links. Two new failure
+  modes were added with it: a `RELEASE_NOTES_*.md` on disk that nobody declared
+  (`UNDECLARED`) and a declared note that is not there (`MISSING`).
+
+**Demonstrated twice, and the second time was not staged.** With the
+classification in place, `2365` was replaced by `2341` in
+`RELEASE_NOTES_0.8.68.md`, the gate was run, and it failed:
+
+```
+[doc-numbers] MISMATCH RELEASE_NOTES_0.8.68.md:166 tests-collected: document says 2341, source says 2365
+[doc-numbers] FAIL: ... exit=1
+```
+
+The file was restored and `git diff --stat` on it showed only the intended edits
+from U1 — the proof that the revert was surgical.
+
+Then the gate fired for real. This goal adds twenty tests, which moved the pin from
+`2365` to `2385`, which made the 0.8.68 note's quoted `2365 tests collected` false
+**for the version it describes** — exactly the class of defect RELEASE-3 found, now
+caught in the goal that closed the hole rather than six commits later. The
+resolution was not to chase the number: the sentence was rewritten so the note does
+**not restate a moving count at all**, and defers to the pin in `README.md`, which
+`tests/unit/test_readme_truth.py` holds to `pytest --collect-only`. That is why the
+final attributed count is 7 rather than 8 — the one line the classification would
+have compared no longer exists, deliberately.
+
+**Before and after, on the same tree:**
+
+| | before | after |
+| --- | --- | --- |
+| quantities verified | `7` | `7` — the note stopped restating a count (see above) |
+| `[UNSOURCED]` lines | `65` | **`66`** — the extra one is `0.8.68:82`, a `57 %` in its own prose |
+| point-in-time exempt | `20` | `20` |
+| dated notes | — | **`9`**, with **`22`** quantities counted and not compared |
+| index gate | `28 documents` | **`38 documents, … 10 dated release note(s) declared`** |
+
+Because the current note now carries nothing attributable, the rule "the note for
+the shipped version is compared" is pinned by a test that asserts the **routing**
+rather than a coincidence of today's prose: a finding in the current note must
+reach the comparison, the same finding in a past note must reach the dated tally.
+
+## U3 — the executables: declared, not dragged along
+
+Measured: `mesh_silos.exe` 81 894 695 B and `mesh_silos-cli.exe` 81 898 279 B, both
+from **16/10 11:54**, and four processes alive since 16/10 hold them open. The
+evidence for the decision:
+
+| claim | measured |
+| --- | --- |
+| `dist/` is ignored | `git check-ignore -v` → `.gitignore:3:dist/` |
+| anything travels with the repository | `git ls-files dist` → **0** files |
+| the README promises the binaries | no — it documents how to *build* them (`python -m PyInstaller mesh_silos.spec`) |
+| what a release stands behind | the standalone folder, rebuilt and self-tested as one of the gates |
+
+**Decision: (b), declared out of the release.** Rebuilding would require killing
+four processes that are not mine to kill, and would change nothing a clone can see.
+`README.md` now says it in the build section, in one paragraph, next to the
+commands: the binaries are **built, not shipped**, a `dist/*.exe` older than the
+tree beside it is a local build rather than a stale artefact, and
+`mesh_silos-cli --version` is the only thing that should be believed about any
+given binary. Not left as it was, and not silently either.
+
+**The command for an operator who wants fresh ones** (two lines, no process
+killing):
+
+```powershell
+Get-Process mesh_silos -ErrorAction SilentlyContinue | Stop-Process
+.\.venv\Scripts\python.exe -m PyInstaller mesh_silos.spec --clean --noconfirm
+```
+
+## U4 — publication: proof taken, push not made
+
+| measurement | literal |
+| --- | --- |
+| `git ls-remote --tags origin \| Select-String "v0.8.68"` | **empty** |
+| total remote tag refs | `55`, ending at `refs/tags/v0.8.67^{}` |
+| `git describe --tags --exact-match` | `v0.8.68` |
+| `git rev-parse --short origin/main` | `e01e1e5` — the tree **is** published |
+
+So: every commit of the release is on `origin/main`, and the version is not. A
+clone answers `v0.8.67-<n>-g<sha>`, which names a release three defects out of
+date. **No push was made** — that is the one decision this goal cannot take.
+
+`RELEASE_NOTES_0.8.68.md` carries the status in a paragraph of its own, including
+the command, and deliberately **without a commit SHA**: a document cannot contain
+the hash of the commit that contains it, and the tag moves to that commit last. It
+states the relationship instead — the tag points at the release's last commit, and
+`git describe --tags --exact-match` answers `v0.8.68` in that tree — which is
+checkable and cannot go stale.
+
+## U5 — closing
+
+`LOOSE_ENDS.md` gained two sections: what this goal closed (the notes' shape and
+their absence from both gates, and the executables) and what stays open (**the tag
+is local**, with `git push origin v0.8.68` as the closing command, owner the
+operator; and the coupling that cutting 0.8.69 now requires writing its note).
+**`ROADMAP.md` was not edited** — it holds product proposals, and nothing in it is a
+documentation-shape or publication item. Saying that is the update.
+
+**Files touched outside this goal's declared routes, and why.** Adding twenty tests
+moved the pinned collection count from `2365` to `2385`, which is a claim stated in
+four places: `README.md` (declared), `docs/USER_GUIDE.md` (a live document the
+numbers gate holds to the pin), and `docs/BACKEND_AUDIT.md` §A1-2 (the row whose
+entire subject is this number's recurrences — it is now the **fifth**). The
+citation gate then failed on three `README.md` anchors that had been pointing at
+the wrong lines since before this goal, which is finding (a)5. All four edits are
+mechanical and each was forced by a red gate; none changes a verdict, a score or a
+product claim.
+
+## (a) Measured, and different from what I expected
+
+1. **The gate was cheaper to close than RELEASE-3 estimated.** That goal's
+   arithmetic was "every `2341` in an old note would fail forever", which is true
+   of `LIVE_DOCS` and false of a dated classification: with the current version's
+   note compared and the rest counted, the cost is **1** quantity and **0**
+   failures. The expensive part was never the comparison — it was the reporting.
+2. **The 23 `[UNSOURCED]` lines are the whole reason the design is not "just add
+   them to the scan set".** Those lines are all correct statements about their own
+   version. A gate that prints them has taught its reader to skip the report.
+3. **The natural place to write a number that cannot be stable is a release note,
+   and I nearly did it.** The first version of the tag-status paragraph named
+   `e01e1e5`, the commit the tag was on when the goal started — and the paragraph
+   itself moves the tag. A document cannot contain the hash of the commit that
+   contains it. Rewritten as a relationship (`git describe` answers `v0.8.68`),
+   which is checkable and cannot go stale.
+4. **The first shape test had a bug of exactly the kind it was written to catch.**
+   `len(thesis) >= 20` failed a legitimate 18-character thesis. A gate that
+   measures phrase length measures its own convenience; it now checks that there
+   are words.
+5. **Three anchors in `BACKEND_AUDIT.md` were already pointing at the wrong line,
+   and the citation gate was green over them.** Writing the U3 paragraph added nine
+   lines to `README.md`, which moved one of the three onto a blank line and turned
+   a silent inaccuracy into a red gate. The other two resolved to non-blank lines
+   that said something else entirely:
+
+   | audit row | cited | what was there | what the quote says | now |
+   | --- | --- | --- | --- | --- |
+   | 4 | `README.md:420` | "synthetic run takes ~5 minutes…" | "`uninstall` never touches anything it did not create" | `:447` |
+   | 6 | `README.md:491` | the `EmbeddingWorker` table row | "the model never gets a vote on its own" | `:518` |
+   | 12 | `README.md:318` | "…so the standalone build ships" | "the builder fails" on an OCR claim | `:345` |
+
+   All three were wrong **in the tagged tree** (`git show v0.8.68:README.md`), so
+   this is older than this goal. Fixed to the lines that actually carry the quoted
+   sentences, and recorded here because `BACKEND_AUDIT.md` is not one of this
+   goal's files: the edit was forced by a red gate, it is mechanical, and it is
+   verifiable — but **the gate proves an anchor resolves, not that it says what the
+   audit claims**. That is a gate weakness, not a documentation one, and it is now
+   named rather than hidden.
+
+## (b) Left undone, and why
+
+- **The tag was not pushed.** Every commit is on `origin/main`; the version is not
+  announced. The command, its proof and the consequence for a clone are in the acta
+  and in the release note. This is the only item in this goal that is a decision
+  rather than a task.
+- **The executables were not rebuilt.** Four processes from 16/10 hold them and
+  they are not mine to kill; rebuilding them would change nothing a clone can see,
+  because `dist/` is ignored and untracked. Declared in `README.md` instead, with
+  the two-line command for whoever owns those processes.
+- **The 23 dated quantities in the old notes are counted, not verified.** There is
+  no source that can produce a number for a tree that no longer exists, and
+  checking them against today would be wrong rather than merely expensive.
+- **`ci.py all` was not run as one command** — same as the previous three goals,
+  and stated in the release notes since RELEASE-3.
+- **Nothing under `mesh_silos/` or `frontend/` changed.** Where a defect would have
+  belonged there, it was left: this goal had none, and inventing one to justify the
+  session is how a release picks up a bug it did not need.
+
+## (c) Earlier claims of mine that this goal proves false
+
+> *"RELEASE-3 movió el tag, verificó el bundle y cerró con el árbol limpio — y las
+> diez notas de release seguían sin un formato común, con la más reciente como la
+> menos uniforme de todas. La uniformidad no la comprueba ningún gate: un documento
+> puede ser alcanzable, no tener enlaces muertos y estar en el índice, y aun así no
+> parecerse a sus hermanos."*
+
+RELEASE-3 closed with the tag moved, the bundle verified and the tree clean — and
+the ten release notes still had no common format, with the most recent one the
+least uniform of all. **Uniformity is nobody's gate**: a document can be
+reachable, carry no dead links and sit in the index while looking nothing like its
+siblings.
+
+Two further claims of mine:
+
+1. **"RELEASE-3 closed the release-note hole by declaring it."** It declared where
+   the hole was; the hole was still open, and this goal is what closes it. A
+   docstring is a map, not a fix.
+2. **"The ten release notes are documents a reader can use."** Nine of them were
+   readable and one of them — the newest, the one a reader opens first — had no
+   date, no thesis, and did not say which version it was about in a way the other
+   nine did. The note describing the release that stopped the product lying was
+   itself the least honest document in the set about its own shape.
+
+## GATE LIST (RELEASE-4) — literal, measured on the final tree
+
+**Date:** 2026-10-21 · `[M]`, shell with no `MESH_*`. No file under `mesh_silos/`
+or `frontend/` was touched by this goal, so every gate ran against the same code
+the tag ships.
+
+**Why the suite grew by exactly twenty, and where each ten came from.** RELEASE-3
+measured `2341 passed, 22 skipped, 2 xfailed` over `2365` collected; this goal
+measures `2361 passed` over `2385`. Both `passed` and `collected` moved by **+20**,
+which is what a goal that adds tests and removes none should do. The twenty
+decompose as **11** in the new `test_release_notes_shape.py` (measured:
+`11 tests collected`) plus **9** in the two gate-test modules this goal edited —
+`test_doc_index_gate.py` and `test_doc_numbers_gate.py` — which are the only other
+test files `git status --short` reports as modified. Nothing was skipped to make a
+number look better: `22 skipped` and `2 xfailed` are the same counts RELEASE-3
+measured. The arithmetic a reader can check from the row below is
+`2361 + 22 + 2 = 2385`, the pin in `README.md:613`.
+
+| Gate | Command | Literal result |
+| --- | --- | --- |
+| clean tree | `git status --short` | empty at the end |
+| tests | `pytest tests -q` | `2361 passed, 22 skipped, 2 xfailed, 494 subtests passed in 372.64s (0:06:12)` — **0 failed**, and `2361 + 22 + 2 = 2385` |
+| collection | `pytest tests --collect-only -q` | `2385 tests collected in 8.56s` — **== the pin in `README.md:613`** (`2385`) |
+| citations | `tools/_verify_doc_citations.py` | `[doc-citations] PASS: every citation in 8 living document(s) resolves (ARCHITECTURE.md, BACKEND_AUDIT.md, ENGINE.md, PERFORMANCE.md, RUNBOOK.md, SECURITY.md, UI_DESIGN.md, USER_GUIDE.md); 20 point-in-time document(s) exempt with a reason.` |
+| numbers | `tools/_verify_doc_numbers.py` | `[doc-numbers] PASS: 7 quantity(ies) verified against 6 declared source(s), 1 source declaration(s), 66 [UNSOURCED] (listed, not failed), 20 point-in-time document(s) exempt with a reason, 9 dated release note(s) (22 quantity(ies) not compared).` |
+| index | `tools/_verify_doc_index.py` | `[doc-index] PASS: 38 documents, every one reachable, 0 dead links, 10 dated release note(s) declared` |
+| publication | `tools/_verify_publication.py` | `[OK ] version agrees across pyproject, mesh_silos.__version__ and CITATION.cff` |
+| `ci.py docs` | `tools/ci.py docs` | `PASS  docs  (exit 0)` — `{"steps": {"docs": 0}, "failed": [], "skipped": []}` |
+| lint | `ruff check .` | `All checks passed!` |
+| the ten notes' shape | `tests/unit/test_release_notes_shape.py` | `11 passed in 0.14s` |
+| tag published? | `git ls-remote --tags origin \| Select-String "v0.8.68"` | **0 matches** out of **55** remote tag refs — still local, which is the one item this goal may not close |
+| tag → HEAD | `git describe --tags --exact-match` | `v0.8.68` |
+| tag → commit | `git rev-list -n1 v0.8.68` | the final HEAD of this goal |
+| `dist/` is outside the release | `git check-ignore -v dist/` · `git ls-files dist` | `.gitignore:3:dist/` · **`0` files tracked** |
+| executables on disk | `Get-ChildItem dist\*.exe` | `mesh_silos-cli.exe` 81 898 279 B · `mesh_silos.exe` 81 894 695 B, both `16/10/2026 11:54` |

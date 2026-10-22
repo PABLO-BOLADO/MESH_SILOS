@@ -1,5 +1,7 @@
 # MESH_SILOS 0.1.0 — first public alpha
 
+Released: 2026-09-16 · EUPL-1.2 · <https://github.com/PABLO-BOLADO/MESH_SILOS>
+
 > **EUPL-1.2** · `pip install silos` · zero outbound network calls · 164 tests · 89% coverage.
 
 Sprint 0.1 turns the original `MASTER_PROMPT.md` brief into a
@@ -28,6 +30,7 @@ artefacts.sha256
 ## What's in the box
 
 ### Sprint 1 (already shipped earlier)
+
 - 4 read-only connectors (SQLite / CSV / JSON / Parquet)
 - Schema + stats + PII profilers
 - IdentifierWorker (regex + Bloom + JSD), evidence graph, CSV/Parquet/JSON
@@ -40,6 +43,7 @@ artefacts.sha256
 - 90 stdlib tests + `scripts/run_tests.py`
 
 ### Sprint 2 (this release)
+
 - **Streaming profiler** — `signature_from_iterable()` over unbounded
   iterables, Algorithm R reservoir sampler, `(mtime_ns, sha256)`-keyed
   SQLite signature cache.
@@ -93,7 +97,7 @@ These are not aspirational — they are encoded in the test suite and
 the air-gap guard.
 
 | Requirement | How we guarantee it |
-|-------------|---------------------|
+| ------------- | --------------------- |
 | No outbound network | `socket.create_connection` is monkey-patched unless `MESH_ALLOW_NETWORK=1`; `mesh_silos check-air-gap` proves it. |
 | No writes back to user data | Every connector inherits `ReadOnlyError`; `SiloAsset` is documented read-only. |
 | Payroll refusal | `EXCLUDED_PATTERNS` in `core.py` lists `nomina`, `salario`, `payroll`, …; the orchestrator hard-excludes matches. |

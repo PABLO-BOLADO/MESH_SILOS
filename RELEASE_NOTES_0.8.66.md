@@ -1,4 +1,6 @@
-# MESH_SILOS 0.8.66
+# MESH_SILOS 0.8.66 — export and verify now write the same sixteen artefacts
+
+Released: 2026-10-16 · EUPL-1.2 · <https://github.com/PABLO-BOLADO/MESH_SILOS>
 
 A deep audit of the whole program, prompted by two questions: **does it really
 work without Docker**, and **are all the technical debts closed with no stubs

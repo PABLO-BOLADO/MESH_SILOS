@@ -39,15 +39,25 @@ def gate():
     return _load("_doc_index_gate", "_verify_doc_index.py")
 
 
-def _tree(gate, tmp_path: Path, *, readme: str, docs: dict[str, str]):
-    """Point the gate at a synthetic repository."""
+def _tree(gate, tmp_path: Path, *, readme: str, docs: dict[str, str],
+          notes: tuple[str, ...] = ()):
+    """Point the gate at a synthetic repository.
+
+    ``notes`` are root release notes, declared dated exactly as the real gate
+    declares the ten. Empty by default, and the declaration is replaced with it:
+    a synthetic tree with no release notes must not be failed for lacking the
+    repository's own, and a test that wants the dated contract asks for it.
+    """
     (tmp_path / "docs").mkdir()
     (tmp_path / "README.md").write_text(readme, encoding="utf-8")
     for name, body in docs.items():
         (tmp_path / "docs" / name).write_text(body, encoding="utf-8")
+    for name in notes:
+        (tmp_path / name).write_text(f"# {name}\n", encoding="utf-8")
     gate.REPO = tmp_path
     gate.DOCS = tmp_path / "docs"
     gate.ENTRY = tmp_path / "README.md"
+    gate.DATED_DOCS = tuple(notes)
     return tmp_path
 
 
@@ -89,6 +99,41 @@ class TestItFailsOnWhatItClaims:
         _tree(gate, tmp_path, readme="[one](docs/ONE.md)\n", docs={"ONE.md": "# one\n"})
         assert gate.main([]) == 0
         assert "1 documents, every one reachable, 0 dead links" in capsys.readouterr().out
+
+
+class TestTheDatedReleaseNotes:
+    """RELEASE-4: a release note nobody links is a note nobody reads.
+
+    The notes were already *scanned* here, so their links had to resolve; what
+    they were not was *required*. These four tests are the requirement.
+    """
+
+    def test_a_linked_release_note_passes(self, gate, tmp_path, capsys):
+        _tree(gate, tmp_path, readme="[n](RELEASE_NOTES_1.0.0.md)\n", docs={},
+              notes=("RELEASE_NOTES_1.0.0.md",))
+        assert gate.main([]) == 0
+        assert "1 dated release note(s) declared" in capsys.readouterr().out
+
+    def test_a_release_note_nobody_links_fails(self, gate, tmp_path, capsys):
+        _tree(gate, tmp_path, readme="# readme\n", docs={},
+              notes=("RELEASE_NOTES_1.0.0.md",))
+        assert gate.main([]) == 1
+        assert "ORPHAN RELEASE_NOTES_1.0.0.md" in capsys.readouterr().err
+
+    def test_a_release_note_left_undeclared_fails(self, gate, tmp_path, capsys):
+        """A new note has to be a decision, not an omission."""
+        _tree(gate, tmp_path, readme="[n](RELEASE_NOTES_2.0.0.md)\n", docs={},
+              notes=())
+        (tmp_path / "RELEASE_NOTES_2.0.0.md").write_text("# 2.0.0\n", encoding="utf-8")
+        assert gate.main([]) == 1
+        assert "UNDECLARED RELEASE_NOTES_2.0.0.md" in capsys.readouterr().err
+
+    def test_a_declared_note_missing_from_the_tree_fails(self, gate, tmp_path, capsys):
+        _tree(gate, tmp_path, readme="# readme\n", docs={},
+              notes=("RELEASE_NOTES_3.0.0.md",))
+        (tmp_path / "RELEASE_NOTES_3.0.0.md").unlink()
+        assert gate.main([]) == 1
+        assert "MISSING RELEASE_NOTES_3.0.0.md" in capsys.readouterr().err
 
 
 class TestTheRealTree:

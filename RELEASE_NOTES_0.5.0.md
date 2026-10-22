@@ -1,6 +1,6 @@
 # MESH_SILOS 0.5.0 — Hardening + observability + bench harness
 
-Released: 2026-09-16 · EUPL-1.2 · https://github.com/PABLO-BOLADO/MESH_SILOS
+Released: 2026-09-16 · EUPL-1.2 · <https://github.com/PABLO-BOLADO/MESH_SILOS>
 
 This release is a wide-audit follow-up to 0.4.0. Nothing user-facing
 breaks, but the codebase is measurably safer, more debuggable, and

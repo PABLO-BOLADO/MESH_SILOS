@@ -71,12 +71,41 @@ the same shape as RELEASE-1's finding that a citation gate cannot see a document
 that does not exist: coverage that reads as complete because the gap has no
 address.
 
-Closing Gap 2 means deciding whether five `RELEASE_NOTES_*.md` files are living
-documents or historical records. They are neither: they describe one version and
-are never revised, which makes their numbers *dated* rather than *stale* — the
-argument `POINT_IN_TIME_DOCS` already makes for actas. If they are added, it
-should be to a fourth classification with that reason stated, not to `LIVE_DOCS`
-where every `2341` in an old note would fail forever.
+Closing Gap 2 means deciding whether the `RELEASE_NOTES_*.md` files are living
+ documents or historical records. They are neither: they describe one version and
+ are never revised, which makes their numbers *dated* rather than *stale* — the
+ argument `POINT_IN_TIME_DOCS` already makes for actas. So they are a fourth
+ classification, :data:`DATED_DOCS`, and the decision was **measured before it was
+ taken** (RELEASE-4, 2026-10-21).
+
+With the ten notes inside the scan set, **nine** of them are dated (22 quantities
+counted, not compared) and the tenth — the note for the version being shipped
+right now — is compared exactly as a live document is. Measured on the tree as it
+stood, that change attributes **one** quantity and fails **none**:
+
+================================================  ========================
+reading of the ten notes                          value
+================================================  ========================
+quantities that would be compared                 **1** (`0.8.68`: 2365 against
+                                                   a pin of 2365)
+quantities that would FAIL                       **0**
+misleading-but-harmless lines, if the notes were   **23** (`89%`, `6 silos`,
+listed as `[UNSOURCED]` like live documents       `430 files`, …)
+================================================  ========================
+
+The 23 are why the dated documents are **counted, not listed**. Every one of them
+is true of the version that wrote it and false of today by design (`164 tests` in
+`0.1.0`). Printing them would take the report from 65 `[UNSOURCED]` lines to 88,
+of which the new third would be noise of exactly the kind that gets a gate switched
+off — and the `0.8.68` line that started this would still be the only one that
+mattered.
+
+The rule that makes this worth doing at all: **the release note for the current
+version is not dated.** It describes the tree being shipped, so it is compared.
+That is precisely the line RELEASE-3 found wrong — `2341` where the tree collected
+`2365` — and under this classification that line now fails the gate instead of
+passing it. When `0.8.69` is cut, `0.8.68` becomes dated and stops being compared,
+which is correct rather than a loophole: from then on it describes history.
 
 Run::
 
@@ -138,6 +167,28 @@ POINT_IN_TIME_DOCS: dict[str, str] = {
     "UI_UX_AUDIT.md": "front band's audit; not this band's document",
     "UPGRADE_AUDIT.md": "debt audit of a past revision",
     "VERIFICATION_PLAN.md": "verification plan of a past revision",
+}
+
+#: The release notes: root documents that describe **one version** and are never
+#: revised. Scanned, so the gap has an address; their quantities are counted and
+#: **not compared**, because they were true of the version that wrote them.
+#:
+#: The exception is the note for the version being shipped right now — see
+#: :func:`_current_version`. It is compared exactly as a live document is, because
+#: the tree it describes is the tree in hand. That is the line RELEASE-3 found
+#: wrong and this gate could not see, and it is why the classification is worth
+#: having rather than merely tidy.
+DATED_DOCS: dict[str, str] = {
+    "RELEASE_NOTES_0.1.0.md": "describes 0.1.0",
+    "RELEASE_NOTES_0.2.0.md": "describes 0.2.0",
+    "RELEASE_NOTES_0.3.0.md": "describes 0.3.0",
+    "RELEASE_NOTES_0.4.0.md": "describes 0.4.0",
+    "RELEASE_NOTES_0.5.0.md": "describes 0.5.0",
+    "RELEASE_NOTES_0.8.45.md": "describes 0.8.45",
+    "RELEASE_NOTES_0.8.64.md": "describes 0.8.64",
+    "RELEASE_NOTES_0.8.65.md": "describes 0.8.65",
+    "RELEASE_NOTES_0.8.66.md": "describes 0.8.66",
+    "RELEASE_NOTES_0.8.68.md": "describes 0.8.68",
 }
 
 
@@ -319,6 +370,27 @@ def _classify(rel: str) -> str:
     return "unclassified"
 
 
+def _current_version() -> str:
+    """The version in this tree, read from the package rather than from a file name.
+
+    A release note whose version equals this one describes the tree being shipped,
+    so its numbers are compared. Everything else in :data:`DATED_DOCS` is history.
+    Read through the package because that is the same value `_verify_publication.py`
+    holds `pyproject.toml` and `CITATION.cff` to; two notions of "the current
+    version" would be one too many.
+    """
+    sys.path.insert(0, str(REPO))
+    from mesh_silos import __version__
+
+    return __version__
+
+
+def _version_in_name(rel: str) -> str | None:
+    """``RELEASE_NOTES_0.8.68.md`` -> ``0.8.68``."""
+    match = re.fullmatch(r"RELEASE_NOTES_(.+)\.md", rel.split("/")[-1])
+    return match.group(1) if match else None
+
+
 @dataclass
 class Finding:
     source: str
@@ -333,57 +405,101 @@ class Finding:
         return self.is_source_line or self.actual is None or self.claimed == self.actual
 
 
-def _scan() -> tuple[list[Finding], list[tuple[str, int, str]], list[tuple[str, str]]]:
-    """Every attributable quantity, every unattributable one, and the exemptions."""
+def _read(
+    rel: str,
+    values: dict[str, int | float | None],
+) -> tuple[list[Finding], list[tuple[str, int, str]]]:
+    """Every attributed and every unattributable quantity in one document.
+
+    Returned rather than accumulated so the caller can decide what to do with
+    them: a live document's findings are compared, a dated one's are counted.
+    """
+    path = REPO / rel
+    text = path.read_text(encoding="utf-8", errors="replace")
+    lines = text.splitlines()
+    claimed_lines: set[int] = set()
     attributed: list[Finding] = []
     unsourced: list[tuple[str, int, str]] = []
-    exempted: list[tuple[str, str]] = []
-    values = {source.key: _value(source.key) for source in SOURCES}
 
-    for rel in LIVE_DOCS:
-        path = REPO / rel
-        if not path.is_file():
-            unsourced.append((rel, 0, "declared live but missing from the tree"))
-            continue
-        text = path.read_text(encoding="utf-8", errors="replace")
-        lines = text.splitlines()
-        claimed_lines: set[int] = set()
-        for source in SOURCES:
-            for pattern in source.patterns:
-                for match in re.finditer(pattern, text):
-                    line_no = text.count("\n", 0, match.start()) + 1
-                    if line_no in claimed_lines:
-                        continue
-                    try:
-                        claimed = _number(match.group(1))
-                    except (ValueError, IndexError):
-                        continue
-                    raw = lines[line_no - 1] if line_no - 1 < len(lines) else ""
-                    is_source_line = (
-                        source.key == "tests-collected" and re.search(r"#\s*\d", raw) is not None
-                    )
-                    attributed.append(Finding(
-                        source=source.key,
-                        path=rel,
-                        line=line_no,
-                        claimed=claimed,
-                        actual=values[source.key],
-                        is_source_line=is_source_line,
-                    ))
-                    claimed_lines.add(line_no)
-        for pattern in _OBSERVED:
+    for source in SOURCES:
+        for pattern in source.patterns:
             for match in re.finditer(pattern, text):
                 line_no = text.count("\n", 0, match.start()) + 1
                 if line_no in claimed_lines:
                     continue
-                unsourced.append((rel, line_no, match.group(0).strip()))
+                try:
+                    claimed = _number(match.group(1))
+                except (ValueError, IndexError):
+                    continue
+                raw = lines[line_no - 1] if line_no - 1 < len(lines) else ""
+                is_source_line = (
+                    source.key == "tests-collected" and re.search(r"#\s*\d", raw) is not None
+                )
+                attributed.append(Finding(
+                    source=source.key,
+                    path=rel,
+                    line=line_no,
+                    claimed=claimed,
+                    actual=values[source.key],
+                    is_source_line=is_source_line,
+                ))
                 claimed_lines.add(line_no)
+
+    for pattern in _OBSERVED:
+        for match in re.finditer(pattern, text):
+            line_no = text.count("\n", 0, match.start()) + 1
+            if line_no in claimed_lines:
+                continue
+            unsourced.append((rel, line_no, match.group(0).strip()))
+            claimed_lines.add(line_no)
+    return attributed, unsourced
+
+
+def _scan() -> tuple[
+    list[Finding],
+    list[tuple[str, int, str]],
+    list[tuple[str, str]],
+    list[tuple[str, int]],
+]:
+    """Attributed quantities, unattributable ones, exemptions, and the dated notes."""
+    attributed: list[Finding] = []
+    unsourced: list[tuple[str, int, str]] = []
+    exempted: list[tuple[str, str]] = []
+    dated: list[tuple[str, int]] = []
+    values = {source.key: _value(source.key) for source in SOURCES}
+
+    for rel in LIVE_DOCS:
+        if not (REPO / rel).is_file():
+            unsourced.append((rel, 0, "declared live but missing from the tree"))
+            continue
+        found, unsourced_here = _read(rel, values)
+        attributed.extend(found)
+        unsourced.extend(unsourced_here)
+
+    current = _current_version()
+    for rel in DATED_DOCS:
+        if not (REPO / rel).is_file():
+            unsourced.append((rel, 0, "declared dated but missing from the tree"))
+            continue
+        found, unsourced_here = _read(rel, values)
+        if _version_in_name(rel) == current:
+            # The note for the version being shipped: the tree it describes is
+            # this one, so it is held to it exactly as a living document is.
+            attributed.extend(found)
+            unsourced.extend(unsourced_here)
+        else:
+            # Dated: counted so the reader can see the document was read, not
+            # compared because a `164 tests` in the 0.1.0 note is not a claim
+            # about today. The count covers attributed *and* observed forms —
+            # `89%`, `6 silos` — because reporting `0` here would say a release
+            # note contains no numbers, which is the opposite of the truth.
+            dated.append((rel, len(found) + len(unsourced_here)))
 
     for rel in sorted(p.name for p in DOCS.glob("*.md")):
         verdict = _classify(f"docs/{rel}")
         if verdict == "exempt":
             exempted.append((rel, POINT_IN_TIME_DOCS[rel]))
-    return attributed, unsourced, exempted
+    return attributed, unsourced, exempted, dated
 
 
 def _collect_only() -> int | None:
@@ -404,7 +520,7 @@ def main(argv: list[str] | None = None) -> int:
                         help="also run `pytest tests --collect-only` and check the pin against it")
     args = parser.parse_args(argv)
 
-    attributed, unsourced, exempted = _scan()
+    attributed, unsourced, exempted, dated = _scan()
     wrong = [f for f in attributed if not f.ok]
 
     if args.list:
@@ -414,6 +530,9 @@ def main(argv: list[str] | None = None) -> int:
                   f"{finding.source} = {finding.claimed} (source {finding.actual})")
         for rel, line_no, text in unsourced:
             print(f"  [UNSOURCED] {rel}:{line_no}  {text!r}")
+        for rel, count in dated:
+            print(f"  [DATED   ] {rel}  {count} quantity(ies) not compared — "
+                  f"{DATED_DOCS[rel]}")
 
     pin_ok: bool | None = None
     if args.with_collect:
@@ -434,7 +553,9 @@ def main(argv: list[str] | None = None) -> int:
         f"{covered} quantity(ies) verified against {len(SOURCES)} declared source(s), "
         f"{sum(1 for f in attributed if f.is_source_line)} source declaration(s), "
         f"{len(unsourced)} [UNSOURCED] (listed, not failed), "
-        f"{len(exempted)} point-in-time document(s) exempt with a reason."
+        f"{len(exempted)} point-in-time document(s) exempt with a reason, "
+        f"{len(dated)} dated release note(s) "
+        f"({sum(count for _rel, count in dated)} quantity(ies) not compared)."
     )
     for source in SOURCES:
         print(f"[doc-numbers]   source {source.key}: {source.describes} — {source.command}")

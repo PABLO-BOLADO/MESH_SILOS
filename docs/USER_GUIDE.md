@@ -196,7 +196,7 @@ Nothing below needs the network.
 | --- | --- |
 | `mesh_silos check-air-gap` | the process refuses an outbound call |
 | `mesh_silos verify` | fixtures → weave → export → map, end to end |
-| `pytest tests -q` | the Python suite (2365 tests collected) |
+| `pytest tests -q` | the Python suite (2385 tests collected) |
 | `python tools/_audit_stubs.py` | no dead-end function, phantom export or fill-me-in constant (also run by the suite) |
 | `ruff check .` | the lint policy |
 | `bandit -c .bandit -r mesh_silos -q -ll` | no medium+ static-analysis finding |

@@ -882,6 +882,49 @@ decided here.
 *label* — a subtitle, a badge, a `hint` string — does not. That is the gap,
 stated rather than implied.
 
+## Closed in v0.8.68 by RELEASE-4 — the shape of a release note
+
+**Found 2026-10-21, at the end of RELEASE-3.** Ten `RELEASE_NOTES_*.md` files had
+six shapes between them and the newest was the least uniform: four had no thesis
+in the title, six had no `Released:` line, two carried a bare URL that
+markdownlint had already flagged. Nothing failed — the index gate saw them as
+scanned, the citation gate saw no anchors in them, and the number gate never
+opened them at all.
+
+Closed, each pinned by something that fails without it:
+
+* **One shape for the ten**, and `tests/unit/test_release_notes_shape.py` holds
+  it: title with a thesis and the version from its own file name, a
+  `Released: <date> · EUPL-1.2 · <url>` line as the second line, and no bare
+  repository URL anywhere. Every date came from `git log`, not from an estimate.
+* **The notes now have an address in both documentation gates.** The index gate
+  declares them `dated` and requires them reachable from `README.md`; the number
+  gate counts their quantities without comparing them — except for the note of the
+  version being shipped, which is compared exactly as a living document is. That
+  is the line that read `2341` while the tree collected `2365`.
+* **The executables are declared out of the release** in `README.md`: `dist/` is
+  ignored, nothing under it is tracked, and what a release stands behind is the
+  standalone folder. A `dist/*.exe` older than the tree beside it is a local build,
+  not a shipped artefact.
+
+## Still open after RELEASE-4
+
+* **The tag `v0.8.68` is local, and a clone of `main` therefore has no version.**
+  Every commit of the release is on `origin/main`; the tag is not.
+  `git describe` in a fresh clone answers `v0.8.67-<n>-g<sha>` — a release three
+  defects out of date. Closing it is one command and one decision:
+  `git push origin v0.8.68`. **Owner:** the operator (nothing in the repository can
+  push on their behalf). **Where it closes:** `docs/CLOSURE_BACK.md`, in the
+  RELEASE-4 gate list row that reads `git ls-remote --tags origin`.
+* **`RELEASE_NOTES_0.8.69.md` will not exist until someone writes it**, and the
+  number gate's tests assert that the note for the current `mesh_silos.__version__`
+  is both present and compared. That is deliberate — a version should not be
+  shipped without the note that describes it — but it is a coupling worth knowing:
+  bump the version in the three places `_verify_publication.py` checks and the
+  numbers test fails on a file that does not exist yet. **Owner:** whoever cuts
+  0.8.69. **Where it closes:** `tests/unit/test_doc_numbers_gate.py`, by the file
+  appearing.
+
 ## Deliberately out of scope
 
 * Streaming use cases.

@@ -29,10 +29,25 @@ targets are ignored, and so is a query string.
 ## Scope
 
 Scanned: ``README.md`` and every ``*.md`` at the repository root and under
-``docs/``. Required to be reachable: every ``*.md`` under ``docs/``. Root
-documents are *scanned* but not required — ``SECURITY.md`` and
-``CONTRIBUTING.md`` are found from badges and from the GitHub UI, and this gate
-has no way to see either.
+``docs/``. Required to be reachable: every ``*.md`` under ``docs/``, and the ten
+``RELEASE_NOTES_*.md`` (see :data:`DATED_DOCS`). Other root documents are
+*scanned* but not required — ``SECURITY.md`` and ``CONTRIBUTING.md`` are found
+from badges and from the GitHub UI, and this gate has no way to see either.
+
+## Why the release notes are required
+
+They were already *scanned* here (their links had to resolve) but not required,
+which made their reachability a fact about the tree rather than a contract on it.
+Measured on 2026-10-21 every one of the ten is linked from ``CHANGELOG.md``,
+which ``README.md`` links — so requiring them passes today and stops passing the
+day somebody adds a note nobody links. That is the defect this gate exists for,
+applied to the documents a reader opens to find out what a version did.
+
+They are *dated* rather than living documents: each describes one version and is
+never revised. So reachability and link resolution are required here, while
+``tools/_verify_doc_numbers.py`` counts their quantities without comparing them
+to today. The two gates answer different questions, and a dated document is a
+different answer in each.
 
 Run from the repository root::
 
@@ -57,6 +72,24 @@ ENTRY = REPO / "README.md"
 _LINK = re.compile(r"\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+[\"'][^\"']*[\"'])?\s*\)")
 
 _IGNORED_SCHEMES = ("http://", "https://", "mailto:", "tel:", "data:")
+
+#: Root documents that describe exactly one version. Scanned like every other
+#: document, and **required to be reachable**, because a release note nobody links
+#: is a note nobody reads. Declared as a set rather than derived from the file name
+#: so that a new note has to be a decision here, and a test asserts the two lists
+#: agree in both directions.
+DATED_DOCS: tuple[str, ...] = (
+    "RELEASE_NOTES_0.1.0.md",
+    "RELEASE_NOTES_0.2.0.md",
+    "RELEASE_NOTES_0.3.0.md",
+    "RELEASE_NOTES_0.4.0.md",
+    "RELEASE_NOTES_0.5.0.md",
+    "RELEASE_NOTES_0.8.45.md",
+    "RELEASE_NOTES_0.8.64.md",
+    "RELEASE_NOTES_0.8.65.md",
+    "RELEASE_NOTES_0.8.66.md",
+    "RELEASE_NOTES_0.8.68.md",
+)
 
 
 def _scanned() -> list[Path]:
@@ -125,6 +158,7 @@ def main(argv: list[str] | None = None) -> int:
                 queue.append(nxt)
 
     required = [p for p in scanned if DOCS in p.parents]
+    required += [REPO / name for name in DATED_DOCS if (REPO / name) in scanned]
     orphans = [p for p in required if p.resolve() not in reached]
 
     if args.list:
@@ -133,25 +167,40 @@ def main(argv: list[str] | None = None) -> int:
             mark = "reachable" if path.resolve() in reached else "ORPHAN"
             if DOCS not in path.parents and path.resolve() in reached:
                 mark = "root"
+            if rel in DATED_DOCS:
+                mark = "dated" if path.resolve() in reached else "ORPHAN"
             print(f"  [{mark:9}] {rel}")
         for path, raw in dead:
             print(f"  [DEAD     ] {path.relative_to(REPO).as_posix()} -> {raw}")
+
+    undeclared = sorted(
+        p.name for p in REPO.glob("RELEASE_NOTES_*.md") if p.name not in DATED_DOCS
+    )
+    missing = [name for name in DATED_DOCS if not (REPO / name).is_file()]
 
     total = len(required)
     if dead:
         for path, raw in dead:
             print(f"[doc-index] DEAD LINK {path.relative_to(REPO).as_posix()} -> {raw}",
                   file=sys.stderr)
+    for name in undeclared:
+        print(f"[doc-index] UNDECLARED {name} is a release note that is neither dated "
+              f"nor exempt; add it to DATED_DOCS", file=sys.stderr)
+    for name in missing:
+        print(f"[doc-index] MISSING {name} is declared dated but is not in the tree",
+              file=sys.stderr)
     if orphans:
         for path in orphans:
             print(f"[doc-index] ORPHAN {path.relative_to(REPO).as_posix()} is reachable "
                   f"from nowhere", file=sys.stderr)
 
-    if dead or orphans:
-        print(f"[doc-index] FAIL: {total} documents under docs/, "
-              f"{len(orphans)} unreachable, {len(dead)} dead link(s)")
+    if dead or orphans or undeclared or missing:
+        print(f"[doc-index] FAIL: {total} documents, "
+              f"{len(orphans)} unreachable, {len(dead)} dead link(s), "
+              f"{len(undeclared)} undeclared release note(s)")
         return 1
-    print(f"[doc-index] PASS: {total} documents, every one reachable, 0 dead links")
+    print(f"[doc-index] PASS: {total} documents, every one reachable, 0 dead links, "
+          f"{len(DATED_DOCS)} dated release note(s) declared")
     return 0
 
 

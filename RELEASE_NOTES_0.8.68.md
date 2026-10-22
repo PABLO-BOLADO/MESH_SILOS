@@ -1,4 +1,6 @@
-# MESH_SILOS 0.8.68
+# MESH_SILOS 0.8.68 — the product stopped being able to lie about what it could not read
+
+Released: 2026-10-21 · EUPL-1.2 · <https://github.com/PABLO-BOLADO/MESH_SILOS>
 
 **The product stopped being able to lie about what it could not read, and the
 chain of custody stopped verifying what it had not read.**
@@ -14,6 +16,14 @@ an audit of the backend with a reproduction for every sentence in it.
 This release notes file is deliberately not a changelog. `CHANGELOG.md` lists what
 changed, version by version; this file argues why `0.8.68` is the version to read
 first, and names what it does **not** close.
+
+**Where this version lives.** The tag `v0.8.68` points at the last commit of this
+release — the one that standardised these notes — and `git describe --tags
+--exact-match` answers `v0.8.68` in that tree. Publishing the tag is
+`git push origin v0.8.68`. Until that runs, a clone of `main` has every commit of
+this release and no version: `git describe` answers `v0.8.67-<n>-g<sha>`, which
+names a release three defects out of date. The version exists; it is not yet
+announced.
 
 ---
 
@@ -152,11 +162,12 @@ of them edits the tree.
 python -m pytest tests -q
 ```
 
-Expect **0 failed**, and a final line of the shape
-`2365 tests collected` → `2341 passed, 22 skipped, 2 xfailed`. The exact pinned
-count is in `README.md` and is asserted against `pytest tests --collect-only -q` by
+Expect **0 failed**, and a final line naming the collected count with the
+skip/xfail tallies beside it. The collected figure is **not repeated here**: it is
+pinned in `README.md` and asserted against `pytest tests --collect-only -q` by
 `tests/unit/test_readme_truth.py`, so a drifting number fails a test rather than
-this paragraph.
+this paragraph — which is the only arrangement that survives a release that adds
+tests to itself, as this one did.
 
 ```
 python tools/ci.py all

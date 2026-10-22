@@ -1,4 +1,6 @@
-# MESH_SILOS 0.8.64
+# MESH_SILOS 0.8.64 — tables, not only columns, now connect the silos
+
+Released: 2026-10-15 · EUPL-1.2 · <https://github.com/PABLO-BOLADO/MESH_SILOS>
 
 **Closing release for the deep upgrade audit.** `docs/UPGRADE_AUDIT.md` listed ten
 items; all ten are done. The verdict at the top of that document was the theme for

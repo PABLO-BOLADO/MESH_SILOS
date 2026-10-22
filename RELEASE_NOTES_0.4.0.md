@@ -1,6 +1,6 @@
 # MESH_SILOS 0.4.0 — Self-contained, no external model server
 
-Released: 2026-09-16 · EUPL-1.2 · https://github.com/PABLO-BOLADO/MESH_SILOS
+Released: 2026-09-16 · EUPL-1.2 · <https://github.com/PABLO-BOLADO/MESH_SILOS>
 
 The headline change in 0.4.0: **everything runs in a single Python
 process**. No more external `llama-server`, no more shell-outs to
@@ -46,9 +46,9 @@ in-process llama.cpp inference.
   orchestrator keeps the pair as `CANDIDATE_LIKELY` (no silent
   promotion to MATCH).
 * Verified end-to-end with the real model:
-  - Model loaded in 1.2 s.
-  - Inference latency: 0.4-3.2 s per pair (small 1.7B model).
-  - Parser correctly classifies `iban vs prima → NO`.
+  * Model loaded in 1.2 s.
+  * Inference latency: 0.4-3.2 s per pair (small 1.7B model).
+  * Parser correctly classifies `iban vs prima → NO`.
 
 ### Self-contained model download
 
