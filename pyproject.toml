@@ -176,7 +176,16 @@ train = [
 # who only ingests CSV/Parquet has no reason to pay for it, and the
 # extractor degrades to a clear "pip install 'silos[pdf]'" message.
 pdf = [
-    "pypdf>=5.0",
+    # 6.21.1 is the first release that carries the fix for CVE-2026-113786; the
+    # 6.20.1 fix for CVE-2026-113792 and -113793 came earlier. The bound is not
+    # cosmetic: `pypdf` is the PDF parser behind `mesh_silos/extractors/pdf.py`,
+    # reachable from `POST /api/intake/document`, which decodes documents a user
+    # uploads - so a parser defect is on the reachable attack surface. The `deps`
+    # gate reported these three against 6.20.0 (2026-10-22). Raising the bound is
+    # the fix the gate asks for; an allowlist entry would have been the other,
+    # and for `pypdf` it would have been false, because it is on every intake
+    # path rather than in a corner nothing calls.
+    "pypdf>=6.21.1",
 ]
 # Local OCR (mesh_silos/extractors/ocr.py). Deliberately NOT part of `all`:
 # both Python packages below install everywhere, but OCR additionally
@@ -204,7 +213,10 @@ dev = [
     "coverage>=7.0",
     "httpx>=0.27",
     "ruff>=0.4",
-    "pypdf>=5.0",
+    # Same floor as the `pdf` extra, and it has to be the same number: this is the
+    # `dev` copy that lets CI exercise the real PDF path, so a lower bound here
+    # would let the tests run against a parser the shipped extra refuses.
+    "pypdf>=6.21.1",
     # `tools/_browser_journeys.py` speaks the Chrome DevTools Protocol over a
     # WebSocket. Measured before choosing it: `websockets` installs **797 KB**
     # with no transitive dependency, and it drives the Chromium that is already
@@ -279,7 +291,7 @@ all = [
     "llama-cpp-python>=0.3",   # the engine: wheel-based, no compiler (0.3.x)
     "huggingface-hub>=0.20",   # `mesh_silos model download`
     "gguf>=0.6",               # GGUF merge/convert
-    "pypdf>=5.0",
+    "pypdf>=6.21.1",           # same floor as `pdf`; see the note there
 ]
 
 [project.scripts]

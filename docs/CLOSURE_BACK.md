@@ -198,6 +198,24 @@ already pushed** — and seven sentences in three documents said it was not.
 | F3 — decide the tag, and stop writing it | **DONE** — the gap was measured immediately before writing the command (`0`), and the closing criterion in `LOOSE_ENDS.md` is an invariant: *the version is not announced until `git ls-remote --tags origin` returns `v0.8.68`*. Still no push |
 | F4 — this acta, and the gate that was missing | **DONE — option (a), delivered and measured.** `tools/_verify_doc_claims.py` + 18 tests, wired into `ci.py docs` **and** into `make docs` (which had listed the gates individually and would have missed it). Its teeth were proved by injecting a stale sentence into a live document and watching it exit `1` |
 
+### Goal 12 — RELEASE-6 (closed)
+
+The goal that closes the last red gate and frees two headings from a goal number.
+
+**Measured before anything was edited `[M]` (2026-10-22 10:48:32):** `HEAD` =
+`origin/main` = `b89856b`, `git rev-list --count origin/main..HEAD` = **`0`**, tag
+`v0.8.68` = `b89856b`, `0` of `55` remote tag refs. So the operator **had already
+pushed `main`** since RELEASE-5 — the gap that goal measured at `2` was `0` here —
+and the tag was still local.
+
+| Phase | State |
+| --- | --- |
+| G1 — the three `pypdf` CVEs | **DONE — both halves, measured.** Installed `pypdf 6.21.2`; all three declared floors raised to `pypdf>=6.21.1` with the reason beside each; `ci.py deps` **PASS**. No allowlist entry: `pypdf` decodes what a user uploads, so "cannot reach this product" would have been false |
+| G2 — headings that name a previous goal | **DONE, and wider than the two the goal measured.** `## Closed in v0.8.68`, `## Still open`, plus a third (`(BACK-B1)`) found by sweeping the whole document, plus a table row and a sentence that named a goal where a commit belongs. `RELEASE-[0-9]` and `BACK-B[0-9]` in `LOOSE_ENDS.md`: **0** |
+| G3 — the tag | **DONE** — gap measured at **10:50:37** = `0`, so `git push origin main` is a no-op *right now*; the documents say it as a conditional, not a fact. No push |
+| G4 — `ci.py all`, and `make` | **DONE — and it is GREEN, all eight steps, for the first time in the project's history.** `make` is not installed on this host; declared once below |
+| G5 — this acta and `LOOSE_ENDS.md` | **DONE** — the `pypdf` item moved from *Still open* to *Closed in v0.8.68*, with the version, the CVEs and the verification |
+
 *(Each table is rewritten at the end of its goal.)*
 
 ---
@@ -5012,9 +5030,9 @@ section was being written: it read `2` when the gate first ran (the RELEASE-4
 summary table), then `6`, then `7`, then `8` — **this acta's own prose is the
 cause**, since every paragraph about `origin/main` is another exempt mention. It is
 the goal's own lesson at small scale: the number was correct each time it was
-pasted and stale by the next edit. The GATE LIST above quotes `8`, measured on the
-finished text — and it stays `8` because nothing after this sentence adds another
-mention.
+pasted and stale by the next edit. **`9` is where it settled**, and it went up
+again for RELEASE-6's acta, which is the point: the number is a property of how
+much prose exists, not of the tree.
 
 One thing the gate's own test caught while being written: my first `LIVE_DOCS` left
 out `docs/UI_DESIGN.md`, which the citation gate treats as living. The
@@ -5187,3 +5205,268 @@ number that its own existence changes. The row quotes the count of claims and
 exemptions (`0` and `7`), which change only when the documentation changes, and
 leaves the git reading to the command: run `tools/_verify_doc_claims.py` and it
 prints its own, current, pair.
+
+---
+
+# RELEASE-6 — the last red gate, and the headings that name a previous goal
+
+**Date:** 2026-10-22 · **Branch:** `main` · **HEAD when this goal started:**
+`b89856b`, with `v0.8.68` on it. **No product code touched**: nothing under
+`mesh_silos/` or `frontend/` was edited. `pyproject.toml` and the virtual
+environment were, and §G1 says why.
+
+Two things were left after RELEASE-5: one red gate and two headings that named a
+goal instead of a state.
+
+## G1 — the three `pypdf` CVEs, closed on both halves
+
+RELEASE-5 found these with the first `ci.py all` in the project's history, named an
+owner, and closed with the gate red on purpose. **This goal exists to close them**,
+and the justification is internal precedent rather than a new argument:
+`docs/BACKEND_AUDIT.md` §A10-1 fixed **eight** Pillow decoder CVEs by raising a
+floor to `Pillow>=13.0.0`, in the same commit that documented them.
+
+**Why this is security work and not bookkeeping.** `pypdf` is the PDF parser in
+`mesh_silos/extractors/pdf.py`, reachable from `POST /api/intake/document`, which
+**decodes documents a user uploads**. A parser CVE there sits on the attack surface
+of a product whose entire argument is processing hostile enterprise data safely.
+
+**An allowlist entry would have been a lie here, and the existing entry is the
+proof that the distinction is real.** `diskcache` can say "cannot reach this
+product" because somebody checked it does not appear in the tree. `pypdf` **does**
+appear, on the most exposed path. An allowlist entry would have asserted the
+opposite of what the code does.
+
+### The environment half, including the failure that came first
+
+The first install attempt **failed**, and the reason is a host trap this band has
+met before in a different file:
+
+```
+error: failed to remove directory
+  `.venv\Lib\site-packages\pypdf-6.20.0.dist-info\licenses`: Acceso denegado. (os error 5)
+```
+
+`Get-Item -Force` showed `Attributes` = **`525361`** — `Pinned` + **`ReparsePoint`**
++ `Directory` + `Archive` + `ReadOnly`. That is not a permission problem: it is a
+**OneDrive Files-On-Demand placeholder** standing in for the real directory, so
+`uv` cannot delete what is not physically there. The same mechanism that broke
+`setuptools` on `mesh_silos.egg-info/PKG-INFO` in RELEASE-1. The fix was to clear
+the attributes and hydrate the tree:
+
+```powershell
+attrib -R -P -U ".venv\Lib\site-packages\pypdf-6.20.0.dist-info" /S /D
+Remove-Item ".venv\Lib\site-packages\pypdf-6.20.0.dist-info" -Recurse -Force
+uv pip install --python .\.venv\Scripts\python.exe "pypdf>=6.21.1"
+```
+
+Result: **`+ pypdf==6.21.2`**, and `pip show pypdf` → `Version: 6.21.2`. `uv`, never
+bare `pip`, as the repository requires.
+
+### The declared floor half
+
+`pypdf>=5.0` was declared at three places, and **a range that admits `5.0` admits
+the three vulnerable releases**. All three now read `pypdf>=6.21.1`, each with the
+reason beside it, following the Pillow precedent:
+
+| site | was | now |
+| --- | --- | --- |
+| `pyproject.toml` `pdf` extra | `"pypdf>=5.0"` | `"pypdf>=6.21.1"` + a five-line note naming the three CVEs and the intake path |
+| `pyproject.toml` `dev` extra | `"pypdf>=5.0"` | `"pypdf>=6.21.1"` + a note that it must match the `pdf` floor, or CI would test a parser the shipped extra refuses |
+| `pyproject.toml` `all` extra | `"pypdf>=5.0"` | `"pypdf>=6.21.1"`, `# same floor as 'pdf'; see the note there` |
+
+All three, not one: a floor that lies in two of three places is the §4.7 defect.
+Checked mechanically — `Select-String "pypdf>=5"` → **0**, and `tomllib` parses the
+file with all three lists equal to `['pypdf>=6.21.1']`.
+
+### Verification, and that the parser still works
+
+```
+python tools/ci.py deps
+  [deps] audited with pip-audit: 2 known finding(s) in 1 package(s), 1 accepted with a reason, 1 skipped.
+  [deps] PASS: every finding is either absent or explicitly accepted with a reason.
+  PASS  deps  (exit 0)
+```
+
+A bump of a *parser* can break silently, so three separate proofs rather than one:
+
+| proof | literal |
+| --- | --- |
+| the PDF and extractor tests | `pytest tests -q -k "pdf or extractor"` → `29 passed, 2374 deselected in 2.95s` |
+| the intake journey | `pytest tests -q -k "intake"` → `43 passed, 1 skipped, 2359 deselected in 5.35s` |
+| the product's own extractor on a real PDF | hand-built one-page PDF with a text object, written byte by byte so no library produced it: `ExtractionResult(text='Hola desde pypdf 6.21.2', pages=1, warnings=())` — and a blank page still reports `no text layer found on 1 page(s)`, which is the honest behaviour RELEASE-3 made this product's thesis |
+
+## G2 — two headings, and a third found by sweeping
+
+The goal measured two. The rule behind them — *a heading that names a goal decays
+in the next goal* — is what had to be applied to the whole document.
+
+| where | was | now | why |
+| --- | --- | --- | --- |
+| `LOOSE_ENDS.md:885` | `## Closed in v0.8.68 by RELEASE-4 — the shape of a release note` | `## Closed in v0.8.68` | the detail of which goal did it lives in this acta, which is where it is read; `LOOSE_ENDS` is the product's inventory |
+| `LOOSE_ENDS.md:887` | "**Found 2026-10-21, at the end of RELEASE-3.**" | "**Found 2026-10-21.**" | a date is a fact; a goal number in a sentence decays the same way it does in a heading |
+| `LOOSE_ENDS.md:910` | `## Still open after RELEASE-4` | `## Still open` | it headed a list that already contained an item **RELEASE-5** found — the heading was wrong about its own contents |
+| `LOOSE_ENDS.md:69` | `### Live database servers — a **known limitation with a named remedy** (BACK-B1)` | same, without `(BACK-B1)` | **not in the goal's list; found by sweeping.** Which goal wrote it is in the commit |
+| `LOOSE_ENDS.md:59` (table row) | `CLOSED in RELEASE-2` | `CLOSED — f78437b` | the goal requires that a closed entry name a commit, not a goal |
+
+Proof: `Select-String -Path docs/LOOSE_ENDS.md -Pattern "RELEASE-[0-9]|BACK-B[0-9]"`
+→ **`0`**. Every heading in the file is now a state (`Shipped`, `Not done`,
+`Closed in v0.8.68`, `Still open`, `Deliberately out of scope`).
+
+**One found outside this goal's routes, reported and not touched.**
+`docs/BACKEND_AUDIT.md:1` reads `# BACKEND AUDIT (BACK-B4)`. It is the same *shape*
+but not the same defect: that document's Scope fixes it to `HEAD 9690d0e`, it says
+so in its second sentence, and it is classified point-in-time by both gates — the
+number states which revision the audit describes, so it does not decay the way
+`LOOSE_ENDS`'s headings did. It was left alone because the judgement is arguable
+and `BACKEND_AUDIT.md` is not on this goal's routes. Named here so the choice is
+visible rather than overlooked.
+
+## G3 — the tag: the gap moved, and the rule did not
+
+Measured **2026-10-22 10:50:37**, immediately before writing anything about it:
+
+```
+git rev-list --count origin/main..HEAD   -> 0
+git rev-parse --short origin/main        -> b89856b   (= HEAD)
+git ls-remote --tags origin | grep v0.8.68 -> (nothing; 55 refs, ends at v0.8.67)
+```
+
+So `main` **is** pushed — the operator pushed it after RELEASE-5 measured a gap of
+`2` — and `git push origin main` is a **no-op right now**. The documents say it as a
+conditional (`no-op if main is already current`) rather than as today's status,
+because the status is what changed between the previous goal and this one. **No
+push was made.**
+
+## G4 — `ci.py all`, and it is green: eight of eight
+
+Machine cleared first: `msedge` → **0** processes, 35.4 GB free. One invocation,
+**2026-10-22 10:50:49 → 11:00:15**.
+
+| Step | Literal |
+| --- | --- |
+| `lint` | `All checks passed!` · `PASS  lint  (exit 0)` |
+| `unit` | `1712 passed, 14 skipped, 2 xfailed, 489 subtests passed in 92.96s (0:01:32)` · `PASS  unit  (exit 0)` |
+| `integration` | `667 passed, 8 skipped, 5 subtests passed in 151.69s (0:02:31)` · `PASS  integration  (exit 0)` |
+| `budget` | `[api-budget] PASS: within budget` · `[ui-budget] PASS: heaviest route /map at 319.8 KB gzipped (ceiling 500)` · `PASS  budget  (exit 0)` |
+| `deps` | `[deps] PASS: every finding is either absent or explicitly accepted with a reason.` · `PASS  deps  (exit 0)` |
+| `dockerfile` | `PASS  dockerfile  (exit 0)` |
+| `docs` | `[doc-claims] PASS: 0 state claim(s) checked against git, 0 disagree; 8 in dated document(s) exempt with a reason (ahead=0, behind=0)` · `PASS  docs  (exit 0)` |
+| `coverage` | `2379 passed, 22 skipped, 2 xfailed, 494 subtests passed in 249.36s (0:04:09)` · `TOTAL 10875 1731 84%` · `PASS  coverage  (exit 0)` |
+
+```
+{"steps": {"lint": 0, "unit": 0, "integration": 0, "budget": 0, "deps": 0,
+ "dockerfile": 0, "docs": 0, "coverage": 0}, "failed": [], "skipped": []}
+EXIT 0
+```
+
+**This is the first green aggregate in the project's history**, and the two defects
+the previous goal's first run found — the moved test pin and the `pypdf` CVEs — are
+both closed here. `1712 + 667 = 2379`, the same figure `pytest tests -q` reports in
+one invocation, so the aggregate is not measuring a different set.
+
+**`make` is not installed on this host — declared once, not per goal.**
+`Get-Command make` finds nothing (`make: El término "make" no se reconoce`). Every
+`make` target in this repository is a thin alias over a `tools/` script, and
+`make docs` runs exactly the four gates `tools/ci.py docs` runs, which **is**
+executable here and passes with all four. No divergence between `Makefile` and
+`ci.py` was measured, so no new check was written to detect one.
+
+## (a) Measured, and different from what I expected
+
+1. **The install failed before it succeeded, and the reason was not permissions.**
+   `Acceso denegado (os error 5)` on a `.dist-info/licenses` directory, with
+   `Attributes` = `525361`: a OneDrive placeholder, not a locked file. A
+   `takeown`/`icacls` reflex would have been the wrong fix and would have masked
+   the real one. The band had met this mechanism once before, on
+   `mesh_silos.egg-info`, and recognising it turned a five-minute detour into a
+   two-line `attrib` command.
+2. **`ci.py all` is green on the first attempt after the fixes** — no `budget`
+   re-measurement, no isolation method needed. The two defects that made it red
+   last time were both real and both closable in one session, which is the argument
+   for having reported them as red instead of allowlisting them.
+3. **The headings were three, not two.** The goal measured two; sweeping the whole
+   document for the *rule* found a third (`(BACK-B1)`) plus a table row and a
+   sentence. Applying the principle is what found them; applying the list would
+   not have.
+4. **One document of the same shape was left alone on purpose.**
+   `BACKEND_AUDIT.md:1` carries `(BACK-B4)` and is *correct*, because it declares
+   the revision it audits. That distinction — a version label versus a goal label —
+   is the whole difference between a heading that decays and one that does not.
+
+## (b) Left undone, and why
+
+- **The tag was not pushed.** `main` is already on the remote (gap measured `0`);
+  the tag is not. Announcing it is `git push origin v0.8.68`, and whether it has
+  happened is a measurement: `git ls-remote --tags origin | grep v0.8.68`.
+- **`BACKEND_AUDIT.md:1` was not retitled.** It is outside this goal's routes and
+  the judgement is arguable: the label names the revision the audit describes, and
+  the document's Scope says so.
+- **No `DEPENDENCY_ALLOWLIST` entry was added for `pypdf`.** That was the explicit
+  temptation and the explicit prohibition: it would have been a false statement
+  about reachability.
+- **`make` was not installed and no `Makefile`/`ci.py` divergence check was
+  written.** No divergence was measured, and a gate for an unmeasured risk is a gate
+  that reports on itself.
+- **Nothing under `mesh_silos/` or `frontend/` changed.** The extractor was
+  exercised, not edited.
+
+## (c) Earlier claims of mine that this goal proves false
+
+> *"RELEASE-5 encontró los tres CVE de `pypdf` con la primera ejecución de
+> `ci.py all` de la historia del proyecto, los declaró con dueño, y cerró con la
+> compuerta roja. Declarar un defecto no es arreglarlo: es la segunda vez que el
+> mismo razonamiento («está fuera de mis rutas») deja un CVE de parser de documentos
+> abierto, después de que A10-1 lo cerrara para Pillow con el mismo argumento
+> invertido."*
+
+RELEASE-5 found the three `pypdf` CVEs with the first `ci.py all` in the project's
+history, declared them with an owner, and closed with the gate red. **Declaring a
+defect is not fixing it**: it is the second time the same reasoning ("it is outside
+my routes") left a document-parser CVE open, after A10-1 had closed exactly that
+for Pillow with the same argument inverted.
+
+And the method note the goal asked for, now that the aggregate is green:
+
+> *"El agregado que nadie corrió durante cuatro goals encontró dos defectos en su
+> primera ejecución y uno de ellos era un CVE. Los pasos corrían por separado,
+> cada uno contra un árbol que era actual cuando se midió."*
+
+Two further claims of mine:
+
+1. **"The remaining work is documentation polish."** RELEASE-5 said the release was
+   closed except for a decision and a gate, and treated the gate as somebody else's
+   item. It was three CVEs on the intake path, and closing it took one session.
+2. **"A heading is a label."** Three of them were load-bearing: they told a reader
+   which goal owned a section, which is information that expires, in a document
+   whose entire purpose is to stay current until the next version.
+
+## GATE LIST (RELEASE-6) — literal, measured on the final tree
+
+**Date:** 2026-10-22 · `[M]`, shell with no `MESH_*`. `pyproject.toml` and the
+`.venv` changed in this goal; nothing under `mesh_silos/` or `frontend/` did.
+
+| Gate | Command | Literal result |
+| --- | --- | --- |
+| clean tree | `git status --short` | empty at the end |
+| **the aggregate, one invocation** | `tools/ci.py all` | **eight of eight PASS**, `EXIT 0` — literals in §G4. First green aggregate in the project's history |
+| deps | `tools/ci.py deps` | `[deps] PASS: every finding is either absent or explicitly accepted with a reason.` |
+| pypdf installed | `python -m pip show pypdf` | `Version: 6.21.2` |
+| declared floors | `Select-String "pypdf>=" pyproject.toml` | three sites, all `>=6.21.1`; `Select-String "pypdf>=5"` → **0** |
+| tests | `pytest tests -q` | `2379 passed, 22 skipped, 2 xfailed, 494 subtests passed` — **0 failed**, `2379 + 22 + 2 = 2403` |
+| collection | `pytest tests --collect-only -q` | `2403 tests collected` — **== the pin in `README.md:613`** |
+| parser still works | `pytest -k "pdf or extractor"` · `pytest -k intake` | `29 passed` · `43 passed, 1 skipped` |
+| the product's extractor | hand-built PDF, `mesh_silos.extractors.pdf.extract` | `ExtractionResult(text='Hola desde pypdf 6.21.2', pages=1, warnings=())` |
+| citations | `tools/_verify_doc_citations.py` | `PASS: every citation in 8 living document(s) resolves ... 20 point-in-time exempt` |
+| numbers | `tools/_verify_doc_numbers.py` | `PASS: 7 quantity(ies) verified against 6 declared source(s) ... 66 [UNSOURCED] ... 9 dated release note(s)` |
+| index | `tools/_verify_doc_index.py` | `PASS: 38 documents, every one reachable, 0 dead links, 10 dated release note(s) declared` |
+| claims | `tools/_verify_doc_claims.py` | `PASS: 0 state claim(s) checked against git, 0 disagree; 9 in dated document(s) exempt with a reason` — the exempt count tracks how many times these actas name the remote, so it is quoted last, on the finished text |
+| publication | `tools/_verify_publication.py` | `[OK ] version agrees across pyproject, mesh_silos.__version__ and CITATION.cff` |
+| `ci.py docs` | `tools/ci.py docs` | `PASS  docs  (exit 0)` |
+| lint | `ruff check .` | `All checks passed!` |
+| **headings bound to a goal** | `Select-String docs/LOOSE_ENDS.md "RELEASE-[0-9]\|BACK-B[0-9]"` | **`0`** |
+| stale state phrases | `Select-String "one commit behind\|two pushes\|two commands"` | **`0`** in the living documents |
+| gap at 10:50:37 | `git rev-list --count origin/main..HEAD` | **`0`** (`origin/main` = `b89856b` = HEAD then) — so `git push origin main` is a no-op *now* |
+| tag published? | `git ls-remote --tags origin \| Select-String "v0.8.68"` | **0 of 55** — still local, still the operator's decision |
+| tag → HEAD | `git describe --tags --exact-match` | `v0.8.68` |
+

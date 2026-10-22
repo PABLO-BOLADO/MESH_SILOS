@@ -56,7 +56,7 @@ already.
 
 | item | state | owner | closes in |
 | --- | --- | --- | --- |
-| ~~`/api/pairs` has no contract test~~ | **CLOSED in RELEASE-2** — `tests/integration/test_pairs_contract.py`, 17 tests, wove for real | BACK | done |
+| ~~`/api/pairs` has no contract test~~ | **CLOSED** — `f78437b`: `tests/integration/test_pairs_contract.py`, 17 tests, wove for real | BACK | done |
 | 66 `except` handlers classified but unjudged | **DECLARED** — 216 walked, 11 read, 3 wrong and fixed | BACK | `docs/BACKEND_AUDIT.md` §A2 |
 | `mesh_silos/backend/app.py` at 3 384 lines | **OPEN, P3** — the remedy is named, the move is not made | BACK | `mesh_silos/backend/audit.py` + `mesh_silos/security/csp.py` |
 | Dependencies carry lower bounds only | **OPEN, P3** — the right trade, recorded | BACK | `pyproject.toml` (§A10-3) |
@@ -66,7 +66,7 @@ already.
 | `/results` at 313.0 KB against a 320 KB ceiling (97.8 %) | **MEASURED, not a defect** — the margin is the finding | FRONT | `frontend/app/results/page.tsx` |
 | The three live servers | **`[MISSING]`** — reachability and drivers, not code | BACK | `tools/_live_engines_e2e.py` |
 
-### Live database servers — a **known limitation with a named remedy** (BACK-B1)
+### Live database servers — a **known limitation with a named remedy**
 
 Three connectors are implemented, registered and unit-tested, and **have never
 run against a real server on this machine**. That is a limitation of the host,
@@ -882,9 +882,9 @@ decided here.
 *label* — a subtitle, a badge, a `hint` string — does not. That is the gap,
 stated rather than implied.
 
-## Closed in v0.8.68 by RELEASE-4 — the shape of a release note
+## Closed in v0.8.68
 
-**Found 2026-10-21, at the end of RELEASE-3.** Ten `RELEASE_NOTES_*.md` files had
+**Found 2026-10-21.** Ten `RELEASE_NOTES_*.md` files had
 six shapes between them and the newest was the least uniform: four had no thesis
 in the title, six had no `Released:` line, two carried a bare URL that
 markdownlint had already flagged. Nothing failed — the index gate saw them as
@@ -906,20 +906,29 @@ Closed, each pinned by something that fails without it:
   ignored, nothing under it is tracked, and what a release stands behind is the
   standalone folder. A `dist/*.exe` older than the tree beside it is a local build,
   not a shipped artefact.
+* **A gate now reads what a document says about the repository.**
+  `tools/_verify_doc_claims.py`, pinned by its 18 tests in
+  `tests/unit/test_doc_claims_gate.py`: it extracts every prose sentence that
+  names `origin/main` together with a relation, compares it with `git`, and
+  exempts dated documents with a reason. It runs inside `tools/ci.py docs` and in
+  `make docs`. Before it, three documents could assert a remote state that had
+  stopped being true and nothing in the repository could see it.
+* **`pypdf` carries a floor with no known advisories.** Three CVEs were reported
+  against the installed `6.20.0` — CVE-2026-113792 and CVE-2026-113793, fixed in
+  `6.20.1`, and CVE-2026-113786, fixed in `6.21.1` — in the tree at `b89856b`. The
+  floor is now `pypdf>=6.21.1` at all three declarations (`pyproject.toml` `pdf`,
+  `dev` and `all`), with the reason written beside each, exactly as §A10-1 did for
+  Pillow. Installed: **`6.21.2`**. Verified: `python tools/ci.py deps` →
+  `PASS: every finding is either absent or explicitly accepted with a reason`;
+  `pytest -k "pdf or extractor"` → `29 passed`; `pytest -k intake` →
+  `43 passed, 1 skipped`; and the product's own extractor reads text out of a real
+  PDF (`ExtractionResult(text='Hola desde pypdf 6.21.2')`). **No allowlist entry
+  was added**, because `pypdf` is on the intake path — `POST /api/intake/document`
+  decodes what a user uploads — so the "cannot reach this product" claim would
+  have been false. The commit that carries this bullet cannot name itself; `git log
+  -1 -- pyproject.toml` names it.
 
-## Still open after RELEASE-4
-
-* **Three published CVEs against the installed `pypdf`, found by the first
-  `ci.py all` this band ever ran.** `pypdf 6.20.0` is affected by
-  CVE-2026-113792 and CVE-2026-113793 (fixed in `6.20.1`) and CVE-2026-113786
-  (fixed in `6.21.1`). The gate prints the exact remedy for each: upgrade, **or**
-  add a reviewed `DEPENDENCY_ALLOWLIST` entry stating the reason it cannot reach
-  this product. `pypdf>=5.0` is declared at `pyproject.toml:179`, `:207` and
-  `:282`, so the floor is permissive enough that the upgrade is a version bump,
-  not a rewrite. **Repro:** `python tools/_audit_deps.py`. **Why it was not fixed
-  in RELEASE-5:** `pyproject.toml` is outside that goal's routes and a dependency
-  bump is a product change. **Owner:** whoever cuts the next version. **Where it
-  closes:** `tools/_audit_deps.py` going green, which makes `ci.py all` green.
+## Still open
 * **The version is not announced until the tag is on the remote.** This is a rule
   about the tag, not a statement about today: `git ls-remote --tags origin | grep
   v0.8.68` returns a ref once announced and nothing until then, and while it
