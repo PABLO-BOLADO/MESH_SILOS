@@ -57,6 +57,7 @@ not exist.
 
 | Read this | For |
 | --- | --- |
+| [`docs/RELEASED.md`](docs/RELEASED.md) | **Start here.** What this version is, the three numbers that describe it, and what it does not claim |
 | [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md) | Doing the work: point it at data, run the weave, read the artefacts, answer the auditor |
 | [`docs/RUNBOOK.md`](docs/RUNBOOK.md) | Deploying it, the full environment-variable table, diagnosing it when it breaks |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | How it is built: connectors, evidence graph, workers, promotion rules |

@@ -97,6 +97,7 @@ LIVE_DOCS: tuple[str, ...] = (
     "docs/ENGINE.md",
     "docs/LOOSE_ENDS.md",
     "docs/PERFORMANCE.md",
+    "docs/RELEASED.md",
     "docs/RUNBOOK.md",
     "docs/SECURITY.md",
     "docs/UI_DESIGN.md",
