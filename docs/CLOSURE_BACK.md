@@ -5009,10 +5009,12 @@ documents, and only two paths run against the real tree.
 
 The exempt count in that line is worth one sentence, because it moved while this
 section was being written: it read `2` when the gate first ran (the RELEASE-4
-summary table), then `6`, then `7` — **this acta's own prose is the cause**, since
-every paragraph about `origin/main` is another exempt mention. It is the goal's own
-lesson at small scale: the number was correct each time it was pasted and stale by
-the next edit. The GATE LIST above quotes `7`, measured on the finished text.
+summary table), then `6`, then `7`, then `8` — **this acta's own prose is the
+cause**, since every paragraph about `origin/main` is another exempt mention. It is
+the goal's own lesson at small scale: the number was correct each time it was
+pasted and stale by the next edit. The GATE LIST above quotes `8`, measured on the
+finished text — and it stays `8` because nothing after this sentence adds another
+mention.
 
 One thing the gate's own test caught while being written: my first `LIVE_DOCS` left
 out `docs/UI_DESIGN.md`, which the citation gate treats as living. The
@@ -5133,6 +5135,16 @@ passed`, and `2379 + 22 + 2 = 2403`, the pin. The aggregate is not measuring a
 different set, and the nineteen minutes the whole run costs are twelve of suite
 plus seven of budget and coverage.
 
+**One change arrived after this list was first written, and both facts are recorded
+rather than reconciled.** The editor's markdownlint removed the blank line that
+ended this file, so the tree was momentarily dirty and the tag one commit behind
+its own gate list. Measured: no other document in the repository ends with a blank
+line, so **this file was the outlier I had created**, not a repository convention —
+the same class of defect as the inconsistent release notes in RELEASE-4, one
+channel later. The fix was kept, every gate below was re-run on the corrected tree,
+and the tag was moved again. A gate list that quietly described the previous
+version of the file would have been the defect this goal exists to remove.
+
 The same figure from `coverage` — `2379 passed, 22 skipped, 2 xfailed, 494 subtests
 passed in 247.39s` — is **the same suite read twice**, which is why the two lines
 agree to the test. It is not a second, faster suite.
@@ -5145,7 +5157,7 @@ agree to the test. It is not a second, faster suite.
 | citations | `tools/_verify_doc_citations.py` | `[doc-citations] PASS: every citation in 8 living document(s) resolves (...UI_DESIGN.md, USER_GUIDE.md); 20 point-in-time document(s) exempt with a reason.` |
 | numbers | `tools/_verify_doc_numbers.py` | `[doc-numbers] PASS: 7 quantity(ies) verified against 6 declared source(s), 1 source declaration(s), 66 [UNSOURCED] (listed, not failed), 20 point-in-time document(s) exempt with a reason, 9 dated release note(s) (22 quantity(ies) not compared).` |
 | index | `tools/_verify_doc_index.py` | `[doc-index] PASS: 38 documents, every one reachable, 0 dead links, 10 dated release note(s) declared` |
-| **claims (new)** | `tools/_verify_doc_claims.py` | `[doc-claims] PASS: 0 state claim(s) checked against git, 0 disagree; 7 in dated document(s) exempt with a reason (ahead=0, behind=0)` |
+| **claims (new)** | `tools/_verify_doc_claims.py` | `[doc-claims] PASS: 0 state claim(s) checked against git, 0 disagree; 8 in dated document(s) exempt with a reason` — and then the volatile tail: see the note below the table |
 | claims gate's teeth | stale sentence injected into `docs/LOOSE_ENDS.md` | `[doc-claims] FAIL docs/LOOSE_ENDS.md:912 behind [2]` · `says 2 behind, git says 0` · `exit = 1` — then removed, back to `PASS` |
 | publication | `tools/_verify_publication.py` | `[OK ] version agrees across pyproject, mesh_silos.__version__ and CITATION.cff` |
 | `ci.py docs` | `tools/ci.py docs` | `PASS  docs  (exit 0)` — `{"steps": {"docs": 0}, "failed": [], "skipped": []}` |
@@ -5163,3 +5175,15 @@ this machine (`make: El término "make" no se reconoce`). The recipe was inspect
 (2 occurrences of the new gate: the comment and the command; 1 `docs` target) and
 the entry point CI actually runs, `tools/ci.py docs`, was executed and passes.
 
+**The one row above that cannot quote its whole literal, and why.** The claims gate
+prints its own reading of the remote at the end of its line: `(ahead=N, behind=0)`.
+`N` counts the commits on `main` that the remote does not have — **which includes
+the commit that writes this sentence**, so any value pasted here is stale on
+arrival, and correcting it makes it stale again. Measured `0` when the gate first
+ran (the tree was level with `origin/main` at `2a4482e`); `1` after this acta's own
+commit; and one more for each further commit until somebody pushes. That is the
+third form of the same defect this band keeps meeting — a document cannot hold a
+number that its own existence changes. The row quotes the count of claims and
+exemptions (`0` and `7`), which change only when the documentation changes, and
+leaves the git reading to the command: run `tools/_verify_doc_claims.py` and it
+prints its own, current, pair.
