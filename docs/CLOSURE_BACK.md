@@ -5469,4 +5469,3 @@ Two further claims of mine:
 | gap at 10:50:37 | `git rev-list --count origin/main..HEAD` | **`0`** (`origin/main` = `b89856b` = HEAD then) — so `git push origin main` is a no-op *now* |
 | tag published? | `git ls-remote --tags origin \| Select-String "v0.8.68"` | **0 of 55** — still local, still the operator's decision |
 | tag → HEAD | `git describe --tags --exact-match` | `v0.8.68` |
-

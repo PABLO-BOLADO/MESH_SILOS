@@ -929,6 +929,7 @@ Closed, each pinned by something that fails without it:
   -1 -- pyproject.toml` names it.
 
 ## Still open
+
 * **The version is not announced until the tag is on the remote.** This is a rule
   about the tag, not a statement about today: `git ls-remote --tags origin | grep
   v0.8.68` returns a ref once announced and nothing until then, and while it
