@@ -216,6 +216,24 @@ and the tag was still local.
 | G4 — `ci.py all`, and `make` | **DONE — and it is GREEN, all eight steps, for the first time in the project's history.** `make` is not installed on this host; declared once below |
 | G5 — this acta and `LOOSE_ENDS.md` | **DONE** — the `pypdf` item moved from *Still open* to *Closed in v0.8.68*, with the version, the CVEs and the verification |
 
+### Goal 13 — CLOSE-1 (closed)
+
+The goal that publishes the tree and then checks, from outside, what a stranger
+receives.
+
+**Measured before anything was edited `[M]` (2026-10-22 12:12:33):** `HEAD`
+`7d351cd`, tag `v0.8.68` on it, `origin/main` `b89856b`, gap `1`, `0` of `55`
+remote tag refs.
+
+| Phase | Commit | State |
+| --- | --- | --- |
+| C1 — the markdownlint pass | `ae2d6f4`, `12389d3` | **DONE, in two commits, because one hunk was not formatting** |
+| C2 — the tag, after the commit | — | **DONE** — moved twice, both times *after* the gates, both times verified against `HEAD` |
+| C3 — publish, two pushes in order | — | **DONE** — `main` then `v0.8.68`, both from `https://github.com/PABLO-BOLADO/MESH_SILOS.git` |
+| C4 — clone, and measure what arrives | — | **DONE, twice** — ten checks, plus the five documentation gates run **inside the clone** |
+| C5 — `docs/RELEASED.md` | `0bca42e` | **DONE** — one page, no hash in it, reachable, classified, with the three figures compared by the gate rather than merely listed |
+| C6 — this acta | *this commit* | **DONE** — named by `git log -1 -- docs/CLOSURE_BACK.md`, not written here; a document cannot hold the hash of the commit that contains it |
+
 *(Each table is rewritten at the end of its goal.)*
 
 ---
@@ -5469,3 +5487,200 @@ Two further claims of mine:
 | gap at 10:50:37 | `git rev-list --count origin/main..HEAD` | **`0`** (`origin/main` = `b89856b` = HEAD then) — so `git push origin main` is a no-op *now* |
 | tag published? | `git ls-remote --tags origin \| Select-String "v0.8.68"` | **0 of 55** — still local, still the operator's decision |
 | tag → HEAD | `git describe --tags --exact-match` | `v0.8.68` |
+
+---
+
+# CLOSE-1 — publish it, then look at what a stranger receives
+
+**Date:** 2026-10-22 · **Branch:** `main` · **No product code touched.** This goal
+adds one page of documentation, one classification entry per gate, and publishes.
+
+## C1 — the lint pass was not all lint, and the diff is what said so
+
+Two hunks were formatting: a file-terminating blank line in this document, and a
+missing blank line after a heading in `LOOSE_ENDS.md`. **The third was not.**
+
+The linter reflowed a line of the RELEASE-6 acta so that it began with a `+`, and
+its fix turned that `+` into `-`. The line enumerates the bits of an `Attributes`
+value, so the result read *"`Pinned` + `ReparsePoint` **−** `Directory` + `Archive`
++ `ReadOnly`". A wrong operator in an acta is a wrong fact. Reverted and committed
+as lint (`ae2d6f4`), then corrected properly (`12389d3`) by naming the sum in words
+and listing the flags with commas — same claim, no operator at the start of a line,
+nothing for a formatter to reinterpret.
+
+**This is the second time in two goals that a tool's own fix introduced a defect of
+the kind the goal was closing.** The first was a formatter removing a trailing
+blank line that was itself the fix. Reading the diff is not ceremony.
+
+## C2 and C3 — the tag, twice, and the forced update it makes necessary
+
+The tag was moved **after** the gates both times, and verified equal to `HEAD` both
+times. `main` was pushed before the tag both times, for the reason the rule exists:
+the tag points at a descendant, and pushing only the tag leaves `refs/heads/main`
+behind a version it does not contain.
+
+**One consequence has to be written down, because it is a deviation.** The second
+tag push required `--force`:
+
+```
++ 1e68a39...19d8601 v0.8.68 -> v0.8.68 (forced update)
+```
+
+That is not recklessness, it is arithmetic: the goal's sequence publishes the tag,
+*then* adds a commit, *then* publishes again. A tag that already exists on the
+remote at a different object cannot be updated without a force. The move is from
+`12389d3` to `0bca42e`, both on `main`'s linear history, with `main` fast-forwarded
+first — no commit was rewritten, no branch was reset, and the only ref that moved
+non-append-only is the release tag itself.
+
+**The way to avoid a forced tag update is to write the last commit before the first
+push.** The goal ordered the reverse, so the reverse is what the remote saw. It is
+recorded here rather than smoothed over, and it is the reason `docs/RELEASED.md`
+contains no hash at all: any page that names its own commit forces this decision
+every time it is edited.
+
+## C4 — the check nobody had run: clone it and look
+
+This is the part that is new, and it is worth being precise about why. Twelve goals
+verified **this machine's working tree**. Not one of them asked what a stranger
+receives.
+
+Second clone, after the page was added, `[M]`:
+
+```
+clone exit: 0                                            (16 MB, 355 commits, 571 files)
+1 describe       : v0.8.68
+2 HEAD           : 0bca42e
+3 README pin     : 2403
+4 gates present  : claims=True index=True
+5 pypdf floors   : >=6.21.1 x3      (pdf, dev, all)
+6 goal refs      : 0                (RELEASE-[0-9]|BACK-B[0-9] in LOOSE_ENDS.md)
+7 release notes  : 10
+8 dist tracked   : 0                (and no dist/ directory at all)
+9 commits        : 355
+10 RELEASED.md   : True
+```
+
+And the honest substitute for the suite, which is all a clone can offer without an
+install:
+
+```
+__version__ = "0.8.68"      (mesh_silos/__init__.py)
+version = "0.8.68"          (pyproject.toml)
+version: 0.8.68             (CITATION.cff)
+tests/unit/test_release_notes_shape.py    7 389 B
+tests/integration/test_pairs_contract.py 17 994 B
+```
+
+**Then one thing the goal did not ask for, and it is the strongest evidence in this
+acta:** the five documentation gates were run **inside the clone**, with the host
+interpreter, against the published tree.
+
+```
+[doc-citations] PASS: every citation in 9 living document(s) resolves ... 20 exempt
+[doc-numbers]   PASS: 8 quantity(ies) verified ... 67 [UNSOURCED] ... 9 dated notes
+[doc-index]     PASS: 39 documents, every one reachable, 0 dead links
+[doc-claims]    PASS: 0 state claim(s) checked against git, 0 disagree; 9 exempt
+[OK ] version agrees across pyproject, mesh_silos.__version__ and CITATION.cff
+```
+
+The published tree passes its own gates. That is the only form of this claim that
+is checkable by someone who is not the person who made it.
+
+## C5 — one page, and the two gates it pulled in behind it
+
+`docs/RELEASED.md` answers the three questions a reader has before spending an
+afternoon: which commit, which numbers, and what it does not claim. It links to
+`LOOSE_ENDS.md` and `BACKEND_AUDIT.md` for the last one **rather than restating
+them**, because a summary that restates is a second copy that can disagree with the
+first — which is the defect this band has now met eight times.
+
+Adding it forced three decisions, none of them optional:
+
+1. **Reachability.** It is the first row of the README index. `_verify_doc_index.py`
+   reports 39 documents, 0 orphans — checked *before* the commit, as the goal asked.
+2. **Classification.** Three gates assert that every `docs/*.md` is in one of their
+   sets, because a document in neither is a document nothing checks. It is **live**
+   in all three: it describes this tree today, so its `2403` is compared against the
+   pin rather than merely listed. The numbers gate went from 7 verified quantities to
+   **8** because of it.
+3. **Four anchors, and a pre-existing error.** One added README line moved four
+   `README.md` anchors cited by `BACKEND_AUDIT.md` onto blank lines, and the citation
+   gate failed. The repair was not `+1`: **three of the four were already pointing at
+   the wrong sentence** — row 7 was 28 lines off, row 8 was 28, row 9 was 19 — because
+   that gate checks that an anchor lands on a non-blank line, not that the line says
+   what is quoted. All four now point at the sentence each row quotes. The weakness is
+   named in RELEASE-4's acta and is still open; this goal fixed the instances, not the
+   class.
+
+## (a) Measured, and different from what I expected
+
+1. **The lint pass contained a content change**, in the same acta that documents
+   seven earlier cases of an object misdescribing another. The diff caught it; the
+   tool that produced it could not.
+2. **Publishing twice with a commit in between forces a tag rewrite on the remote.**
+   I did not anticipate that when following the goal's sequence, and the honest
+   reading is that the sequence guarantees it. Recorded with the literal line.
+3. **The clone verification is cheap and nobody had done it.** 16 MB, eight seconds,
+   and it answers a question every previous gate list left unanswered: whether the
+   thing that was certified is the thing that was published.
+4. **Running the gates inside the clone** was not asked for and is worth more than the
+   nine rows above it. Nine checks prove files arrived; the gates prove the published
+   tree is internally consistent.
+
+## (b) Left undone, and why
+
+- **Nothing in `mesh_silos/` or `frontend/` was touched.** No product defect was in
+  scope and none was invented.
+- **The clone was not installed.** A full install would test the host's resolver, not
+  the published content; the three version declarations and the two named test files
+  are the honest substitute, and the five gates in the clone are the stronger one.
+- **The anchor weakness in `_verify_doc_citations.py` was not fixed**, only its four
+  instances. Making a gate compare the *text* of the line against the quoted sentence
+  is a design change with its own false-positive surface, and this goal is a closing
+  goal.
+- **The bundle was not rebuilt**, the `dist/*.exe` were not replaced, no audit was
+  re-scored. None of it changed.
+- **`docs/BACKEND_AUDIT.md` was edited** although it is not among this goal's
+  declared routes: four anchors were forced red by a README line this goal added.
+  Mechanical, verifiable, and it repaired three errors older than the goal.
+
+## (c) Earlier claims of mine that this goal proves false
+
+> *"Doce goals cerraron el árbol; ninguno había comprobado nunca qué recibe un
+> desconocido que clona. Todo lo que este proyecto certificó hasta hoy describía el
+> árbol de trabajo de una persona, y el producto es lo que se publica."*
+
+Twelve goals closed the tree; none had ever checked what a stranger who clones
+receives. Everything this project certified until today described one person's
+working tree, and the product is what gets published.
+
+Two further claims of mine:
+
+1. **"The release is closed when the tree is clean and the gates are green."** Both
+   were true at `7d351cd` and the version was invisible to anyone who cloned: the tag
+   was local, so `git describe` answered `v0.8.67-<n>-g<sha>` in every fresh copy.
+   A green gate list about an unpublished tree describes a private artefact.
+2. **"A lint pass cannot change meaning."** It changed a `+` into `-` in the one
+   sentence of an acta that enumerates an integer's bits. What makes a formatter safe
+   is a reader looking at its diff, not its name.
+
+## GATE LIST (CLOSE-1) — literal, measured on the published tree
+
+| Gate | Command | Literal result |
+| --- | --- | --- |
+| clean tree | `git status --short` | empty |
+| citations | `tools/_verify_doc_citations.py` | `PASS: every citation in 9 living document(s) resolves ... 20 point-in-time exempt` (was 8 before `RELEASED.md`) |
+| numbers | `tools/_verify_doc_numbers.py` | `PASS: 8 quantity(ies) verified against 6 declared source(s) ... 67 [UNSOURCED] ... 9 dated release note(s)` (was 7) |
+| index | `tools/_verify_doc_index.py` | `PASS: 39 documents, every one reachable, 0 dead links, 10 dated release note(s) declared` (was 38) |
+| claims | `tools/_verify_doc_claims.py` | `PASS: 0 state claim(s) checked against git, 0 disagree; 9 in dated document(s) exempt` |
+| publication | `tools/_verify_publication.py` | `[OK ] version agrees across pyproject, mesh_silos.__version__ and CITATION.cff` |
+| deps | `tools/ci.py deps` | `PASS  deps  (exit 0)` |
+| lint | `ruff check .` | `All checks passed!` |
+| gate tests | `pytest` on the six doc-gate modules | `71 passed` |
+| tag → HEAD | `git rev-list -n1 v0.8.68` vs `git rev-parse HEAD` | **equal** |
+| `main` published | `git ls-remote origin main` | the same SHA the tag dereferences to |
+| tag published | `git ls-remote --tags origin` | `refs/tags/v0.8.68` present, and its `^{}` dereferences to that same SHA |
+| what a stranger gets | `git clone` + ten checks | all ten as listed in §C4 |
+| the published tree's own gates | the five gates, run **inside the clone** | **all five PASS** |
+
