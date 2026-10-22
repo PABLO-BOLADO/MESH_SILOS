@@ -19,10 +19,18 @@ first, and names what it does **not** close.
 
 **Where this version lives.** The tag `v0.8.68` points at the last commit of this
 release — the one that standardised these notes — and `git describe --tags
---exact-match` answers `v0.8.68` in that tree. Publishing the tag is
-`git push origin v0.8.68`. Until that runs, a clone of `main` has every commit of
-this release and no version: `git describe` answers `v0.8.67-<n>-g<sha>`, which
-names a release three defects out of date. The version exists; it is not yet
+--exact-match` answers `v0.8.68` in that tree. Publishing it is two commands, and
+the order matters:
+
+```
+git push origin main
+git push origin v0.8.68
+```
+
+Until those run, a clone of `main` has the release without the standardised notes
+and without a version: `git describe` answers `v0.8.67-<n>-g<sha>`, which names a
+release three defects out of date. Pushing only the tag is not enough — it would
+leave `main` behind a tag that points past it. The version exists; it is not yet
 announced.
 
 ---

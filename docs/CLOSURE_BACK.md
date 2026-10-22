@@ -4609,6 +4609,24 @@ So: every commit of the release is on `origin/main`, and the version is not. A
 clone answers `v0.8.67-<n>-g<sha>`, which names a release three defects out of
 date. **No push was made** — that is the one decision this goal cannot take.
 
+**Then this acta made the situation slightly worse, and the fix is a second
+command.** Writing the section above added a commit, so `origin/main` is now one
+commit behind the tag: `e01e1e5` against `86b1717`. A reader who runs the single
+command this goal originally planned to document — `git push origin v0.8.68` —
+would upload the commit as a reachable object and still leave `refs/heads/main` at
+`e01e1e5`; and because the tag now points at a **descendant** of `main`,
+`git describe` in that clone would still answer `v0.8.67-<n>-g<sha>`. The closing
+sequence is therefore two commands, in this order:
+
+```
+git push origin main
+git push origin v0.8.68
+```
+
+Recording this is the whole point of the paragraph: a goal that ends by claiming
+"the tree is published" and then commits is claiming something about a tree it has
+just made untrue. The same shape as `VERSION` = 0.8.67, one layer out.
+
 `RELEASE_NOTES_0.8.68.md` carries the status in a paragraph of its own, including
 the command, and deliberately **without a commit SHA**: a document cannot contain
 the hash of the commit that contains it, and the tag moves to that commit last. It
@@ -4677,9 +4695,11 @@ product claim.
 
 ## (b) Left undone, and why
 
-- **The tag was not pushed.** Every commit is on `origin/main`; the version is not
-  announced. The command, its proof and the consequence for a clone are in the acta
-  and in the release note. This is the only item in this goal that is a decision
+- **The tag was not pushed.** Every commit of the release was on `origin/main`
+  when this goal measured it; the version was not announced then and is not now.
+  The command, its proof and the consequence for a clone are in the acta and in the
+  release note — and so is the second command, because this acta's own commit made
+  `main` one behind the tag. This is the only item in this goal that is a decision
   rather than a task.
 - **The executables were not rebuilt.** Four processes from 16/10 hold them and
   they are not mine to kill; rebuilding them would change nothing a clone can see,
@@ -4750,6 +4770,7 @@ measured. The arithmetic a reader can check from the row below is
 | lint | `ruff check .` | `All checks passed!` |
 | the ten notes' shape | `tests/unit/test_release_notes_shape.py` | `11 passed in 0.14s` |
 | tag published? | `git ls-remote --tags origin \| Select-String "v0.8.68"` | **0 matches** out of **55** remote tag refs — still local, which is the one item this goal may not close |
+| `main` published? | `git rev-parse --short origin/main` vs `HEAD` | `e01e1e5` vs `86b1717` — **one commit behind**, because this acta is the commit that is missing |
 | tag → HEAD | `git describe --tags --exact-match` | `v0.8.68` |
 | tag → commit | `git rev-list -n1 v0.8.68` | the final HEAD of this goal |
 | `dist/` is outside the release | `git check-ignore -v dist/` · `git ls-files dist` | `.gitignore:3:dist/` · **`0` files tracked** |

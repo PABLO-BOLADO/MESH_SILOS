@@ -909,13 +909,17 @@ Closed, each pinned by something that fails without it:
 
 ## Still open after RELEASE-4
 
-* **The tag `v0.8.68` is local, and a clone of `main` therefore has no version.**
-  Every commit of the release is on `origin/main`; the tag is not.
-  `git describe` in a fresh clone answers `v0.8.67-<n>-g<sha>` — a release three
-  defects out of date. Closing it is one command and one decision:
-  `git push origin v0.8.68`. **Owner:** the operator (nothing in the repository can
-  push on their behalf). **Where it closes:** `docs/CLOSURE_BACK.md`, in the
-  RELEASE-4 gate list row that reads `git ls-remote --tags origin`.
+* **The tag `v0.8.68` is local, and `origin/main` is now one commit behind it.**
+  At the start of RELEASE-4 every commit of the release was on `origin/main` and
+  only the tag was missing. Writing the acta added a commit (`86b1717`) that is on
+  neither — so a clone of `main` today gets `e01e1e5`, which is the tree without
+  the standardised notes. Two commands, in this order, and the order matters:
+  `git push origin main` then `git push origin v0.8.68`. Pushing **only** the tag
+  would upload the commit as a reachable object but leave `refs/heads/main` at
+  `e01e1e5`, and because the tag points at a *descendant* of `main`, `git describe`
+  in that clone would still answer `v0.8.67-<n>-g<sha>`. **Owner:** the operator
+  (nothing in the repository can push on their behalf). **Where it closes:**
+  `docs/CLOSURE_BACK.md`, in the RELEASE-4 gate list rows for `git ls-remote`.
 * **`RELEASE_NOTES_0.8.69.md` will not exist until someone writes it**, and the
   number gate's tests assert that the note for the current `mesh_silos.__version__`
   is both present and compared. That is deliberate — a version should not be
